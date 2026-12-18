@@ -55,12 +55,25 @@
 // a caster moved away from the light by the level's error, and counts in word 9 of the cut
 // buffer. The seeds past them have room for every instance of the primitives without a gate.
 //
-// With `cells`, each group first tests the box of its cell, the 64 slots it tests, which holds
-// the boxes of their live undeformed slots (Prism.DrawTable, std.prism.135): a cell out of the
-// frustum, or hidden by the pyramid in the second phase, leaves its slots out, and the second
-// phase writes their visibility words hidden. A slot's box lies in its cell's, so each test of the
-// cell keeps whatever the slot's would keep. With `tested`, each slot tested past its cell counts
-// one in that word of the culled buffer, which the reset zeroes.
+// With `tree`, the pass tests the hierarchy of boxes over the slots (Prism.InstanceTree,
+// std.prism.135) from the top down, one dispatch per level, `step` naming the level of the nodes
+// whose children it tests: one workgroup per node the level above kept, one invocation per child.
+// The first dispatch takes the root, once per shadow view in its rows; each later one is indirect,
+// over the list of the nodes the one before kept, two words each, the node and the view. A node
+// out of the frustum, or in the second phase hidden by the pyramid, leaves its subtree out; the
+// children of each kept leaf are its slots, which take the test below. A node's box holds those of
+// the live undeformed slots below it, so each test of a node keeps whatever its slots' tests would
+// keep. Without `tree`, one invocation per slot tests every slot.
+//
+// With occlusion, the second phase also keeps one word per node, after the visibility words of
+// the slots: the tree's generation times two, plus one when the node was in view and not hidden.
+// A node it hid holds the slots below it hidden for the first phase of the next frame, whatever
+// their own words, which the second phase did not test: both phases read the words of the nodes
+// above a slot before the second phase writes them, so they agree on what the first phase drew.
+//
+// From word `scratch` of the culled buffer, the pass counts the slots and the nodes it tests, then
+// holds the indirect arguments of each level and the lists of the nodes each level keeps; the
+// reset zeroes the counts with `step` one, and the arguments.
 //
 // With `demand`, each primitive an instance keeps is measured for streaming as
 // Prism.Renderer.screenMeasure measures a camera draw: the pixels one local unit
@@ -99,8 +112,9 @@ PRISM_PUSH_CONSTANTS
     uint  seeds;           // Buffer table entry of the cut buffer.
     uint  cutTable;        // Buffer table entry of the views of the cut,
     uint  cutFrame;        // and the word where its frame's camera starts.
-    uint  cells;           // Buffer table entry of the box of each cell of slots, NoCells for none.
-    uint  tested;          // Word of the culled buffer that counts the slots tested past their cell, NoCounter for none.
+    uint  tree;            // Buffer table entry of the hierarchy of boxes over the slots, NoTree for none.
+    uint  scratch;         // Word of the culled buffer where the counts of the tests and the lists of the tree start, NoCounter for none.
+    uint  step;            // The level of the nodes whose children the dispatch tests; for the reset, one to zero the counts.
 } push;
 
 PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
@@ -110,8 +124,13 @@ PRISM_BUFFER(CullWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismCullWords);
 #define WORD(table, index) prismBuffer(prismCullWords, table).words[index]
 
 const uint NoDemand  = 0xFFFFFFFFu;
-const uint NoCells   = 0xFFFFFFFFu;
+const uint NoTree    = 0xFFFFFFFFu;
 const uint NoCounter = 0xFFFFFFFFu;
+
+// Levels of the tree its header has room for, and the words of the scratch before the arguments
+// of the levels, four words each.
+const uint MaxLevels    = 8u;
+const uint ScratchCount = 2u;
 
 #if defined(INSTANCE_CULL_RESET)
 void main()
@@ -122,8 +141,13 @@ void main()
     else if (push.demand != NoDemand && word < push.slotCount + push.demandWords)
         WORD(push.outputs, push.demand + word - push.slotCount) = 0u;
 
-    if (word == 0u && push.tested != NoCounter)
-        WORD(push.outputs, push.tested) = 0u;
+    if (push.scratch == NoCounter)
+        return;
+
+    if (word < ScratchCount && push.step == 1u)
+        WORD(push.outputs, push.scratch + word) = 0u;
+    if (word < MaxLevels * 4u)
+        WORD(push.outputs, push.scratch + ScratchCount + word) = word % 4u == 0u ? 0u : 1u;
 }
 #else
 const uint NoMesh     = 0xFFFFFFFFu;
@@ -151,8 +175,9 @@ const uint Generation = 0xFFFFFF00u;
 
 const uint ShadowViews = 3u;
 
-// Word of the frustum where the planes of the invocation's view start, and its first block of
-// arguments: those of its shadow view, zero otherwise.
+// The invocation's shadow view, the word of the frustum where the planes of its view start, and
+// its first block of arguments: those of its shadow view, zero otherwise.
+uint viewIndex = 0u;
 uint planeBase = 0u;
 uint blockBase = 0u;
 
@@ -419,7 +444,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
 
         if (bucket == Seed)
         {
-            appendSeed(slot, primitive, mirrored, push.phase == ShadowViews ? gl_GlobalInvocationID.y + 1u : 0u);
+            appendSeed(slot, primitive, mirrored, push.phase == ShadowViews ? viewIndex + 1u : 0u);
             continue;
         }
 
@@ -436,35 +461,15 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
     }
 }
 
-void main()
+// Tests slot `slot` and appends what it keeps. `hiddenLast` marks a slot below a node the second
+// phase of the frame before hid, which the first phase does not draw.
+void testSlot(uint slot, bool hiddenLast)
 {
-    uint slot = gl_GlobalInvocationID.x;
-    if (push.phase == ShadowViews)
-    {
-        planeBase = gl_GlobalInvocationID.y * 24u;
-        blockBase = gl_GlobalInvocationID.y * push.bucketCount;
-    }
-
-    // The cell of the group's slots holds their boxes: one out of view, or hidden in the second
-    // phase, leaves each slot as its own test would, without reading the slot.
-    if (push.cells != NoCells)
-    {
-        vec4 cellBox    = ELEMENT(push.cells, gl_WorkGroupID.x * 2u);
-        vec4 cellExtent = ELEMENT(push.cells, gl_WorkGroupID.x * 2u + 1u);
-        bool skipped    = classify(cellBox.xyz, cellExtent.xyz) == Outside || (push.phase == 2u && occluded(cellBox.xyz, cellExtent.xyz));
-        if (skipped)
-        {
-            if (push.phase == 2u && slot < push.slotCount)
-                WORD(push.visibility, slot) = 0u;
-            return;
-        }
-    }
-
     if (slot >= push.slotCount)
         return;
 
-    if (push.tested != NoCounter)
-        atomicAdd(WORD(push.outputs, push.tested), 1u);
+    if (push.scratch != NoCounter)
+        atomicAdd(WORD(push.outputs, push.scratch), 1u);
 
     vec4 box         = ELEMENT(push.cullTable, slot * 2u);
     vec4 extent      = ELEMENT(push.cullTable, slot * 2u + 1u);
@@ -475,7 +480,8 @@ void main()
 
     // The first phase draws what was visible the frame before, every instance without a history.
     uint key        = (flags & Generation) | 1u;
-    bool drawnFirst = push.phase == 0u || push.phase == ShadowViews || push.history == 0u || WORD(push.visibility, slot) == key;
+    bool drawnFirst = push.phase == 0u || push.phase == ShadowViews || push.history == 0u ||
+                      (WORD(push.visibility, slot) == key && !hiddenLast);
     if (push.phase == 2u)
     {
         bool visible = containment != Outside && !occluded(box.xyz, extent.xyz);
@@ -487,5 +493,90 @@ void main()
     {
         append(slot, mesh, flags, containment, false, drawnFirst);
     }
+}
+
+// Words of the header of the tree: its levels, its nodes and its generation, then the first node
+// of each level from word 4, the nodes from element 4, two elements each. A node in an entry of a
+// list carries `HiddenMark` when a node above it, or itself, was hidden by the second phase of the
+// frame before.
+const uint TreeHeader = 4u;
+const uint HiddenMark = 0x80000000u;
+
+void main()
+{
+    if (push.tree == NoTree)
+    {
+        viewIndex = push.phase == ShadowViews ? gl_GlobalInvocationID.y : 0u;
+        planeBase = viewIndex * 24u;
+        blockBase = viewIndex * push.bucketCount;
+        testSlot(gl_GlobalInvocationID.x, false);
+        return;
+    }
+
+    // The node whose children the workgroup tests: the root, or the next node the level above kept.
+    uint levels     = WORD(push.tree, 0u);
+    uint level      = push.step;
+    uint arguments  = push.scratch + ScratchCount;
+    uint parent     = WORD(push.tree, 1u) - 1u;
+    bool hiddenLast = false;
+    if (level + 1u < levels)
+    {
+        uint list  = arguments + MaxLevels * 4u + WORD(push.tree, 4u + level) * max(push.viewCount, 1u) * 2u;
+        uint entry = list + gl_WorkGroupID.x * 2u;
+        parent     = WORD(push.outputs, entry) & ~HiddenMark;
+        hiddenLast = (WORD(push.outputs, entry) & HiddenMark) != 0u;
+        viewIndex  = WORD(push.outputs, entry + 1u);
+    }
+    else
+    {
+        viewIndex = gl_WorkGroupID.y;
+    }
+
+    if (push.phase == ShadowViews)
+    {
+        planeBase = viewIndex * 24u;
+        blockBase = viewIndex * push.bucketCount;
+    }
+
+    vec4 node  = ELEMENT(push.tree, TreeHeader + parent * 2u);
+    vec4 size  = ELEMENT(push.tree, TreeHeader + parent * 2u + 1u);
+    uint child = gl_LocalInvocationID.x;
+    if (child >= floatBitsToUint(size.w))
+        return;
+
+    uint first = floatBitsToUint(node.w);
+    if (level == 0u)
+    {
+        testSlot(WORD(push.tree, first + child), hiddenLast);
+        return;
+    }
+
+    // A node of the level below: kept when in view, and in the second phase not hidden, which that
+    // phase keeps for the next frame after reading what the frame before kept.
+    uint tested = first + child;
+    atomicAdd(WORD(push.outputs, push.scratch + 1u), 1u);
+    vec4 center = ELEMENT(push.tree, TreeHeader + tested * 2u);
+    vec4 extent = ELEMENT(push.tree, TreeHeader + tested * 2u + 1u);
+    bool kept   = classify(center.xyz, extent.xyz) != Outside;
+    if (push.phase == 1u || push.phase == 2u)
+    {
+        uint word       = push.slotCount + tested;
+        uint generation = WORD(push.tree, 2u) * 2u;
+        hiddenLast = hiddenLast || WORD(push.visibility, word) == generation;
+        if (push.phase == 2u)
+        {
+            kept = kept && !occluded(center.xyz, extent.xyz);
+            WORD(push.visibility, word) = generation + (kept ? 1u : 0u);
+        }
+    }
+
+    if (!kept)
+        return;
+
+    uint below = level - 1u;
+    uint at    = atomicAdd(WORD(push.outputs, arguments + below * 4u), 1u);
+    uint list  = arguments + MaxLevels * 4u + WORD(push.tree, 4u + below) * max(push.viewCount, 1u) * 2u;
+    WORD(push.outputs, list + at * 2u)      = tested | (hiddenLast ? HiddenMark : 0u);
+    WORD(push.outputs, list + at * 2u + 1u) = viewIndex;
 }
 #endif

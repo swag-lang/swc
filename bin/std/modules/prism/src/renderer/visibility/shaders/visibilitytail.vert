@@ -73,6 +73,7 @@ void main()
         tailPosition = prismBuffer(prismVisibilityWords, push.chunks).values[chunk];
         draw         = prismBuffer(prismVisibilityDraws, push.draws).draws[tailPosition];
         instance     = draw.instance;
+        firstIndex   = draw.firstIndex;
         tailTriangle = (chunk - draw.firstChunk) * VisibilityChunkTriangles + local;
     }
 

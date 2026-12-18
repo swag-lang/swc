@@ -5597,13 +5597,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   mirroring, which the depth, opaque and G-buffer passes draw with one indexed indirect draw with a
   count (`clusterdraws.swg`, grid of 145 waves: 12 clusters and 78 classic instances from the GPU,
   no camera draw on the CPU, the CPU's pixels). Frames drawn through the visibility buffer gate
-  the camera too: the visibility pass names the instances of a classic bucket as it names those of
-  a CPU draw of a level, and the forward pass shades them over the buffer's depth, while the
-  resolve shades the clusters; with the small triangles rasterized in compute, the classic buckets
-  stay in the hardware visibility pass (`clusterdraws.swg`, the gated grid through the hardware
-  pass and through the software rasterization: no CPU cluster draw over 4 frames against 2,295 to
-  2,635 on the CPU across runs, the pixels of the CPU's cut through the buffer and of the forward
-  frame). Every measured room (`MeasuredRoom`) grows to one and a half times what a frame asked
+  the camera too: each classic level has a storage entry that follows its buffers
+  (`GpuMeshLevel.visibility`) and its bucket records carry the level's first index
+  (`VisibilityDraw.firstIndex`), so the resolve shades the classic buckets and the CPU's draws of
+  a level as it shades the clusters, and the compute raster takes their small triangles
+  (`clusterdraws.swg`, the gated grid through the hardware pass and through the software
+  rasterization: no CPU cluster draw over 4 frames against 2,295 to 2,635 on the CPU across runs,
+  3,460 pixels resolved and none shaded by the forward pass, 1 of 1 classic bucket in compute, the
+  pixels of the CPU's cut through the buffer and of the forward frame; `visibilitybuffer.swg`, a
+  grid of 12 by 12 waves drawn from CPU levels: 78 level draws resolved and rasterized in compute,
+  3,448 pixels resolved, the forward frame's pixels). The packed cluster pages of the CPU's cut
+  have no storage entry of a level and keep the forward shading (12 pixels there). Every measured room (`MeasuredRoom`) grows to one and a half times what a frame asked
   for when it lacked room and shrinks to that after 8 frames in a row asking for less than half;
   the seeds, the camera's values and the casters' values are measured as a share of their size for
   every instance slot of every seeded view, so they hold as shadow pages come and go. The seeds
@@ -5642,10 +5646,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: the list of clusters the second phase of occlusion tests is still sized for every cluster
   of every seeded instance: its clusters occluded in the first phase are not bounded by the room of
   what it drew, so bound it by what earlier frames listed, with a fallback for the clusters past
-  it. The resolve fetches no triangle of a classic level, the GPU's classic buckets as the CPU's
-  draws of a level, so those keep the forward shading and the hardware visibility pass; giving the
-  levels storage entries that follow their buffers, and their bucket records the first index of
-  the level, would let the resolve and the software rasterization take them.
+  it.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.
@@ -6775,23 +6776,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   or each lead is explained.
 - Related: std.prism.131
 
-### std.prism.134 — Rasterize masked clusters in software
-
-- Evidence: the compute raster tests a masked material's alpha at each pixel center
-  (`visibilityraster.comp`, `VISIBILITY_RASTER_MASKED`) with a pipeline, chunks and hardware
-  tail of its own, so the opaque chunks pay nothing. The masked cards of `visibilityraster.swg`
-  rasterize 7,116 triangles and 6,705 pixels in compute and leave 119 to the
-  visibility pass instead of 7,778, with the same pixels through nearest texels, on the CPU's
-  draws and on the GPU's culled buckets alike; filtered, 18 to 20 of 8,656 pixels differ on the
-  checker's edges. A masked draw with vertex colors or a second coordinate set keeps the
-  hardware (`VisibilityRaster.rasterizes`).
-- Next: test a masked scene of streamed clusters: the cooked pages carry the coordinates the
-  raster reads (`clusterPageVertex`), but no test cooks a masked, textured mesh. Then close the
-  filtered difference by interpolating the coordinates as the hardware does, or record why not.
-- Done when: a masked scene of streamed clusters rasterizes its small triangles in compute with
-  the same pixels as the hardware visibility pass.
-- Related: std.prism.093, std.prism.098
-
 ### std.prism.135 — Cull instances and cluster groups hierarchically
 
 - Evidence: the GPU cut tests the reach of each group against the depth pyramid during the
@@ -6799,58 +6783,51 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   that it visits with an error over the view's and that the frame before marked hidden; the second
   phase tests the reach of those groups against this frame's pyramid, writes their bits, and walks
   again from the groups it finds uncovered. A hidden group stays refined, so the cut outside its
-  reach is the binary cut of today. Only seeded camera views without a gate hide. Since the camera
-  gates of the visibility buffer (std.prism.098), every camera view of a primitive with resident
-  classic levels is gated, in every path, so hiding applies to primitives without them.
-  `GpuClusterCut.cameraGates` turns the gates off for a measurement. In `clusterocclusion.swg`
-  ("group occlusion"), with the gates off, waves under a wide sheet visit 1 group with the test
-  against 29 without (73 groups in all against 101), with the same pixels, in the forward,
-  screen-space, visibility-buffer and software-raster paths. Once the sheet moves away, the second
-  phase revives 1 group and draws 38 clusters, with the same pixels. With the gates on, every path
-  visits 29 groups both ways.
-  The instance culling tests the box of each cell of 64 consecutive slots before its slots
-  (`instancecull.comp`, `DrawTable.CellSlots`, `GpuCulling.cellCulling`). It uses the frustum, the
-  pyramid in the second phase, and the planes of each shadow view. In `gpuocclusion.swg` ("cell
-  culling"), a world of 2050 slots, with rows hidden by a wall and rows behind the camera, runs 12
-  frames while instances move between cells. Against the frustum: 24600 slot tests without cells,
-  13272 with. In two phases: 49200 without cells, 14832 with. Draws and pixels match at every
-  frame.
-- Next: let gated views hide groups. The gate weighs the indices of the whole wanted cut against
-  the classic level, and a hidden reach adds none, so a gated view still walks occluded
-  hierarchies. One exact way: count a bound of the indices under each hidden group, keep the choice
-  the bounds settle, and descend the hidden groups of the views they leave undecided. Nest the cells into a hierarchy
-  of boxes, so that a world whose slots do not follow its space, or one too large for a single
-  level, pays for the visible part only. The CPU-written views of the cut hide nothing yet either.
+  reach is the binary cut of today. Seeded camera views hide groups with or without a gate.
+  A gated view keeps the choice of the full cut: each mesh carries index bounds
+  (`GpuClusterCut.indexBounds`, header word 8), a step function of the error that bounds the
+  indices and clusters a hidden group would add to the cut. It holds because the build checks
+  that the products of a group never draw more indices than its children and that a source's
+  error never exceeds its group's, so the count under a hidden group falls as the error grows.
+  The first phase adds, per hidden group, the bound at the smallest error its widened reach can
+  show (high) and, when the reach lies inside every frustum plane, at the largest (low). The Gate
+  step then keeps the classic level when the wanted indices plus the low bounds exceed two thirds
+  of its indices, keeps the clusters when they plus the high bounds fit, and otherwise leaves the
+  view undecided: the `DescendStep` steps (`recordDescent`) walk the hidden groups of the
+  undecided views only, as an unoccluded traversal would, and the Gate step decides them on exact
+  counts. Clusters that the second phase revives for a gated view reserve run room one by one; a
+  cluster that finds none is dropped for that frame, and the asked room grows from the feedback.
+  In `clusterocclusion.swg` ("group occlusion"), waves under a wide sheet visit 1 group with the
+  test against 29 without (73 groups in all against 101), gates on or off, with the same pixels
+  and the same classic draws, in the forward, screen-space, visibility-buffer and software-raster
+  paths; once the sheet moves away, the second phase revives 1 group and draws 38 clusters.
+  "gated group occlusion" places four waves of different scales under the sheet at view errors
+  0.25, 1, 4 and 16: 91 groups visited against 162, 54 against 70, 30 against 38, 13 against 17;
+  the bounds decide 3, 2, 1 and 4 views and leave 1, 2, 3 and 0 undecided; classic draws (0, 0, 2,
+  2) and pixels match the unoccluded cut, before and after the sheet moves.
+  The instance culling walks a tree of boxes over the slots (`InstanceTree`,
+  `renderer/world/instancetree.swg`): leaves of 64 slots sorted in space by a median split along
+  the longest axis, nodes of 64 children, levels up to one root. The tree is refit from the dirty
+  culling records each upload, and rebuilt when a live slot lies outside it, the slot count
+  changes, or the leaves grow past twice their built area. `instancecull.comp` tests it top-down
+  by levels through indirect dispatches, against the frustum, the two-phase pyramid with one
+  visibility word per node after those of the slots, and the planes of each shadow view, before
+  any slot (`GpuCulling.treeCulling`). In `gpuocclusion.swg` ("tree culling"), 2050 slots added in
+  shuffled order, rows hidden by a wall and rows behind the camera, run 12 frames while instances
+  move: against the frustum, 24600 slot tests without the tree, 13248 slot and 396 node tests with;
+  in two phases, 49200 without, 14784 slot and 792 node tests with. Draws and pixels match at
+  every frame.
+- Next: undecided gated views still walk their hidden groups; tighter bounds (the reach's own
+  error range per child, or per-view bounds of the classic level) would decide more of them. The
+  CPU-written views of the cut (primitives the seeding leaves out) hide nothing yet: their
+  visibility in `GpuClusterCut.prepare` holds the bits of their clusters but none for their groups,
+  the queue keeps no room to descend their groups again in the second phase (`revisits` counts the
+  seeded pool only), and `loadHiding` in `clustercut.comp` limits hiding to seeded views. They are
+  never gated on the GPU, so hiding there needs those three changes and a test that forces
+  CPU-written camera views, not the bounds.
 - Done when: an occluded hierarchy visits only its root groups in every camera view, and a grid of
-  instances in any slot order costs the work of its visible cells, with the pixels of today's cut.
+  instances in any slot order costs the work of its visible nodes, with the pixels of today's cut.
 - Related: std.prism.094, std.prism.098
-
-### std.prism.136 — Choose the hardware or software raster per cluster
-
-- Evidence: each chunk of 64 triangles now goes to one raster whole (`visibilityraster.comp`):
-  the hardware tail when the boxes of pixel centers of its triangles inside the view hold more
-  than `smallPixels` (32) on average, the compute pass otherwise; only the triangles that clip,
-  and those wider than the 64 pixels of the 32-bit edge functions, join the tail one by one.
-  Counters (`VisibilityRaster.setCounting`, `readCounters`) show the split: the receding ground
-  of `visibilityraster.swg` sends 47 chunks to compute and 2 to the hardware, 2,320 triangles
-  and 7,124 pixels in compute, 54 clipped triangles and 121 of the hardware chunks in the tail,
-  with the same pixels as the hardware visibility buffer.
-- Next: a streamed cluster of 192 triangles spans three chunks that choose apart; decide once
-  per cluster, from its bounds and error or its chunks' sums, and send its large clusters to the
-  mesh stages rather than the vertex-stage tail when `meshShaders` is on.
-- Done when: every streamed cluster goes to one raster whole, and the pixels stay the same.
-- Related: std.prism.093, std.prism.134
-
-### std.prism.137 — Quantize every attribute of the cluster pages
-
-- Evidence: normals and tangents are octahedral on 12 bits and the first texture coordinate set
-  is quantized (`clusterpage.swg`, `clusterpage.glsl`), but further coordinate sets and vertex
-  colors stay 32-bit floats in the pages.
-- Next: quantize the further sets like the first, and colors to 8 or 16 bits a channel by their
-  range, with a test of the decoded error.
-- Done when: a page with two coordinate sets and colors is smaller by their share and decodes
-  within the stated error.
-- Related: std.prism.099
 
 ### std.prism.138 — Give the visibility buffer room for every visible triangle
 
@@ -6859,7 +6836,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: measure when a dense scene reaches the limit, then widen the identifier (64-bit payload
   with depth) or page the identifiers by bucket.
 - Done when: a scene past today's limit stays on the visibility buffer with the same pixels.
-- Related: std.prism.093, std.prism.098
+- Related: std.prism.098
 
 ### std.prism.139 — Pick a render scale for a weak GPU
 
@@ -6949,7 +6926,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
 - Related: std.prism.024, std.prism.141
 
-### std.prism.144 — Find why the visibility buffer loses the device under cascade shadows
+### std.prism.144 — Explain the pixel a paged frame draws apart from its synchronous upload
+
+- Evidence: the std.prism.137 work found one pixel 2 units apart between a primitive drawn from
+  its cluster pages and its synchronous upload whose attributes are moved to the grids of the
+  pages, so the attributes are identical and quantization is not the cause. It reproduces on
+  87ac597a: the rippled square of `writeAttributedWaves` (`clusterpages.swg`, 4,608 triangles),
+  a 96x96 target at `Reference` quality, with the camera of that test brought to 0.6 of its
+  distance. `Reference` turns the `visibilityBuffer`, the `softwareRaster` and the `meshShaders`
+  off and draws four samples, so the frame goes through the forward pass of the paged clusters
+  against the indexed draw of the classic mesh: neither the visibility buffer nor the compute
+  raster is in the path. A difference of 2 units of 4 samples fits one sample covered by another
+  triangle: the page's decoded position (`clusterPageVertex`) need not round as the float position
+  does through the same matrices, or two triangles that meet at a sample may tie apart in the
+  order of the cluster's indices.
+- Next: compare the clip positions the paged vertex shader writes for the pixel's triangles with
+  those of the classic draw, and the triangle each sample of that pixel keeps; then make the
+  decode give the float position bit for bit, or record the tie as the order of the draws.
+- Done when: the closer camera draws the paged frame and its synchronous upload pixel for pixel,
+  or the remaining difference is explained.
+- Related: std.prism.137
+
+### std.prism.145 — Find why the visibility buffer loses the device under cascade shadows
 
 - Evidence: Swag Scope opening the Bistro exterior at High shows "cannot reclaim the scene image:
   vkQueueSubmit2 returned VK_ERROR_DEVICE_LOST" after 2 to 70 s on an Intel Arc, with no TDR in

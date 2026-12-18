@@ -22,6 +22,10 @@ struct VisibilityDraw
     uint capacity;      // Of a bucket, the most instances or clusters a list of it holds.
     uint secondLive;    // Of a bucket with occlusion, the word that counts its second list,
     uint secondList;    // and the word where the slots of its instances, or the arguments of its clusters' draws, start.
+    uint firstIndex;    // First index of its triangles: that of the level of detail it draws, zero for the buffers of its primitive.
+    uint meshTail;      // Of a bucket of clusters whose large clusters the mesh stages draw, its list in the mesh tail, past the first word; zero for none.
+    uint unused0;
+    uint unused1;
 };
 
 // Identifiers past the CPU draws of one block of the lookup of their bucket (Prism.VisibilityPass.LookupBlock).
@@ -60,7 +64,8 @@ const uint VisibilityCulled         = 0xFFFFFFFEu;
 // The hardware tail of a software-rasterized frame, in words: the arguments of the indirect draw
 // of its opaque triangles, then of its masked ones, then a triangle per entry of its capacity, the
 // opaque ones from the first entry up and the masked ones from the last entry down; then the
-// first group of each bucket in the dispatch of the opaque buckets, and in that of the masked ones.
+// first group of each bucket in the dispatch of the opaque buckets, and in that of the masked ones,
+// then the lists of the mesh tail.
 const uint VisibilityTailHeader = 8u;
 
 uint visibilityPayload(uint chunk, uint triangle, bool front)
@@ -74,14 +79,35 @@ uint visibilityEntryChunks(VisibilityDraw draw)
     return (draw.triangles + VisibilityChunkTriangles - 1u) / VisibilityChunkTriangles;
 }
 
+// Returns the groups of the software rasterization of each instance or cluster of the bucket
+// `draw`: one per chunk of an instance, one per cluster, which one raster draws whole.
+uint visibilityEntryGroups(VisibilityDraw draw)
+{
+    return draw.commands != 0u ? 1u : visibilityEntryChunks(draw);
+}
+
+// The list of the mesh tail of a bucket of clusters (Prism.VisibilityRaster): the arguments of its
+// task draw, the count of its clusters, then their indexed arguments, five words each, and their
+// instance slots, as many as the bucket holds. Each task workgroup takes 32 of its clusters.
+const uint VisibilityMeshTailCount    = 3u;
+const uint VisibilityMeshTailHeader   = 4u;
+const uint VisibilityMeshTaskClusters = 32u;
+
+// Returns the word of the list of the mesh tail of bucket `draw` in a tail of `capacity`
+// triangles and `buckets` bucket records: the lists follow the first group of each bucket.
+uint visibilityMeshTailList(uint capacity, uint buckets, VisibilityDraw draw)
+{
+    return VisibilityTailHeader + capacity + 2u * (buckets + 1u) + draw.meshTail - 1u;
+}
+
 // Returns the draw record, the first index and the triangles of entry `index` of the chunks of
 // bucket `draw`, whose lists lie in the culled buffer `culled`. A cluster's entry is its place in
 // the first list, where the second phase also appends it, and its first index the corner address
 // of its page, the vertex offset of its draw; an instance's entries past the capacity name its
-// second list.
+// second list. An instance of a bucket of a classic level starts at the level's first index.
 void visibilityBucketEntry(VisibilityDraw draw, uint index, uint culled, out uint instance, out uint firstIndex, out uint triangles)
 {
-    firstIndex = 0u;
+    firstIndex = draw.firstIndex;
     triangles  = draw.triangles;
     if (draw.commands != 0u)
     {

@@ -940,7 +940,7 @@ impl Decoder
 
         case SpvOp.Source, SpvOp.SourceContinued, SpvOp.SourceExtension, SpvOp.Name,
              SpvOp.MemberName, SpvOp.String, SpvOp.Line, SpvOp.NoLine, SpvOp.Extension,
-             SpvOp.ExtInstImport, SpvOp.Decorate, SpvOp.MemberDecorate, SpvOp.Nop:
+             SpvOp.ExtInstImport, SpvOp.Decorate, SpvOp.MemberDecorate, SpvOp.Nop, SpvOp.ModuleProcessed:
             break
 
         default:

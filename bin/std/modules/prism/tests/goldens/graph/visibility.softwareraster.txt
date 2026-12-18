@@ -18,7 +18,7 @@ passes
   pass 0 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 248, sizes 124
+    push constants 2, bytes 256, sizes 128
     P1: 1 dispatches
     P2: 1 dispatches
     barriers 4
@@ -65,7 +65,7 @@ passes
   pass 4 "visibility classify" Compute, queue Graphics
     uses visibility buffer:Sampled, visibility texels:StorageRead, culled instances:IndirectArgument, culled instances:StorageRead, visibility decoded:StorageWrite, visibility tile masks:StorageWrite, visibility tile lists:StorageWrite, visibility tile draws:StorageWrite
     dispatches 3 (groups 66), indirect dispatches 0
-    push constants 3, bytes 240, sizes 80
+    push constants 3, bytes 252, sizes 84
     P9: 1 dispatches
     P10: 1 dispatches
     P11: 1 dispatches

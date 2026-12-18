@@ -41,10 +41,10 @@ internal impl Renderer
         for index in shadowViews
         {
             let view = ref .shadows.views[index]
-            view.keySlots    = fill(slots, items, view.keys.toSlice(), used)
-            used             += view.keys.count
-            view.filterSlots = fill(slots, items, view.filterKeys.toSlice(), used)
-            used             += view.filterKeys.count
+            view.keySlots     = fill(slots, items, view.keys.toSlice(), used)
+            used              += view.keys.count
+            view.filterSlots  = fill(slots, items, view.filterKeys.toSlice(), used)
+            used              += view.filterKeys.count
             view.dynamicSlots = fill(slots, items, view.dynamicKeys.toSlice(), used)
             used              += view.dynamicKeys.count
         }
@@ -141,10 +141,11 @@ internal impl Renderer
             let gbuffer    = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
             let visibility = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
 
-            // The resolve shades the draws whose triangles it can fetch: the buffers of an
-            // undeformed primitive. It is asked for with the other passes, so that its permutation
-            // cooks with theirs and not only once they are ready.
-            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 and .visibilityStorage(gpu) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false) : PipelineCache.Missing
+            // The resolve shades the draws whose triangles it can fetch: those of an undeformed
+            // primitive, out of a cell fade, whatever level of detail draws them. It is asked for
+            // with the other passes, so that its permutation cooks with theirs and not only once
+            // they are ready.
+            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -206,18 +207,23 @@ internal impl Renderer
                 }
             }
 
-            // The resolve shades the draws it can fetch drawn whole. The others keep their forward
+            // The resolve shades the draws whose triangles it can fetch: the buffers of an
+            // undeformed primitive or of one of its classic levels of detail, out of a crossfade.
+            // The others, the packed cluster pages of the CPU's cut among them, keep their forward
             // shading.
             if resolve != PipelineCache.Missing and
-               level == NoLevel and
-               not fading
+               not fading and
+               .visibilityStorage(gpu, level)
             {
                 if try .materialPipelineReady(resolve, ref .pipelines)
                 {
-                    // A masked draw whose alpha the software rasterization cannot read stays on the hardware.
+                    // A masked draw whose alpha the software rasterization cannot read stays on the
+                    // hardware, as does a level the mesh stages draw with the clusters around it.
                     let state = .drawPipelines.backPtr()
                     state.resolve  = resolve
-                    state.software = softwareRaster and VisibilityRaster.rasterizes(.pipelines.key(resolve))
+                    state.software = softwareRaster and
+                                     VisibilityRaster.rasterizes(.pipelines.key(resolve)) and
+                                     state.meshVisibility == PipelineCache.Missing
                 }
             }
 

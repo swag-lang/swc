@@ -263,6 +263,7 @@ enum SpvOp: u32
     ImageSparseFetch                   = 313
     ImageSparseRead                    = 320
     SizeOf                             = 321
+    ModuleProcessed                    = 330
     CopyLogical                        = 400
     PtrEqual                           = 401
     PtrNotEqual                        = 402

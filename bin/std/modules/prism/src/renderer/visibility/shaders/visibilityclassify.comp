@@ -2,7 +2,9 @@
 // Prism.VisibilityTiles), inserted after visibilitydraws.glsl.
 //
 // - VISIBILITY_TILES_CLEAR: one invocation per word empties the permutation masks of the tiles,
-//   and sets the indirect draw of each permutation: six vertices, no tile yet.
+//   and sets the indirect draw of each permutation: six vertices, no tile yet. When the frame
+//   counts, it also empties the counters, which the classification raises for each covered pixel:
+//   the pixels a resolve shades, then those the forward pass shades.
 // - VISIBILITY_TILES_CLASSIFY: one group per tile of 8 by 8 pixels, one invocation per pixel.
 //   Each decodes the surface of its pixel once: from the 64-bit buffer of a software-rasterized
 //   frame unless it names the visibility texture, from the visibility texture otherwise; the
@@ -35,6 +37,7 @@ PRISM_PUSH_CONSTANTS
     uint tiles;
     uint maskWords;     // Words of the mask of a tile.
     uint groups;        // Resolve permutations.
+    uint counters;      // Buffer table entries of the counters of the covered pixels, resolved then forward-shaded, zero for none.
 } push;
 
 #define WORDS(entry) prismBuffer(prismVisibilityWords, entry).values
@@ -48,6 +51,9 @@ void main()
     uint word = gl_GlobalInvocationID.x;
     if (word < push.tiles * push.maskWords)
         WORDS(push.masks)[word] = 0u;
+
+    if (word < 2u && push.counters != 0u)
+        WORDS(push.counters)[word] = 0u;
 
     if (word < push.groups)
     {
@@ -75,7 +81,7 @@ uint culledDraw(uint entry, out uint instance, out uint firstIndex)
     VisibilityDraw draw  = DRAWS[push.cpuDraws + bucket];
     uint           index = entry - draw.firstEntry;
     instance   = WORDS(push.culled)[draw.instance + index];
-    firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 3u] : 0u;
+    firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 3u] : draw.firstIndex;
     return push.cpuDraws + bucket;
 }
 
@@ -130,11 +136,15 @@ void main()
         }
         else
         {
-            record   = position;
-            instance = DRAWS[position].instance;
+            record     = position;
+            instance   = DRAWS[position].instance;
+            firstIndex = DRAWS[position].firstIndex;
         }
 
         uint group = DRAWS[record].group;
+        if (push.counters != 0u)
+            atomicAdd(WORDS(push.counters)[group != 0u ? 0u : 1u], 1u);
+
         if (group != 0u)
         {
             result = uvec4(record, instance, firstIndex + triangle * 3u, (group << 1) | (front ? 1u : 0u));

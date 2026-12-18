@@ -382,31 +382,31 @@ func culledWord(gpu: Prism.IDevice, renderer: *Prism.Renderer, word: u32)->u32
     return cast([*] const u32, bytes.buffer)[0]
 }
 
-// Renders a wall, rows of small cubes behind it and blocks of them behind the camera, added row
-// by row so that each cell of slots holds one row, with the instances culled on the GPU with and
-// without the test of their cells, against the frustum alone or in two phases with `occlusion`.
-// Requires the same draws and the same image at every frame, while instances move between cells
-// and in front of the wall, and fewer slot tests with the cells; prints the tests of each.
-func compareCellCulling(gpu: Prism.IDevice, occlusion: bool)
+// Renders a wall, rows of small cubes behind it and blocks of them behind the camera, added in a
+// shuffled order so that the order of the slots follows no region of space, with the instances
+// culled on the GPU with and without the hierarchy of boxes over the slots (std.prism.135),
+// against the frustum alone or in two phases with `occlusion`. Requires the same draws and the
+// same image at every frame, while instances move out of their region, in front of the wall and
+// behind the camera, and fewer tests with the hierarchy, its nodes and slots together, than slots
+// without it; prints the tests of each.
+func compareTreeCulling(gpu: Prism.IDevice, occlusion: bool)
 {
     var scene = screenCube()
     var plain = occlusionRenderer(gpu, ref scene, true, occlusion, false, 1)
-    var cells = occlusionRenderer(gpu, ref scene, true, occlusion, false, 1)
-    plain.viewState.gpuCulling.cellCulling = false
-    let renderers: [2] *Prism.Renderer = [ref plain, ref cells]
+    var tree  = occlusionRenderer(gpu, ref scene, true, occlusion, false, 1)
+    plain.viewState.gpuCulling.treeCulling = false
+    let renderers: [2] *Prism.Renderer = [ref plain, ref tree]
     let target = expect gpu.createTarget({width: 192, height: 128})
     defer gpu.destroyTarget(target)
 
-    var world: Prism.RenderWorld
-    world.extract(ref scene)
-    var hidden: Array!{Prism.InstanceHandle}
-    var behind: Array!{Prism.InstanceHandle}
+    // Rows of cubes behind the wall, then blocks behind the camera, placed in a shuffled order.
+    var places: Array!{Matrix4x4}
     for row in 16
     {
         for column in 64
         {
             let place = Vector3{cast(f32, column) * 0.18 - 5.7, cast(f32, row % 3) - 1, cast(f32, row) * -1.5 - 1}
-            hidden.add(world.add(0, Matrix4x4.createScale({0.15, 0.15, 0.15}).multiplied(Matrix4x4.createTranslation(place))))
+            places.add(Matrix4x4.createScale({0.15, 0.15, 0.15}).multiplied(Matrix4x4.createTranslation(place)))
         }
     }
 
@@ -415,24 +415,53 @@ func compareCellCulling(gpu: Prism.IDevice, occlusion: bool)
         for column in 64
         {
             let place = Vector3{cast(f32, column) * 0.5 - 16, cast(f32, row % 4) - 2, cast(f32, row) * 2 + 40}
-            behind.add(world.add(0, Matrix4x4.createScale({0.4, 0.4, 0.4}).multiplied(Matrix4x4.createTranslation(place))))
+            places.add(Matrix4x4.createScale({0.4, 0.4, 0.4}).multiplied(Matrix4x4.createTranslation(place)))
         }
     }
+
+    var order: Array!{u64}
+    for index in places.count
+    {
+        order.add(index)
+    }
+
+    var seed = 0x2545_F491_u64
+    for index in 1 until order.count
+    {
+        seed = seed * 6364136223846793005 + 1442695040888963407
+        let other = (seed >> 33) % (index + 1)
+        let kept  = order[index]
+        order[index] = order[other]
+        order[other] = kept
+    }
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var handles: Array!{Prism.InstanceHandle}
+    handles.resize(places.count)
+    for index in order
+    {
+        handles[index] = world.add(0, places[index])
+    }
+
+    let hidden = handles.toSlice()[0 until 1024]
+    let behind = handles.toSlice()[1024 until 2048]
 
     // The wall fills the view, so that the coarse levels of the pyramid hold its depth too.
     discard world.add(0, Matrix4x4.createScale({60, 40, 0.5}).multiplied(Matrix4x4.createTranslation({0, 0, 3})))
     let camera = Prism.OrbitCamera{target: {0, 0, 0}, distance: 22, pitch: Angle.fromDegrees(8), sceneRadius: 80}
 
     var plainTests = 0_u64
-    var cellTests  = 0_u64
+    var slotTests  = 0_u64
+    var nodeTests  = 0_u64
     var drawn      = 0_u64
     var frames     = 0_u64
     for step in 4
     {
         switch step
         {
-        // A row behind the camera moves in front of the wall, which grows its cell's box and
-        // brings its instances into view.
+        // A row behind the camera moves in front of the wall, which grows the boxes of the nodes
+        // above them and brings its instances into view.
         case 1:
             for column in 64
             {
@@ -449,7 +478,7 @@ func compareCellCulling(gpu: Prism.IDevice, occlusion: bool)
                 world.remove(behind[column])
             }
 
-        // A cube behind the camera takes a slot in a cell whose other slots lie behind the wall.
+        // A cube behind the wall goes behind the camera, and another comes out in front of it.
         case 3:
             world.setTransform(hidden[300], Matrix4x4.createTranslation({0, 0, 60}))
             world.setTransform(hidden[301], Matrix4x4.createTranslation({-2, 2.5, 6}))
@@ -462,18 +491,21 @@ func compareCellCulling(gpu: Prism.IDevice, occlusion: bool)
         {
             let label = Format.toString("occlusion %, step %, frame %", occlusion, step, frame)
             var images: [2] Pixel.Image
-            var tests:  [2] u32
+            var slots:  [2] u32
+            var nodes:  [2] u32
             var draws:  [2] Array!{u64}
             for index in 2
             {
                 expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
                 images[index] = expect gpu.readTarget(target)
                 Swag.require(renderers[index].gpuCulling.occludes == occlusion, label)
-                tests[index] = culledWord(gpu, renderers[index], renderers[index].gpuCulling.pass.constants.tested)
+                let scratch = renderers[index].gpuCulling.pass.constants.scratch
+                slots[index] = culledWord(gpu, renderers[index], scratch)
+                nodes[index] = culledWord(gpu, renderers[index], scratch + 1)
                 draws[index] = readCulled(gpu, renderers[index]).drawn
             }
 
-            Swag.require(draws[0].count == draws[1].count, Format.toString("%: % draws without cells, % with", label, draws[0].count, draws[1].count))
+            Swag.require(draws[0].count == draws[1].count, Format.toString("%: % draws without the tree, % with", label, draws[0].count, draws[1].count))
             for item, index in draws[0]
             {
                 Swag.require(item == draws[1][index], Format.toString("%: draw % of instance % differs", label, index, item >> 32))
@@ -481,25 +513,34 @@ func compareCellCulling(gpu: Prism.IDevice, occlusion: bool)
 
             let differing = differentPixels(images[0], images[1])
             Swag.require(differing == 0, Format.toString("%: % pixels differ", label, differing))
-            Swag.require(tests[1] < tests[0], Format.toString("%: % slot tests without cells, % with", label, tests[0], tests[1]))
-            plainTests += tests[0]
-            cellTests  += tests[1]
+            Swag.require(nodes[0] == 0 and slots[1] + nodes[1] < slots[0], Format.toString("%: % slot tests without the tree, % slots and % nodes with", label, slots[0], slots[1], nodes[1]))
+            plainTests += slots[0]
+            slotTests  += slots[1]
+            nodeTests  += nodes[1]
             drawn      += draws[0].count
             frames     += 1
         }
     }
 
-    Console.printf("cell culling, occlusion %: % slots, % frames, % slot tests without cells, % with, % draws, identical pixels\n", occlusion, world.slotCount(), frames, plainTests, cellTests, drawn)
+    Console.printf("tree culling, occlusion %: % slots in shuffled order, % frames, % slot tests without the tree, % slot and % node tests with, % draws, identical pixels\n",
+                   occlusion,
+                   world.slotCount(),
+                   frames,
+                   plainTests,
+                   slotTests,
+                   nodeTests,
+                   drawn)
 }
 
-// Testing the box of each cell of slots before its slots draws the same instances and the same
-// image as testing every slot, against the frustum alone and in two phases, while instances move
-// in and out of view and from behind the wall, and tests fewer slots.
+// Testing the hierarchy of boxes over the slots before the slots draws the same instances and the
+// same image as testing every slot, against the frustum alone and in two phases, while instances
+// move in and out of view and from behind the wall, and tests fewer boxes, whatever the order of
+// the slots.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    compareCellCulling(device, false)
-    compareCellCulling(device, true)
+    compareTreeCulling(device, false)
+    compareTreeCulling(device, true)
 }

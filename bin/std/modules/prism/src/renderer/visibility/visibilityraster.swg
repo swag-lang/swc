@@ -89,16 +89,22 @@ impl VisibilityRasterFrame
 // plane of the view, the back faces of a single-sided draw and what covers no pixel center, and
 // appends the triangles with a corner outside the view or past the near plane to a list that the
 // visibility pass draws through the hardware with one indirect draw, the hardware tail, after its
-// own draws. Each chunk is then a cluster of the raster that one raster draws whole, as Nanite
-// bins its clusters (std.prism.136): when the boxes of pixel centers of its other triangles hold
-// more than `smallPixels` pixels on average, they join the tail; otherwise the pass rasterizes
-// them with 64-bit atomics, but for a triangle too wide for its 32-bit edge functions. A compute
+// own draws. The rest goes to one raster per cluster of the raster, as Nanite bins its clusters:
+// a chunk of a CPU draw or of an instance, or a whole streamed cluster of the GPU
+// cut, whose chunks one group classifies together. When the boxes of pixel centers of the other
+// triangles of the cluster hold more than `smallPixels` pixels on average, their edges spanning
+// more pixels than the compute pass draws well, the cluster goes to the hardware: a streamed
+// cluster whose bucket has mesh pipelines is appended whole to the list of its bucket in the mesh
+// tail, which the visibility pass draws through the mesh stages, its clipped triangles included;
+// any other joins the tail of the vertex stage triangle by triangle. Otherwise the pass
+// rasterizes the triangles with 64-bit atomics, but for a triangle too wide for its 32-bit edge
+// functions. A compute
 // pass then merges what the visibility pass drew into the buffer ([[VisibilityMergePass]]), whose
 // depth goes to the scene color ([[VisibilityDepthPass]]) and which the classification of the
 // pixels reads instead of the visibility texture ([[VisibilityTiles]]).
 //
 // A masked draw is rasterized apart, by a pipeline of its own over chunks of its own, so that the
-// opaque chunks pay nothing for it (std.prism.134). Its pixels pass the alpha test of its
+// opaque chunks pay nothing for it. Its pixels pass the alpha test of its
 // material as Nanite's programmable raster tests them: the base color alpha, times the opacity
 // map, sampled through bindless textures at the coordinates of the pixel center and compared with
 // the cutoff, as the visibility pass tests it, with the differences of the coordinates across the
@@ -106,7 +112,12 @@ impl VisibilityRasterFrame
 // texels the coverage equals the hardware's; filtered, a pixel center whose interpolated
 // coordinates differ from the hardware's in their last bits may fall on the other side of the
 // cutoff where the alpha crosses it, 0.25 percent of the covered pixels of the masked cards of
-// the tests on lavapipe. Its tail is a second indirect draw, whose fragments pass the same test
+// the tests on lavapipe, 0.07 percent of those of a masked mesh of streamed clusters. That
+// difference stays: Vulkan bounds the precision of the interpolation of attributes without fixing
+// its arithmetic, and each implementation evaluates plane equations of its own (lavapipe sets
+// them up from the window positions of the corners and steps them over each pixel quad, in code
+// its compiler may fuse), so no interpolation in the compute pass gives every device's
+// coordinates to the bit. Its tail is a second indirect draw, whose fragments pass the same test
 // as the visibility pass's. Only a masked draw of one coordinate set and no vertex color is
 // rasterized ([[VisibilityRaster.rasterizes]]); the others keep the hardware.
 //
@@ -151,6 +162,8 @@ struct VisibilityRaster
     bucketTail:         u64                    // Triangles of the tails of the buckets.
     bucketChunk:        u32                    // First chunk of the buckets, after those of the CPU draws.
     buckets:            u32                    // Bucket records of the frame.
+    meshTails:          Array!{u32}            // For each bucket of the frame, its list in the mesh tail plus one, zero for none ([[VisibilityDraw.meshTail]]).
+    meshTailWords:      u64                    // Words of the lists of the mesh tail.
     smallPixels:        u32 = SmallPixels      // Pixel centers the boxes of the triangles of a chunk rasterized in software may hold on average.
     pipelines:          [4] PipelineHandle     // `shaders/visibilityraster.comp`: clear, draw, merge, then draw of the masked chunks.
     tails:              [2] PipelineHandle     // The hardware tail of the opaque triangles, then of the masked ones.
@@ -170,7 +183,7 @@ struct VisibilityRasterBin
     clippedTriangles: u32     // Triangles of the tail that cross a plane of the view,
     clusterTriangles: u32     // that belong to a chunk sent to the hardware,
     wideTriangles:    u32     // and that are too wide for the edge functions of a chunk rasterized in compute.
-    unused:           u32
+    meshClusters:     u32     // Streamed clusters sent to the hardware whole that the mesh stages draw, among `hardwareClusters`.
 }
 
 // The counters of the software rasterization of a frame, `shaders/visibilityraster.comp`.
@@ -210,6 +223,13 @@ impl VisibilityRaster
     // Triangles the chunks of the buckets of a frame hold at most, which bounds their tail.
     const MaxBucketTriangles = 1_u64 << 22
 
+    // Words of a list of the mesh tail before its clusters: the arguments of its task draw, then
+    // the count of its clusters (`shaders/visibilitydraws.glsl`).
+    const MeshTailHeader = 4_u64
+
+    // Word of a list of the mesh tail where the count of its clusters lies.
+    const MeshTailCount = 3_u64
+
     private const RasterSource       = #include("shaders/visibilityraster.comp")
     private const TailVertexSource   = #include("shaders/visibilitytail.vert")
     private const TailFragmentSource = #include("shaders/visibilitytail.frag")
@@ -241,6 +261,8 @@ impl VisibilityRaster
         .bucketTail         = 0
         .bucketChunk        = 0
         .buckets            = 0
+        .meshTailWords      = 0
+        .meshTails.clear()
     }
 
     // Adds the chunks of a bucket of `capacity` instances or clusters a list, of `chunks` chunks
@@ -271,6 +293,15 @@ impl VisibilityRaster
         }
 
         return cast(u32, first)
+    }
+
+    // Adds to the frame's mesh tail the list of a bucket of `capacity` clusters, whose clusters
+    // sent to the hardware the mesh stages draw; returns its list plus one, which its record keeps.
+    mtd addMeshTail(capacity: u32)->u32
+    {
+        let result = cast(u32, .meshTailWords + 1)
+        .meshTailWords += MeshTailHeader + cast(u64, capacity) * 6
+        return result
     }
 
     // Returns the triangles the tails of the buckets hold so far.
@@ -555,10 +586,14 @@ impl VisibilityRaster
 // Bytes of the arguments of the dispatches of the opaque and of the masked buckets.
 const DispatchBytes = 8 * #sizeof(u32)
 
+// Returns the word of the lists of the mesh tail in a hardware tail of `capacity` triangles in a
+// frame of `buckets` bucket records: past the arguments of its two draws, its entries, then the
+// first group of each bucket and their end in each dispatch (`shaders/visibilitydraws.glsl`).
+func meshTailBase(capacity: u64, buckets: u32)->u64 => 8 + capacity + 2 * (cast(u64, buckets) + 1)
+
 // Returns the bytes of a hardware tail of `capacity` triangles in a frame of `buckets` bucket
-// records: the arguments of its two draws, its entries, then the first group of each bucket and
-// their end in each dispatch (`shaders/visibilitydraws.glsl`).
-func tailBytesOf(capacity: u64, buckets: u32)->u64 => (8 + capacity + 2 * (cast(u64, buckets) + 1)) * #sizeof(u32)
+// records and `meshWords` words of lists of the mesh tail.
+func tailBytesOf(capacity: u64, buckets: u32, meshWords: u64)->u64 => (meshTailBase(capacity, buckets) + meshWords) * #sizeof(u32)
 
 // Returns the groups of a dispatch of `groups` groups, in rows of [[VisibilityRaster.RowGroups]].
 private func dispatchGroups(groups: u32)->{x: u32, y: u32}
@@ -705,7 +740,9 @@ impl IRenderPass for VisibilityDepthPass
 
 // Records the hardware tail of the frame, or of the second phase of occlusion when `second` is
 // set, into the visibility pass: one indirect draw of the opaque triangles the software
-// rasterization left to the hardware, then one of the masked ones, which test their alpha.
+// rasterization left to the hardware, then one of the masked ones, which test their alpha; then,
+// for each bucket of clusters with a list in the mesh tail, one indirect draw of its mesh
+// pipeline of the visibility pass over the clusters it sent to the hardware whole.
 func recordVisibilityTail(renderer: *const Renderer,
                           graph: *const RenderGraph,
                           commands: *CommandList,
@@ -732,6 +769,36 @@ func recordVisibilityTail(renderer: *const Renderer,
         commands.setPipeline(pipeline)
         commands.setPushConstants(constants)
         commands.drawIndirect(graph.buffer(tail), cast(u64, kind) * 4 * #sizeof(u32), 1)
+    }
+
+    // The task stage reads the clusters of a list as those of a bucket of the cut
+    // ([[recordCutClusters]]): their count, their indexed arguments and their instance slots.
+    let capacity = second ? raster.secondTailCapacity : raster.tailCapacity
+    let base     = meshTailBase(capacity, raster.buckets)
+    var forward  = draws.constants
+    forward.frameRecord  = frameRecord
+    forward.drawSlots    = 0
+    forward.levelFade    = 0
+    forward.casterOffset = 0
+    for bucket, index in draws.culled.buckets
+    {
+        let list = index < raster.meshTails.count ? raster.meshTails[index] : 0
+        if not list or not (second ? bucket.secondSoftware : bucket.software)
+        {
+            continue
+        }
+
+        let gpu   = ref renderer.primitives[bucket.primitive]
+        let first = base + list - 1
+        var push  = MeshForwardConstants{forward: forward}
+        push.forward.materialIndex  = gpu.material
+        push.forward.drawIndex      = cast(u32, first + VisibilityRaster.MeshTailHeader + cast(u64, bucket.capacity) * 5)
+        push.forward.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
+        push.clusters               = [constants.tail, cast(u32, first + VisibilityRaster.MeshTailHeader), bucket.capacity, cast(u32, first + VisibilityRaster.MeshTailCount)]
+        push.cut                    = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+        commands.setPipeline(renderer.meshPipelines.handle(bucket.meshVisibility))
+        commands.setPushConstants(push)
+        commands.drawMeshTasksIndirect(graph.buffer(tail), first * #sizeof(u32), 1)
     }
 }
 
@@ -771,7 +838,7 @@ impl Renderer
         var result: VisibilityRasterFrame
         result.width = width
         let texelBytes = cast(u64, width) * height * #sizeof(u64)
-        let tailBytes  = tailBytesOf(raster.tailCapacity, raster.buckets)
+        let tailBytes  = tailBytesOf(raster.tailCapacity, raster.buckets, raster.meshTailWords)
         result.texels   = graph.createBuffer("visibility texels", {size: texelBytes, usage: .Storage})
         result.tail     = graph.createBuffer("visibility tail", {size: tailBytes, usage: .Storage | .Indirect})
         result.dispatch = graph.createBuffer("visibility raster dispatch", {size: DispatchBytes, usage: .Storage | .Indirect})
@@ -827,7 +894,7 @@ impl Renderer
             return {}
         }
 
-        let tailBytes = tailBytesOf(software.secondTailCapacity, software.buckets)
+        let tailBytes = tailBytesOf(software.secondTailCapacity, software.buckets, software.meshTailWords)
         let tail      = graph.createBuffer("visibility tail, second phase", {size: tailBytes, usage: .Storage | .Indirect})
         let dispatch  = graph.createBuffer("visibility raster dispatch, second phase", {size: DispatchBytes, usage: .Storage | .Indirect})
         passes.second          = passes.raster

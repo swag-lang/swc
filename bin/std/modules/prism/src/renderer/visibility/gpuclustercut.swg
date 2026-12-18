@@ -117,9 +117,16 @@ impl ClusterCutTables
     private const Source = #include("shaders/clustercut.comp")
 
     // Words of a mesh header, a group record and a cluster record in the tables.
-    const MeshWords    = 8_u32
+    const MeshWords    = 9_u32
     const GroupWords   = 18_u32
     const ClusterWords = 16_u32
+
+    // Words of the bounds of the indices below each group ([[indexBounds]]): the breakpoints it
+    // keeps, the indices the cut draws below them all, then each breakpoint and the indices the
+    // cut draws from it on. A mesh header names `NoBounds` for a hierarchy that has none.
+    const BoundWords  = 32_u32
+    const BoundPoints = 15_u64
+    const NoBounds    = Swag.U32.Max
 
     // Writes the tables of hierarchies `dags`, mesh `n` of the cut being `dags[n]`, which may be
     // empty, and their residency, every cluster in the pool where its group is resident.
@@ -165,6 +172,7 @@ impl ClusterCutTables
             words[header + 5] = levelCount
             words[header + 6] = residency
             words[header + 7] = residency + groupCount
+            words[header + 8] = NoBounds
 
             for group, index in dag.groups
             {
@@ -189,12 +197,142 @@ impl ClusterCutTables
                            cast #bit (u32, cone.x), cast #bit (u32, cone.y), cast #bit (u32, cone.z), cast #bit (u32, cone.w)])
             }
 
+            let bounds = indexBounds(dag)
+            if bounds.count
+            {
+                words[header + 8] = cast(u32, words.count)
+                words.add(bounds.toSlice())
+            }
+
             discard .setResidency(cast(u32, number), dag, [])
         }
 
         .dirty.clear()
         try .tables.write(device, elementsOf(ref words))
         try .residency.write(device, elementsOf(ref .residencyWords))
+    }
+
+    // Returns, for each group of `dag`, `BoundWords` words that bound the indices the wanted cut
+    // draws below it (std.prism.135), which the cut reads for a group it leaves hidden in a gated
+    // view; none when the hierarchy does not allow them.
+    //
+    // Call `D(H)` the group `H` and every group below it, and `S(H, e)` the clusters whose parent
+    // lies in `D(H)` and is `H` or has an error over `e`, and whose producer, if any, has an error
+    // of at most `e`: the cut of `D(H)` that refines exactly the groups whose error exceeds `e`,
+    // `H` always. Its indices do not grow with `e`: refining one more group adds its children and
+    // takes away its products, and a group's products never hold more indices than its children,
+    // which this checks, as it checks that no group's error exceeds that of a group its products
+    // are children of. Any set of refined groups of `D(H)` that holds `H` and is closed toward `H`
+    // then draws no more indices below `H` than the set of every group of error over `e` when it
+    // lies inside it, and no fewer when it holds it. The words keep `S(H, e)` at up to
+    // `BoundPoints` errors of `D(H)`, ascending, from the least to the greatest: its indices for
+    // any `e` lie between the value at the last breakpoint at most `e` (or all the leaves below,
+    // before the first) and the value at the first breakpoint at least `e` (past the last, the
+    // value at the last: the children of `H`).
+    func indexBounds(dag: *const MeshClusterDag)->Array!{u32}
+    {
+        var result: #returntype
+        let groupCount = dag.groups.count
+        var children, products: Array!{u64}
+        children.resize(groupCount)
+        products.resize(groupCount)
+        for cluster in dag.clusters
+        {
+            children[cluster.group] += cluster.indexCount
+            if cluster.source == MeshPageCook.NoGroup
+            {
+                continue
+            }
+
+            products[cluster.source] += cluster.indexCount
+            if dag.groups[cluster.source].error > dag.groups[cluster.group].error
+            {
+                return result
+            }
+        }
+
+        for index in groupCount where products[index] > children[index]
+        {
+            return result
+        }
+
+        result.resize(groupCount * BoundWords)
+        var marks:  Array!{u64}
+        var below:  Array!{u32}
+        var errors: Array!{f32}
+        marks.resize(groupCount)
+        for top in groupCount
+        {
+            // The groups below `top`, each once.
+            let group = cast(u32, top)
+            below.clear()
+            below.add(group)
+            marks[top] = top + 1
+            var at = 0_u64
+            while at < below.count
+            {
+                for cluster in dag.childrenOf(below[at]) where cluster.source != MeshPageCook.NoGroup and marks[cluster.source] != top + 1
+                {
+                    marks[cluster.source] = top + 1
+                    below.add(cluster.source)
+                }
+
+                at += 1
+            }
+
+            // The distinct errors below it, of which the breakpoints are spread from the least
+            // to the greatest.
+            errors.clear()
+            for other in below where other != group
+            {
+                errors.add(dag.groups[other].error)
+            }
+
+            Slice.sort(errors.toSlice())
+            var distinct = 0_u64
+            for error in errors where not distinct or error != errors[distinct - 1]
+            {
+                errors[distinct] = error
+                distinct         += 1
+            }
+
+            // The indices of `S(top, e)`, or with `leaves`, of the leaves below `top`: the cut below
+            // every error.
+            func indicesAt(dag: *const MeshClusterDag, below: [..] const u32, group: u32, e: f32, leaves: bool)->u64
+            {
+                var total = 0_u64
+                for parent in below
+                {
+                    let open = leaves or parent == group or dag.groups[parent].error > e
+                    if not open
+                    {
+                        continue
+                    }
+
+                    for cluster in dag.childrenOf(parent)
+                    {
+                        let drawn = cluster.source == MeshPageCook.NoGroup or (not leaves and dag.groups[cluster.source].error <= e)
+                        total += drawn ? cluster.indexCount : 0
+                    }
+                }
+
+                return total
+            }
+
+            let points = Math.min(distinct, BoundPoints)
+            let words  = result.toSlice()[top * BoundWords until (top + 1) * BoundWords]
+            words[0] = cast(u32, points)
+            words[1] = cast(u32, Math.min(indicesAt(dag, below.toSlice(), group, 0, true), Swag.U32.Max))
+            for point in points
+            {
+                let index = points == 1 ? 0 : point * (distinct - 1) / (points - 1)
+                let error = errors[index]
+                words[2 + point * 2] = cast #bit (u32, error)
+                words[3 + point * 2] = cast(u32, Math.min(indicesAt(dag, below.toSlice(), group, error, false), Swag.U32.Max))
+            }
+        }
+
+        return result
     }
 
     // Sets the residency of mesh `mesh`, whose hierarchy is `dag` and whose clusters lie at
@@ -366,13 +504,19 @@ struct ClusterCutBucket
 // keeps every cluster in view for the first phase otherwise: the history decides only how much
 // the first phase draws, never what the frame shows.
 //
-// The traversal of a seeded camera view that draws, and whose cut no gate weighs, also tests the
+// The traversal of a seeded camera view that draws also tests the
 // reach of each group that asks to be refined against the depth (std.prism.135), so that a
 // hidden hierarchy stops its descent at its first groups: the first phase leaves hidden the
 // groups the frame before found hidden, from a bit per group after the bits of the clusters, and
 // the second phase ([[recordOcclusion]]) tests them again against the pyramid, descends those that
 // show and draws what they reach. A hidden group stays refined and draws nothing, so the cut
 // outside its reach is the one a full traversal makes, and the frame shows the same pixels.
+//
+// A gated view hides groups too. Its choice between clusters and its classic level must be the
+// one the full cut makes, so the first phase bounds the indices and clusters each hidden group
+// would add ([[indexBounds]]), and the Gate step decides each view those bounds settle. The
+// [[recordDescent]] steps then descend, for the views they leave undecided only, the hidden groups
+// as an unoccluded traversal would, and the Gate step decides those views on their exact counts.
 struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
@@ -414,11 +558,18 @@ enum ClusterCutStep: u32
     ViewArgs  = 9      // Whether the resident cuts need a workgroup per view.
     Emit      = 10     // One invocation per refined group lists the clusters it draws.
     Clear     = 11     // The visibility bits of the views that occlude give way to the second phase's.
-    Gate      = 12     // One invocation per view decides for each gated instance, caster or camera's, between its clusters and its classic level.
+    Gate      = 12     // One invocation per view decides for each gated instance, caster or camera's, between its clusters and its classic level; argument: one once the undecided views descended their hidden groups.
     GatedEmit = 13     // One invocation per refined group of a gated instance that keeps its clusters lists them.
     Phase     = 14     // The second phase of occlusion starts its own part of the queue.
     Test      = 15     // The second phase tests the reach of the groups the first could leave hidden, and queues again those it left hidden that show.
     PhaseArgs = 16     // The groups of a dispatch over the second phase's part of the queue.
+
+    // The descent of the gated camera views whose hidden groups leave their choice undecided
+    // (std.prism.135): it starts its own part of the queue, queues again their hidden groups, and
+    // the groups of a dispatch over its part.
+    Descend     = 17
+    Requeue     = 18
+    DescendArgs = 19
 }
 
 // The camera of a frame as the cut reads it: where the eye is and how the camera projects, for the
@@ -637,6 +788,7 @@ struct ClassicPipelines
     shading:    u32 = PipelineCache.Missing
     gbuffer:    u32 = PipelineCache.Missing
     visibility: u32 = PipelineCache.Missing
+    resolve:    u32 = PipelineCache.Missing     // The resolve of the visibility buffer that shades it instead of the forward pass, once ready.
 }
 
 // A seeded primitive whose camera views decide in the frame between its clusters and its classic
@@ -732,8 +884,17 @@ impl GpuClusterCut
     const HiddenWord  = 10_u64
     const RevivedWord = 11_u64
 
-    // Marks a step of the second phase of occlusion, over the part of the queue it fills.
-    const LateStep = 0x80_u32
+    // Marks a step of the second phase of occlusion, over the part of the queue it fills, and a
+    // step of the descent of the undecided gated views, over its own part.
+    const LateStep    = 0x80_u32
+    const DescendStep = 0x40_u32
+
+    // Words of the work block that count the hidden groups the descent queued again, the gated
+    // views that hid groups and that their bounds decided, and those they left undecided, which
+    // descended them (std.prism.135).
+    const DescendedWord    = 28_u64
+    const BoundDecidedWord = 29_u64
+    const UndecidedWord    = 30_u64
 
     // Words of the work block before the seeds: the counters of the queue, of the seeds and values
     // the gated views asked for, and the arguments of the indirect dispatches of the steps (see
@@ -760,8 +921,10 @@ impl GpuClusterCut
     // Words of the record of a view the setup resolves: that of [[ClusterCutView]], then the
     // length of its list of visited groups, its visibility, whether it is valid, then for a seeded
     // caster its gate record, its limit, its wanted indices, the clusters its resident cut draws,
-    // its shadow view, its classic level, its texels and its choice.
-    const ResolvedWords = 68_u64
+    // its shadow view, its classic level, its texels and its choice, then the bounds of the
+    // indices below the groups a gated camera view left hidden, their number, and whether it
+    // descends them.
+    const ResolvedWords = 72_u64
 
     // Words of the record of a seeded shadow view ([[ClusterSeedShadow]]).
     const ShadowWords = 28_u64
@@ -1374,6 +1537,11 @@ impl GpuClusterCut
         if .gates
         {
             .recordStep(commands, .Gate, 0, SetupArgs)
+            if .hides
+            {
+                .recordDescent(commands)
+            }
+
             .recordStep(commands, .GatedEmit, 0, QueueArgs)
         }
 
@@ -1389,10 +1557,49 @@ impl GpuClusterCut
         commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
     }
 
+    // Records the descent of the gated camera views whose hidden groups leave their choice
+    // undecided (std.prism.135), as [[recordTraversal]] records the cut over its own part of the
+    // queue: their hidden groups queued again, a wave per level, the raise, the residency passes
+    // and the count of what each cut draws; then the gate decides them from their whole cut, and
+    // the dispatches over the queue cover all of it again.
+    mtd const recordDescent(commands: *CommandList)
+    {
+        .recordStep(commands, .Descend, 0, OneGroup, DescendStep)
+        .recordStep(commands, .Requeue, 0, QueueArgs, DescendStep)
+        for .levels
+        {
+            .recordStep(commands, .WaveArgs, 0, OneGroup, DescendStep)
+            .recordStep(commands, .Expand, 0, WaveArgs, DescendStep)
+        }
+
+        .recordStep(commands, .DescendArgs, 0, OneGroup, DescendStep)
+        for level in .levels
+        {
+            .recordStep(commands, .Raise, level, QueueArgs, DescendStep)
+        }
+
+        .recordStep(commands, .Resident, 0, QueueArgs, DescendStep)
+        if .resident
+        {
+            for pass in ResidencyPasses
+            {
+                .recordStep(commands, .PassArgs, pass == 0 ? 1 : 0, OneGroup, DescendStep)
+                .recordStep(commands, .Remove, 0, PassArgs, DescendStep)
+            }
+
+            .recordStep(commands, .ViewArgs, 0, OneGroup, DescendStep)
+            .recordStep(commands, .Converge, 0, ConvergeArgs, DescendStep)
+        }
+
+        .recordStep(commands, .Emit, 0, QueueArgs, DescendStep)
+        .recordStep(commands, .Gate, 1, SetupArgs)
+        .recordStep(commands, .QueueArgs, 0, OneGroup)
+    }
+
     // Records step `step` of the cut with argument `argument`, once what the steps before wrote is
     // visible: one workgroup with `OneGroup`, an indirect dispatch whose arguments lie at word
-    // `arguments` of the work block otherwise.
-    mtd const recordStep(commands: *CommandList, step: ClusterCutStep, argument: u32, arguments: u64)
+    // `arguments` of the work block otherwise. `marks` marks a step of the descent.
+    mtd const recordStep(commands: *CommandList, step: ClusterCutStep, argument: u32, arguments: u64, marks = 0_u32)
     {
         let output  = .frames[.current].output
         var barrier = Barrier.ofBuffer(output, .ShaderWrite, .ShaderWrite)
@@ -1401,7 +1608,7 @@ impl GpuClusterCut
         commands.barrier(barrier)
 
         var constants = .constants
-        constants.step = cast(u32, step) | (argument << 8)
+        constants.step = cast(u32, step) | marks | (argument << 8)
         .dispatchStep(commands, constants, arguments)
     }
 
@@ -2030,8 +2237,19 @@ impl Renderer
                     return {}
                 }
 
+                // The resolve shades a classic level as it shades a CPU draw of it; until its
+                // pipeline is ready, the forward pass does.
                 if not paged
                 {
+                    if pipelines.visibility != PipelineCache.Missing
+                    {
+                        let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
+                        if try .materialPipelineReady(resolve, ref .pipelines)
+                        {
+                            pipelines.resolve = resolve
+                        }
+                    }
+
                     result.pipelines[mirrored] = pipelines
                 }
             }
@@ -2339,8 +2557,9 @@ impl Renderer
                     buckets.add({capacity: resident ? cast(u32, gate.slots[mirrored]) : 0})
                     if resident
                     {
+                        let resolve = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) ? pipelines.resolve : PipelineCache.Missing
                         culling.buckets.add(CullBucket{primitive: gate.primitive, depth: pipelines.depth, shading: pipelines.shading, gbuffer: pipelines.gbuffer,
-                                                       visibility: pipelines.visibility, level: entry})
+                                                       visibility: pipelines.visibility, resolve: resolve, level: entry})
                     }
                 }
             }

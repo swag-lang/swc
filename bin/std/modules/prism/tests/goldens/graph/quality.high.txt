@@ -92,7 +92,7 @@ passes
   pass 1 "shadow culling" Compute, queue Graphics
     uses shadow culling input:StorageRead, culled shadow casters:StorageWrite
     dispatches 2 (groups 9), indirect dispatches 0
-    push constants 2, bytes 248, sizes 124
+    push constants 2, bytes 256, sizes 128
     P4: 1 dispatches
     P5: 1 dispatches
   pass 2 "shadow" Graphics, queue Graphics, split 2
@@ -165,7 +165,7 @@ passes
   pass 14 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite, instance visibility:StorageRead
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 248, sizes 124
+    push constants 2, bytes 256, sizes 128
     P4: 1 dispatches
     P5: 1 dispatches
   pass 15 "g-buffer" Graphics, queue Graphics, split 2
@@ -187,8 +187,9 @@ passes
     P14: 1 dispatches
   pass 18 "instance occlusion" Compute, queue Graphics
     uses instance culling input:StorageRead, occlusion depth pyramid:Sampled, culled instances:StorageWrite, instance visibility:StorageWrite
-    dispatches 1 (groups 1), indirect dispatches 0
-    push constants 1, bytes 124, sizes 124
+    dispatches 2 (groups 2), indirect dispatches 0
+    push constants 2, bytes 256, sizes 128
+    P4: 1 dispatches
     P5: 1 dispatches
   pass 19 "g-buffer, second phase" Graphics, queue Graphics, split 2
     uses culled instances:IndirectArgument, culled instances:StorageRead, g-buffer:Sampled, g-buffer:ColorTarget
@@ -219,7 +220,7 @@ passes
   pass 23 "visibility classify" Compute, queue Graphics
     uses visibility buffer:Sampled, visibility texels:StorageRead, culled instances:IndirectArgument, culled instances:StorageRead, visibility decoded:StorageWrite, visibility tile masks:StorageWrite, visibility tile lists:StorageWrite, visibility tile draws:StorageWrite
     dispatches 3 (groups 150), indirect dispatches 0
-    push constants 3, bytes 240, sizes 80
+    push constants 3, bytes 252, sizes 84
     P21: 1 dispatches
     P22: 1 dispatches
     P23: 1 dispatches
@@ -452,5 +453,5 @@ pipelines
   P56: compute
   P57: compute
   P58: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-totals: 56 live passes, 5 draws, 5 triangles, 63 dispatches
+totals: 56 live passes, 5 draws, 5 triangles, 64 dispatches
   queries: 112 timestamps, 56 resets (a pass has two timestamps and one reset unless listed)

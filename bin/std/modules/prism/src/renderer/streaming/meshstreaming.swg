@@ -139,6 +139,7 @@ internal struct GpuMeshLevel
     bytes:      u64      // Bytes of its buffers.
     drawBounds: WorldBox
     cone:       Vector4     // Normal cone of a cluster ([[CookedCluster.cone]]); a zero axis for none.
+    visibility: VisibilityStorage     // Storage entries of its buffers, once a visibility-buffer resolve shaded a draw of it.
 }
 
 // Where a streamed primitive stands.
@@ -2010,11 +2011,12 @@ internal impl Renderer
         .frameProfiler.endJob(publishing)
     }
 
-    // Releases the buffers of level entry `slot`.
-    // Releases the buffers of a level. A level without bytes shares the buffers of another, the
-    // first cluster of its page, which owns them: it only forgets them.
+    // Releases the buffers of level entry `slot` and the storage entries made for them. A level
+    // without bytes shares the buffers of another, the first cluster of its page, which owns them:
+    // it only forgets them.
     mtd releaseLevel(slot: *GpuMeshLevel)
     {
+        slot.visibility.release(.device)
         if slot.bytes
         {
             .device.destroyBuffer(slot.vertices)

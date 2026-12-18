@@ -77,7 +77,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 5_u32           // Clusters are packed pages ([[ClusterPage]], std.prism.099); groups have their reach (std.prism.098).
+    const LayoutVersion    = 6_u32           // Clusters are packed pages ([[ClusterPage]], std.prism.099) with a quantized second stream (std.prism.137); groups have their reach (std.prism.098).
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -295,7 +295,7 @@ namespace MeshPageCook
             finest = group.error
         }
 
-        let grid = ClusterGrid.of(source.vertices, finest)
+        let grid = ClusterGrid.of(deref source, finest)
 
         // Boxes grow by a step of the grid, so their spheres by less than two: each sphere grows
         // by two steps and still encloses those of its children.
@@ -315,15 +315,16 @@ namespace MeshPageCook
 
         result.clusters.resize(order.count)
         result.parts.resize(order.count)
-        let output = ref result
-        let sorted = ref order
-        let header = ref head
-        let built  = clusters.buffer
-        parallel for |built, output, sorted, header, source, grid| index in order.count
+        let output  = ref result
+        let sorted  = ref order
+        let header  = ref head
+        let built   = clusters.buffer
+        let lattice = ref grid
+        parallel for |built, output, sorted, header, source, lattice| index in order.count
         {
             let cluster = ref built[(deref sorted)[index]]
             let part    = ref (deref output).parts[index]
-            let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice(), grid)
+            let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice(), deref lattice)
             let cone    = normalCone(deref source, cluster.indices.toSlice())
             (deref output).clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }

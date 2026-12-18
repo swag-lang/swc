@@ -53,6 +53,13 @@
 // level's error, and counts in word 9 of the cut buffer. A primitive without classic buckets has
 // room for every seed.
 //
+// With `cells`, each group first tests the box of its cell, the 64 slots it tests, which holds
+// the boxes of their live undeformed slots (Prism.DrawTable, std.prism.135): a cell out of the
+// frustum, or hidden by the pyramid in the second phase, leaves its slots out, and the second
+// phase writes their visibility words hidden. A slot's box lies in its cell's, so each test of the
+// cell keeps whatever the slot's would keep. With `tested`, each slot tested past its cell counts
+// one in that word of the culled buffer, which the reset zeroes.
+//
 // With `demand`, each primitive an instance keeps is measured for streaming as
 // Prism.Renderer.screenMeasure measures a camera draw: the pixels one local unit
 // covers at the nearest point of its placed box, merged with `atomicMax` over the frame's
@@ -90,6 +97,8 @@ PRISM_PUSH_CONSTANTS
     uint  seeds;           // Buffer table entry of the cut buffer.
     uint  cutTable;        // Buffer table entry of the views of the cut,
     uint  cutFrame;        // and the word where its frame's camera starts.
+    uint  cells;           // Buffer table entry of the box of each cell of slots, NoCells for none.
+    uint  tested;          // Word of the culled buffer that counts the slots tested past their cell, NoCounter for none.
 } push;
 
 PRISM_BUFFER(CullElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismCullElements);
@@ -98,7 +107,9 @@ PRISM_BUFFER(CullWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismCullWords);
 #define ELEMENT(table, index) prismBuffer(prismCullElements, table).elements[index]
 #define WORD(table, index) prismBuffer(prismCullWords, table).words[index]
 
-const uint NoDemand = 0xFFFFFFFFu;
+const uint NoDemand  = 0xFFFFFFFFu;
+const uint NoCells   = 0xFFFFFFFFu;
+const uint NoCounter = 0xFFFFFFFFu;
 
 #if defined(INSTANCE_CULL_RESET)
 void main()
@@ -108,6 +119,9 @@ void main()
         WORD(push.outputs, push.base + word) = WORD(push.inputs, word);
     else if (push.demand != NoDemand && word < push.slotCount + push.demandWords)
         WORD(push.outputs, push.demand + word - push.slotCount) = 0u;
+
+    if (word == 0u && push.tested != NoCounter)
+        WORD(push.outputs, push.tested) = 0u;
 }
 #else
 const uint NoMesh     = 0xFFFFFFFFu;
@@ -410,14 +424,32 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
 void main()
 {
     uint slot = gl_GlobalInvocationID.x;
-    if (slot >= push.slotCount)
-        return;
-
     if (push.phase == ShadowViews)
     {
         planeBase = gl_GlobalInvocationID.y * 24u;
         blockBase = gl_GlobalInvocationID.y * push.bucketCount;
     }
+
+    // The cell of the group's slots holds their boxes: one out of view, or hidden in the second
+    // phase, leaves each slot as its own test would, without reading the slot.
+    if (push.cells != NoCells)
+    {
+        vec4 cellBox    = ELEMENT(push.cells, gl_WorkGroupID.x * 2u);
+        vec4 cellExtent = ELEMENT(push.cells, gl_WorkGroupID.x * 2u + 1u);
+        bool skipped    = classify(cellBox.xyz, cellExtent.xyz) == Outside || (push.phase == 2u && occluded(cellBox.xyz, cellExtent.xyz));
+        if (skipped)
+        {
+            if (push.phase == 2u && slot < push.slotCount)
+                WORD(push.visibility, slot) = 0u;
+            return;
+        }
+    }
+
+    if (slot >= push.slotCount)
+        return;
+
+    if (push.tested != NoCounter)
+        atomicAdd(WORD(push.outputs, push.tested), 1u);
 
     vec4 box         = ELEMENT(push.cullTable, slot * 2u);
     vec4 extent      = ELEMENT(push.cullTable, slot * 2u + 1u);

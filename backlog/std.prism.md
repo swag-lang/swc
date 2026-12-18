@@ -4843,6 +4843,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   110 seconds without device loss. Frames still sometimes exceeded one second on the GPU. This
   narrows the search to the resolve's shadow sampling or the change in GPU scheduling its cost
   entails. The diagnostic build is not a rendering fix.
+- The visibility resolve now reads the four shadow atlas texels at mip zero and applies the
+  original depth comparisons and filter weights. The original Bistro ran for 600 seconds from
+  its first ready frame on Windows Release with the same Intel Arc driver, shadows enabled,
+  59 camera orbits and 11,070 completed frames. Its 285 mesh cook failures remained visible.
+  With the Draco accessor counts repaired the Bistro completed 2,087 frames in 150 seconds
+  with zero mesh cook failures. The five Vulkan forward/visibility comparisons in
+  `visibilitybuffer.swg` passed on Windows Release.
 - Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
   `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
   `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world
@@ -6787,12 +6794,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   2, color 0.73 0.58 0.38, intensity 150) has a rotation of 28.8 degrees about X, so along the
   local -Z of glTF it travels upward, (0, 0.48, -0.88). The node sits at (0, 18.45, 10.14), and
   the direction from there to the origin, (0, -0.876, -0.482), is exactly its local -Y: the
-  exporter seems to keep the FBX orientation of lights. Headless without a sky the walls are lit
-  from below and light passes under them, which gives the bright lines. Not checked against the
-  exporter's source or another importer; no report of it was found.
-- Lead: `SolarSkySettings` replaces the first directional light and takes its bearing for noon.
-  Whether the sun of the sky inherits anything else from that light, and why the street shows no
-  sun at noon, was not looked at.
+  exporter keeps the FBX orientation of lights. Headless without a sky the walls are lit
+  from below and light passes under them, which gives the bright lines. In v0.9.7,
+  `ReadLight` in `src/fbx/Fbx2Raw.cpp` attaches the
+  light without rotating it, and `src/gltf/Raw2Gltf.cpp` copies the node rotation unchanged.
+  The two ancestors in this GLB have identity rotations. Autodesk documents local -Y as the
+  FBX light axis.
+- At noon `prepareFrameEnvironment` uses only the authored light's horizontal bearing.
+  `frameSun` emits downwards (Y = -0.940) and replaces that light in the light grid.
 - Lead: the `direct` and `unshadowed` diagnostics of Swag Scope show a dark cloud-like image on
   this scene, not its surfaces.
 - Evidence: at rest in Swag Scope (1280x800, High, Arc) the frame takes 84 to 87 ms of GPU:

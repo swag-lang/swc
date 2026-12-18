@@ -535,14 +535,32 @@ vec4 lightShadowTapWeights(vec2 f)
     return vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
 }
 
+// A resolve shades unrelated triangles in adjacent lanes. Fetch the single-level
+// depth atlas at explicit texel coordinates in the same order as textureGather.
+vec4 lightShadowGather(uint atlas, vec2 uv)
+{
+#ifdef PASS_VISIBILITY_RESOLVE
+    ivec2 size = textureSize(lightShadowDepth(atlas), 0);
+    ivec2 base = ivec2(floor(uv * vec2(size) - 0.5));
+    ivec2 lo = clamp(base, ivec2(0), size - 1);
+    ivec2 hi = clamp(base + 1, ivec2(0), size - 1);
+    return vec4(texelFetch(lightShadowDepth(atlas), ivec2(lo.x, hi.y), 0).r,
+                texelFetch(lightShadowDepth(atlas), hi, 0).r,
+                texelFetch(lightShadowDepth(atlas), ivec2(hi.x, lo.y), 0).r,
+                texelFetch(lightShadowDepth(atlas), lo, 0).r);
+#else
+    return textureGather(lightShadowDepth(atlas), uv);
+#endif
+}
+
 // Each texel in the bilinear footprint compares against the plane above that texel.
 float lightShadowCompare(uint atlas, vec2 uv, vec3 receiver, vec2 slope, float atlasSize)
 {
     if (all(equal(slope, vec2(0.0))))
-        return texture(lightShadowAtlas(atlas), vec3(uv, receiver.z));
+        return textureLod(lightShadowAtlas(atlas), vec3(uv, receiver.z), 0.0);
 
     vec2 f = fract(uv * atlasSize - 0.5);
-    vec4 depth = textureGather(lightShadowDepth(atlas), uv);
+    vec4 depth = lightShadowGather(atlas, uv);
     float first = receiver.z + dot(slope, (uv - receiver.xy) * atlasSize - f);
     return dot(step(lightReceiverDepths(first, slope), depth), lightShadowTapWeights(f));
 }
@@ -550,7 +568,7 @@ float lightShadowCompare(uint atlas, vec2 uv, vec3 receiver, vec2 slope, float a
 // Compares a block of four gathered depths and applies their separable weights.
 float lightShadowQuad(uint atlas, vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weightY)
 {
-    vec4 depths = textureGather(lightShadowDepth(atlas), uv);
+    vec4 depths = lightShadowGather(atlas, uv);
     vec4 weights = vec4(weightX.x * weightY.y, weightX.y * weightY.y,
                        weightX.y * weightY.x, weightX.x * weightY.x);
     return dot(step(lightReceiverDepths(depth, slope), depths), weights);
@@ -597,10 +615,10 @@ float lightLocalUnitPcf(uint atlas, vec3 receiver, vec2 size)
     vec2 center = floor(position) + 0.5;
     vec2 low = (center - 1.0 + 1.0 / lowWeight) * size.x;
     vec2 high = (center + 1.0 + f / highWeight) * size.x;
-    float lower = lowWeight.x * texture(lightShadowAtlas(atlas), vec3(low, receiver.z))
-                + highWeight.x * texture(lightShadowAtlas(atlas), vec3(high.x, low.y, receiver.z));
-    float upper = lowWeight.x * texture(lightShadowAtlas(atlas), vec3(low.x, high.y, receiver.z))
-                + highWeight.x * texture(lightShadowAtlas(atlas), vec3(high, receiver.z));
+    float lower = lowWeight.x * textureLod(lightShadowAtlas(atlas), vec3(low, receiver.z), 0.0)
+                + highWeight.x * textureLod(lightShadowAtlas(atlas), vec3(high.x, low.y, receiver.z), 0.0);
+    float upper = lowWeight.x * textureLod(lightShadowAtlas(atlas), vec3(low.x, high.y, receiver.z), 0.0)
+                + highWeight.x * textureLod(lightShadowAtlas(atlas), vec3(high, receiver.z), 0.0);
     return (lower * lowWeight.y + upper * highWeight.y) / 9.0;
 }
 
@@ -697,7 +715,7 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
         for (int i = 0; i < LightShadowDisk.length(); i++)
         {
             vec2 uv = clamp(p.xy + LightShadowDisk[i] * searchStep, low, high);
-            vec4 depth = textureGather(lightShadowDepth(atlas), uv);
+            vec4 depth = lightShadowGather(atlas, uv);
             vec2 f = fract(uv * shadow.y - 0.5);
             // Compare each depth before weighting it. Interpolating the actual depths would
             // create an imaginary blocker between a caster edge and the clear value.
@@ -1119,7 +1137,7 @@ float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 
     for (int i = 0; i < LightShadowDisk.length(); i++)
     {
         vec2  uv      = clamp(placed.p.xy + LightShadowDisk[i] * texel * search, low, high);
-        vec4  depth   = textureGather(lightShadowDepth(atlas), uv);
+        vec4  depth   = lightShadowGather(atlas, uv);
         vec2  f       = fract(uv * pool.y - 0.5);
         float first   = placed.p.z + dot(slope, (uv - placed.p.xy) * pool.y - f);
         vec4  weights = lightShadowTapWeights(f) * (1.0 - step(lightReceiverDepths(first, slope), depth));

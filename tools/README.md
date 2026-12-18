@@ -144,8 +144,8 @@ directory.
 DevMode and Release compilers build on Linux x86-64. The target defaults to the compiler host:
 Linux selects the System V C ABI; `--os linux` and `--os windows` override that choice. JIT execution, ELF
 executables, GNU static archives and shared modules are available, including transitive imports
-and shared runtime initialization. ELF executables, shared libraries and archives are linked
-inside `swc`: an installed compiler needs the Linux runtime libraries but no `cc`, assembler,
+and shared runtime initialization. By default, `swc` links ELF executables, shared libraries and
+archives itself. An installed compiler needs the Linux runtime libraries but no `cc`, assembler,
 `ar`, or external linker. GCC is needed to build `swc` itself, not to use it. Shared libraries are position-independent and reject dynamic
 text relocations; relocated constants become read-only after loading. Native `--debug` emits DWARF 4
 source lines, functions, basic types and recorded stack-home variables. Dedicated executable/shared
@@ -211,6 +211,25 @@ EGL_EXT_platform_xcb and OpenGL 3.3 compatibility support. They pass with Xvfb a
 rendering; physical GPU coverage is separate. Core, Ogl, TrueType and Pixel build on Linux.
 GUI integration runs under Xvfb/Openbox with a compositor. Capture, Scope and Vault pass native graphical smokes;
 complete application workflows and physical desktop/GPU validation remain.
+
+## Link a native C or C++ library into an executable
+
+Declare the library's C entry points with `#[Swag.Foreign(..., callconv: .C)]`. For a C++ library,
+export those entry points with `extern "C"`. The `link` attribute can name a host archive by its
+absolute path. To link through the host toolchain, pass `Swag.NativeLinker` as a string tag. Use
+the x64 MSVC `link.exe` on Windows and a C++ compiler driver such as `/usr/bin/c++` on Linux.
+
+```text
+swc build -f app.swg -bc release --tag "Swag.NativeLinker: string = /usr/bin/c++"
+```
+
+Set `Swag.NativeLinkResponse` to a linker response file for additional native options or archives.
+Windows links with the static MSVC runtime by default. Compile the C++ inputs with `/MT`, or pass
+`Swag.NativeDynamicRuntime` and build them with `/MD`. Use `--rebuild-module` when replacing a
+native archive or the contents of a response file used by a workspace executable.
+
+Run `python tools/compiler/test-native-link.py --swc <compiler>` to verify C calls, C++ static
+initialization and destruction, and C++ exception handling through the host linker.
 
 ## Isolated Linux test campaigns
 
@@ -643,6 +662,15 @@ For a standalone Windows Scope release, audit the built executable and stage it 
 
 ```powershell
 python tools/apps/swagscope/audit-release.py C:\staging\scope --stage-from C:\build\swagscope.exe
+```
+
+For a Scope build with its own shader compiler, supply Shaderc's headers and static archive to
+`tools/apps/swagscope/build-standalone.py`. Use a Visual Studio x64 developer prompt on Windows
+and a C++ toolchain on Linux. Build Shaderc with the static C++ runtime on Windows. The tool builds
+Scope in Release, links Shaderc into the executable and uses it as Prism's shader compiler.
+
+```text
+python tools/apps/swagscope/build-standalone.py --shaderc-include <include-dir> --shaderc-library <archive>
 ```
 
 The parent staging directory must exist. Pass only the directory to recheck a staged release.

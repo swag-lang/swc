@@ -31,7 +31,8 @@ struct VulkanDeviceOptions
         cacheDirectory:  string = ""
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
-        compileShaders:  bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
+        compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled by the application compiler or a discovered shaderc library.
+        shaderCompiler:  maybe Shader.ICompiler // Application compiler borrowed until the device closes when `compileShaders` is true.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
 
         // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
@@ -865,7 +866,7 @@ internal impl VulkanDevice
             tiers.add(Cook.Tier{path: .options.sharedShaders, shared: true})
         }
 
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
+        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
         .cookThread.start(.Background)
         .imageExecutor.start()
 

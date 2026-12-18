@@ -30,7 +30,7 @@ using Core, Assets
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]
     var cache: Vulkan.Shader.Cache
-    cache.open({cook: {tiers: tiers}})
+    cache.open({cook: {tiers: tiers}, compiler: ref compiler})
     Swag.require(cache.canCompile() and cache.toolchain() == compiler.identity)
     Swag.require(cache.find(source).origin == .Missing)
     let stored = expect cache.load(source)

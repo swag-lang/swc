@@ -1234,7 +1234,7 @@ void NativeBackendBuilder::prepareFunctionCache(const bool preparesArtifact)
     const CommandLine& commandLine = compiler_->cmdLine();
     if (!preparesArtifact || commandLine.rebuild || commandLine.command == CommandKind::Test ||
         compiler_->buildCfg().backendKind != Runtime::BuildCfgBackendKind::Executable ||
-        compiler_->buildCfg().backend.debugInfo || compiler_->importedNativeExecuted())
+        compiler_->buildCfg().backend.debugInfo || compiler_->importedNativeExecuted() || compiler_->findCompilerTag("Swag.NativeLinker"))
         return;
 
     NativeArtifactPaths paths;
@@ -1823,6 +1823,8 @@ Result NativeBackendBuilder::tryPrepareIncrementalLink(bool& outPrepared, const 
 {
     outPrepared = false;
     SWC_ASSERT(compiler_ != nullptr);
+    if (compiler_->findCompilerTag("Swag.NativeLinker"))
+        return Result::Continue;
     SWC_RESULT(validateTarget());
 
     adoptArtifactPaths();

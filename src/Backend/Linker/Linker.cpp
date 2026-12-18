@@ -6,7 +6,9 @@
 #include "Backend/Linker/Linker.PE.h"
 #include "Backend/Native/NativeBackendBuilder.h"
 #include "Backend/Native/NativeObjectFormat.h"
+#include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Main/Command/CommandLine.h"
+#include "Main/CompilerInstance.h"
 #include "Main/FileSystem.h"
 #include "Support/Report/Assert.h"
 
@@ -150,10 +152,137 @@ namespace
         return true;
     }
 
+    bool nativeLinkError(LinkJob& job, std::string_view reason)
+    {
+        job.error = Diagnostic::get(DiagnosticId::cmd_err_link_external_failed);
+        job.error.addArgument(Diagnostic::ARG_PATH, Utf8(job.outputPath));
+        job.error.addArgument(Diagnostic::ARG_BECAUSE, Utf8(reason));
+        return false;
+    }
+
+    struct NativeLinkDirectory
+    {
+        fs::path path;
+
+        ~NativeLinkDirectory()
+        {
+            std::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    };
+
+    bool runNativeLink(LinkJob& job)
+    {
+        const bool windows = job.targetOs == Runtime::TargetOs::Windows;
+        static std::atomic_uint64_t sequence = 0;
+        std::error_code ec;
+        const auto outputDir = fs::absolute(job.outputPath, ec).parent_path();
+        if (ec)
+            return nativeLinkError(job, FileSystem::normalizeSystemMessage(ec));
+
+        // Stage each link on the destination volume so publication is an atomic rename.
+        const auto dir = outputDir / std::format(".swc-link-{}.{}", Os::currentProcessId(), sequence.fetch_add(1, std::memory_order_relaxed));
+        if (!fs::create_directory(dir, ec))
+            return nativeLinkError(job, ec ? FileSystem::normalizeSystemMessage(ec) : Utf8("the native link staging directory already exists"));
+        const NativeLinkDirectory staging{dir};
+
+        const auto executable = dir / job.outputPath.filename();
+        const auto pdb = dir / job.pdbPath.filename();
+        std::vector<Utf8> args;
+        if (windows)
+        {
+            args = {"/NOLOGO", "/INCREMENTAL:NO", "/MANIFEST:NO", "/STACK:8388608", std::format("/OUT:{}", Utf8(executable))};
+            args.emplace_back(job.nativeDynamicRuntime ? "/DEFAULTLIB:msvcrt" : "/DEFAULTLIB:libcmt");
+            args.emplace_back(job.image.win32.subsystem == LinkWin32Subsystem::Windows ? "/SUBSYSTEM:WINDOWS" : "/SUBSYSTEM:CONSOLE");
+            args.emplace_back("/ENTRY:mainCRTStartup");
+            if (!job.pdbPath.empty())
+            {
+                args.emplace_back("/DEBUG");
+                args.emplace_back(std::format("/PDB:{}", Utf8(pdb)));
+                args.emplace_back(std::format("/PDBALTPATH:{}", Utf8(job.pdbPath.filename())));
+            }
+            for (const fs::path& path : job.nativeLibraryDirs)
+                args.emplace_back(std::format("/LIBPATH:{}", Utf8(path)));
+            if (!job.nativeWindowsResources.empty())
+            {
+                const auto resources = dir / "application.res";
+                if (!writeJobArtifact(job, resources, job.nativeWindowsResources))
+                    return false;
+                args.emplace_back(resources);
+            }
+        }
+        else
+        {
+            args = {"-no-pie", "-o", Utf8(executable)};
+            for (const fs::path& path : job.elfSearchDirs)
+                args.emplace_back(std::format("-L{}", Utf8(path)));
+        }
+
+        for (size_t i = 0; i < job.archiveMembers.size(); ++i)
+        {
+            const auto path = dir / std::format("object-{}{}", i, windows ? ".obj" : ".o");
+            if (!writeJobArtifact(job, path, job.archiveMembers[i].bytes))
+                return false;
+            args.emplace_back(path);
+        }
+
+        if (windows)
+        {
+            for (const Utf8& library : job.nativeLibraryNames)
+            {
+                // The integrated Win32 link uses the UCRT import archive. For a static CRT
+                // the same direct C symbols come from libucrt through libcmt instead.
+                if (!job.nativeDynamicRuntime && (library == "ucrt.lib" || library == "msvcrt.lib"))
+                    continue;
+                args.push_back(library);
+            }
+        }
+        else
+        {
+            args.emplace_back("-Wl,--start-group");
+            for (const fs::path& library : job.elfLibraries)
+            {
+                if (library.has_parent_path())
+                    args.emplace_back(library);
+                else
+                    args.emplace_back(std::format("{}{}", library.has_extension() ? "-l:" : "-l", Utf8(library)));
+            }
+        }
+        if (!job.nativeLinkResponse.empty())
+            args.emplace_back(std::format("@{}", Utf8(job.nativeLinkResponse)));
+        if (!windows)
+            args.emplace_back("-Wl,--end-group");
+
+        uint32_t exitCode = 0;
+        std::string output;
+        const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
+        const auto result = Os::runProcess(exitCode, job.nativeLinker, args, dir, &options);
+        if (result == Os::ProcessRunResult::StartFailed)
+            return nativeLinkError(job, std::format("cannot start linker '{}'", Utf8(job.nativeLinker)));
+        if (result != Os::ProcessRunResult::Ok)
+            return nativeLinkError(job, std::format("cannot read the exit status of linker '{}'", Utf8(job.nativeLinker)));
+        if (exitCode != 0)
+            return nativeLinkError(job, output.empty() ? std::format("{} exited with code {}", Utf8(job.nativeLinker), exitCode) : output);
+
+        FileSystem::IoErrorInfo error;
+        if (!job.pdbPath.empty() && FileSystem::renameOverFile(pdb, job.pdbPath, error) != Result::Continue)
+            return nativeLinkError(job, FileSystem::describeIoFailure(error));
+        if (FileSystem::renameOverFile(executable, job.outputPath, error) != Result::Continue)
+            return nativeLinkError(job, FileSystem::describeIoFailure(error));
+
+        return true;
+    }
+
     // The prepared job owns all state, including target selection, so a detached
     // background thread can write the artifact without touching the builder.
     void executePreparedLink(LinkJob& job)
     {
+        if (!job.nativeLinker.empty())
+        {
+            job.ok = runNativeLink(job);
+            return;
+        }
+
         if (job.targetOs == Runtime::TargetOs::Linux)
         {
             ELFLinker::execute(job);
@@ -186,6 +315,28 @@ std::unique_ptr<ImageWriter> ImageWriter::create(const Runtime::TargetOs targetO
 Linker::Linker(NativeBackendBuilder& builder) :
     builder_(&builder)
 {
+}
+
+Result Linker::prepareNativeLinker(LinkJob& job) const
+{
+    const auto& compiler = builder_->compiler();
+    const auto* linker = compiler.findCompilerTag("Swag.NativeLinker");
+    const auto* response = compiler.findCompilerTag("Swag.NativeLinkResponse");
+    const auto& constants = builder_->ctx().cstMgr();
+    const auto& executable = constants.get(linker->cstRef);
+    if (!executable.isString() || executable.getString().empty() || compiler.cmdLine().targetOs != hostTargetOs())
+        return builder_->reportError(DiagnosticId::cmd_err_link_external_failed, Diagnostic::ARG_PATH, Utf8(job.outputPath), Diagnostic::ARG_BECAUSE, "Swag.NativeLinker needs a linker path for the host target");
+
+    job.nativeLinker = fs::absolute(fs::path(Utf8(executable.getString()).c_str()));
+    job.nativeDynamicRuntime = compiler.findCompilerTag("Swag.NativeDynamicRuntime") != nullptr;
+    if (response)
+    {
+        const auto& value = constants.get(response->cstRef);
+        if (!value.isString() || value.getString().empty())
+            return builder_->reportError(DiagnosticId::cmd_err_link_external_failed, Diagnostic::ARG_PATH, Utf8(job.outputPath), Diagnostic::ARG_BECAUSE, "Swag.NativeLinkResponse needs a response file path");
+        job.nativeLinkResponse = fs::absolute(fs::path(Utf8(value.getString()).c_str()));
+    }
+    return Result::Continue;
 }
 
 std::unique_ptr<Linker> Linker::create(NativeBackendBuilder& builder)

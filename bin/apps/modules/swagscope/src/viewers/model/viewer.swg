@@ -687,7 +687,8 @@ impl ModelView
     // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
+        let compiler = try modelShaderCompiler()
+        let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow(), shaderCompiler: compiler)
         defer #fail Prism.View.close(view)
         var sky = try builtInSky()
         view.setEnvironment(#move sky)

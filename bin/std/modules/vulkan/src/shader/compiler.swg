@@ -46,12 +46,10 @@ struct CompileOptions
     }
 }
 
-// Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.
+// Compiles shader sources to SPIR-V through linked or dynamically loaded Shaderc.
 //
-// Shipped builds load SPIR-V cooked in advance through a [[Vulkan.Shader.Cache]] and need no compiler. A
-// compiler can be used from several threads at once: each compilation takes a shaderc compiler
-// no other compilation uses, created on demand and kept for the next one, so that compilations
-// on different threads run in parallel.
+// A compiler can be shared by several threads. Each compilation borrows an exclusive Shaderc
+// handle. Handles are created on demand and pooled for later use.
 #[Swag.NoCopy]
 struct Compiler
 {
@@ -91,6 +89,16 @@ impl Compiler
         {
             .release(handle)
         }
+    }
+
+    // Opens a linked Shaderc compiler through a resolver for its C ABI symbols.
+    //
+    // The addresses must remain valid until the compiler is dropped.
+    func fromSymbols(resolve: func||(string)->maybe *const void)->Compiler fail
+    {
+        var result: #returntype
+        try result.bindSymbols(resolve)
+        return result
     }
 
     // Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK
@@ -146,9 +154,18 @@ impl Compiler
     // build that changes code generation also changes every cache key.
     func loadFrom(path: string)->Compiler fail
     {
-        func symbol!{T}(library: *const NativeLibrary, name: string)->T fail
+        var result: #returntype
+        result.library = try NativeLibrary.load(path)
+        let library = ref result.library
+        try result.bindSymbols(func|library|(name) => library.symbol(name))
+        return result
+    }
+
+    private mtd bindSymbols(resolve: func||(string)->maybe *const void) fail
+    {
+        func symbol!{T}(resolve: func||(string)->maybe *const void, name: string)->T fail
         {
-            let address = library.symbol(name)
+            let address = resolve(name)
             if not address
             {
                 fail Swag.SystemError{"a required shaderc entry point is missing"}
@@ -157,44 +174,39 @@ impl Compiler
             return cast(T, address)
         }
 
-        var result: #returntype
-        result.library = try NativeLibrary.load(path)
-        let library = ref result.library
-        result.initialize       = try symbol!{Shaderc.shaderc_compiler_initialize_fn}(library, "shaderc_compiler_initialize")
-        result.release          = try symbol!{Shaderc.shaderc_compiler_release_fn}(library, "shaderc_compiler_release")
-        result.createOptions    = try symbol!{Shaderc.shaderc_compile_options_initialize_fn}(library, "shaderc_compile_options_initialize")
-        result.releaseOptions   = try symbol!{Shaderc.shaderc_compile_options_release_fn}(library, "shaderc_compile_options_release")
-        result.addDefine        = try symbol!{Shaderc.shaderc_compile_options_add_macro_definition_fn}(library, "shaderc_compile_options_add_macro_definition")
-        result.setLanguage      = try symbol!{Shaderc.shaderc_compile_options_set_source_language_fn}(library, "shaderc_compile_options_set_source_language")
-        result.setTarget        = try symbol!{Shaderc.shaderc_compile_options_set_target_env_fn}(library, "shaderc_compile_options_set_target_env")
-        result.setSpirv         = try symbol!{Shaderc.shaderc_compile_options_set_target_spirv_fn}(library, "shaderc_compile_options_set_target_spirv")
-        result.setOptimization  = try symbol!{Shaderc.shaderc_compile_options_set_optimization_level_fn}(library, "shaderc_compile_options_set_optimization_level")
-        result.setDebugInfo     = try symbol!{Shaderc.shaderc_compile_options_set_generate_debug_info_fn}(library, "shaderc_compile_options_set_generate_debug_info")
-        result.setAutoBind      = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(library, "shaderc_compile_options_set_auto_bind_uniforms")
-        result.setAutoLocations = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(library, "shaderc_compile_options_set_auto_map_locations")
-        result.compileToSpirv   = try symbol!{Shaderc.shaderc_compile_into_spv_fn}(library, "shaderc_compile_into_spv")
-        result.releaseResult    = try symbol!{Shaderc.shaderc_result_release_fn}(library, "shaderc_result_release")
-        result.resultLength     = try symbol!{Shaderc.shaderc_result_get_length_fn}(library, "shaderc_result_get_length")
-        result.resultBytes      = try symbol!{Shaderc.shaderc_result_get_bytes_fn}(library, "shaderc_result_get_bytes")
-        result.resultStatus     = try symbol!{Shaderc.shaderc_result_get_compilation_status_fn}(library, "shaderc_result_get_compilation_status")
-        result.resultMessage    = try symbol!{Shaderc.shaderc_result_get_error_message_fn}(library, "shaderc_result_get_error_message")
-        let spirvVersion = try symbol!{Shaderc.shaderc_get_spv_version_fn}(library, "shaderc_get_spv_version")
+        .initialize       = try symbol!{Shaderc.shaderc_compiler_initialize_fn}(resolve, "shaderc_compiler_initialize")
+        .release          = try symbol!{Shaderc.shaderc_compiler_release_fn}(resolve, "shaderc_compiler_release")
+        .createOptions    = try symbol!{Shaderc.shaderc_compile_options_initialize_fn}(resolve, "shaderc_compile_options_initialize")
+        .releaseOptions   = try symbol!{Shaderc.shaderc_compile_options_release_fn}(resolve, "shaderc_compile_options_release")
+        .addDefine        = try symbol!{Shaderc.shaderc_compile_options_add_macro_definition_fn}(resolve, "shaderc_compile_options_add_macro_definition")
+        .setLanguage      = try symbol!{Shaderc.shaderc_compile_options_set_source_language_fn}(resolve, "shaderc_compile_options_set_source_language")
+        .setTarget        = try symbol!{Shaderc.shaderc_compile_options_set_target_env_fn}(resolve, "shaderc_compile_options_set_target_env")
+        .setSpirv         = try symbol!{Shaderc.shaderc_compile_options_set_target_spirv_fn}(resolve, "shaderc_compile_options_set_target_spirv")
+        .setOptimization  = try symbol!{Shaderc.shaderc_compile_options_set_optimization_level_fn}(resolve, "shaderc_compile_options_set_optimization_level")
+        .setDebugInfo     = try symbol!{Shaderc.shaderc_compile_options_set_generate_debug_info_fn}(resolve, "shaderc_compile_options_set_generate_debug_info")
+        .setAutoBind      = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(resolve, "shaderc_compile_options_set_auto_bind_uniforms")
+        .setAutoLocations = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(resolve, "shaderc_compile_options_set_auto_map_locations")
+        .compileToSpirv   = try symbol!{Shaderc.shaderc_compile_into_spv_fn}(resolve, "shaderc_compile_into_spv")
+        .releaseResult    = try symbol!{Shaderc.shaderc_result_release_fn}(resolve, "shaderc_result_release")
+        .resultLength     = try symbol!{Shaderc.shaderc_result_get_length_fn}(resolve, "shaderc_result_get_length")
+        .resultBytes      = try symbol!{Shaderc.shaderc_result_get_bytes_fn}(resolve, "shaderc_result_get_bytes")
+        .resultStatus     = try symbol!{Shaderc.shaderc_result_get_compilation_status_fn}(resolve, "shaderc_result_get_compilation_status")
+        .resultMessage    = try symbol!{Shaderc.shaderc_result_get_error_message_fn}(resolve, "shaderc_result_get_error_message")
+        let spirvVersion = try symbol!{Shaderc.shaderc_get_spv_version_fn}(resolve, "shaderc_get_spv_version")
 
-        result.idle.add(try result.createHandle())
+        .idle.add(try .createHandle())
 
         // Identify the code generation by what it produces for a fixed probe.
         const Probe = "#version 450\nlayout(location = 0) out vec4 color;\nvoid main() { color = vec4(gl_FragCoord.xy, 0.0, 1.0); }\n"
-        let probe = try result.compile({text: Probe, stage: .Fragment, fileName: "identity-probe.frag"})
+        let probe = try .compile({text: Probe, stage: .Fragment, fileName: "identity-probe.frag"})
         var version, revision: u32
         spirvVersion(ref version, ref revision)
         let bytes = Swag.makeSlice(cast([*] const u8, cast([*] const void, probe.storage())), probe.count * #sizeof(u32))
-        result.identity = Format.toString("shaderc/spirv-%-%/generator-%/", version, revision, probe[2])
+        .identity = Format.toString("shaderc/spirv-%-%/generator-%/", version, revision, probe[2])
         for word in Hash.Sha256.compute(bytes)
         {
-            result.identity += Format.toString("%", word)
+            .identity += Format.toString("%", word)
         }
-
-        return result
     }
 
     // Compiles `source` to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6), using its compile options.
@@ -318,4 +330,22 @@ impl Compiler
         case .Mesh:                   return Shaderc.shaderc_glsl_mesh_shader
         }
     }
+}
+
+// Translates a shader source to SPIR-V for the shader cache.
+//
+// An implementation shared by several caches must accept concurrent compilations.
+interface ICompiler
+{
+    // Identifies the compiler version and code generation for cache keys.
+    mtd compilerIdentity()->string
+
+    // Returns the compiled SPIR-V, or fails with the diagnostic for `source`.
+    mtd compileShader(source: Source)->Array!{u32} fail
+}
+
+impl ICompiler for Compiler
+{
+    mtd impl compilerIdentity()->string => .identity
+    mtd impl compileShader(source: Source)->Array!{u32} fail => try .compile(source)
 }

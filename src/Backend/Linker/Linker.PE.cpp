@@ -8,6 +8,7 @@
 #include "Backend/Linker/Format.PE.h"
 #include "Backend/Linker/IdenticalContentFold.h"
 #include "Backend/Linker/LinkDebugMerge.CodeView.h"
+#include "Backend/Linker/OsPatcher.Win32.h"
 #include "Backend/Linker/Reader.COFF.h"
 #include "Backend/Micro/MachineCode.h"
 #include "Backend/Native/NativeArtifactBuilder.h"
@@ -2116,6 +2117,26 @@ Result PELinker::prepareLink(LinkJob& outJob)
     outJob.outputPath = builder_->artifactPath;
     outJob.buildDir   = builder_->buildDir;
     outJob.targetOs   = builder_->ctx().cmdLine().targetOs;
+
+    if (builder_->compiler().buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable && builder_->compiler().findCompilerTag("Swag.NativeLinker"))
+    {
+        SWC_RESULT(prepareNativeLinker(outJob));
+        SWC_RESULT(builder_->buildObjectBytes());
+        for (auto& object : builder_->objectDescriptions)
+            outJob.archiveMembers.push_back({.name = Utf8(object.objPath.filename()), .bytes = std::move(object.objBytes)});
+
+        std::set<Utf8> libraries;
+        collectLibrarySearch(libraries, outJob.nativeLibraryDirs);
+        outJob.nativeLibraryNames.assign(libraries.begin(), libraries.end());
+        outJob.image.moduleName = Utf8(outJob.outputPath.filename());
+        SWC_RESULT(collectWin32ApplicationConfig(outJob.image.win32));
+        Diagnostic diag;
+        if (!Win32OsPatcher::buildResourceFile(outJob.nativeWindowsResources, diag, outJob.image))
+            return builder_->reportError(diag);
+        if (builder_->compiler().buildCfg().backend.debugInfo)
+            outJob.pdbPath = builder_->pdbPath;
+        return Result::Continue;
+    }
 
     switch (builder_->compiler().buildCfg().backendKind)
     {

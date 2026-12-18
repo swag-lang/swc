@@ -4,6 +4,7 @@
 #import("video", location: "swag@std")
 #import("net", location: "swag@std")
 #import("prism", location: "swag@std")
+#import("vulkan", location: "swag@std")
 
 #run
 {

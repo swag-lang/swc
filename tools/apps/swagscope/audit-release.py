@@ -13,7 +13,7 @@ import tempfile
 # Windows inbox libraries used by the Swag runtime or Scope's standard modules. Keep this
 # explicit so a new redistributable or application DLL requires a packaging review.
 SYSTEM_LIBRARIES = {
-    "advapi32.dll", "avrt.dll", "comctl32.dll", "d3d11.dll", "dwmapi.dll", "gdi32.dll",
+    "advapi32.dll", "avrt.dll", "comctl32.dll", "d3d11.dll", "dcomp.dll", "dwmapi.dll", "gdi32.dll",
     "gdiplus.dll", "iphlpapi.dll", "kernel32.dll", "ole32.dll", "opengl32.dll",
     "shell32.dll", "ucrtbase.dll", "user32.dll", "winhttp.dll", "winspool.drv",
     "ws2_32.dll", "wtsapi32.dll", "xaudio2_9.dll", "xinput1_4.dll",

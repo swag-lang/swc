@@ -20,7 +20,8 @@ struct CacheOptions
     public
     {
         cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
-        compile: bool = true           // Whether to load shaderc and cook what no tier holds; otherwise tiers alone answer.
+        compile: bool = true           // Whether to cook what no tier holds. Discovers shaderc when no compiler is supplied.
+        compiler: maybe ICompiler      // Application compiler used when `compile` is true. It must outlive the cache.
         includeDirectories: [..] const string = []     // Directories `#include "name"` searches after the directory of the including file.
     }
 }
@@ -64,7 +65,7 @@ other, found by the content it is made from in any tier, and compiled only when 
 The key of a shader hashes its text with line endings normalized, its stage, entry point,
 dialect, [[Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
 ([[Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
-([[Vulkan.Shader.Compiler.identity]]), along with the key of every included file. Included files are
+([[Vulkan.Shader.ICompiler.compilerIdentity]]), along with the key of every included file. Included files are
 discovered dependencies of a [[Assets.Cook.Graph]]: each file is an asset of its own, keyed by its
 content and includes, and a manifest beside the shader lists them. A later lookup finds the shader
 without reading its text again, and a changed include cooks again exactly the shaders above it
@@ -94,6 +95,7 @@ struct Cache
 {
     store:           Cook.Cache
     compiler:        Compiler
+    provider:        maybe ICompiler
     observerLock:    Swag.Mutex     // Guards the compile observer.
     hasCompiler:     bool
     toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
@@ -142,8 +144,8 @@ impl Cache
     // Prefix of the names of include assets, before the path of the file.
     const IncludePrefix = "include:"
 
-    // Opens the tiers of `options`, loads shaderc when `compile` asks for it, and reads the
-    // compilers the local tiers list.
+    // Opens the tiers of `options`, selects the supplied or discovered compiler when `compile`
+    // is enabled, and reads the compiler identities from the local tiers.
     //
     // A missing compiler is not an error: [[Vulkan.Shader.Cache.compilerError]] tells why, and only the
     // tiers answer.
@@ -159,16 +161,24 @@ impl Cache
 
         if options.compile
         {
-            var error: Swag.Error
-            .compiler = catch Compiler.load() into error orelse {}
-            if error.value() == null
+            .provider = options.compiler
+            if not .provider
+            {
+                catch
+                {
+                    .compiler = try Compiler.load()
+                    .provider = ref .compiler
+                }
+                as error
+                {
+                    .loadFailure = Errors.message(error)
+                }
+            }
+
+            if let provider = .provider
             {
                 .hasCompiler = true
-                .toolchains.add(.compiler.identity)
-            }
-            else
-            {
-                .loadFailure = Errors.message(error.value())
+                .toolchains.add(provider.compilerIdentity())
             }
         }
 
@@ -438,7 +448,7 @@ internal impl Cache
             }
         }
 
-        return try .compiler.compile(source)
+        return try (unwrap .provider).compileShader(source)
     }
 
     // Adds one to a counter.
@@ -480,12 +490,13 @@ internal impl Cache
     {
         let path = Path.combine(directory, ToolchainFileName)
         var text = catch File.readAllText(path) orelse String{}
-        for line in Tokenize.splitLines(text) where Latin1.trim(line) == .compiler.identity
+        let identity = .toolchains[0].toString()
+        for line in Tokenize.splitLines(text) where Latin1.trim(line) == identity
         {
             return
         }
 
-        text += .compiler.identity
+        text += identity
         text += "\n"
         catch Directory.create(directory, true)
         discard catch File.writeAllText(path, text)

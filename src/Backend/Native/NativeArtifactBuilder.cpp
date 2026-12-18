@@ -864,7 +864,8 @@ Result NativeArtifactBuilder::partitionObjects() const
     // and the type graph that names them, can share the copies of its dependencies.
     const CompilerInstance& compiler   = builder_->compiler();
     const bool              splitRData = compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
-                            !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
+                            !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs() &&
+                            !compiler.findCompilerTag("Swag.NativeLinker");
     // Object 0 keeps the writable data and the startup code, which leaves it out of folding.
     const uint32_t numJobs     = static_cast<uint32_t>(splitRData ? functionCount + 1 : codePartitions);
     const auto     objectCount = numJobs + (splitRData ? static_cast<uint32_t>(builder_->rdataAllocations.size()) : 0);
@@ -1083,6 +1084,14 @@ Result NativeArtifactBuilder::buildStartup(TaskContext& ctx) const
     builder.setBackendBuildCfg(builder_->compiler().buildCfg().backend);
     uint32_t nextVirtualIntRegIndex = builder.nextVirtualIntRegIndexHint();
 
+    const bool nativeWindowsStartup = ctx.cmdLine().targetOs == Runtime::TargetOs::Windows && builder_->compiler().findCompilerTag("Swag.NativeLinker");
+    if (nativeWindowsStartup)
+    {
+        // The native C runtime initializes C++ globals and TLS before calling this entry point.
+        startup->symbolName = "main";
+        startup->debugName  = "main";
+    }
+
     if (ctx.cmdLine().targetOs == Runtime::TargetOs::Linux)
     {
         startup->symbolName           = "main";
@@ -1228,10 +1237,16 @@ Result NativeArtifactBuilder::buildStartup(TaskContext& ctx) const
     emitLifecycleCalls(builder, builder_->dropFunctions);
     emitRuntimeDependencyHookCalls(builder, *builder_, builder_->runtimeDependencyDropOrder, RuntimeHookStage::Drop, hookArgs, nextVirtualIntRegIndex);
 
-    // Startup closes the runtime through the shared runtime wrapper so setup and
-    // teardown stay aligned across native entry points.
-    const ABICall::PreparedCall preparedCloseRuntime = ABICall::prepareArgs(builder, closeRuntimeFn->callConvKind(), {});
-    ABICall::callLocal(builder, closeRuntimeFn->callConvKind(), closeRuntimeFn, preparedCloseRuntime);
+    if (nativeWindowsStartup)
+    {
+        // Return to the CRT so it runs C++ destructors before exiting the process.
+        builder.emitClearReg(CallConv::get(CallConvKind::WindowsX64).intReturn, MicroOpBits::B32);
+    }
+    else
+    {
+        const ABICall::PreparedCall preparedCloseRuntime = ABICall::prepareArgs(builder, closeRuntimeFn->callConvKind(), {});
+        ABICall::callLocal(builder, closeRuntimeFn->callConvKind(), closeRuntimeFn, preparedCloseRuntime);
+    }
     builder.emitRet();
 
     if (startup->code.emit(ctx, builder) != Result::Continue)

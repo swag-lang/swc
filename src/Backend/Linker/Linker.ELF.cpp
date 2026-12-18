@@ -250,6 +250,9 @@ Result ELFLinker::prepareLink(LinkJob& outJob)
         collectLibraries(libraries, builder_->ctx(), builder_->startup->code);
     collectLibraryInputs(outJob, builder_->compiler(), libraries);
 
+    if (kind == Runtime::BuildCfgBackendKind::Executable && builder_->compiler().findCompilerTag("Swag.NativeLinker"))
+        return prepareNativeLinker(outJob);
+
     if (kind == Runtime::BuildCfgBackendKind::SharedLibrary)
     {
         const NativeArtifactBuilder artifacts(*builder_);

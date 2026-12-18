@@ -12,6 +12,10 @@ private const IsoBlock                 = 2048_u64
 private const IsoDepthLimit            = 64_u32
 private const UnsupportedMethod        = 0xFF_u16
 
+private const RarSplit    = 2_u16
+private const RarSolid    = 4_u16
+private const RarRedirect = 8_u16
+
 // The compression label of a member of a 7z, RAR, CAB or ISO archive.
 func foreignCompression(member: *const ZipEntry, compact: bool)->String
 {
@@ -391,7 +395,25 @@ impl Zip
     {
         if entry.uncompressedSize > PreviewLimit
         {
-            fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
+            fail Errors.UnsupportedFormatError{entry.container == ForeignContainerRar ? texts().err_RarTooLarge : texts().err_EntryTooLarge}
+        }
+
+        if entry.container == ForeignContainerRar
+        {
+            if entry.flags & FlagEncrypted
+            {
+                fail Errors.UnsupportedFormatError{texts().err_RarEncrypted}
+            }
+
+            if entry.flags & RarSplit
+            {
+                fail Errors.UnsupportedFormatError{texts().err_ForeignMultiPart}
+            }
+
+            if entry.flags & RarSolid
+            {
+                fail Errors.UnsupportedFormatError{texts().err_RarSolid}
+            }
         }
 
         if entry.method == UnsupportedMethod
@@ -416,15 +438,11 @@ impl Zip
         case 3:
             result = #move try readCabMember(ref file, entry)
 
+        case ForeignContainerRar:
+            result = #move try readRarMember(ref file, entry, sourceRange)
+
         default:
-
-            // RAR stored members and ISO files are one contiguous run.
             result = #move try readRange(ref file, entry.dataOffset, entry.uncompressedSize)
-            if entry.container == ForeignContainerRar and Hash.Crc32.compute(result.toSlice()) != entry.crc32
-            {
-                fail Errors.InvalidFormatError{texts().err_Checksum}
-            }
-
             if sourceRange
             {
                 deref sourceRange = {offset: entry.dataOffset, length: entry.uncompressedSize, known: true}
@@ -994,6 +1012,43 @@ impl Zip
 
     // ------------------------------------------------------------------ RAR
 
+    private func readRarMember(file: *File.MappedFile, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
+    {
+        if entry.compressedSize > PreviewLimit
+        {
+            fail Errors.UnsupportedFormatError{texts().err_RarTooLarge}
+        }
+
+        if entry.method == 0 and entry.compressedSize != entry.uncompressedSize
+        {
+            fail Errors.InvalidFormatError{texts().err_RarData}
+        }
+
+        try checkArchiveCancellation()
+        let packed = try readRange(file, entry.dataOffset, entry.compressedSize)
+        var result: #returntype
+        if entry.method == 0
+        {
+            result = #move packed
+        }
+        else
+        {
+            result = #move try decodeRar5(packed.toSlice(), entry.uncompressedSize, entry.rarWindowBits)
+        }
+
+        if Hash.Crc32.compute(result.toSlice()) != entry.crc32
+        {
+            fail Errors.InvalidFormatError{texts().err_ForeignChecksum}
+        }
+
+        if sourceRange
+        {
+            deref sourceRange = {offset: entry.dataOffset, length: entry.compressedSize, known: true}
+        }
+
+        return result
+    }
+
     private func rarNumber(data: [..] const u8, at: *u64)->u64 fail
     {
         var value = 0_u64
@@ -1005,6 +1060,11 @@ impl Zip
             }
 
             let byte = data[deref at]
+            if index == 9 and byte > 1
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
             deref at += 1
             value    |= cast(u64, byte & 0x7F) << (7 * index)
             if (byte & 0x80) == 0
@@ -1016,10 +1076,40 @@ impl Zip
         fail Errors.InvalidFormatError{texts().err_ForeignHeader}
     }
 
+    private func rar5ExtraFlags(data: [..] const u8)->u16 fail
+    {
+        var cursor: u64
+        var flags:  u16
+        while cursor < data.count
+        {
+            let length = try rarNumber(data, ref cursor)
+            if length == 0 or length > data.count - cursor
+            {
+                fail Errors.InvalidFormatError{texts().err_ForeignHeader}
+            }
+
+            let end  = cursor + length
+            let kind = try rarNumber(data[until end], ref cursor)
+            if kind == 1
+            {
+                flags |= FlagEncrypted
+            }
+            else if kind == 5
+            {
+                flags |= RarRedirect
+            }
+
+            cursor = end
+        }
+
+        return flags
+    }
+
     private func loadRar(file: *File.MappedFile, fileSize: u64, version: File.Version, five: bool)->Zip fail
     {
-        var result: #returntype
+        var result:   #returntype
         var at = five ? 8_u64 : 7_u64
+        var rarFlags: u16
         while at < fileSize
         {
             try checkArchiveCancellation()
@@ -1034,38 +1124,50 @@ impl Zip
             {
                 if data.count < 7
                 {
-                    break
+                    fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                 }
 
                 var cursor   = 4_u64
                 let headSize = try rarNumber(data, ref cursor)
                 let bodyAt   = cursor
-                if headSize > 1_000_000
+                if headSize > 2 * 1024 * 1024
                 {
                     fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                 }
 
                 let full = headSize + bodyAt > data.count ? try readRange(file, at, Math.min(fileSize - at, headSize + bodyAt)) : window
-                let view = full.toSlice()
-                if bodyAt + headSize > view.count
+                let end  = bodyAt + headSize
+                if end > full.count or Hash.Crc32.compute(full.toSlice()[4 until end]) != (try readU32(data, 0))
                 {
                     fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                 }
 
-                let kind  = try rarNumber(view, ref cursor)
-                let flags = try rarNumber(view, ref cursor)
-                if flags & 1
+                let header  = full.toSlice()[until end]
+                let kind    = try rarNumber(header, ref cursor)
+                let flags   = try rarNumber(header, ref cursor)
+                let extra   = flags & 1 ? (try rarNumber(header, ref cursor)) : 0_u64
+                let packed  = flags & 2 ? (try rarNumber(header, ref cursor)) : 0_u64
+                let payload = at + end
+                if extra > end - cursor or packed > fileSize - payload
                 {
-                    discard try rarNumber(view, ref cursor)
+                    fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                 }
 
-                var dataSize = 0_u64
-                if flags & 2
+                let view = header[until end - extra]
+                if kind == 1
                 {
-                    dataSize = try rarNumber(view, ref cursor)
+                    let archiveFlags = try rarNumber(view, ref cursor)
+                    if archiveFlags & 1
+                    {
+                        rarFlags |= RarSplit
+                    }
+
+                    if archiveFlags & 4
+                    {
+                        rarFlags |= RarSolid
+                    }
                 }
 
-                let next = at + bodyAt + headSize + dataSize
                 if kind == 4
                 {
                     fail Errors.UnsupportedFormatError{texts().err_ForeignEncrypted}
@@ -1106,13 +1208,37 @@ impl Zip
                     var entry = foreignEntry(cleanPath(text(view[cursor until cursor + length], true).toString()), ForeignContainerRar, version)
                     entry.isDirectory      = (fileFlags & 1) != 0
                     entry.uncompressedSize = entry.isDirectory ? 0 : unpacked
-                    entry.compressedSize   = dataSize
-                    entry.dataOffset       = at + bodyAt + headSize
+                    entry.compressedSize   = packed
+                    entry.dataOffset       = payload
                     entry.crc32            = crc
-                    entry.method           = ((info >> 7) & 7) == 0 ? 0 : UnsupportedMethod
-                    if (flags & 0x18) != 0 or (fileFlags & 4) == 0 and entry.method == 0 and not entry.isDirectory
+                    entry.flags            = rarFlags | (try rar5ExtraFlags(header[end - extra until]))
+                    if flags & 0x18
                     {
-                        entry.method = UnsupportedMethod
+                        entry.flags |= RarSplit
+                    }
+
+                    if info & 0x40
+                    {
+                        entry.flags |= RarSolid
+                    }
+
+                    let method     = (info >> 7) & 7
+                    let windowBits = 17 + ((info >> 10) & 15)
+                    entry.method = UnsupportedMethod
+                    if (fileFlags & 8) == 0 and
+                       (fileFlags & 4) != 0 and
+                       (entry.flags & RarRedirect) == 0
+                    {
+                        if method == 0
+                        {
+                            entry.method = 0
+                            entry.flags  &= ~RarSolid
+                        }
+                        else if method <= 5 and (info & 0x3F) == 0 and windowBits <= 26
+                        {
+                            entry.method        = cast(u16, method)
+                            entry.rarWindowBits = cast(u8, windowBits)
+                        }
                     }
 
                     if modified
@@ -1129,7 +1255,7 @@ impl Zip
                     result.entries.add(#move entry)
                 }
 
-                at = next
+                at = payload + packed
             }
             else
             {

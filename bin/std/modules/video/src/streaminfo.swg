@@ -103,6 +103,10 @@ struct StreamInfo
 
         codecName: string = ""     // Name of the decoded picture codec; empty when the stream did not identify it.
 
+        // Codec identifier of a picture track the reader could not decode while opening the
+        // sound alone. Empty when a picture is available or the container has only sound.
+        unavailablePictureCodec: String
+
         avcColor:        AvcColorDescription         // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
         isoBmffFileType: IsoBmffFileType             // File-type declaration when the ISO-BMFF source supplies one.
         isoBmffColor:    IsoBmffColorDescription     // Numeric colour declaration of the selected ISO-BMFF visual sample entry.

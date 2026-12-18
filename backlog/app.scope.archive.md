@@ -192,18 +192,20 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   produce bounded diagnostics and stored signature metadata is labelled.
 - Related: app.scope.archive.002, app.scope.archive.005
 
-### app.scope.archive.012 — Decode compressed RAR and RAR5 members
+### app.scope.archive.012 — Extend RAR decoding beyond independent RAR5 members
 
-- Evidence: Archive lists RAR 4 and RAR 5 headers (names, sizes, CRC-32, modes, dates) and reads
-  members stored with method 0, which libarchive's `bsdtar -tv` confirms for the test fixtures.
-  Members written with any compression method are listed and report that their method is
-  unsupported, so almost every real `.rar` still cannot be previewed or extracted.
+- Evidence: Archive lists and reads stored RAR4 and RAR5 members. Independent, unencrypted,
+  single-volume RAR5 members with method 1–5, algorithm version 0 and a recorded CRC-32 use the
+  bounded LZ77/Huffman decoder. Packed and decoded members are capped at 256 MiB and the
+  dictionary at 64 MiB. The decoder applies delta, x86 E8/E8E9 and ARM filters. Fixtures
+  verified with UNRAR compare repeated text, x86, delta and ARM output byte for byte, and cover
+  rejection of a bad member CRC, solid compression and encrypted member data.
   [RAR 5.0 archive format](https://www.rarlab.com/technote.htm)
-- Next: add a bounded RAR5 decoder (LZ77 with Huffman blocks and the delta, E8/E8E9 and ARM
-  filters) and a RAR 3 decoder (LZ with PPMd variant H), then solid archives, split volumes and
-  AES-encrypted headers, each reporting its status before extraction begins.
-- Done when: compressed members of RAR 4 and RAR 5 archives extract to bytes whose CRC-32 matches
-  the header and agree with `unrar` output for the same file.
+- Next: cover solid history, split volumes, newer RAR compression variants and encrypted data.
+  Add RAR4 compression, including its LZ and PPMd paths.
+- Done when: each additional variant extracts to bytes whose recorded integrity check matches
+  and whose content agrees with UNRAR, or reports the unavailable capability before publishing
+  member bytes.
 - Related: app.scope.archive.001, app.scope.archive.004
 
 ### app.scope.archive.013 — Cover the remaining 7z, xz, CAB and ISO variants

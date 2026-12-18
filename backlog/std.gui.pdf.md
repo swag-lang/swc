@@ -27,14 +27,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.002 — Diagnose remaining silent omissions and unsafe PDF stream gaps
 
-- Evidence: partial pages retain content around a failed image, form or safe-to-skip stroke
-  operator and report the bounds of known image, form and annotation placements. A malformed
-  operand that cannot be parsed or a damaged inline-image header can still stop the current
-  content stream. Soft masks, shadings, patterns, text clips and substituted fonts can still
-  be skipped without a record.
-- Next: classify those silent skips as omissions and record bounds when available. Resume
-  after malformed tokens only when the parser can reestablish the next operator boundary;
-  keep the readable prefix otherwise.
+- Evidence: partial pages report missing shadings, invalid pattern resources, failed soft masks,
+  missing text clip outlines and font substitutes. The Scope information sheet names those kinds
+  of omissions. A stray delimiter at the top level has a bounded extent and clears pending
+  operands before decoding resumes. A malformed nested operand or inline image with no dependable
+  end still preserves the readable prefix.
+- Next: diagnose partially painted Type 3 glyphs, unsupported stroke patterns and masks that can
+  be approximated only, and use additional bounds verified against fixed render fixtures.
 - Done when: fixtures retain readable text and vectors beside all reported omission kinds,
   search and copy preserve the readable runs, and decoding continues only at a known boundary.
 - Related: std.gui.pdf.011, std.gui.pdf.012, std.gui.pdf.014, std.gui.pdf.015
@@ -259,15 +258,19 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.029 — Cancel and bound PDF decoding and rendering
 
-- Evidence: `PdfPageCache.abandonLoad` still waits for the task while it can be inside
-  `Reader.loadPage`. Tile rendering has a cancellable path and progressive publication; layered
-  Windows bitmap presentation can still dominate an input turn. Dense GPU submissions now have
-  a separate bound.
-- Next: pass a cancellation signal and optional work budget through `decodePage` and rendering,
-  checking between content operators and page items. Have the cache signal cancellation on close
-  and keep delayed or superseded work from publishing.
-- Done when: interruption has its own result, document close returns promptly,
-  and a maximized dense page keeps processing input during tile refinement.
+- Evidence: page and text workers own the authenticated snapshot and parser independently of
+  the viewer. Closing or replacing a document detaches those workers and prevents late
+  publication. Scrolling outside the visible page range and its neighbors requests cancellation
+  of a superseded decode. Decode checks cancellation between content operators and at major
+  parsing and decode boundaries and reports a typed result even when a read allows partial pages.
+  Initial page preparation checks cancellation between shapes. Zoom preparation still joins to
+  protect resident page geometry, and native Windows raster teardown still joins its executor
+  before releasing surfaces.
+- Next: establish a work budget inside expensive individual image, font and path operations.
+  Bound the remaining preparation and raster waits, and measure layered Windows bitmap presentation
+  during dense tile refinement.
+- Done when: dense decode, preparation and presentation each honor their budget and a maximized
+  dense page keeps processing input throughout tile refinement.
 - Related: std.pixel.020, std.pixel.image.057
 
 ### std.gui.pdf.030 — Corpus rendering has no fixed page goldens
@@ -461,14 +464,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.050 — Verify queued PDF workers across file replacement and close
 
-- Evidence: page and text workers now fork the authenticated mapped snapshot with their own
-  parser state. Tests replace an encrypted file before forking, and remove an encrypted PDF
-  while its open viewer searches the second page. The remaining case is a queued native
-  page or tile render racing with replacement and close.
-- Next: delay a native page or tile worker, replace the backing file and then close the viewer
-  while the worker is still active. Observe the presented geometry and the snapshot lifetime.
-- Done when: every visible result before explicit reload belongs to the opened snapshot, and
-  the delayed worker releases it without presenting stale output after close.
+- Evidence: a held native page worker still owns the original snapshot when the viewer closes
+  and opens its replacement. The replacement supplies the presented geometry and searchable text,
+  and the old worker is released after it exits. Existing tests also replace an encrypted file
+  before forking and remove an encrypted PDF while its open viewer searches the second page.
+- Next: exercise the same replacement with a held native tile on a real Windows surface.
+- Done when: each published page or tile belongs to the opened snapshot, and a delayed worker
+  releases the old snapshot without publishing after close.
 - Related: std.gui.pdf.029, std.gui.pdf.036
 
 ### std.gui.pdf.051 — Composite isolated and knockout PDF transparency groups

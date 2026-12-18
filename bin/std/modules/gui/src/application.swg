@@ -148,6 +148,10 @@ struct Application
         fadeDisabledSurface = true     // Whether modal-disabled surfaces fade toward the disabled theme color.
     }
 
+    // Retired PDF jobs release their snapshots as soon as the worker exits. The callbacks
+    // only join at application shutdown, when there is no frame left to keep responsive.
+    retiredPdfWorkers: Array!{func||(bool)->bool}
+
     // Run-loop state. It only means something to the loop that owns it.
     postedEvents:             Array!{IEvent}                     // Events queued from any thread, drained each frame.
     postDestroy:              Array!{*Wnd}                       // Windows to destroy once the frame is over.
@@ -1079,6 +1083,7 @@ private impl Application
         .sendDestroyEvents()
         .paintSurfaces()
         .deletePointers()
+        .collectRetiredPdfWorkers(false)
 
         .sigFrame.call(me)
         if .renderer.needsNativeWindow() and not .mustQuit
@@ -1382,6 +1387,7 @@ impl Application
         }
 
         .sendDestroyEvents()
+        .collectRetiredPdfWorkers(true)
 
         Swag.assert(.pendingTaskNotifications.load() == 0, "task notification outlived its application")
 
@@ -1392,6 +1398,27 @@ impl Application
 
         .deletePointers()
         .releaseRenderResources()
+    }
+
+    internal mtd retirePdfWorker(release: func||(bool)->bool)
+    {
+        if not release(false)
+        {
+            .retiredPdfWorkers.add(release)
+        }
+    }
+
+    private mtd collectRetiredPdfWorkers(join: bool)
+    {
+        var index = .retiredPdfWorkers.count
+        while index
+        {
+            index -= 1
+            if .retiredPdfWorkers[index](join)
+            {
+                .retiredPdfWorkers.removeAt(index)
+            }
+        }
     }
 
     // Hosts call this before deleting their final context. Repeated cleanup is harmless.

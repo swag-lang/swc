@@ -599,7 +599,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
             attempts += 1
         }
 
-        host.pump()
+        host.runFrames(1)
         window.infoSheet.selectPage(1)
         let text     = window.infoSheet.text()
         let expected = index == 0 ? PdfDocument.texts().ui_TextLayerNone : PdfDocument.texts().ui_TextLayerAll
@@ -662,7 +662,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
         host.pump()
     }
 
-    host.pump()
+    host.runFrames(1)
     let sheet = window.infoSheet
     let first = sheet.text()
     const MediaBox = "[0 0 595.28 841.89]"
@@ -775,7 +775,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
                 host.pump()
             }
 
-            host.pump()
+            host.runFrames(1)
             host.focus(window.infoSheet)
             const OriginalDate = "2024-08-03T10:15:40+05:30"
             Clipboard.setString("")

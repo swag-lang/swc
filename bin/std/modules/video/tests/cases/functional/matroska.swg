@@ -874,9 +874,50 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(reader.audioTrackCount() == 1)
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == 44100 and sound.sampleFrameCount() > 20000)
+    Swag.require(reader.streamInfo().unavailablePictureCodec.isEmpty())
 
     // Pictures alone cannot be read from it.
     var error: Swag.Error
     discard catch Reader.open(videoFixturePath("audio-only-flac.mka"), pictureOnly: true) into error
     Swag.require(error.value() != null)
+}
+
+// Unsupported pictures leave the container's Opus tracks readable at their original indices.
+#test
+{
+    for fileName, index in ["vp9-opus-audio-fallback.webm", "vp9-opus-late-tracks.webm"]
+    {
+        let path = videoFixturePath(fileName)
+        let bytes = expect File.readAllBytes(path)
+        let expected = index ? Matroska.TrackSupport.Unknown : Matroska.TrackSupport.Sound
+        Swag.require(Matroska.probeTrackSupport(bytes.toSlice()) == expected)
+        Swag.require((expect Matroska.readTrackSupport(path)) == .Sound)
+
+        var reader = expect Reader.open(path)
+        Swag.require(reader.width() == 0 and reader.height() == 0 and reader.frameCount() == 0)
+        Swag.require(reader.streamInfo().unavailablePictureCodec == "V_VP9")
+        Swag.require(reader.audioTrackCount() == 2)
+        for language, track in ["eng", "fra"]
+        {
+            let sound = unwrap reader.audioTrack(cast(u32, track))
+            Swag.require(sound.language() == language and sound.sampleRateHz() == 48000 and sound.numChannels() == 1)
+            Swag.require(sound.sampleFrameCount() > 16000)
+            var signal = false
+            expect sound.decodePcm16(0, 960, func|ref signal|(samples: [..] const s16)->bool
+            {
+                for sample in samples where sample != 0
+                {
+                    signal = true
+                    break
+                }
+
+                return true
+            })
+            Swag.require(signal)
+        }
+
+        var error: Swag.Error
+        discard catch Reader.open(path, pictureOnly: true) into error
+        Swag.require(error.value() is UnsupportedFormatError and Utf8.contains(Errors.message(error.value()), "V_VP9"))
+    }
 }

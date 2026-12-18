@@ -23,19 +23,23 @@ lives in `app.scope.viewers.003`.
   with a specific notice for unsupported layout.
 - Related: app.scope.viewers.009
 
-### app.scope.docx.002 — Handle automatic DOCX footnote overflow and continuations
+### app.scope.docx.002 — Match line-level DOCX footnote continuations
 
 - Evidence: per-page notes follow authored breaks in paragraphs, lists and table rows and link
-  back to their references. Whole notes still render in a page's bottom track without automatic
-  overflow placement. In a Writer 26.8 probe with 35 default body paragraphs and footnotes
+  back to their references. Within an authored page, Scope measures and reflows body paragraphs,
+  complete lists and tables, and splits long notes between paragraphs. It keeps adjacent notes
+  in order and preserves both the note anchor and its return links. In a Writer 26.8 probe with
+  35 default body paragraphs and footnotes
   referenced in paragraphs 24 and 25, the first two paragraphs of the 46-paragraph note stay
   with reference 1. Its continuation starts on page 2 and runs onto page 3 ahead of the short
   note, even though reference 2 is on page 2. Without notes, body paragraphs 1–26 fit on page 1.
-  Complex note formatting is represented by readable prose and a limitation.
-- Next: model footnote tracks in coordinated body pagination. Use a Word reference for the
-  same probe to establish where body paragraphs and the continuation separator belong.
-- Done when: the footnote and its reference remain linked across automatic breaks, continuation
-  content remains in reading order, and any omitted objects or formatting have a local notice.
+  Scope divides the long note after paragraphs 1 and 30 on this same file, with the short
+  note still after its continuation and all body text on three pages rather than Writer's four.
+  Oversized individual paragraphs and authored continuation separator markup remain simplified.
+- Next: compare the probe in Word, then use measured text lines to split an oversized note
+  paragraph and carry a continuation across an authored break alongside the following body.
+- Done when: note and body page breaks follow the measured reference, including the authored
+  continuation separator, and unsupported note formatting retains a local notice.
 - Related: app.scope.docx.001, app.scope.viewers.009
 
 ### app.scope.docx.003 — DOCX comments are detached from their text ranges

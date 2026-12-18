@@ -13,6 +13,19 @@ private struct SheetReference
     dataBars:   Array!{DataBarSource}
 }
 
+enum WorksheetLoadState
+{
+    Deferred
+    Reference
+    Ready
+    Unavailable
+}
+
+private struct WorksheetCancelledError
+{
+    using base: Swag.BaseError
+}
+
 // A spreadsheet and its document properties, with cells in workbook sheet order.
 struct Workbook
 {
@@ -26,6 +39,9 @@ struct Workbook
     cells:          u64
     omittedFormats: u64
     properties:     Package.DocumentProperties
+    loads:          Array!{WorksheetLoadState}
+    sourceVersion:  File.Version
+    cacheBudget:    u64
 }
 
 private func readSheets(source: string, relations: [..] const Package.Relationship)->Array!{SheetReference} fail
@@ -100,6 +116,11 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText}, t
     var rich:   CellRichText
     while scan.next(ref token)
     {
+        if Swag.isCancelled()
+        {
+            fail WorksheetCancelledError{}
+        }
+
         if token.kind == .Start
         {
             if token.isElement("si")
@@ -268,9 +289,14 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
     var drawingId:   String
     while scan.next(ref token)
     {
-        if thumbnail and Swag.isCancelled()
+        if Swag.isCancelled()
         {
-            return ""
+            if thumbnail
+            {
+                return ""
+            }
+
+            fail WorksheetCancelledError{}
         }
 
         if result.readingBytes > modelBudget
@@ -556,8 +582,329 @@ func loadPreviewSheet(fileName: string)->Sheet fail
     return {}
 }
 
+// Small packages can publish all sheets for less work than scheduling a second load.
+private const SmallWorkbookBytes = 256 * 1024_u64
+
+func checkWorkbookVersion(fileName: string, version: File.Version) fail
+{
+    let current = try File.version(fileName)
+    if not version.sameVersion(current)
+    {
+        fail Errors.InvalidFormatError{texts().err_Changed}
+    }
+}
+
+private func worksheetPlaceholder(reference: *const SheetReference)->Sheet
+{
+    return Sheet{name: reference.name, hidden: reference.hidden, chartSheet: reference.chartSheet}
+}
+
+private struct WorksheetReader
+{
+    parts:         Package.PartReader
+    theme:         Package.OfficeTheme
+    formats:       CellFormats
+    shared:        SharedStrings
+    styleSource:   string = ""
+    date1904:      bool
+    hasPivotCaches: bool
+    digitWidth:    f32
+    budget:        u64
+    colorsRead:    bool
+    colors:        CellColors
+    differential:  Array!{DifferentialStyle}
+    tableStylesRead: bool
+    tableStyles:   TableStyleCatalog
+}
+
+private impl WorksheetReader
+{
+    mtd readColors() fail
+    {
+        if not .colorsRead
+        {
+            .colors       = try CellColors.parse(.styleSource, ref .theme)
+            .differential = readDifferentialStyles(.styleSource, ref .colors)
+            .colorsRead   = true
+        }
+    }
+
+    mtd read(book: *Workbook, reference: *SheetReference, index: u64, dependency = false) fail
+    {
+        if Swag.isCancelled()
+        {
+            fail WorksheetCancelledError{}
+        }
+
+        var sheet    = worksheetPlaceholder(reference)
+        let source   = try .parts.text(reference.path, limit: .budget)
+        let defaults = try SheetStyleDefaults.parse(source)
+        let richBase = book.richText.count
+        var stored   = false
+        defer if not stored
+        {
+            book.richText.resize(richBase)
+        }
+        reference.drawingId = try appendSheet(ref sheet, source, ref .shared, ref .formats, .budget, ref defaults, ref book.richText)
+        if not sheet.chartSheet
+        {
+            if not dependency and Utf8.contains(source, "sparklineGroup")
+            {
+                try .readColors()
+                try sheet.readSparklines(source, ref .colors, .budget)
+            }
+
+            if not dependency and Utf8.contains(source, "hyperlink")
+            {
+                try sheet.readHyperlinks(source, ref .parts, reference.path, .budget)
+            }
+
+            sheet.autoFilter.date1904 = .date1904
+            if not dependency
+            {
+                sheet.notes = catch readWorksheetNotes(ref .parts, reference.path) orelse {}
+            }
+
+            try sheet.readGeometry(source, .digitWidth, ref .parts, reference.path, ref defaults, .budget)
+            if not dependency and .hasPivotCaches
+            {
+                sheet.pivots = catch readWorksheetPivots(ref .parts, reference.path, ref .formats) orelse {}
+                sheet.validatePivotGroups()
+            }
+
+            if not dependency and (not sheet.pivots.isEmpty() or not sheet.structuredTables.isEmpty())
+            {
+                try .readColors()
+                if not .tableStylesRead
+                {
+                    .tableStyles     = readTableStyles(.styleSource, .differential.toSlice())
+                    .tableStylesRead = true
+                }
+
+                sheet.bindNamedStyles(ref .tableStyles, ref .colors)
+            }
+
+            if not dependency and Utf8.contains(source, "conditionalFormatting")
+            {
+                try .readColors()
+                sheet.visualRules  = readVisualRules(source, ref .colors, ref sheet, .differential.toSlice())
+                reference.dataBars = readDataBars(source, ref .colors)
+            }
+
+            for ref row in sheet.rows where not dependency
+            {
+                for ref cell in row.cells where book.styles.look(cell.style).limited
+                {
+                    sheet.simplifiedStyles = true
+                }
+            }
+        }
+
+        var bytes = sheet.readingBytes
+        for i in richBase until book.richText.count
+        {
+            bytes += book.richText[i].readingBytes()
+        }
+
+        if bytes > .budget
+        {
+            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+        }
+
+        .budget -= bytes
+        sheet.cacheBytes = sheet.readingBytes
+        book.cells += sheet.cells
+        book.omittedFormats += sheet.omittedFormats
+        book.sheets[index] = #move sheet
+        stored = true
+    }
+
+    mtd const dependencies(book: *const Workbook, references: [..] const SheetReference, index: u64)->Array!{u64}
+    {
+        var found: #returntype
+        let sheet = ref book.sheets[index]
+        let reference = ref references[index]
+        for ref spark in sheet.sparklines
+        {
+            discard addWorksheetDependency(ref found, book, spark.sourceReference(), index)
+        }
+
+        for ref rule in sheet.validationLists
+        {
+            let unresolved = addWorksheetDependency(ref found, book, rule.source, index)
+            let bracket    = Utf8.indexOf(unresolved, '['_rune)
+            if bracket > 0 and bracket < unresolved.count and unresolved[unresolved.count - 1] == ']'_u8
+            {
+                .addTableDependency(ref found, references, index, unresolved[until bracket])
+            }
+        }
+
+        for ref rule in reference.dataBars
+        {
+            for ref limit in rule.limits where limit.kind == "formula"
+            {
+                discard addWorksheetDependency(ref found, book, limit.value, index)
+            }
+        }
+
+        if not reference.drawingId.isEmpty()
+        {
+            let drawings = catch .parts.relationships(reference.path) orelse {}
+            for ref drawing in drawings where drawing.id == reference.drawingId and Utf8.endsWith(drawing.kind, "/drawing")
+            {
+                let charts = catch .parts.relationships(drawing.path) orelse {}
+                for ref chart in charts where not Swag.isCancelled() and Utf8.endsWith(chart.kind, "/chart")
+                {
+                    let source = catch .parts.text(chart.path, limit: 8 * 1024 * 1024) { continue; }
+                    addChartDependencies(ref found, book, source, index)
+                }
+            }
+        }
+
+        return found
+    }
+
+    mtd const addTableDependency(found: *Array!{u64}, references: [..] const SheetReference, owner: u64, name: string)
+    {
+        for ref sheet, index in references where not sheet.chartSheet and not Swag.isCancelled()
+        {
+            let links = catch .parts.relationships(sheet.path) orelse {}
+            for ref link in links where Utf8.endsWith(link.kind, "/table") and not Swag.isCancelled()
+            {
+                let source = catch .parts.text(link.path, limit: 1024 * 1024) { continue; }
+                var scan   = Package.Scanner.create(source)
+                var token: Package.Token
+                if scan.next(ref token) and token.isElement("table") and
+                   (Utf8.compare(token.attribute("name") orelse "", name, .UnicodeNoCase) == 0 or
+                    Utf8.compare(token.attribute("displayName") orelse "", name, .UnicodeNoCase) == 0)
+                {
+                    if index != owner and not Slice.contains(found.toSlice(), index)
+                    {
+                        found.add(index)
+                    }
+
+                    return
+                }
+            }
+        }
+    }
+}
+
+private func addChartDependencies(found: *Array!{u64}, book: *const Workbook, source: string, index: u64)
+{
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var reading = false
+    while scan.next(ref token) and not Swag.isCancelled()
+    {
+        if token.kind == .Start and token.isElement("f")
+        {
+            reading = not token.empty
+        }
+        else if token.kind == .End
+        {
+            reading = false
+        }
+        else if reading and token.kind == .Text
+        {
+            discard addWorksheetDependency(found, book, token.text, index)
+        }
+    }
+}
+
+private func addWorksheetDependency(found: *Array!{u64}, book: *const Workbook, source: string, index: u64)->string
+{
+    var reference = source
+    // Names may alias other names. Stop at the number of declarations, even on a cycle.
+    for book.definedNames.count + 1
+    {
+        reference = Latin1.trim(reference)
+        if Utf8.startsWith(reference, "=")
+        {
+            reference = Latin1.trim(reference[1 to])
+        }
+
+        let vector = catch worksheetVector(reference, book.sheets.toSlice(), index) orelse {}
+        if vector.sheet < book.sheets.count
+        {
+            if vector.sheet != index and not Slice.contains(found.toSlice(), vector.sheet)
+            {
+                found.add(vector.sheet)
+            }
+
+            return ""
+        }
+
+        let name = definedName(book.definedNames.toSlice(), reference, index)
+        if not name
+        {
+            return reference
+        }
+
+        reference = name.value
+    }
+
+    return ""
+}
+
 impl Workbook
 {
+    mtd const sheetReady(index: u64)->bool
+    {
+        if index >= .sheets.count
+        {
+            return false
+        }
+
+        if .loads.isEmpty()
+        {
+            return true
+        }
+
+        if .loads[index] != .Ready
+        {
+            return false
+        }
+
+        for needed in .sheets[index].referenceSheets where .loads[needed] == .Deferred
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd const sheetRichText(index: u64)->[..] const CellRichText
+    {
+        return .loads.isEmpty() ? .richText.toSlice() : .sheets[index].viewerRichText.toSlice()
+    }
+
+    private mtd moveSheetRichText()
+    {
+        for ref sheet in .sheets
+        {
+            var indices: HashTable!{u32, u32}
+            for ref cell in sheet.richCells
+            {
+                let stored = indices.getOrDefault(cell.index, Swag.U32.Max)
+                if stored != Swag.U32.Max
+                {
+                    cell.index = stored
+                    continue
+                }
+
+                let span = ref .richText[cell.index]
+                let next = cast(u32, sheet.viewerRichText.count)
+                discard indices.add(cell.index, next)
+                sheet.viewerRichText.add(deref span)
+                sheet.cacheBytes += span.readingBytes()
+                cell.index = next
+            }
+        }
+
+        .richText = {}
+    }
+
     mtd const details()->String
     {
         var result = Format.toString(texts().ui_Details, .sheets.count, .cells)
@@ -570,13 +917,18 @@ impl Workbook
     }
 
     // Reads visible cell values without executing workbook macros, formulas, or links.
-    func load(fileName: string)->Workbook fail
+    func load(fileName: string, prioritizeActive = false, requested = Swag.U64.Max)->Workbook fail
     {
         let archive        = try Archive.Zip.load(fileName)
         let parts          = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
         let source         = try parts.text("xl/workbook.xml")
         let relations      = try parts.relationships("xl/workbook.xml")
         var sheets         = try readSheets(source, relations.toSlice())
+        if requested != Swag.U64.Max and requested >= sheets.count
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
         var activeSheet    = 0_u64
         var readActiveView = false
         var date1904       = false
@@ -602,7 +954,7 @@ impl Workbook
         }
 
         let styleSource = try parts.text(stylePath, required: false)
-        let formats     = try CellFormats.parse(styleSource, date1904)
+        var formats     = try CellFormats.parse(styleSource, date1904)
         var theme       = Package.OfficeTheme.defaults()
         var themePath   = Package.relationshipPath(relations.toSlice(), "/theme")
         if themePath.isEmpty()
@@ -611,6 +963,8 @@ impl Workbook
         }
 
         theme.read(try parts.text(themePath, required: false))
+        let memory      = Swag.availablePhysicalMemory()
+        let modelBudget = memory.valid ? memory.bytes / 4 : 256 * 1024 * 1024_u64
         var result: #returntype
         var shared: SharedStrings
         var sharedPath = Package.relationshipPath(relations.toSlice(), "/sharedStrings")
@@ -621,170 +975,110 @@ impl Workbook
 
         if parts.tryFindEntry(sharedPath)
         {
-            shared = try readSharedStrings(try parts.text(sharedPath, limit: Swag.U64.Max), ref result.richText)
+            shared = try readSharedStrings(try parts.text(sharedPath, limit: modelBudget), ref result.richText)
         }
 
-        result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
-        result.styles      = try CellStyles.parse(styleSource, ref theme)
-        let digitWidth         = maximumDigitWidth(ref result.styles.normalFont)
-        var barColors:    CellColors
-        var differential: Array!{DifferentialStyle}
-        var colorsRead         = false
-        var hasDataBars        = false
-        var hasValidationLists = false
-        let hasPivotCaches     = Utf8.contains(source, "pivotCache")
-        var tableStyles:  TableStyleCatalog
-        var tableStylesRead    = false
-
-        // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
-        // and the rest of the application, using available memory instead of a cell count.
-        let memory      = Swag.availablePhysicalMemory()
-        var modelBudget = memory.valid ? memory.bytes / 4 : Swag.U64.Max
+        var worksheetBudget = modelBudget
         for ref text in result.richText
         {
             let bytes = text.readingBytes()
-            if bytes > modelBudget
+            if bytes > worksheetBudget
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
 
-            modelBudget -= bytes
+            worksheetBudget -= bytes
         }
 
-        var pictureBudget = 64 * 1024 * 1024_u64
-        for ref reference in sheets
+        result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
+        result.styles      = try CellStyles.parse(styleSource, ref theme)
+        var reader = WorksheetReader{parts: parts, theme: #move theme, formats: #move formats,
+                                     shared: #move shared, styleSource: styleSource, date1904: date1904,
+                                     hasPivotCaches: Utf8.contains(source, "pivotCache"),
+                                     digitWidth: maximumDigitWidth(ref result.styles.normalFont), budget: worksheetBudget}
+        result.definedNames = readDefinedNames(source)
+        result.sourceVersion = archive.sourceVersion
+        result.cacheBudget = modelBudget
+        result.sheets.resize(sheets.count)
+        for ref reference, index in sheets
         {
-            var sheet: Sheet
-            sheet.name       = reference.name
-            sheet.hidden     = reference.hidden
-            sheet.chartSheet = reference.chartSheet
-
-            // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
-            let source   = try parts.text(reference.path, limit: Swag.U64.Max)
-            let defaults = try SheetStyleDefaults.parse(source)
-            reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults, ref result.richText)
-
-            if sheet.chartSheet
-            {
-                if sheet.hidden
-                {
-                    result.hiddenSheets += 1
-                }
-
-                result.sheets.add(#move sheet)
-                continue
-            }
-
-            if Utf8.contains(source, "sparklineGroup")
-            {
-                if not colorsRead
-                {
-                    barColors    = try CellColors.parse(styleSource, ref theme)
-                    differential = readDifferentialStyles(styleSource, ref barColors)
-                    colorsRead   = true
-                }
-
-                try sheet.readSparklines(source, ref barColors, modelBudget)
-            }
-
-            if Utf8.contains(source, "hyperlink")
-            {
-                try sheet.readHyperlinks(source, ref parts, reference.path, modelBudget)
-            }
-
-            sheet.autoFilter.date1904 = date1904
-            sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
-            try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults, modelBudget)
-            modelBudget        -= sheet.readingBytes
-            hasValidationLists = hasValidationLists or not sheet.validationLists.isEmpty()
-            if hasPivotCaches
-            {
-                sheet.pivots = catch readWorksheetPivots(ref parts, reference.path, ref formats) orelse {}
-                sheet.validatePivotGroups()
-            }
-
-            if not sheet.pivots.isEmpty() or not sheet.structuredTables.isEmpty()
-            {
-                if not tableStylesRead
-                {
-                    if not colorsRead
-                    {
-                        barColors    = try CellColors.parse(styleSource, ref theme)
-                        differential = readDifferentialStyles(styleSource, ref barColors)
-                        colorsRead   = true
-                    }
-
-                    tableStyles     = readTableStyles(styleSource, differential.toSlice())
-                    tableStylesRead = true
-                }
-
-                sheet.bindNamedStyles(ref tableStyles, ref barColors)
-            }
-
-            if Utf8.contains(source, "conditionalFormatting")
-            {
-                if not colorsRead
-                {
-                    barColors    = try CellColors.parse(styleSource, ref theme)
-                    differential = readDifferentialStyles(styleSource, ref barColors)
-                    colorsRead   = true
-                }
-
-                sheet.visualRules  = readVisualRules(source, ref barColors, ref sheet, differential.toSlice())
-                reference.dataBars = readDataBars(source, ref barColors)
-                hasDataBars        = hasDataBars or not reference.dataBars.isEmpty()
-            }
-
-            for ref row in sheet.rows
-            {
-                for ref cell in row.cells where result.styles.look(cell.style).limited
-                {
-                    sheet.simplifiedStyles = true
-                }
-            }
-
-            result.cells += sheet.cells
-            result.omittedFormats += sheet.omittedFormats
-
-            if sheet.hidden
+            result.sheets[index] = worksheetPlaceholder(reference)
+            if reference.hidden
             {
                 result.hiddenSheets += 1
             }
-
-            result.sheets.add(#move sheet)
         }
 
-        result.definedNames = readDefinedNames(source)
-        if hasDataBars or hasValidationLists
+        let deferred = requested < sheets.count or (prioritizeActive and archive.uncompressedSize > SmallWorkbookBytes)
+        if deferred
         {
-            let names  = result.definedNames.toSlice()
+            result.loads.resize(sheets.count)
+            var target = requested < sheets.count ? requested : result.activeSheet
+            if requested >= sheets.count and result.sheets[target].hidden
+            {
+                for ref sheet, index in result.sheets where not sheet.hidden
+                {
+                    target = index
+                    break
+                }
+            }
+
+            try reader.read(ref result, ref sheets[target], target)
+            result.loads[target] = .Ready
+            let dependencies = reader.dependencies(ref result, sheets.toSlice(), target)
+            for index in dependencies where not Swag.isCancelled()
+            {
+                catch reader.read(ref result, ref sheets[index], index, dependency: true) { continue; }
+                result.loads[index] = .Reference
+                result.sheets[target].referenceSheets.add(index)
+            }
+        }
+        else
+        {
+            for ref reference, index in sheets
+            {
+                try reader.read(ref result, reference, index)
+            }
+        }
+
+        if Swag.isCancelled()
+        {
+            fail WorksheetCancelledError{}
+        }
+
+        var pictureBudget = 64 * 1024 * 1024_u64
+        result.bindValidationSources(result.definedNames.toSlice())
+        for ref reference, index in sheets where result.sheetReady(index)
+        {
             let stored = result.sheets.toSlice()
-            if hasValidationLists
+            let sheet  = ref result.sheets[index]
+            if not reference.dataBars.isEmpty()
             {
-                result.bindValidationSources(names)
+                sheet.dataBars = resolveDataBars(reference.dataBars.toSlice(), result.definedNames.toSlice(), stored, index)
             }
 
-            for ref reference, index in sheets where not reference.dataBars.isEmpty()
+            if not reference.drawingId.isEmpty()
             {
-                let bars = resolveDataBars(reference.dataBars.toSlice(), names, stored, index)
-                result.sheets[index].dataBars = bars
+                let before = pictureBudget
+                sheet.pictures = catch readWorksheetPictures(ref parts, reference.path, reference.drawingId, stored,
+                                                             index, ref reader.theme, ref pictureBudget) orelse {}
+                sheet.cacheBytes += before - pictureBudget
             }
         }
 
-        for ref reference, index in sheets where not reference.drawingId.isEmpty()
-        {
-            result.sheets[index].pictures = catch readWorksheetPictures(ref parts,
-                                                                        reference.path,
-                                                                        reference.drawingId,
-                                                                        result.sheets.toSlice(),
-                                                                        index,
-                                                                        ref theme,
-                                                                        ref pictureBudget) orelse {}
-        }
-
-        result.bindSparklines(ref modelBudget)
-        result.formats    = #move formats
+        result.bindSparklines(ref reader.budget)
+        result.formats = #move reader.formats
         result.properties = Package.DocumentProperties.read(fileName, ref archive)
+        if deferred
+        {
+            result.moveSheetRichText()
+        }
+
+        if prioritizeActive or requested < sheets.count
+        {
+            try checkWorkbookVersion(fileName, result.sourceVersion)
+        }
+
         return result
     }
 }

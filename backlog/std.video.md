@@ -374,9 +374,9 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.047 — Probe video containers and tracks before choosing a decoder
 
-- Evidence: `Reader.findDecoder` selects by extension. The ISO BMFF and Matroska open paths
-  need a decodable picture to publish the reader, even when playable sound exists. FFmpeg
-  probes container headers and exposes stream information separately from opening a decoder.
+- Evidence: `Reader.findDecoder` selects by extension. The Matroska reader can probe track
+  support and open playable sound when an enabled picture codec is unavailable. FFmpeg probes
+  container headers and exposes stream information separately from opening a decoder.
   [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
 - Next: define a bounded probe that prefers strong signatures, uses extensions for ambiguous
   inputs and reports per-track codec and playback availability. Let callers open a supported
@@ -384,7 +384,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: an extensionless MP4 or Matroska is recognized, renamed data is classified
   consistently, and an unsupported picture track leaves supported sound playable with a
   clear reason for the picture limitation.
-- Related: std.audio.025, app.scope.video.015
+- Related: std.audio.025, app.scope.video.020
 
 ### std.video.048 — Index local MPEG transport streams
 

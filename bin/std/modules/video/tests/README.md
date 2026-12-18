@@ -566,6 +566,16 @@ repository's licence.
 
 - SHA-256: `e087753d7ee12a4ec41894308de9da5bfdf4a05167fa790900afc8568dc788e3`
 
+`vp9-opus-audio-fallback.webm` and `vp9-opus-late-tracks.webm` are synthetic 32 × 32 VP9 clips
+with mono 48 kHz Opus tracks carrying 440 Hz and 660 Hz sine waves for 0.4 seconds. FFmpeg 7.1.5
+encoded them with `libvpx-vp9` and `libopus` at 24 kb/s, one encoder thread per type, and bit-exact
+flags. The late-track fixture adds a title of 5000 `x` characters, so its Tracks element starts
+at byte 5251 and the seek table can reach it past a 4096-byte probe. The files are covered by this
+repository's licence.
+
+- `vp9-opus-audio-fallback.webm` SHA-256: `513d925041ad9296a6b7ef3ca567ff1430508e6c07802e084399d96cbe522a9b`
+- `vp9-opus-late-tracks.webm` SHA-256: `cf2f0c5b9e9e610274fce41aa95af13061e6fd7588d4c7ec826237c20e41e37a`
+
 `edited-truncated-tail.mkv` is `ffmpeg-h264-two-aac.mkv` with everything from its second cluster
 onward replaced by zeros, which is what a write that stopped part way leaves behind, and what two
 files of a real library turned out to hold. The first cluster and every element before it are

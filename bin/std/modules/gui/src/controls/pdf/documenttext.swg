@@ -3,106 +3,128 @@
 
 using Core
 
-// The text of every page of a document, extracted on a worker so a search never waits for a
-// page to decode on the GUI thread.
-//
-// The worker forks its own reader on the same snapshot: a reader is single-threaded, and the one a view
-// turns pages with stays on the GUI thread. Pages are extracted in order through
-// [[Gui.Pdf.Reader.loadPageText]], and a page's text is readable as soon as `readyCount` passes
-// its index. The task borrows the value until `stop` or `wait` returns, so its owner stops it
-// before releasing it.
+// Owns text extraction and the snapshot it reads after the view releases a document.
+#[Swag.NoCopy]
+struct DocumentTextWorker
+{
+    allocator: maybe Swag.IAllocator
+    task:      Swag.Task
+    source:    ReaderSource
+    pages:     Array!{String}     // One entry per page, written once before publication.
+    ready:     u32                // Pages published so far, read and written atomically.
+    failed:    Array!{bool}       // Failed reads, written with `pages`.
+}
+
+// The current document's extraction. Every reader is single-threaded, so the worker opens an
+// independent reader from the view's snapshot and publishes each page as it arrives.
 #[Swag.NoCopy]
 struct DocumentText
 {
-    task:     Swag.Task
-    source:   maybe *const Reader
-    pages:    Array!{String}     // One entry per page, written once by the worker before it is published.
-    ready:    u32                // Pages published so far, from the first; read and written atomically.
-    cancel:   u32                // Asks the worker to stop after the page it is on; read and written atomically.
-    failed:   Array!{bool}       // Whether each page's text could not be read, written with `pages`.
-    started:  bool
+    worker: maybe *DocumentTextWorker
 }
 
 impl DocumentText
 {
-    // Starts extracting the snapshot's pages on a worker until stopped. `owner`, when given,
-    // receives a [[Gui.TaskEvent]] naming `task` once every page is published.
-    mtd start(source: *const Reader, owner: maybe *Wnd = null)
+    mtd start(source: *const Reader)
     {
-        Swag.assert(not .started)
-        .source = source
+        Swag.assert(not .worker)
+        let allocator = Swag.getContext().allocator
+        let worker = Memory.new!{DocumentTextWorker}(allocator)
+        worker.allocator = allocator
+        worker.source    = source.source()
         let pageCount = source.pageCount()
-        .pages.resize(pageCount)
-        .failed.resize(pageCount)
-        .ready   = 0
-        .cancel  = 0
-        .started = true
-
-        let text = me
-        .task.submit(func|text|() { text.extract() }, owner ? owner.taskNotifier(ref .task) : null)
+        worker.pages.resize(pageCount)
+        worker.failed.resize(pageCount)
+        .worker = worker
+        worker.task.submit(func|worker|() { worker.extract() })
     }
 
-    // Returns how many pages, from the first, have their text published.
-    mtd readyCount()->u64 => cast(u64, Atomic.get(ref .ready))
+    mtd const isStarted()->bool => .worker != null
 
-    // Reports whether every page has its text published.
-    mtd isComplete()->bool => .started and .readyCount() == .pages.count
+    mtd const pageCount()->u64 => .worker ? .worker.pages.count : 0
+
+    // Returns how many pages, from the first, have their text published.
+    mtd readyCount()->u64
+    {
+        let worker = .worker
+        return worker ? cast(u64, Atomic.get(ref worker.ready)) : 0
+    }
+
+    mtd isComplete()->bool => .isStarted() and .readyCount() == .pageCount()
 
     // Reports whether one published page's text could not be read, rather than holding none.
     mtd pageFailed(index: u64)->bool
     {
         Swag.assert(index < .readyCount())
-        return .failed[index]
+        return .worker!.failed[index]
     }
 
     // Returns the text of one published page.
     mtd pageText(index: u64)->string
     {
         Swag.assert(index < .readyCount())
-        return .pages[index].toString()
+        return .worker!.pages[index].toString()
     }
 
-    // Blocks until every page is published.
+    // Blocks until every page is published, for callers that ask for a synchronous search.
     mtd wait()
     {
-        if .started
+        if let worker = .worker
         {
-            .task.wait()
+            worker.task.wait()
         }
     }
 
-    // Stops the worker after the page it is on and releases everything extracted.
-    mtd stop()
+    // Retires this extraction immediately. Its snapshot is freed when the worker exits.
+    mtd stop(app: *Application)
     {
-        if not .started
+        if .worker
         {
-            return
+            let worker: *DocumentTextWorker = .worker
+            .worker = null
+            worker.task.cancel()
+            app.retirePdfWorker(func|worker|(join) => worker.release(join))
         }
-
-        Atomic.exchange(ref .cancel, 1)
-        .task.wait()
-        .started = false
-        .source  = null
-        .pages.clear()
-        .failed.clear()
-        .ready  = 0
-        .cancel = 0
     }
 
     mtd opDrop()
     {
-        .stop()
+        if let worker = .worker
+        {
+            worker.task.cancel()
+            discard worker.release(true)
+        }
+    }
+}
+
+impl DocumentTextWorker
+{
+    mtd release(join: bool)->bool
+    {
+        if not join and .task.isPending()
+        {
+            return false
+        }
+
+        .task.wait()
+        Memory.delete(me, #copy .allocator)
+        return true
     }
 
     // Runs on the worker: opens the snapshot and publishes each page's text in order.
     //
     // A snapshot that cannot be read, or a page that cannot be decoded, publishes empty text
     // rather than leaving a search waiting for it.
-    private mtd extract()
+    mtd extract()
     {
         var openErrorOutcome: Swag.Error
         var reader: Reader
-        catch { reader = try .source!.fork() } into openErrorOutcome
+        catch { reader = try .source.open() } into openErrorOutcome
+        if Swag.isCancelled()
+        {
+            return
+        }
+
         let openError = openErrorOutcome.value()
         if openError != null
         {
@@ -116,7 +138,7 @@ impl DocumentText
             let count = Math.min(reader.pageCount(), .pages.count)
             for index in count
             {
-                if Atomic.get(ref .cancel) != 0
+                if Swag.isCancelled()
                 {
                     return
                 }
@@ -124,6 +146,11 @@ impl DocumentText
                 var pageErrorOutcome: Swag.Error
                 var text: #decltype(expect reader.loadPageText(index))
                 catch { text = try reader.loadPageText(index, allowPartial: true) } into pageErrorOutcome
+                if Swag.isCancelled()
+                {
+                    return
+                }
+
                 let pageError = pageErrorOutcome.value()
                 if pageError == null
                 {

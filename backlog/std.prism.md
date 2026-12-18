@@ -6598,9 +6598,61 @@ Entries after std.prism.008 describe the modern engine that the first slice must
      moving casters through the cascades), so that a moved instance draws itself only.
   4. Invalidate by the footprint of the oriented box, tested per page, not by its bounding
      rectangle.
+- Lead, the target: Unreal Engine 5's virtual shadow maps, as described by Epic (not checked
+  against its source). They rasterize every page of every light in one pass. They cull each
+  cluster once against the map of the pages to draw and keep a static and a dynamic depth per
+  page. They decide on the GPU, in the frame, what to draw. Items 1 to 4 do not reach that design.
+  These items reach it, ordered so that each one builds on the one before:
+  5. Draw the pages of every level and every light in one pass, not one pass a level. Item 1 still
+     costs one command a bucket and a level: 9000 commands at 0.5 us is 4.5 ms, more than the
+     goal below. The slot's record already carries the transform of its page, whatever its level.
+  6. Merge the shadow buckets of depth-only casters. A bucket now holds one primitive, mirroring
+     and run of levels (`gpuclustercut.swg`), so the commands grow with the meshes of the scene.
+     A depth pass needs no material: one bucket for opaque rigid clusters, one for alpha-tested
+     ones, one for deformed ones. The mesh stage reads the vertices of any primitive through the
+     cluster's record, and mirroring flips the winding in the shader or draws with no face
+     culling. Commands a frame then no longer depend on the number of meshes or of pages: a few
+     a light.
+  7. Cull each instance and cluster once per level against the pages to draw, not once per page.
+     Item 1 runs the task stage over every cluster of the level for each slot, so the culling
+     costs clusters times pages. Build, after the allocation, a hierarchical mask of the pages each
+     level draws this frame (a bit a page and an OR pyramid over it). Project each instance box,
+     then each cluster box, to its rectangle of pages, test it against the pyramid, and emit only
+     the clusters with their rectangle of pages to draw, clipped by the mask. The work then
+     follows the area the casters cover, not the pages times the clusters.
+  8. Rasterize straight into the physical pool and drop the staging texture and its copy pass
+     (`virtualcopy.glsl`). The mesh stage maps each emitted triangle through the page table into
+     the physical tile of each page it reaches. Four clip distances keep it inside the tile, as
+     item 1 already needs. Small triangles spread over many pages may go through a compute
+     rasterizer writing depths with 32-bit atomic minimums, as Nanite does for small triangles;
+     measure that before taking it.
+  9. Cull casters against the depth already in the page. Keep a min/max pyramid of each physical
+     page, built from its static depth after it is drawn. A moving caster entirely behind the
+     static depth of every page it reaches casts nothing more there, and is not drawn. This needs
+     item 3: the static depth must be the reference.
+  10. Plan the pages on the GPU alone. The allocation writes the count of pages to draw and the
+      arguments of the draws, and the passes read them with indirect counts. `planSlots`, its
+      guess from the counters of the frame before and the two or three frames of latency of the
+      readback all go away, as the Next of std.prism.100 asks. The CPU then only sends the
+      windows, the events and the invalidated instances, and no CPU work grows with the pages.
+  11. Classify the casters as static or moving without the scene saying it. An instance that
+      moved within the last frames draws only into the dynamic depth, and an instance still for
+      some time (about a second) goes back to the static depth, which invalidates its pages once.
+      Deformed casters (skinned, morphed, displaced by the shader) are always dynamic, with
+      bounds that cover their whole animation. Invalidate the pages of the box before and after
+      the motion, and the dynamic depth only, unless the instance changes class. This is the
+      rule of item 3 when the scene does not flag its casters.
+  12. Bound the cost of the marks. The frame at rest spent 9.4 ms marking pages before
+      a8a384a93f; measure it again. Mark from a coarse depth (one mark a tile of pixels when the
+      level of all its pixels agrees) and keep it under 0.5 ms at 1280x800 on the Arc.
+  13. Report a GPU time for each stage of the virtual shadow maps (marks, allocation, culling,
+      raster, merge) in `VirtualShadowStats`. Report the commands the frame recorded, so that the
+      gains of items 5 to 12 are measured, not inferred.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
-  budget of item 2.
+  budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,
+  allocation, culling) and draws no page. The commands recorded for the pages do not grow with the
+  number of meshes or of pages. No CPU work and no readback grows with the pages.
 - Related: std.prism.098, std.prism.100
 
 ### std.prism.132 — Fix the defects a reading audit found in the indirect light

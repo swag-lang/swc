@@ -42,25 +42,10 @@ struct ChartPointFill
     color: u32
 }
 
-// Data label switches, from a `dLbls` element of a series or of the whole chart group.
-struct ChartLabels
-{
-    present:   bool
-    hidden:    bool
-    value:     bool
-    percent:   bool
-    category:  bool
-    series:    bool
-    format:    String
-    position:  String
-    separator: String
-    size:      u32
-    ink:       u32
-}
-
 struct ChartSeries
 {
     family:     ChartFamily
+    groupIndex: u64
     title:      String
     values:     Array!{String}
     numbers:    Array!{f64}
@@ -119,38 +104,39 @@ private struct ChartGroup
 // The authored content of one chart: its family, series, axes and text, resolved to colors.
 struct ChartModel
 {
-    family:          ChartFamily
-    horizontal:      bool
-    grouping:        ChartGrouping
-    gap:             f64  = 150
-    overlap:         f64  = Swag.F64.NaN
-    firstAngle:      f64
-    hole:            f64  = 50
-    markers:         bool = true
-    lines:           bool = true
-    title:           String
-    titleSize:       u32
-    titleBold:       bool = true
-    titleInk:        u32
-    legendInk:       u32
-    baseInk:         u32
-    varyColors:      bool
-    hasTitle:        bool
-    legend:          bool
-    legendAt:        u8   = 'r'_u8
-    legendSize:      u32
-    baseSize:        u32
-    chartFill:       u32
-    plotFill:        u32
-    categories:      Array!{String}
-    series:          Array!{ChartSeries}
-    axes:            Array!{ChartAxis}
-    labels:          ChartLabels
-    lineLabels:      ChartLabels
-    columnCount:     u64
-    categoryAxisId:  u64  = Swag.U64.Max
-    primaryAxisId:   u64  = Swag.U64.Max
-    secondaryAxisId: u64  = Swag.U64.Max
+    family:           ChartFamily
+    horizontal:       bool
+    grouping:         ChartGrouping
+    gap:              f64  = 150
+    overlap:          f64  = Swag.F64.NaN
+    firstAngle:       f64
+    hole:             f64  = 50
+    markers:          bool = true
+    lines:            bool = true
+    title:            String
+    titleSize:        u32
+    titleBold:        bool = true
+    titleInk:         u32
+    legendInk:        u32
+    baseInk:          u32
+    varyColors:       bool
+    hasTitle:         bool
+    legend:           bool
+    legendAt:         u8   = 'r'_u8
+    legendSize:       u32
+    baseSize:         u32
+    chartFill:        u32
+    plotFill:         u32
+    categories:       Array!{String}
+    series:           Array!{ChartSeries}
+    axes:             Array!{ChartAxis}
+    labels:           ChartLabelStyle
+    lineLabels:       ChartLabelStyle
+    groupLabelPoints: Array!{HashTable!{u64, ChartLabelStyle}}
+    columnCount:      u64
+    categoryAxisId:   u64  = Swag.U64.Max
+    primaryAxisId:    u64  = Swag.U64.Max
+    secondaryAxisId:  u64  = Swag.U64.Max
 }
 
 impl ChartModel
@@ -230,9 +216,6 @@ impl SlideChart
         var inSeries        = false
         var inMarker        = false
         var inPoint         = false
-        var inLabels        = false
-        var inLabel         = false
-        var inSeparator     = false
         var inTitle         = false
         var inLegend        = false
         var inAxis          = false
@@ -293,10 +276,10 @@ impl SlideChart
                     {
                         // Plain charts already accept repeated groups of one family with shared settings.
                         let previous = groups.backPtr()
-                        group.horizontal = previous.horizontal
-                        group.grouping   = previous.grouping
-                        group.varyColors = previous.varyColors
-                        group.labels     = previous.labels
+                        group.horizontal      = previous.horizontal
+                        group.grouping        = previous.grouping
+                        group.varyColors      = previous.varyColors
+                        group.labels.defaults = previous.labels.defaults
                     }
 
                     groups.add(group)
@@ -420,107 +403,10 @@ impl SlideChart
                     model.axes.backPtr().format = String.from(token.attribute("formatCode") orelse "")
                     model.axes.backPtr().linked = (token.attribute("sourceLinked") orelse "0") == "1"
                 }
-                else if inGroup and token.isElement("dLbls")
+                else if inGroup and token.isElement("dLbls") and not token.empty
                 {
-                    inLabels = not token.empty
-                    if inSeries
-                    {
-                        series.backPtr().labels.present = true
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.present = true
-                    }
-                }
-                else if inLabels and token.isElement("dLbl")
-                {
-                    inLabel = not token.empty
-                }
-                else if inLabels and not inLabel and token.isElement("delete")
-                {
-                    let hidden = booleanValue(ref token)
-                    if inSeries
-                    {
-                        series.backPtr().labels.hidden = hidden
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.hidden = hidden
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("showVal")
-                {
-                    let flag = booleanValue(ref token)
-                    if inSeries
-                    {
-                        series.backPtr().labels.value = flag
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.value = flag
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("showPercent")
-                {
-                    let flag = booleanValue(ref token)
-                    if inSeries
-                    {
-                        series.backPtr().labels.percent = flag
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.percent = flag
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("showCatName")
-                {
-                    let flag = booleanValue(ref token)
-                    if inSeries
-                    {
-                        series.backPtr().labels.category = flag
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.category = flag
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("showSerName")
-                {
-                    let flag = booleanValue(ref token)
-                    if inSeries
-                    {
-                        series.backPtr().labels.series = flag
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.series = flag
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("dLblPos")
-                {
-                    if inSeries
-                    {
-                        series.backPtr().labels.position = String.from(token.attribute("val") orelse "")
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.position = String.from(token.attribute("val") orelse "")
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("numFmt")
-                {
-                    if inSeries
-                    {
-                        series.backPtr().labels.format = String.from(token.attribute("formatCode") orelse "")
-                    }
-                    else
-                    {
-                        groups.backPtr().labels.format = String.from(token.attribute("formatCode") orelse "")
-                    }
-                }
-                else if inLabels and not inLabel and token.isElement("separator")
-                {
-                    inSeparator = not token.empty
+                    let labels = inSeries ? ref series.backPtr().labels : ref groups.backPtr().labels
+                    labels.read(ref scan, theme, ChartPointLimit)
                 }
                 else if inGroup and token.isElement("barDir")
                 {
@@ -574,14 +460,14 @@ impl SlideChart
                         return {}
                     }
 
-                    series.add({family: groups.back().family})
+                    series.add({family: groups.back().family, groupIndex: groups.count - 1})
                     inSeries = not token.empty
                 }
                 else if token.isElement("marker") and not inSeries
                 {
                     model.markers = booleanValue(ref token)
                 }
-                else if inSeries and not inLabels and token.isElement("marker")
+                else if inSeries and token.isElement("marker")
                 {
                     inMarker = not token.empty
                 }
@@ -602,18 +488,14 @@ impl SlideChart
                 {
                     pointColorIndex = catch StrConv.toU64(token.attribute("val") orelse "") orelse Swag.U64.Max
                 }
-                else if inSeries and not inLabels and token.isElement("smooth")
+                else if inSeries and token.isElement("smooth")
                 {
                     series.backPtr().smooth = booleanValue(ref token)
                 }
                 else if token.isElement("spPr")
                 {
                     shape = 0
-                    if inLabels
-                    {
-                        shape = 0
-                    }
-                    else if inMarker
+                    if inMarker
                     {
                         shape = 2
                     }
@@ -728,14 +610,6 @@ impl SlideChart
                     {
                         model.axes.backPtr().ink = color
                     }
-                    else if inLabels and inSeries
-                    {
-                        series.backPtr().labels.ink = color
-                    }
-                    else if inLabels
-                    {
-                        groups.backPtr().labels.ink = color
-                    }
                     else if afterChart
                     {
                         model.baseInk = color
@@ -766,17 +640,6 @@ impl SlideChart
                     {
                         model.axes.backPtr().size = size
                     }
-                    else if inLabels and size
-                    {
-                        if inSeries
-                        {
-                            series.backPtr().labels.size = size
-                        }
-                        else
-                        {
-                            groups.backPtr().labels.size = size
-                        }
-                    }
                     else if afterChart and size
                     {
                         model.baseSize = size
@@ -790,7 +653,7 @@ impl SlideChart
                 {
                     inAxisText = not token.empty
                 }
-                else if inSeries and not inLabels and not inMarker and not inPoint and token.isElement("tx")
+                else if inSeries and not inMarker and not inPoint and token.isElement("tx")
                 {
                     field = .Title
                     sequentialIndex = 0
@@ -913,7 +776,6 @@ impl SlideChart
                     inSeries = false
                     inMarker = false
                     inPoint  = false
-                    inLabels = false
                     shape    = 0
                     field    = .None
                 }
@@ -924,14 +786,6 @@ impl SlideChart
                 else if token.isElement("dPt")
                 {
                     inPoint = false
-                }
-                else if token.isElement("dLbl")
-                {
-                    inLabel = false
-                }
-                else if token.isElement("dLbls")
-                {
-                    inLabels = false
                 }
                 else if token.isElement("defRPr") or token.isElement("rPr")
                 {
@@ -988,10 +842,6 @@ impl SlideChart
                 {
                     afterChart = true
                 }
-                else if token.isElement("separator")
-                {
-                    inSeparator = false
-                }
             }
             else if inValue
             {
@@ -1008,17 +858,6 @@ impl SlideChart
             else if inAxisText
             {
                 model.axes.backPtr().title += token.text
-            }
-            else if inSeparator
-            {
-                if inSeries
-                {
-                    series.backPtr().labels.separator += token.text
-                }
-                else
-                {
-                    groups.backPtr().labels.separator += token.text
-                }
             }
 
             if scan.offset > ChartSourceLimit
@@ -1107,14 +946,14 @@ impl SlideChart
             model.categoryAxisId  = category.id
             model.primaryAxisId   = primaryAxis.id
             model.secondaryAxisId = secondaryAxis.id
-            model.lineLabels      = line.labels
+            model.lineLabels      = line.labels.defaults
         }
 
         model.family     = primary.family
         model.horizontal = primary.horizontal
         model.grouping   = primary.grouping
         model.varyColors = primary.varyColors
-        model.labels     = primary.labels
+        model.labels     = primary.labels.defaults
 
         let scatter = model.family == .Scatter
         let pie     = model.family == .Pie or model.family == .Doughnut
@@ -1155,6 +994,20 @@ impl SlideChart
             {
                 return result
             }
+        }
+
+        // Charts with repeated groups retain their common defaults. Point overrides stay with
+        // the group that authored them, even when two groups use the same point index.
+        var groupIndex = Swag.U64.Max
+        for ref item in model.series
+        {
+            if item.groupIndex != groupIndex
+            {
+                groupIndex = item.groupIndex
+                model.groupLabelPoints.add(groups[groupIndex].labels.points)
+            }
+
+            item.groupIndex = model.groupLabelPoints.count - 1
         }
 
         result.model     = model

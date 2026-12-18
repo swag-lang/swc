@@ -196,8 +196,10 @@ are also available.
   one to read that page. The grid adapts to the width of the pane. Supported Standard security
   handlers include RC4, AES-128 and AES-256. A password-protected document asks for its user
   password. Cancel leaves it locked with an **Open Protected PDF** action to try again.
-  Bounded isolated transparency groups are composited before page painting. Annotation appearances
-  are painted, and the information sheet inventories annotations, form fields and values, attachments, layers,
+  Bounded isolated transparency groups are composited before page painting. Supported axial and
+  radial shadings retain soft masks, and JBIG2 Huffman text regions can use shared and local
+  symbol dictionaries. Annotation appearances are
+  painted, and the information sheet inventories annotations, form fields and values, attachments, layers,
   signature fields and restrictions. Attachments and page images can be extracted, a region can
   be copied as a picture, and a presentation mode and link history are available. Embedded actions
   and scripts are ignored rather than executed.
@@ -235,11 +237,13 @@ are also available.
   unavailable fonts use the GUI's fallback. Broken optional parts keep prose readable with a
   simplification notice; unsupported pictures are named and external image relationships are not
   loaded. Per-section page geometry is kept, and first, even and default headers and footers
-  are rendered on each page. Long footnotes can continue at measured line boundaries, with body
-  blocks reflowed to keep note references and text in reading order. Supported continuation captions
-  appear before the continued text. Tracked changes show their
+  are rendered on each page. Odd and even section starts insert an intervening page when needed.
+  Long footnotes can continue at measured line boundaries, with body
+  blocks reflowed to keep note references and text in reading order. A continuation can share a page
+  with the body after an authored break when the page geometry matches. Supported continuation
+  captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
-  return to their authored ranges. Multi-column sections, odd/even section starts, revisions inside headers,
+  return to their authored ranges. Multi-column sections, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
@@ -280,8 +284,10 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Formulas are not calculated, and defined names, print areas and titles, and
-  formula search are not reproduced.
+  supported. Print preview and PDF output use one saved rectangular print area and repeat up to
+  39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
+  grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
+  are not calculated, and formula search is not reproduced.
 - `OpenDocument Spreadsheet` opens ODS in the same native grid, sheet outline and text mode.
   Saved display strings retain the producer's number/date formatting; when only a typed value is
   present, its stored value is shown with a number-format limitation notice. Cached formula
@@ -318,11 +324,13 @@ are also available.
 - `Presentation` reads `.pptx`, `.ppsx` and `.pptm` as static slide decks. VBA stays inert; legacy
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. Text boxes, bounded
-  raster pictures, solid backgrounds, common shapes, simple connectors, one-level groups, and
-  static tables keep their positions and sizes; title placeholders inherit layout/master bounds
+  raster pictures, solid backgrounds, common shapes, simple connectors, groups, and static tables
+  keep their supported positions and sizes. Supported shapes and their text follow authored rotation
+  and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, standard area and positive
   single-series pie charts render with direct RGB colors on bar, column, line and area series.
   Cached combo charts can plot clustered columns and a line group on separate value axes.
+  Individual chart points can override saved label text, visibility, format and supported positions.
   The optional outline switches between searchable titles and a responsive slide gallery. Decks
   without titles open the gallery directly. The wheel browses thumbnails and a click selects a
   slide in the current reading mode. Arrows and Page Up/Down navigate slides, and the lens
@@ -417,6 +425,10 @@ are also available.
   weights; the information sheet gives a member's sizes, compression and CRC-32, and opens it.
   Opening an entry asynchronously prepares a bounded temporary
   copy, verifies its declared size and CRC-32, and opens it through the ordinary viewer registry.
+  In Explorer, **Test Archive** checks stored and Deflate ZIP members in bounded chunks. Member
+  reads and integrity checks reconcile local headers and data descriptors with the central directory.
+  A summary reports the outcome, and the selected member's information shows its status and any error. The
+  test can be cancelled during a check.
   Closing the viewer returns to the archive. Stored and Deflate entries are decoded; encrypted entries,
   multi-disk archives, unsupported compression methods, oversized directories, and previews above
   256 MiB stop with an exact explanation. Nested archives use the same navigation history and
@@ -535,8 +547,8 @@ The application stores its palette, language, window state, recent files, bounde
 history in the user's application-data folder. Viewer overrides stay with one file during the
 current window session; another file or a new launch uses its default viewer. It toggles full
 screen with F11 — full screen hides every panel, and the viewer's controls still come with the
-pointer — navigates the current folder with Left/Right, reloads with F5, opens with Ctrl+O,
-and accepts one file dropped anywhere on the surface. The lens shows each file's viewer glyph
+pointer — reloads with F5, opens with Ctrl+O, and accepts one file dropped anywhere on the
+surface. The lens shows each file's viewer glyph
 and returns to the last file viewed in a selected recent folder. Audio and video claim bare Left/Right for
 ten-second seeks while active, and use Space for play/pause, M for mute, Up/Down for volume, and
 Home for the start. Paged viewers share Previous, `page / total`, and Next in the bottom command
@@ -563,6 +575,26 @@ open file: show it in the system file explorer, open it with the default applica
 to the system chooser of applications, or copy its full path or file name. The home and lens can
 remove history entries or clear the history. Nothing here writes to the file, and external
 applications run in their own processes.
+
+## Step through neighboring files
+
+Use **Previous File** and **Next File** beside the file details, in the lens, or with
+Shift+F8 and F8. The reading line shows the current file's position in this sequence. The
+buttons stop at the ends. Narrow cells keep both buttons when the count must give way.
+
+- A linked reader follows the visible files of the Explorer that feeds it, in its latest sort
+  and filter order. A filter that hides the current file disables both steps. Opening a file
+  reveals its row without moving focus out of the reader.
+- A reader opened in place follows the files in the listing it left. Closing it returns to the
+  same listing at the last file read. Archive paths keep the member name even when Scope
+  extracts a temporary copy.
+- A file opened directly follows its folder's natural order. **Only Files of the Same Kind** narrows that
+  order to files sharing its viewer.
+
+During a wait, the reading line stays with the displayed file while the loading message names
+the request. Repeated steps advance from the last request. The final request changes the file
+and the reading line together. Page, slide, sheet, image and media keys keep their own controls
+and counts.
 
 ## Shared controls and space in the reading view
 

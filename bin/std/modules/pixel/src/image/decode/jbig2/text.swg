@@ -2,9 +2,9 @@
 
 using Core, Core.Errors
 
-private const OutOfBand    = Swag.S64.Min
-private const MaxSymbols   = 65_536_u32
-private const MaxInstances = 1_000_000_u32
+internal const OutOfBand    = Swag.S64.Min
+internal const MaxSymbols   = 65_536_u32
+internal const MaxInstances = 1_000_000_u32
 
 // A decoded JBIG2 symbol. Scanlines are top-down, packed most significant bit first,
 // and padded to whole bytes. A set sample denotes black.
@@ -88,12 +88,14 @@ private func startTextArithmetic(bytes: [..] const u8)->Mq.Decoder fail
     return coder
 }
 
-// Decodes a self-contained arithmetic JBIG2 dictionary of directly coded symbols.
+// Decodes a self-contained JBIG2 dictionary of directly coded symbols.
 //
-// The segment body includes the flags, standard template 0 or 2 adaptive coordinates, counts and MQ data.
-// The result owns the exported symbols in stream order.
+// The segment body includes the flags, counts and symbol data. Arithmetic dictionaries use
+// standard template 0 or 2. Huffman dictionaries use the standard tables and either packed rows
+// or an MMR collective bitmap. To accept MMR, supply a callback returning top-down packed
+// one-bit rows with black samples set. The result owns the exported symbols in stream order.
 // The caller supplies its remaining decoded pixel budget, which decreases only on success.
-public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64)->Array!{SymbolBitmap} fail
+public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64, decodeMmr: maybe func||([..] const u8, u32, u32)->Array!{u8} fail = null)->Array!{SymbolBitmap} fail
 {
     if segment.count < 2
     {
@@ -103,6 +105,11 @@ public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64)->A
     const Template2 = 0x0800_u16
     var input = ByteStream.openRead(segment)
     let flags = try input.readBigEndian!{u16}()
+    if flags & 1
+    {
+        return try decodeHuffmanDictionary(ref input, flags, pixelBudget, decodeMmr)
+    }
+
     if flags != 0 and flags != Template2
     {
         fail UnsupportedFormatError{"JBIG2 symbol dictionary needs direct arithmetic coding with template 0 or 2"}
@@ -227,7 +234,7 @@ public func decodeSymbolDictionary(segment: [..] const u8, pixelBudget: *u64)->A
 }
 
 // The signed placement can straddle an edge of the region. Operate only on overlapping samples.
-private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol: *const SymbolBitmap, x, y: s64, op: u8)
+internal func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol: *const SymbolBitmap, x, y: s64, op: u8)
 {
     let left   = Math.max(0_s64, x)
     let top    = Math.max(0_s64, y)
@@ -264,6 +271,15 @@ private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol
     }
 }
 
+internal func checkTextSymbol(symbol: *const SymbolBitmap) fail
+{
+    let stride = (cast(u64, symbol.width) + 7) / 8
+    if not symbol.width or not symbol.height or stride * symbol.height != symbol.samples.count
+    {
+        fail InvalidFormatError{"JBIG2 text symbol geometry is invalid"}
+    }
+}
+
 // Decodes an arithmetic JBIG2 text region with direct, horizontal symbols.
 //
 // The segment body begins with the text-region flags and the instance count.
@@ -296,11 +312,7 @@ public func decodeArithmeticTextRegion(segment: [..] const u8, width, height: u3
 
     for ref symbol in symbols
     {
-        let stride = (cast(u64, symbol.width) + 7) / 8
-        if not symbol.width or not symbol.height or stride * symbol.height != symbol.samples.count
-        {
-            fail InvalidFormatError{"JBIG2 text symbol geometry is invalid"}
-        }
+        try checkTextSymbol(symbol)
     }
 
     var coder  = try startTextArithmetic(input.remainingBytes())

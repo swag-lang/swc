@@ -201,10 +201,10 @@ impl ViewerWindow
             return
         }
 
-        let caption      = .cellCaption
-        let exploring    = .isExploring()
-        let footer       = .workspace?.usesCellCaptions() orelse false
-        var path: string = .pendingFile.isEmpty() ? .currentFile : .pendingFile
+        let caption   = .cellCaption
+        let exploring = .isExploring()
+        let footer    = .workspace?.usesCellCaptions() orelse false
+        var path      = .logicalFile()
         if exploring
         {
             let explorer = unwrap .explorer

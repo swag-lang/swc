@@ -258,17 +258,23 @@ impl ViewerWorkspace
             return cell
         }
 
+        var fallback = Swag.U64.Max
         for view, index in scene.views
         {
             if let source = view.document where source.isExploring() and
                                                 not source.explorer!.listing.isArchive and
                                                 .explorerContentCell(scene, index) == cell
             {
-                return index
+                if source == document.linkedFileSource
+                {
+                    return index
+                }
+
+                fallback = index
             }
         }
 
-        return Swag.U64.Max
+        return fallback
     }
 
     // The file the content cell linked to the Explorer of `source` shows, or nothing.
@@ -295,7 +301,7 @@ impl ViewerWorkspace
             }
 
             let document = unwrap scene.views[target].document
-            return document.pendingFile.isEmpty() ? document.currentFile : document.pendingFile
+            return document.currentFile
         }
 
         return ""
@@ -356,43 +362,39 @@ impl ViewerWorkspace
         return String.from(explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path)
     }
 
-    // Opens in `document` the file `delta` steps away in the order of the Explorer that feeds its
-    // cell, wrapping at either end, and moves the Explorer's choice with it.
-    mtd navigateLinkedExplorer(document: *ViewerWindow, delta: s32)->bool
+    mtd fileSequenceExplorer(document: *ViewerWindow)->maybe *Explorer
     {
         let index = .linkedExplorerView(document)
         if index == Swag.U64.Max
         {
-            return false
+            return null
         }
 
         let source   = unwrap .scene()!.views[index].document
         let explorer = unwrap source.explorer
-        let current  = document.pendingFile.isEmpty() ? document.currentFile : document.pendingFile
-        var files: Array!{u64}
-        var at       = Swag.U64.Max
-        for entry, row in explorer.shown where not explorer.entries[entry].directory
+        if source != document.linkedFileSource
         {
-            if Path.equals(explorer.entries[entry].path, current)
+            if FileSequence.position(explorer.visibleFiles.toSlice(), document.logicalFile()) == Swag.U64.Max
             {
-                at = files.count
+                return null
             }
 
-            files.add(row)
+            document.linkedFileSource = source
         }
 
-        // A file the Explorer does not show leaves the walk to the folder of the file.
-        if at == Swag.U64.Max or files.count <= 1
+        return explorer
+    }
+
+    // A changed sort or filter immediately updates the reader that follows the listing.
+    mtd refreshFileSequences()
+    {
+        if let scene = .scene()
         {
-            return at != Swag.U64.Max
+            for view in scene.views
+            {
+                view.document?.refreshFileSteps()
+            }
         }
-
-        let count = cast(s64, files.count)
-        let next  = files[cast(u64, ((cast(s64, at) + delta) % count + count) % count)]
-        explorer.revealRow(next)
-        document.queueFile(explorer.entries[explorer.shown[next]].path)
-        .refreshLinkedMarks()
-        return true
     }
 
     // Gives the keyboard back to the Explorer the content cell of `document` follows.
@@ -608,16 +610,22 @@ impl ViewerWorkspace
             {
                 scene.views.add({path: String.from(path), cellPlusOne: cell + 1})
                 ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: true)
+                let document = unwrap scene.views.back().document
+                document.linkedFileSource = source
+                document.pendingFileStep  = true
                 .layoutScene()
             }
             else
             {
                 let document = unwrap scene.views[target].document
-                if not Path.equals(document.pendingFile, path) and
-                   (not document.pendingFile.isEmpty() or not Path.equals(document.currentFile, path))
+                let pending  = document.desiredFile()
+                if not Path.equals(pending.count ? pending : document.currentFile, path)
                 {
-                    .replaceDocument(target, path, select: false)
+                    document.queueFile(path, fileStep: true, restoreResume: true)
                 }
+
+                document.linkedFileSource = source
+                document.refreshFileSteps()
             }
 
             .refreshLinkedMarks()

@@ -1541,7 +1541,7 @@ impl Renderer
     {
         if .meshShadowError != Math.max(texels, 0)
         {
-            .shadows.virtual.invalidateDrawn()
+            .shadows.virtual.redrawDrawn()
         }
 
         .meshShadowError = Math.max(texels, 0)

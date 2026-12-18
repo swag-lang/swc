@@ -91,7 +91,7 @@ struct VirtualLight
     exponent:  s32     // Level zero has texels of 2^exponent meters.
     levels:    u32
     primed:    bool     // Whether the light's pages serve the current frame without its cascades.
-    events:    u32      // What the frame does to every page of the light: `ResetLight`, `StaleLight`.
+    events:    u32      // What the frame does to every page of the light: `ResetLight`, `StaleLight`, `RedrawLight`.
     windows:   [VirtualShadowMaps.MaxLevels] VirtualWindow
     earlier:   [VirtualShadowMaps.MaxLevels] VirtualWindow     // The windows of the update before, which the late marks of its frame address.
     regions:   [VirtualShadowMaps.MaxLevels] VirtualRect       // Per level, the pages the frame may ask for.
@@ -252,6 +252,7 @@ struct VirtualShadowMaps
     slots:         u32
     invalidations: Array!{VirtualInvalidation}
     staleAll:      bool                   // Whether the next frame makes every drawn page stale.
+    redrawAll:     bool                   // Whether the next frame draws every drawn page again, which serves the frames meanwhile.
     clearState:    bool                   // Whether the next frame starts the state of the GPU over: every page free.
     input:         Array!{u32}            // The input of the current frame, but its template records.
     uncaptured:    bool                   // Whether no frame took the input of the last update.
@@ -334,6 +335,7 @@ impl VirtualShadowMaps
     const NoGroup      = Swag.U32.Max
     const Drawn        = 0x10000_u32
     const Static       = 0x20000_u32     // Of an entry: the static pool holds the depths of the page's still casters.
+    const Redraw       = 0x40000_u32     // Of a drawn entry: a change made its depths stale; it serves the frames until a slot draws it again.
     const MovingSlot   = 0x100_u32       // Of the group of a slot: it draws the moving casters alone, over the static depths of its page.
     const RecordTexels = 9_u32              // Texels of a light's record before its level windows.
     const SoftTexels   = PageBorder - 2     // Widest soft filter within the border of a page.
@@ -343,7 +345,8 @@ impl VirtualShadowMaps
 
     // Events of a light in the input of a frame.
     const ResetLight = 1_u32     // Every page of the light is free.
-    const StaleLight = 2_u32     // Every drawn page of the light is stale.
+    const StaleLight  = 2_u32     // Every drawn page of the light is stale.
+    const RedrawLight = 4_u32     // Every drawn page of the light is to draw again, and serves the frames until it is.
 
     // The page slots.
     const MaxSlots       = 256_u32
@@ -443,15 +446,17 @@ impl VirtualShadowMaps
                                   Slots,
                                   ListCapacity,
                                   MaxSlots)
-        result += Format.toString("#define VSM_RECORD_WORDS %u\n#define VSM_DRAWN %u\n#define VSM_STATIC %u\n#define VSM_MOVING_SLOT %u\n#define VSM_HEADER_WORDS %u\n#define VSM_LIGHT_WORDS %u\n#define VSM_RESET %u\n#define VSM_STALE %u\n",
+        result += Format.toString("#define VSM_RECORD_WORDS %u\n#define VSM_DRAWN %u\n#define VSM_STATIC %u\n#define VSM_REDRAW %u\n#define VSM_MOVING_SLOT %u\n#define VSM_HEADER_WORDS %u\n#define VSM_LIGHT_WORDS %u\n#define VSM_RESET %u\n#define VSM_STALE %u\n#define VSM_REDRAW_LIGHT %u\n",
                                   RecordWords,
                                   Drawn,
                                   Static,
+                                  Redraw,
                                   MovingSlot,
                                   HeaderWords,
                                   LightWords,
                                   ResetLight,
-                                  StaleLight)
+                                  StaleLight,
+                                  RedrawLight)
         result += Format.toString("#define VSM_GROUP_WORD %u\n#define VSM_MATRIX_WORD %u\n#define VSM_EARLIER_WORD %u\n#define VSM_INVERSE_WORD %u\n", GroupWord, MatrixWord, EarlierWord, InverseWord)
         result += Format.toString("#define VSM_COUNT_REQUESTED %u\n#define VSM_COUNT_CACHED %u\n#define VSM_COUNT_DRAWN %u\n#define VSM_COUNT_INVALIDATED %u\n#define VSM_COUNT_EVICTED %u\n",
                                   cast(u32, VirtualCounter.Requested),
@@ -506,59 +511,116 @@ impl VirtualShadowMaps
         .cursor = {}
     }
 
+    // Starts building the pipelines of the passes on the shared task pool of `device`, so that the
+    // first frame that shadows through the pages compiles nothing on its thread.
+    func queuePipelines(device: *VulkanDevice)
+    {
+        let features = device.caps
+        if not features.compute or not features.sampledDepth
+        {
+            return
+        }
+
+        let mark = markSource()
+        device.prepareComputePipeline(markDesc(cast(string, mark)))
+        for mode in PageModes
+        {
+            let source = pageSource(mode)
+            device.prepareComputePipeline(pageDesc(cast(string, source)))
+        }
+
+        for filters in 2
+        {
+            let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true, filters == 1)
+            let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true, filters == 1)
+            device.preparePipeline(copyDesc(cast(string, vertex), cast(string, fragment), filters == 1))
+        }
+    }
+
+    // Returns the source of the pass that marks the pages the depth of a frame asks for.
+    func markSource()->String
+    {
+        var result = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
+        result += """
+                  PRISM_PUSH_CONSTANTS
+                  {
+                      uint lightDataIndex;
+                      uint depthIndex;
+                      uint samplerIndex;
+                      uint marksIndex;
+                      uvec4 size;
+                      mat4 inverseViewProjection;
+                  } prismPush;
+                  #define PRISM_PUSH_DECLARED 1
+
+                  """
+        result += LightGrid.glslSource()
+        result += cast(string, MarkSource)
+        return result
+    }
+
+    // Returns the pipeline of the marks from their `source`.
+    func markDesc(source: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))}
+    }
+
+    // Returns the pipeline of a mode of the pages from its `source`.
+    func pageDesc(source: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualPageConstants))}
+    }
+
+    // Returns the pipeline that copies the staging tiles into the depth pool, or into the filter
+    // pools when `filters`.
+    func copyDesc(vertex, fragment: string, filters: bool)->PipelineDesc
+    {
+        if filters
+        {
+            return {shaders: {vertex, fragment},
+                    cullMode: .None,
+                    depthCompare: .Always,
+                    depthWrite: false,
+                    attachments: {color: .Rgba16Float, samples: 1},
+                    pushConstantBytes: 32}
+        }
+
+        return {shaders: {vertex, fragment},
+                cullMode: .None,
+                depthCompare: .Always,
+                colorWrite: false,
+                attachments: {noColor: true, samples: 1},
+                pushConstantBytes: 32}
+    }
+
     // Creates the pipelines of the passes, the state the GPU keeps across frames, the marks and the
     // frame records of the page slots.
     mtd prepareGpu(device: IDevice) fail
     {
         if not .markPipeline.isValid()
         {
-            var source = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
-            source        += """
-                      PRISM_PUSH_CONSTANTS
-                      {
-                          uint lightDataIndex;
-                          uint depthIndex;
-                          uint samplerIndex;
-                          uint marksIndex;
-                          uvec4 size;
-                          mat4 inverseViewProjection;
-                      } prismPush;
-                      #define PRISM_PUSH_DECLARED 1
-
-                      """
-            source        += LightGrid.glslSource()
-            source        += cast(string, MarkSource)
-            .markPipeline = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))})
+            let source    = markSource()
+            .markPipeline = try device.createComputePipeline(markDesc(cast(string, source)))
         }
 
         for mode, index in PageModes where not .pagePipelines[index].isValid()
         {
             let source = pageSource(mode)
-            .pagePipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualPageConstants))})
+            .pagePipelines[index] = try device.createComputePipeline(pageDesc(cast(string, source)))
         }
 
         if not .copyPipeline.isValid()
         {
             let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true)
             let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true)
-            .copyPipeline = try device.createPipeline({shaders: {vertex, fragment},
-                                                       cullMode: .None,
-                                                       depthCompare: .Always,
-                                                       colorWrite: false,
-                                                       attachments: {noColor: true, samples: 1},
-                                                       pushConstantBytes: 32})
+            .copyPipeline = try device.createPipeline(copyDesc(cast(string, vertex), cast(string, fragment), false))
         }
 
         if not .filterCopy.isValid()
         {
             let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true, true)
             let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true, true)
-            .filterCopy = try device.createPipeline({shaders: {vertex, fragment},
-                                                     cullMode: .None,
-                                                     depthCompare: .Always,
-                                                     depthWrite: false,
-                                                     attachments: {color: .Rgba16Float, samples: 1},
-                                                     pushConstantBytes: 32})
+            .filterCopy = try device.createPipeline(copyDesc(cast(string, vertex), cast(string, fragment), true))
         }
 
         if not .state.isValid()
@@ -934,11 +996,10 @@ impl VirtualShadowMaps
 
         if .invalidations.count > MaxInvalidations
         {
-            .invalidations.clear()
-            .staleAll = true
+            .mergeInvalidations()
         }
 
-        .planSlots(camera, slotLimit(settings.virtual))
+        .planSlots(camera, slotLimit(settings.virtual), Math.max(settings.virtual.fullPagesPerFrame, 1))
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         for group in .groups
         {
@@ -953,6 +1014,7 @@ impl VirtualShadowMaps
 
         .writeInput()
         .staleAll   = false
+        .redrawAll  = false
         .uncaptured = .current.lights != 0
     }
 
@@ -986,6 +1048,39 @@ impl VirtualShadowMaps
     mtd invalidateDrawn()
     {
         .staleAll = true
+    }
+
+    // Draws every drawn page again over the next frames, as after a change of how the casters
+    // draw that leaves their old depths close: each page keeps serving the frames until it is
+    // drawn again, so that no shadow falls to a coarser level meanwhile.
+    mtd redrawDrawn()
+    {
+        .redrawAll = true
+    }
+
+    // Merges the invalidated rectangles of each level of each light into one, the moving ones
+    // apart, when there are more than the GPU input takes.
+    mtd mergeInvalidations()
+    {
+        var merged: Array!{VirtualInvalidation}
+        for invalidation in .invalidations
+        {
+            var found = false
+            for ref entry in merged where entry.light == invalidation.light and entry.level == invalidation.level and entry.moving == invalidation.moving
+            {
+                entry.rect = entry.rect.merged(invalidation.rect)
+                found      = true
+                break
+            }
+
+            if not found
+            {
+                merged.add(invalidation)
+            }
+        }
+
+        .invalidations.clear()
+        .invalidations.add(merged.toSlice())
     }
 
     // Returns the coarser levels than a pixel's that its wide penumbra is filtered from, with
@@ -1528,7 +1623,12 @@ private impl VirtualShadowMaps
     // same way from the pages only moving casters invalidated and from those whose static depths
     // the newest completed frame found: a moving slot draws a few casters, a full one every caster
     // of the level. The full slots go first, then the moving ones.
-    mtd planSlots(camera: VirtualCamera, limit: u32)
+    //
+    // Once the frames ask for pages, at most `fullLimit` slots are full: a full slot draws every
+    // caster of its level, which costs tens of times what a moving slot does, so frames that find
+    // hundreds of pages to draw, as the first ones of a scene do, spread them over a few frames,
+    // shared evenly between the levels.
+    mtd planSlots(camera: VirtualCamera, limit, fullLimit: u32)
     {
         .groups.clear()
         .slots = 0
@@ -1551,7 +1651,7 @@ private impl VirtualShadowMaps
                 // should not leave out, has its level take the whole window for a frame.
                 let region = .levelRegion(light, level, camera)
                 let freed  = (light.events & ResetLight) != 0 or .clearState
-                let stale  = (light.events & StaleLight) != 0 or .staleAll
+                let stale  = (light.events & StaleLight) != 0 or .staleAll or .redrawAll
                 let widen  = .outside and not freed and not stale and light.pending[level] != 0
                 let drawn  = widen ? windowRect(light.windows[level]) : region
                 let all    = drawn.count()
@@ -1598,33 +1698,73 @@ private impl VirtualShadowMaps
         var grants: [MaxLights] [MaxLevels] u32
         var moving: [MaxLights] [MaxLevels] u32
         var remaining = limit
+        var asked = 0_u32
+        for slot in MaxLights
+        {
+            for level in MaxLevels
+            {
+                asked += known[slot][level]
+            }
+        }
+
+        // A frame that knows no page it must draw guesses them all, and takes every slot.
+        var full = asked ? Math.min(fullLimit, limit) : limit
         for round in 4
         {
-            for step in MaxLevels
+            var left: [MaxLights] [MaxLevels] u32
+            for slot in MaxLights
             {
-                let level = MaxLevels - 1 - step
-                for slot in MaxLights
+                for level in MaxLevels
                 {
-                    var wanted: u32
                     switch round
                     {
-                    case 0:  wanted = known[slot][level]
-                    case 1:  wanted = kept[slot][level]
-                    case 2:  wanted = guessed[slot][level]
-                    default: wanted = hoped[slot][level]
+                    case 0:  left[slot][level] = known[slot][level]
+                    case 1:  left[slot][level] = kept[slot][level]
+                    case 2:  left[slot][level] = guessed[slot][level]
+                    default: left[slot][level] = hoped[slot][level]
                     }
+                }
+            }
 
-                    let grant = Math.min(wanted, remaining)
-                    if round & 1
+            // The full slots are shared evenly between the levels that want them, the coarsest
+            // first when they do not divide, so that no level waits for all the others.
+            while true
+            {
+                let budget = round & 1 ? remaining : Math.min(remaining, full)
+                var wanting = 0_u32
+                for slot in MaxLights
+                {
+                    for level in MaxLevels where left[slot][level]
                     {
-                        moving[slot][level] += grant
+                        wanting += 1
                     }
-                    else
-                    {
-                        grants[slot][level] += grant
-                    }
+                }
 
-                    remaining -= grant
+                if budget == 0 or wanting == 0
+                {
+                    break
+                }
+
+                let share = round & 1 ? budget : Math.max(budget / wanting, 1)
+                for step in MaxLevels
+                {
+                    let level = MaxLevels - 1 - step
+                    for slot in MaxLights
+                    {
+                        let grant = Math.min(left[slot][level], Math.min(share, round & 1 ? remaining : Math.min(remaining, full)))
+                        if round & 1
+                        {
+                            moving[slot][level] += grant
+                        }
+                        else
+                        {
+                            grants[slot][level] += grant
+                            full -= grant
+                        }
+
+                        left[slot][level] -= grant
+                        remaining         -= grant
+                    }
                 }
             }
         }
@@ -1679,7 +1819,7 @@ private impl VirtualShadowMaps
         {
             let base = cast(u64, HeaderWords + cast(u32, slot) * LightWords)
             words[base]     = light.active ? light.levels : 0
-            words[base + 1] = light.events | (.staleAll ? StaleLight : 0)
+            words[base + 1] = light.events | (.staleAll ? StaleLight : 0) | (.redrawAll ? RedrawLight : 0)
             words[base + 2] = cast #bit (u32, light.exponent)
             for level in MaxLevels
             {

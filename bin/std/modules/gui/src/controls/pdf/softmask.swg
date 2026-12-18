@@ -197,6 +197,27 @@ internal func readSoftMask(parser: *PdfParser, entry: u32, ctm: Transform2)->Sof
     return result
 }
 
+// A large mark still needs coverage across its entire box. Limit the sampling density
+// so each raster fits, and use that same grid for a shading combined with the mask.
+internal func softMaskRasterOptions(region: Math.Rectangle, background: Color)->RenderOptions
+{
+    with var result: #returntype
+    {
+        .scale        = SoftMaskSamplesPerPoint
+        .background   = background
+        .sourceRect   = region
+        .maxDimension = SoftMaskMaxDimension
+    }
+
+    let longest = Math.max(region.width, region.height)
+    if longest * result.scale > cast(f32, SoftMaskMaxDimension)
+    {
+        result.scale = cast(f32, SoftMaskMaxDimension - 1) / longest
+    }
+
+    return result
+}
+
 // Returns the coverage a mask produces over one page-space rectangle.
 //
 // The rectangle is the box of the mark being painted, so the coverage comes back aligned to it
@@ -205,36 +226,20 @@ internal func readSoftMask(parser: *PdfParser, entry: u32, ctm: Transform2)->Sof
 // back as coverage.
 internal func softMaskCoverage(group: *SoftMaskGroup, region: Math.Rectangle)->Image fail
 {
-    var result: #returntype
-    if region.width <= 0 or
-       region.height <= 0 or
-       not Math.isFinite(region.width) or
-       not Math.isFinite(region.height)
+    if not validLinkBounds(region)
     {
-        return result
+        return {}
     }
 
-    with var options: RenderOptions
-    {
-        .scale        = SoftMaskSamplesPerPoint
-        .background   = group.backdrop
-        .sourceRect   = region
-        .maxDimension = SoftMaskMaxDimension
-    }
-
-    // A mark far larger than the mask still asks for the coverage over its own box; rasterizing
-    // that at full density would cost more than the mark itself, so the density drops until the
-    // raster fits.
-    let longest = Math.max(region.width, region.height)
-    if longest * options.scale > cast(f32, SoftMaskMaxDimension)
-    {
-        options.scale = cast(f32, SoftMaskMaxDimension) / longest
-    }
-
+    let options = softMaskRasterOptions(region, group.backdrop)
     let bounds = try checkRasterBounds(group.page.width, group.page.height, options)
     let rendered = #move try renderPageRaster(ref group.page, options, bounds, isolatedLayer: group.kind == .Alpha)
-    result = #move coverageImage(ref rendered, group.kind)
-    return #move result
+    if not rendered.isValid()
+    {
+        return {}
+    }
+
+    return coverageImage(ref rendered, group.kind)
 }
 
 // Turns a rendered mask group into an image whose alpha is the coverage.

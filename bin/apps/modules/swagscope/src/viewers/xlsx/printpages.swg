@@ -8,12 +8,53 @@ private const PrintRows        = 40_u64
 private const PrintPageLimit   = 512_u64
 private const PrintCellLimit   = 80_000_u64
 private const PrintTextLimit   = 8 * 1024 * 1024_u64
-private const PrintPixelLimit  = 4096.0_f32
+private const PrintPixelLimit  = 4352.0_f32     // Includes Legal at the shared print writer's 300 dpi.
 private const PrintColumnWidth = 80.0_f32
 private const PrintRowHeight   = 16.0_f32
 private const PrintRowHeading  = 38.0_f32
 private const PrintGridTop     = 24.0_f32
 private const PrintPageSize    = Math.Point{520, 682}
+
+private struct PrintGeometry
+{
+    size:     Math.Point     = PrintPageSize
+    content:  Math.Rectangle = {0, 0, PrintPageSize.x, PrintPageSize.y}
+    columns:  u64            = PrintColumns
+    rows:     u64            = PrintRows
+    authored: bool
+}
+
+private impl PrintGeometry
+{
+    func fromPaper(paper: *const WorksheetPrintPaper)->PrintGeometry
+    {
+        if not paper.authored
+        {
+            return {}
+        }
+
+        let size = paper.landscape ? Math.Point{paper.portrait.y, paper.portrait.x} : paper.portrait
+        var margin = paper.margins
+        // A margin pair must leave room for the headings and at least one complete cell.
+        if size.x - margin.left - margin.right < PrintRowHeading + PrintColumnWidth + 1
+        {
+            margin.left  = WorksheetPrintMargin
+            margin.right = WorksheetPrintMargin
+        }
+
+        if size.y - margin.top - margin.bottom < PrintGridTop + 2 * PrintRowHeight + 1
+        {
+            margin.top    = WorksheetPrintMargin
+            margin.bottom = WorksheetPrintMargin
+        }
+
+        let width  = size.x - margin.left - margin.right
+        let height = size.y - margin.top - margin.bottom
+        return {size, {margin.left, margin.top, width, height},
+                cast(u64, Math.floor((width - PrintRowHeading - 1) / PrintColumnWidth)),
+                cast(u64, Math.floor((height - PrintGridTop - PrintRowHeight - 1) / PrintRowHeight)), true}
+    }
+}
 
 private struct PrintCell
 {
@@ -28,13 +69,87 @@ private struct PrintRow
     cells: Array!{PrintCell}
 }
 
-// Owns the active worksheet's visible values for the print workers. A uniform, labelled grid
-// gives the same page ranges at every zoom and keeps saved Office print settings separate.
+private struct PrintRowBand
+{
+    first:  u64
+    end:    u64
+    titles: bool
+}
+
+private struct PrintCapture
+{
+    grid:        *const Grid
+    firstColumn: u32
+    positions:   Array!{u32}
+    cells:       u64
+    bytes:       u64
+}
+
+private impl PrintCapture
+{
+    mtd readRows(first, end: u32, limit: u64)->Array!{PrintRow} fail
+    {
+        let sheet = unwrap .grid.sheet
+        var result: #returntype
+        var nextStored = sheet.findRow(first)
+        let last = sheet.defaultRowHeight > 0 ? end : Math.min(end, sheet.rowCount)
+        for index in first until last
+        {
+            let start = nextStored
+            if start < sheet.rows.count and sheet.rows[start].index == index
+            {
+                nextStored += 1
+            }
+
+            if index < sheet.rowCount and .grid.rowOffsets[index + 1] <= .grid.rowOffsets[index]
+            {
+                continue
+            }
+
+            if result.count == limit
+            {
+                fail Errors.OverflowError{texts().err_PrintTooLarge}
+            }
+
+            var row = PrintRow{index: index}
+            if start != nextStored
+            {
+                for ref cell in sheet.rows[start].cells where not cell.covered and cell.text.count and cell.column >= .firstColumn
+                {
+                    let offset = cell.column - .firstColumn
+                    if offset >= .positions.count or .positions[offset] == Swag.U32.Max
+                    {
+                        continue
+                    }
+
+                    if .cells == PrintCellLimit or cell.text.count > PrintTextLimit - .bytes
+                    {
+                        fail Errors.OverflowError{texts().err_PrintTooLarge}
+                    }
+
+                    .bytes += cell.text.count
+                    .cells += 1
+                    row.cells.add(PrintCell{.positions[offset], String.from(cell.text), cell.numeric})
+                }
+            }
+
+            result.add(#move row)
+        }
+
+        return result
+    }
+}
+
+// Owns the active worksheet's visible values for both print workers. Page bands keep
+// the same range and repeated rows at every zoom.
 struct PrintPages
 {
     name:    String
     rows:    Array!{PrintRow}
     columns: Array!{u32}
+    titles:  Array!{PrintRow}
+    bands:   Array!{PrintRowBand}
+    private geometry: PrintGeometry
 }
 
 impl PrintPages
@@ -45,79 +160,86 @@ impl PrintPages
         var result: #returntype
         result.name = sheet.name
 
+        let settings  = ref sheet.printSettings
+        result.geometry = PrintGeometry.fromPaper(ref settings.paper)
+        let hasArea   = settings.area.first.row != Swag.U32.Max
+        let firstRow  = hasArea ? settings.area.first.row : 0
+        let firstCol  = hasArea ? settings.area.first.column : 0
+        let endRow    = hasArea ? settings.area.last.row + 1 : sheet.rowCount
+        let endColumn = hasArea ? settings.area.last.column + 1 : sheet.columns.count
+        var capture   = PrintCapture{grid: grid, firstColumn: firstCol}
         // The same offsets drive worksheet painting, including current hidden ranges and filters.
-        var positions: Array!{u32}
-        for column in 0 until sheet.columns.count
+        for column in firstCol until endColumn
         {
-            if grid.columnOffsets[column + 1] <= grid.columnOffsets[column]
+            if column < sheet.columns.count and grid.columnOffsets[column + 1] <= grid.columnOffsets[column]
             {
-                positions.add(Swag.U32.Max)
+                capture.positions.add(Swag.U32.Max)
                 continue
             }
 
-            positions.add(cast(u32, result.columns.count))
+            capture.positions.add(cast(u32, result.columns.count))
             result.columns.add(cast(u32, column))
         }
 
-        let bands = result.columnBands()
-        if bands > PrintPageLimit
+        let bandLimit = PrintPageLimit / result.columnBands()
+        if not bandLimit
         {
             fail Errors.OverflowError{texts().err_PrintTooLarge}
         }
 
-        let rowLimit   = (PrintPageLimit / bands) * PrintRows
-        var nextStored = 0_u64
-        var cells      = 0_u64
-        var bytes      = 0_u64
-        for index in 0 until sheet.rowCount
+        result.rows = try capture.readRows(firstRow, endRow, bandLimit * result.geometry.rows)
+        if settings.endTitle - settings.firstTitle < PrintRows
         {
-            let start = nextStored
-            if start < sheet.rows.count and sheet.rows[start].index == index
+            var titles = try capture.readRows(settings.firstTitle, settings.endTitle, PrintRows - 1)
+            if titles.count < result.geometry.rows
             {
-                nextStored += 1
+                result.titles = #move titles
             }
+        }
 
-            if grid.rowOffsets[index + 1] <= grid.rowOffsets[index]
-            {
-                continue
-            }
+        try result.buildRowBands(bandLimit)
+        return result
+    }
 
-            if result.rows.count == rowLimit
+    mtd const hasAuthoredPageSetup()->bool => .geometry.authored
+
+    private mtd const columnBands()->u64 => Math.max(1_u64, (.columns.count + .geometry.columns - 1) / .geometry.columns)
+
+    private mtd const count()->u64 => .bands.count * .columnBands()
+
+    private mtd buildRowBands(limit: u64) fail
+    {
+        var first = 0_u64
+        for
+        {
+            if .bands.count == limit
             {
                 fail Errors.OverflowError{texts().err_PrintTooLarge}
             }
 
-            var row = PrintRow{index: index}
-            if start != nextStored
+            // Preserve leading rows before the title band. A page beginning at or after the
+            // title band prints it once, skipping any of its rows already in the body.
+            let repeatTitles = not .titles.isEmpty() and (first == .rows.count or .rows[first].index >= .titles[0].index)
+            if repeatTitles
             {
-                for ref cell in sheet.rows[start].cells where not cell.covered and cell.text.count
+                let lastTitle = .titles[.titles.count - 1].index
+                while first < .rows.count and .rows[first].index <= lastTitle
                 {
-                    let column = positions[cell.column]
-                    if column == Swag.U32.Max
-                    {
-                        continue
-                    }
-
-                    if cells == PrintCellLimit or cell.text.count > PrintTextLimit - bytes
-                    {
-                        fail Errors.OverflowError{texts().err_PrintTooLarge}
-                    }
-
-                    bytes += cell.text.count
-                    cells += 1
-                    row.cells.add(PrintCell{column, String.from(cell.text), cell.numeric})
+                    first += 1
                 }
             }
 
-            result.rows.add(#move row)
+            let capacity = .geometry.rows - (repeatTitles ? .titles.count : 0)
+            let end = Math.min(first + capacity, .rows.count)
+            .bands.add({first, end, repeatTitles})
+            if end == .rows.count
+            {
+                break
+            }
+
+            first = end
         }
-
-        return result
     }
-
-    private mtd const columnBands()->u64 => Math.max(1_u64, (.columns.count + PrintColumns - 1) / PrintColumns)
-
-    private mtd const count()->u64 => Math.max(1_u64, (.rows.count + PrintRows - 1) / PrintRows) * .columnBands()
 
     private mtd const checkIndex(index: u64) fail
     {
@@ -153,7 +275,7 @@ impl Gui.Print.IPageSource for PrintPages
     mtd impl pageSize(index: u64)->Math.Point fail
     {
         try .checkIndex(index)
-        return PrintPageSize
+        return .geometry.size
     }
 
     mtd impl renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
@@ -164,7 +286,7 @@ impl Gui.Print.IPageSource for PrintPages
             fail Errors.BadParameterError{}
         }
 
-        let viewport = Math.Rectangle.intersect(region, {0, 0, PrintPageSize.x, PrintPageSize.y})
+        let viewport = Math.Rectangle.intersect(region, {0, 0, .geometry.size.x, .geometry.size.y})
         let width    = Math.ceil(viewport.width * scale)
         let height   = Math.ceil(viewport.height * scale)
         if not Math.isFinite(width) or
@@ -188,8 +310,8 @@ impl Gui.Print.IPageSource for PrintPages
         let face        = try Gui.embeddedTypeFace(false, .Regular)
         let font        = painter.renderer().fontCache().createFont(face, Math.max(1_u32, cast(u32, Math.round(10 * scale))), .Bitmap)
         let ink         = Color.fromRgb(196, 196, 196)
-        let left        = -viewport.x * scale
-        let top         = -viewport.y * scale
+        let left        = (.geometry.content.x - viewport.x) * scale
+        let top         = (.geometry.content.y - viewport.y) * scale
         let gridTop     = top + PrintGridTop * scale
         let heading     = PrintRowHeading * scale
         let columnWidth = PrintColumnWidth * scale
@@ -197,15 +319,16 @@ impl Gui.Print.IPageSource for PrintPages
         let inset       = 2 * scale
 
         let bands       = .columnBands()
-        let columnStart = (index % bands) * PrintColumns
-        let columnEnd   = Math.min(columnStart + PrintColumns, .columns.count)
-        let rowStart    = (index / bands) * PrintRows
-        let rowEnd      = Math.min(rowStart + PrintRows, .rows.count)
+        let columnStart = (index % bands) * .geometry.columns
+        let columnEnd   = Math.min(columnStart + .geometry.columns, .columns.count)
+        let rowBand     = ref .bands[index / bands]
+        let titleCount  = rowBand.titles ? .titles.count : 0
+        let rowCount    = titleCount + rowBand.end - rowBand.first
         let gridWidth   = heading + cast(f32, columnEnd - columnStart) * columnWidth
-        let gridHeight  = cast(f32, rowEnd - rowStart + 1) * rowHeight
+        let gridHeight  = cast(f32, rowCount + 1) * rowHeight
         let line        = Math.max(1.0, 0.5 * scale)
 
-        drawPrintValue(painter, font, .name, {left, top, PrintPageSize.x * scale, PrintGridTop * scale}, inset)
+        drawPrintValue(painter, font, .name, {left, top, .geometry.content.width * scale, PrintGridTop * scale}, inset)
         painter.fillRect({left, gridTop, line, gridHeight}, ink)
         for column in columnStart until columnEnd
         {
@@ -216,15 +339,15 @@ impl Gui.Print.IPageSource for PrintPages
 
         painter.fillRect({left + gridWidth, gridTop, line, gridHeight}, ink)
         painter.fillRect({left, gridTop, gridWidth + line, line}, ink)
-        for rowIndex in rowStart until rowEnd
+        for rowIndex in rowCount
         {
             if Swag.isCancelled()
             {
                 return {}
             }
 
-            let row = ref .rows[rowIndex]
-            let y   = gridTop + cast(f32, rowIndex - rowStart + 1) * rowHeight
+            let row = rowIndex < titleCount ? ref .titles[rowIndex] : ref .rows[rowBand.first + rowIndex - titleCount]
+            let y   = gridTop + cast(f32, rowIndex + 1) * rowHeight
             painter.fillRect({left, y, gridWidth + line, line}, ink)
             drawPrintValue(painter, font, Format.toString("%", row.index + 1), {left, y, heading, rowHeight}, inset)
             for ref cell in row.cells where cell.column >= columnStart and cell.column < columnEnd

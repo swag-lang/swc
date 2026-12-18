@@ -1055,15 +1055,13 @@ private func appendShadingItem(parser: *PdfParser, page: *Page, state: *const Gr
         return
     }
 
-    // The painter cannot combine a gradient brush with a soft mask texture on one path.
-    if state.softMask.isActive() or page.axialShadings.count >= Swag.U32.Max
+    if page.axialShadings.count >= Swag.U32.Max
     {
         if parser.keepPartial
         {
             var bounds = shading.path.controlBounds()
             bounds.intersect(clip)
-            let message = state.softMask.isActive() ? "PDF shading with a soft mask is unsupported" : "PDF shading resource limit exceeded"
-            page.addOmission(.Shading, name, .Unsupported, message, bounds)
+            page.addOmission(.Shading, name, .Unsupported, "PDF shading resource limit exceeded", bounds)
         }
 
         return
@@ -1075,7 +1073,23 @@ private func appendShadingItem(parser: *PdfParser, page: *Page, state: *const Gr
     item.paintResourceIndex = cast(u32, page.axialShadings.count)
     item.hasAxialShading    = true
     page.axialShadings.add(#move shading.shading)
-    appendPaintedItem(parser, page, state, #move item, depth, .Complete)
+    item.blend = state.blend
+    if state.softMask.isActive()
+    {
+        applyItemSoftMask(parser, page, ref state.softMask, ref item, depth)
+        if not item.hasAxialShading or not item.fillColor.a
+        {
+            // This shading was just added and no other mark references it.
+            discard page.axialShadings.popBack()
+        }
+
+        if not item.fillColor.a
+        {
+            return
+        }
+    }
+
+    page.appendItem(#move item)
 }
 
 private func appendGradientShading(parser: *PdfParser, page: *Page, state: *const GraphicsState, resourcesId: u32, name: string, depth: u32)
@@ -3574,6 +3588,75 @@ internal func maskImagePixels(item: *Item, coverage: *const Image, region: Math.
     }
 }
 
+// A gradient and its mask both use a brush texture. Rasterize the gradient support at
+// the mask's sample density, so the regular image painter can carry both color and coverage.
+// The shaped clip stays with the image and is evaluated at the output resolution.
+private func maskShading(parser: *PdfParser, page: *Page, group: *SoftMaskGroup, item: *Item, bounds: Math.Rectangle, shift: Math.Vector2) fail
+{
+    var region = Math.Rectangle.intersect(bounds, {0, 0, page.width, page.height})
+    if item.hasClip
+    {
+        region.intersect(item.clip)
+    }
+
+    if not validLinkBounds(region) or not item.fillColor.a
+    {
+        return
+    }
+
+    const MaxPagePixels = 16 * 1024 * 1024_u64
+    const MaxPageShadings = 256_u32
+    let options = softMaskRasterOptions(region, Color.fromArgb(Argb.Zero))
+    let raster  = try checkRasterBounds(page.width, page.height, options)
+    let pixels  = cast(u64, raster.width) * cast(u64, raster.height)
+    if parser.maskedShadingCount >= MaxPageShadings or pixels > MaxPagePixels - parser.maskedShadingPixels
+    {
+        fail UnsupportedFormatError{"PDF masked shading raster budget exceeded"}
+    }
+
+    parser.maskedShadingPixels += pixels
+    parser.maskedShadingCount  += 1
+    try checkDecodeCancellation()
+
+    var local = region
+    local.x -= shift.x
+    local.y -= shift.y
+    let coverage = #move try softMaskCoverage(group, local)
+    if not coverage.isValid()
+    {
+        fail InvalidFormatError{"PDF shading mask coverage could not be rasterized"}
+    }
+
+    var shadingPage = #move Page.create(page.width, page.height)
+    shadingPage.axialShadings.add(page.axialShadings[item.paintResourceIndex])
+    var gradient = deref item
+    gradient.fillColor          = Color.fromArgb(Argb.White)
+    gradient.blend              = .Alpha
+    gradient.clipPath           = InvalidClipPath
+    gradient.paintResourceIndex = 0
+    shadingPage.appendItem(#move gradient)
+    var pixelsImage = #move try renderPageRaster(ref shadingPage, options, raster, isolatedLayer: true)
+    if not pixelsImage.isValid()
+    {
+        fail InvalidFormatError{"PDF masked shading could not be rasterized"}
+    }
+
+    // The last raster pixel can extend just beyond the logical rectangle. The original
+    // rectangle and shape still clip it, while the two raster sources share pixel centers.
+    let extent = Math.Rectangle{region.x, region.y, raster.width / options.scale, raster.height / options.scale}
+    var composite = #move Item.createImage()
+    composite.image     = #move ImageReference.create(#move pixelsImage)
+    composite.transform = {extent.width, 0, 0, extent.height, extent.x, extent.y}
+    composite.fillColor = item.fillColor
+    composite.blend     = item.blend
+    composite.clip      = region
+    composite.hasClip   = true
+    composite.clipPath  = item.clipPath
+    maskImagePixels(ref composite, ref coverage, extent)
+    composite.refreshPaintBounds()
+    deref item = #move composite
+}
+
 // Multiplies a soft mask's coverage into one already-built item.
 //
 // A mask that cannot be built leaves the mark at full strength, which is what the page showed
@@ -3598,6 +3681,12 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: *const SoftMaskRef,
 
     // Page coordinates run downwards, so the PDF translation's y component reverses.
     let shift = Math.Vector2{mask.ctm.tx - transform.tx, transform.ty - mask.ctm.ty}
+    if item.hasAxialShading
+    {
+        try maskShading(parser, page, group, item, region.rect, shift)
+        return
+    }
+
     var local = region.rect
     local.x -= shift.x
     local.y -= shift.y
@@ -3652,10 +3741,19 @@ private func applyItemSoftMask(parser: *PdfParser, page: *Page, mask: *const Sof
 {
     var outcome: Swag.Error
     catch { try maskItem(parser, page, mask, item, depth) } into outcome
-    if parser.keepPartial and not outcome.isEmpty() and not (outcome.value() is DecodeCancelledError)
+    if not outcome.isEmpty() and not (outcome.value() is DecodeCancelledError)
     {
-        item.refreshPaintBounds()
-        page.addOmission(.SoftMask, "", ref outcome, item.maskRegion().rect)
+        // Keep a shading under an unreadable mask from painting at full opacity.
+        if item.hasAxialShading
+        {
+            item.fillColor = item.fillColor.withAlpha(0)
+        }
+
+        if parser.keepPartial
+        {
+            item.refreshPaintBounds()
+            page.addOmission(.SoftMask, "", ref outcome, item.maskRegion().rect)
+        }
     }
 }
 
@@ -4784,6 +4882,8 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     parser.type3StencilBytes = 0
     parser.type3PlacedBytes  = 0
     parser.type3Bytes        = 0
+    parser.maskedShadingPixels = 0
+    parser.maskedShadingCount  = 0
     parser.isolatedGroupPixels = 0
     parser.isolatedGroupCount  = 0
     parser.isolatedGroupMarks  = 0

@@ -322,10 +322,19 @@ func denseScene()->Prism.Scene
     }
 }
 
+// Share of the pixels of the dense spheres that may differ between the compute raster and the
+// hardware. The compute raster interpolates depth over the screen, and a GPU evaluates its own
+// plane, so the two may differ in their last bits ([[Prism.VisibilityRaster]]). Where two
+// subpixel triangles of the intersecting spheres lie that close in depth, they can keep a
+// different one: one pixel of 3024 on Intel Arc, none on lavapipe. Coverage and every other tie
+// stay exact.
+const DenseTieShare = 0.001
+
 // A dense mesh of many subpixel triangles, each of its own color, draws the same pixels with
 // its small triangles rasterized in compute as through the hardware: the same coverage, under
 // the top-left rule, and the same nearest surface wherever two spheres, the two faces of the
-// double-sided one, or the compute and hardware triangles overlap.
+// double-sided one, or the compute and hardware triangles overlap, but for depth ties within the
+// last bits (`DenseTieShare`).
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -339,7 +348,7 @@ func denseScene()->Prism.Scene
     camera.pitch = Angle.fromDegrees(-15)
     camera.fit(scene.bounds())
     let frames = drawModes(gpu, ref scene, camera, "dense", 160, 120)
-    requireSameFrames(frames, "dense", 2500)
+    requireSameFrames(frames, "dense", 2500, DenseTieShare)
     Swag.require(frames.rasterPasses == 2)
     if frames.hardwareTriangles
     {
@@ -366,7 +375,7 @@ func denseScene()->Prism.Scene
     camera.pitch = Angle.fromDegrees(-15)
     camera.fit(scene.bounds())
     let frames = drawModes(gpu, ref scene, camera, "dense-culled", 160, 120, gpuCulling: true)
-    requireSameFrames(frames, "dense-culled", 2500)
+    requireSameFrames(frames, "dense-culled", 2500, DenseTieShare)
     Console.printf("software raster dense-culled: % of % buckets rasterized in compute\n", frames.softwareBuckets, frames.buckets)
     Swag.require(frames.rasterPasses == 2)
     Swag.require(frames.buckets > 0 and frames.softwareBuckets == frames.buckets)
@@ -469,9 +478,11 @@ func cardsScene(sampler: Prism.Sampler)->Prism.Scene
 //
 // The compute pass interpolates the coordinates of a pixel center as the resolve does, which may
 // differ from the hardware's interpolation in their last bits. Read through nearest texels, the
-// checker covers the same pixels. Filtered, its alpha crosses the cutoff over the width of a
-// filtering step, where a pixel center may fall on the other side in either path: on lavapipe
-// 18 to 20 of the 8,656 covered pixels differ, at most 0.25 percent, all on the checker's edges.
+// checker covers the same pixels but where a pixel center falls within those bits of a texel's
+// edge: none on lavapipe, 2 of 8,651 on Intel Arc, isolated pixels of a card on the checker's
+// edges. Filtered, its alpha crosses the cutoff over the width of a filtering step, where a pixel
+// center may fall on the other side in either path: on lavapipe 18 to 20 of the 8,656 covered
+// pixels differ, at most 0.25 percent, all on the checker's edges.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -482,7 +493,7 @@ func cardsScene(sampler: Prism.Sampler)->Prism.Scene
     let nearest = Prism.Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest}
     let samplers:   [3] Prism.Sampler = [nearest, nearest, Prism.Sampler{}]
     let names:      [3] string        = ["cards", "cards-culled", "cards-filtered"]
-    let tolerances: [3] f64           = [0, 0, 0.005]
+    let tolerances: [3] f64           = [0.001, 0.001, 0.005]
     for sampler, index in samplers
     {
         var scene = cardsScene(sampler)

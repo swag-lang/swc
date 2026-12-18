@@ -140,6 +140,12 @@ internal impl Renderer
             let depth      = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0, paged)
             let gbuffer    = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
             let visibility = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
+
+            // The resolve shades the draws whose triangles it can fetch: those of an undeformed
+            // primitive, out of a cell fade, whatever level of detail draws them. It is asked for
+            // with the other passes, so that its permutation cooks with theirs and not only once
+            // they are ready.
+            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -205,13 +211,10 @@ internal impl Renderer
             // undeformed primitive or of one of its classic levels of detail, out of a crossfade.
             // The others, the packed cluster pages of the CPU's cut among them, keep their forward
             // shading.
-            if visibility != PipelineCache.Missing and
-               not deformed and
+            if resolve != PipelineCache.Missing and
                not fading and
-               cellFade == 0 and
                .visibilityStorage(gpu, level)
             {
-                let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
                 if try .materialPipelineReady(resolve, ref .pipelines)
                 {
                     // A masked draw whose alpha the software rasterization cannot read stays on the

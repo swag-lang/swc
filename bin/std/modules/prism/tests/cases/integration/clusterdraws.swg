@@ -1090,12 +1090,14 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
 }
 
 // A masked and textured mesh streamed as clusters, cut on the GPU and drawn through the visibility
-// buffer: its small triangles are rasterized in compute, which tests the alpha of
-// its checker at each pixel center from the coordinates of the cluster pages, and the frame draws
-// the same pixels as the hardware visibility pass through nearest texels. Filtered, the alpha
-// crosses the cutoff over the width of a filtering step, where the coordinates the compute pass
-// interpolates and those of the hardware may fall on either side: on lavapipe, 4 of the 5,592
-// covered pixels differ ([[VisibilityRaster]] records why the interpolations differ).
+// buffer: its small triangles are rasterized in compute, which tests the alpha of its checker at
+// each pixel center from the coordinates of the cluster pages, and the frame draws the same pixels
+// as the hardware visibility pass through nearest texels, but where a pixel center falls within
+// the last bits of the interpolation of a texel's edge (none of 5,592 on lavapipe; the cards of
+// `visibilityraster.swg` see 2 of 8,651 on Intel Arc). Filtered, the alpha crosses the cutoff over
+// the width of a filtering step, where the coordinates the compute pass interpolates and those of
+// the hardware may fall on either side: on lavapipe, 4 of the 5,592 covered pixels differ
+// ([[VisibilityRaster]] records why the interpolations differ).
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -1144,7 +1146,7 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         }
         else
         {
-            Swag.require(difference.pixels == 0, "the masked clusters rasterized in compute draw other pixels than the hardware buffer")
+            Swag.require(difference.pixels * 1000 <= covered, "the masked clusters rasterized in compute draw other pixels than the hardware buffer")
         }
     }
 }

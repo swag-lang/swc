@@ -80,22 +80,7 @@ impl ViewerWindow
 
     mtd updateFileInfo(details: string)
     {
-        // A picture is one of a series: its rank in the folder closes the line.
-        var size: String = .currentFileSize
-        if .activeChoiceIndex < .choices.count and .choices[.activeChoiceIndex].key == "image"
-        {
-            if .siblingsDirty
-            {
-                .rebuildSiblings()
-            }
-
-            if .siblings.count > 1
-            {
-                size += Format.toString(" · % / %", .siblingIndex + 1, .siblings.count)
-            }
-        }
-
-        .showFileInfo(details, size)
+        .showFileInfo(details, .currentFileSize)
         .refreshTitle()
         .layoutFileInfo()
         if .infoSheet.isLocallyVisible()
@@ -109,6 +94,7 @@ impl ViewerWindow
     internal mtd layoutFileInfo()
     {
         .refreshReadingAppearance()
+        .refreshFileSteps()
 
         // Only the active document owns the shared title strip.
         if .canRefreshCaption()
@@ -118,7 +104,12 @@ impl ViewerWindow
 
         .updateDocumentInsets()
         let wasVisible = .readingLine.isLocallyVisible()
-        .readingLine.show(.hasCellFooter() or .readingLine.hasContent() and .canShowReadingLine() and not .fullScreen and not .isEdgeToEdge())
+        .readingLine.show(.hasCellFooter() or
+                          not .fullScreen and
+                          (.readingLine.fileSteps.isLocallyVisible() or
+                           .readingLine.hasContent() and
+                           .canShowReadingLine() and
+                           not .isEdgeToEdge()))
         .readingLine.computeLayout()
         if wasVisible != .readingLine.isLocallyVisible()
         {
@@ -607,50 +598,16 @@ impl ViewerWindow
 
         .folderSameKind = value
         .siblingsDirty  = true
+        .refreshFileSteps()
         catch .saveState()
     }
 
-    // Opens the file `delta` steps away, wrapping around at either end. Image controls stay on
-    // files named for the image viewer even when general navigation includes every file kind.
-    mtd navigate(delta: s32, imagesOnly: bool = false)
+    // Image-only controls retain their own wrapping sequence.
+    mtd navigateImage(delta: s32)
     {
-        if .currentFile.isEmpty()
-        {
-            return
-        }
-
-        if imagesOnly
-        {
-            let files = .imageSiblings()
-            var current: u64
-            for file, index in files where deref file == .currentFile
-            {
-                current = index
-                break
-            }
-
-            .navigateAmong(delta, files.toSlice(), current)
-            return
-        }
-
-        // A cell an Explorer feeds walks the files in the order the Explorer shows them, and the
-        // Explorer's choice follows.
-        if .workspace?.navigateLinkedExplorer(me, delta) orelse false
-        {
-            return
-        }
-
-        if .siblingsDirty
-        {
-            .rebuildSiblings()
-        }
-
-        .navigateAmong(delta, .siblings.toSlice(), .siblingIndex)
-    }
-
-    private mtd navigateAmong(delta: s32, files: [..] const String, current: u64)
-    {
-        if files.count <= 1
+        let files   = .imageSiblings()
+        let current = FileSequence.position(files.toSlice(), .currentFile)
+        if current == Swag.U64.Max or files.count <= 1
         {
             return
         }
@@ -665,7 +622,7 @@ impl ViewerWindow
             index = 0
         }
 
-        .queueFile(files[cast(u64, index)])
+        .queueFile(files[cast(u64, index)], keepSequence: true)
     }
 
     // Returns the files of the current file's folder that its viewer opens, in folder order and

@@ -363,6 +363,8 @@ struct AppStrings
     ui_SearchResultOverview:            string = "Click a bar to reveal its first match."                            // Whole-file search overview hint.
     ui_SearchResultsUnavailable:        string = "Search again to see matches in the current file."                  // Results whose source version is no longer available.
     ui_DropTitle:                       string = "Drop a file to view it"                                            // Invitation shown while no file is open.
+    ui_FileOrdinal:                     string = "File % of %"                                                       // Position in the file sequence.
+    ui_LoadingFile:                     string = "Opening %…"                                                        // Names an opening request.
     ui_Loading:                         string = "Loading…"                                                          // Status while a requested file is opening.
     ui_ComputingSha256:                 string = "Calculating…"                                                      // Status while the file hash is being calculated.
     ui_SourceChangedForSha256:          string = "The file changed during calculation. Reopen it and try again."     // Reason an observed revision has no hash.
@@ -455,8 +457,8 @@ struct AppStrings
     cmd_ReturnToExplorer: string = "Return to Explorer"             // Command returning to the folder after opening one of its files.
     cmd_Reload:           string = "Reload"                         // Command reading the open file again.
     cmd_Quit:             string = "Quit"                           // Command leaving Swag Scope.
-    cmd_PreviousFile:     string = "Previous File"                  // Command opening the file before this one in its folder.
-    cmd_NextFile:         string = "Next File"                      // Command opening the file after this one in its folder.
+    cmd_PreviousFile:     string = "Previous File"                  // Command opening the preceding file in the sequence.
+    cmd_NextFile:         string = "Next File"                      // Command opening the following file in the sequence.
     cmd_ClearHistory:     string = "Clear History…"                 // Command emptying the list of recent files, after a confirmation.
     cmd_ClearCaches:      string = "Clear Caches"                   // Command removing stored previews and media lookup caches.
     cmd_Find:             string = "Find in Document"               // Command showing the find bar.
@@ -544,8 +546,8 @@ struct AppStrings
     help_FileOpenSibling:          string = "Open another file of the same folder."
     help_ViewerRevealOffset:       string = "Go to a line of the text."
     help_Reload:                   string = "Read the file again from disk."
-    help_PreviousFile:             string = "Show the previous file of the folder."
-    help_NextFile:                 string = "Show the next file of the folder."
+    help_PreviousFile:             string = "Open the preceding file in the active reader’s sequence."
+    help_NextFile:                 string = "Open the following file in the active reader’s sequence."
     help_InformationComputeSha256: string = "Calculate the SHA-256 hash of the file."
     help_FileOpenDefault:          string = "Open the file with the application the system associates with it."
     help_FileOpenWith:             string = "Choose another application to open the file with."

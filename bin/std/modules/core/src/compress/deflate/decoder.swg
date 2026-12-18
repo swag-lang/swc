@@ -217,11 +217,11 @@ impl Inflate
 
     // The header alphabet uses codes of at most seven bits. A single lookup always settles
     // the symbol, and at most seven more bits specify a run of repeated code lengths.
-    private mtd readCodeLengths(table: *const HuffmanTable!{CodeLengthBits}, lengths: [..] u8) fail
+    private mtd readCodeLengths!{Streamed: bool}(table: *const HuffmanTable!{CodeLengthBits}, lengths: [..] u8, pump: maybe *InflatePump) fail
     {
         const RepeatExtra = [2_u32, 3, 7]
-        let source    = unwrap .stream.stream
-        let fastLimit = source.count >= 8 ? source.count - 7 : 0
+        var source    = unwrap .stream.stream
+        var fastLimit = source.count >= 8 ? source.count - 7 : 0
         var buffer    = .stream.codeBuffer
         var bits      = cast(u32, .stream.numBits)
         var cursor    = .stream.curByte
@@ -242,7 +242,17 @@ impl Inflate
                     .stream.codeBuffer = buffer & ((1_u64 << bits) - 1)
                     .stream.numBits    = cast(u8, bits)
                     .stream.curByte    = cursor
-                    .stream.refill(14)
+                    #static if Streamed
+                    {
+                        try .refillStreamed(unwrap pump, 14)
+                        source    = unwrap .stream.stream
+                        fastLimit = source.count >= 8 ? source.count - 7 : 0
+                    }
+                    else
+                    {
+                        .stream.refill(14)
+                    }
+
                     if .stream.numBits == 255
                     {
                         fail InvalidFormatError{"malformed"}
@@ -310,7 +320,7 @@ impl Inflate
     // through 'me' for the bit cursor and through 'dest' for the output cursor on
     // every symbol is what the loop cannot afford; 'me' and 'dest' are resynced
     // whenever anything else has to see them.
-    mtd parseBlock!{LiteralBits: u32}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Array!{u8}) fail
+    mtd parseBlock!{LiteralBits: u32, Streamed: bool}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Array!{u8}, pump: maybe *InflatePump) fail
     {
         const LiteralMask = (1 << LiteralBits) - 1
         let startBufCount = dest.count
@@ -319,22 +329,27 @@ impl Inflate
         var nb  = cast(u32, .stream.numBits)
         var cur = .stream.curByte
 
-        let src  = (.stream.stream).buffer
+        var src  = (.stream.stream).buffer
         let srcN = (.stream.stream).count
 
         // Highest cursor from which an eight-byte load stays in bounds, expressed as
         // an exclusive bound so a source shorter than eight bytes simply has none.
-        let fastLimit = srcN >= 8 ? srcN - 7 : 0
+        var fastLimit = srcN >= 8 ? srcN - 7 : 0
 
         // Use absolute bounds so a literal needs one comparison for capacity and output budget.
         let windowSize   = cast(u64, .windowSize)
         let outputStart  = .outputStart
         let historyStart = .historyStart
-        let outputEnd    = outputStart + Math.min(.outputLimit, Swag.U64.Max - outputStart)
-        var count        = dest.count
-        var buf          = dest.buffer
-        var cap          = dest.capacity
-        var literalEnd   = Math.min(cap, outputEnd)
+        var outputEnd    = outputStart + Math.min(.outputLimit, Swag.U64.Max - outputStart)
+        #static if Streamed
+        {
+            outputEnd = (unwrap pump).outputEnd(.outputLimit)
+        }
+
+        var count      = dest.count
+        var buf        = dest.buffer
+        var cap        = dest.capacity
+        var literalEnd = Math.min(cap, outputEnd)
 
         // The refill below assumes at most 63 buffered bits: with 64 its byte advance
         // would underflow. Hand the top byte back to the source to get there.
@@ -379,7 +394,18 @@ impl Inflate
                 .stream.codeBuffer = cb
                 .stream.numBits    = cast(u8, nb)
                 .stream.curByte    = cur
-                .stream.refill(56)
+                #static if Streamed
+                {
+                    try .refillStreamed(unwrap pump, 56)
+                    src = (.stream.stream).buffer
+                    let available = .stream.size()
+                    fastLimit = available >= 8 ? available - 7 : 0
+                }
+                else
+                {
+                    .stream.refill(56)
+                }
+
                 if .stream.numBits == 255
                 {
                     fail InvalidFormatError{"malformed"}
@@ -449,9 +475,19 @@ impl Inflate
                     }
 
                     dest.count = count
-                    dest.grow(count + 1)
-                    buf        = dest.buffer
-                    cap        = dest.capacity
+                    #static if Streamed
+                    {
+                        try (unwrap pump).emit(dest)
+                        count     = dest.count
+                        outputEnd = (unwrap pump).outputEnd(.outputLimit)
+                    }
+                    else
+                    {
+                        dest.grow(count + 1)
+                        buf = dest.buffer
+                        cap = dest.capacity
+                    }
+
                     literalEnd = Math.min(cap, outputEnd)
                 }
 
@@ -661,9 +697,19 @@ impl Inflate
                 }
 
                 dest.count = count
-                dest.grow(count + length + #sizeof(Math.Simd.U8x16))
-                buf        = dest.buffer
-                cap        = dest.capacity
+                #static if Streamed
+                {
+                    try (unwrap pump).emit(dest)
+                    count     = dest.count
+                    outputEnd = (unwrap pump).outputEnd(.outputLimit)
+                }
+                else
+                {
+                    dest.grow(count + length + #sizeof(Math.Simd.U8x16))
+                    buf = dest.buffer
+                    cap = dest.capacity
+                }
+
                 literalEnd = Math.min(cap, outputEnd)
             }
 
@@ -742,14 +788,14 @@ impl Inflate
     // Dynamic blocks own their tables. Stored and fixed blocks can use the small
     // main decoder frame without initializing dynamic lookup storage.
     #[Swag.NoInline]
-    private mtd parseDynamicBlock!{LiteralBits: u32}(result: *Array!{u8}) fail
+    private mtd parseDynamicBlock!{LiteralBits: u32, Streamed: bool}(result: *Array!{u8}, pump: maybe *InflatePump) fail
     {
         var repeatHt:        HuffmanTable!{LiteralBits}
         var repeatZ:         DistanceDecodeTable
         var codeLengthHt:    HuffmanTable!{CodeLengthBits}
         var lenCodes:        [286 + 32] u8
         var codeLengthSizes: [19] u8
-        .stream.refill(14)
+        try .refillBlock!{Streamed}(pump, 14)
         if .stream.numBits == 255 or .stream.numBits < 14
         {
             fail InvalidFormatError{"truncated input"}
@@ -767,7 +813,7 @@ impl Inflate
         {
             if .stream.numBits < 3
             {
-                .stream.refill(2)
+                try .refillBlock!{Streamed}(pump, 2)
                 if .stream.numBits == 255 or .stream.numBits < 3
                 {
                     fail InvalidFormatError{"truncated input"}
@@ -780,10 +826,10 @@ impl Inflate
 
         try codeLengthHt.init(codeLengthSizes)
         let ntot = hlit + hdist
-        try .readCodeLengths(ref codeLengthHt, lenCodes[0 until ntot])
+        try .readCodeLengths!{Streamed}(ref codeLengthHt, lenCodes[0 until ntot], pump)
         try repeatHt.init(lenCodes[0 to hlit - 1])
         try repeatZ.init(lenCodes[hlit to ntot - 1])
-        try .parseBlock!{LiteralBits}(ref repeatHt, ref repeatZ, result)
+        try .parseBlock!{LiteralBits, Streamed}(ref repeatHt, ref repeatZ, result, pump)
     }
 
     // Decompresses the Deflate data in `buf` and appends it to `result`.
@@ -829,9 +875,14 @@ impl Inflate
             .adler.reset()
         }
 
+        try .readBlocks!{false}(result, buf.count, null)
+    }
+
+    private mtd readBlocks!{Streamed: bool}(result: *Array!{u8}, inputSize: u64, pump: maybe *InflatePump) fail
+    {
         for
         {
-            .stream.refill(2)
+            try .refillBlock!{Streamed}(pump, 2)
             if .stream.numBits == 255 or .stream.numBits < 3
             {
                 fail InvalidFormatError{"truncated input"}
@@ -844,7 +895,7 @@ impl Inflate
             {
             case 0:
                 .stream.discardToNextByte()
-                .stream.refill(31)
+                try .refillBlock!{Streamed}(pump, 31)
                 if .stream.numBits == 255 or .stream.numBits < 32
                 {
                     fail InvalidFormatError{"truncated input"}
@@ -858,40 +909,47 @@ impl Inflate
                 }
 
                 .stream.revert()
-                if uncompressedLen > .stream.size() - .stream.curByte
+                #static if Streamed
                 {
-                    fail InvalidFormatError{"stored block is longer than the remaining input"}
+                    try .readStoredStreamed(unwrap pump, result, uncompressedLen)
                 }
-
-                let outputBytes = result.count - .outputStart
-                if outputBytes > .outputLimit or uncompressedLen > .outputLimit - outputBytes
+                else
                 {
-                    fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
-                }
+                    if uncompressedLen > .stream.size() - .stream.curByte
+                    {
+                        fail InvalidFormatError{"stored block is longer than the remaining input"}
+                    }
 
-                let newSlice = Swag.makeSlice(.stream.currentPointer(), uncompressedLen)
-                if .computeAdler
-                {
-                    .adler.update(newSlice)
-                }
+                    let outputBytes = result.count - .outputStart
+                    if outputBytes > .outputLimit or uncompressedLen > .outputLimit - outputBytes
+                    {
+                        fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
+                    }
 
-                result.add(newSlice)
-                .stream.advanceBytes(uncompressedLen)
+                    let newSlice = Swag.makeSlice(.stream.currentPointer(), uncompressedLen)
+                    if .computeAdler
+                    {
+                        .adler.update(newSlice)
+                    }
+
+                    result.add(newSlice)
+                    .stream.advanceBytes(uncompressedLen)
+                }
 
             case 1:
-                try .parseBlock!{NarrowLiteralBits}(ref fixedLiteralLengthTable, ref fixedDistanceTable, result)
+                try .parseBlock!{NarrowLiteralBits, Streamed}(ref fixedLiteralLengthTable, ref fixedDistanceTable, result, pump)
 
             case 3:
                 fail InvalidFormatError{"invalid block type"}
 
             default:
-                if buf.count >= MinWideLiteralBytes
+                if inputSize >= MinWideLiteralBytes
                 {
-                    try .parseDynamicBlock!{WideLiteralBits}(result)
+                    try .parseDynamicBlock!{WideLiteralBits, Streamed}(result, pump)
                 }
                 else
                 {
-                    try .parseDynamicBlock!{NarrowLiteralBits}(result)
+                    try .parseDynamicBlock!{NarrowLiteralBits, Streamed}(result, pump)
                 }
             }
 

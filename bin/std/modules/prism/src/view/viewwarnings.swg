@@ -3,7 +3,7 @@
 using Core
 
 // An important budget that the frames of a [[Prism.View]] exceed, as [[Prism.View.warnings]]
-// lists it and the HUD shows it at the bottom center ([[Prism.ViewHud.warnings]]).
+// lists it and the HUD shows it in the statistics panel at the top right ([[Prism.ViewHud.warnings]]).
 struct ViewWarning
 {
     public

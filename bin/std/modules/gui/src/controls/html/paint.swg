@@ -174,6 +174,26 @@ impl HtmlPainter
         return Math.Point{parentOffset.x, parentOffset.y + .stickyOffset(box, parentOffset)}
     }
 
+    // The box's matrix is in layout coordinates, before the scroll and sticky offsets.
+    private mtd const paintTransform(box: u32, offset: Math.Point)->Math.Transform2
+    {
+        var transform = .layout.constBox(box).paintTransform
+        if not transform.isIdentity() and (offset.x or offset.y)
+        {
+            let moved = transform.transformVector(offset)
+            transform.tx += offset.x - moved.x
+            transform.ty += offset.y - moved.y
+        }
+
+        return transform
+    }
+
+    private mtd const untransformedPoint(box: u32, point, offset: Math.Point)->Math.Point
+    {
+        let transform = .paintTransform(box, offset)
+        return transform.isIdentity() ? point : transform.inverse().transformPoint(point)
+    }
+
     // Returns the stacking level a child contributes to its parent's paint order. CSS ignores
     // `z-index` on statically positioned boxes, so they stay in the ordinary level-zero flow.
     private mtd const stackingLevel(box: u32)->s32
@@ -1346,8 +1366,27 @@ impl HtmlPainter
                 let pan       = fixed ? Math.Point{} : Math.Point{.offsetX, -.scrollY}
                 let padTop    = item.ascent * 0.28
                 let padBottom = item.descent * 0.4
-                let rect      = Math.Rectangle{span.left + pan.x, item.y + pan.y - padTop, span.width,
+                var rect      = Math.Rectangle{span.left, item.y - padTop, span.width,
                                                item.ascent + item.descent + padTop + padBottom}
+                var ancestor  = cast(u32, boxIndex)
+                var transform = Math.Transform2.Identity
+                while ancestor != HtmlNoNode
+                {
+                    let placed = .layout.constBox(ancestor)
+                    if not placed.paintTransform.isIdentity()
+                    {
+                        transform.multiply(placed.paintTransform)
+                    }
+
+                    ancestor = placed.parent
+                }
+
+                if not transform.isIdentity()
+                {
+                    rect = transform.transformBounds(rect)
+                }
+
+                rect.offset(pan.x, pan.y)
                 if not found
                 {
                     deref result = rect
@@ -1616,10 +1655,36 @@ impl HtmlPainter
             return
         }
 
-        let offset = .boxOffset(box, parentOffset)
+        let offset    = .boxOffset(box, parentOffset)
+        let transform = .paintTransform(box, offset)
+        if transform.isIdentity()
+        {
+            .paintLocalBox(box, offset, style, alpha)
+            return
+        }
 
-        var rect   = .layout.constBox(box).rect
+        let oldVisible = .visible
+        let oldClip    = .transformOverflowClips
+        .visible = transform.inverse().transformBounds(.visible)
+        .transformOverflowClips = true
+        .painter.pushTransform()
+        defer
+        {
+            .painter.popTransform()
+            .visible = oldVisible
+            .transformOverflowClips = oldClip
+        }
+
+        var combined = transform
+        combined.multiply(.painter.transform())
+        .painter.setTransform(combined)
+        .paintLocalBox(box, offset, style, alpha)
+    }
+
+    private mtd paintLocalBox(box: u32, offset: Math.Point, style: *const HtmlComputedStyle, alpha: f32)
+    {
         let target = .layout.constBox(box)
+        var rect   = target.rect
         var bounds = target.paintBounds
         if not target.inkBounds.isEmpty()
         {
@@ -1927,7 +1992,7 @@ impl HtmlPainter
         return .scrollBarAtStackedChildren(box, point, offset, false)
     }
 
-    private mtd const scrollBarAtBox(box: u32, point: Math.Point, parentOffset: Math.Point)->HtmlRegionScrollBar
+    private mtd const scrollBarAtBox(box: u32, displayPoint: Math.Point, parentOffset: Math.Point)->HtmlRegionScrollBar
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
         if style.display == .None
@@ -1936,6 +2001,7 @@ impl HtmlPainter
         }
 
         let offset = .boxOffset(box, parentOffset)
+        let point  = .untransformedPoint(box, displayPoint, offset)
 
         var rect = .layout.constBox(box).rect
         rect.offset(offset.x, offset.y)
@@ -2052,7 +2118,7 @@ impl HtmlPainter
         return .nodeAtStackedChildren(box, point, offset, false)
     }
 
-    private mtd const nodeAtBox(box: u32, point: Math.Point, parentOffset: Math.Point)->u32
+    private mtd const nodeAtBox(box: u32, displayPoint: Math.Point, parentOffset: Math.Point)->u32
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
         if style.display == .None
@@ -2061,6 +2127,7 @@ impl HtmlPainter
         }
 
         let offset = .boxOffset(box, parentOffset)
+        let point  = .untransformedPoint(box, displayPoint, offset)
 
         var rect   = .layout.constBox(box).rect
         var bounds = .layout.constBox(box).paintBounds
@@ -2247,9 +2314,10 @@ impl HtmlPainter
         return .scrollableAtStackedChildren(box, point, offset, false)
     }
 
-    private mtd const scrollableAtBox(box: u32, point: Math.Point, parentOffset: Math.Point)->u32
+    private mtd const scrollableAtBox(box: u32, displayPoint: Math.Point, parentOffset: Math.Point)->u32
     {
         let offset = .boxOffset(box, parentOffset)
+        let point  = .untransformedPoint(box, displayPoint, offset)
 
         var rect = .layout.constBox(box).rect
         rect.offset(offset.x, offset.y)
@@ -2301,7 +2369,7 @@ impl HtmlPainter
         return result
     }
 
-    private mtd textHitBox(box: u32, point: Math.Point, parentOffset: Math.Point, best: *HtmlTextHit)
+    private mtd textHitBox(box: u32, displayPoint: Math.Point, parentOffset: Math.Point, best: *HtmlTextHit)
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
         if style.display == .None
@@ -2310,6 +2378,7 @@ impl HtmlPainter
         }
 
         let offset = .boxOffset(box, parentOffset)
+        let point  = .untransformedPoint(box, displayPoint, offset)
 
         var rect = .layout.constBox(box).rect
         rect.offset(offset.x, offset.y)

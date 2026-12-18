@@ -247,12 +247,12 @@ using Core, Viewers
     Swag.require(not document.footnotesSimplified, document.details())
 }
 
-// One styled footnote paragraph continues at measured lines before a short note and an authored break.
+// The following body shares its authored pages with pending note lines and a later short note.
 #test
 {
     var entries: [3] ZipFixtureEntry
     entries[0].name = "word/document.xml"
-    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Long note reference</w:t><w:footnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:t>Short note reference</w:t><w:footnoteReference w:id="2"/></w:r></w:p><w:p><w:r><w:br w:type="page"/><w:t>After authored break</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="7200" w:h="9000"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>""")
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Long note reference</w:t><w:footnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:br w:type="page"/><w:t>After the run break</w:t><w:footnoteReference w:id="2"/></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>After the paragraph break</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="7200" w:h="9000"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>""")
     entries[0].packed = entries[0].plain
     entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
@@ -276,14 +276,25 @@ using Core, Viewers
     let continuation = Utf8.indexOf(html, "class=\"docx-footnote-continuation\"")
     let last         = Utf8.indexOf(html, "Token220&amp;visible")
     let short        = Utf8.indexOf(html, "Following short note")
-    let authored     = Utf8.indexOf(html, "After authored break")
-    Swag.require(first < separator and
+    let authored      = Utf8.indexOf(html, "After the run break")
+    let nextAuthored  = Utf8.indexOf(html, "After the paragraph break")
+    let pageEnd       = Utf8.indexOf(html, "<hr><div class=\"docx-section\"", authored)
+    let nextPageEnd   = Utf8.indexOf(html, "<hr><div class=\"docx-section\"", nextAuthored)
+    let nextSeparator = Utf8.indexOf(html, "Continued from previous page", nextAuthored)
+    Swag.require(first < authored and
+                 authored < separator and
                  separator < continuation and
-                 continuation < last and
+                 continuation < pageEnd and
+                 pageEnd < nextAuthored and
+                 nextAuthored < nextSeparator and
+                 nextSeparator < nextPageEnd and
+                 nextSeparator < last and
                  last < short and
-                 short < authored and
-                 authored < html.count,
-                 document.details())
+                 short < html.count,
+                 html)
+    Swag.require(Utf8.contains(html[authored until separator], "href=\"#docx-footnote-2\"") and
+                 Utf8.contains(html[short to], "href=\"#docx-footnote-ref-2\""),
+                 html)
     Swag.require(Utf8.contains(html[0 until first], "text-indent:9.00pt;") and
                  Utf8.contains(html[continuation to], "text-indent:0;") and
                  Utf8.contains(html[continuation to], "<span style=\"font-size:12.0pt;\"><b>Token") and

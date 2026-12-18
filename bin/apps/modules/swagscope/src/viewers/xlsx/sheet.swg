@@ -203,6 +203,7 @@ struct Sheet
     tableFilters:          Array!{WorksheetFilter}
     structuredTables:      Array!{StructuredTable}
     validationLists:       Array!{ValidationList}
+    printSettings:         WorksheetPrintSettings
     richCells:             Array!{RichCellReference}
     viewerRichText:        Array!{CellRichText}
     referenceOnly:        bool

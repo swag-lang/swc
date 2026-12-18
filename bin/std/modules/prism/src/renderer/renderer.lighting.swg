@@ -33,7 +33,7 @@ internal impl Renderer
         // changes back to the previous settings before the next frame.
         .shadowBiasValid       = false
         .shadows.retainedViews = 0
-        .shadows.virtual.invalidateDrawn()
+        .shadows.virtual.redrawDrawn()
         let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
         for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow
         {

@@ -1,0 +1,98 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 220 140]
+/Resources << /ExtGState << /AlphaFade 5 0 R /LumaFade 6 0 R /GroupFade 13 0 R >>
+/Pattern << /Upper 7 0 R >> /Shading << /Disc 9 0 R >> /XObject << /F 14 0 R >> >>
+/Contents 4 0 R >>
+endobj
+4 0 obj
+<<  /Length 159 >>
+stream
+q /AlphaFade gs /Pattern cs /Upper scn 16 82 m 104 82 l 16 130 l h f Q
+q /LumaFade gs 1 0 0 1 .25 .5 cm 126 78 78 59 re W n /Disc sh Q
+q /GroupFade gs /F Do Q
+endstream
+endobj
+5 0 obj
+<< /Type /ExtGState /ca .8 /SMask << /S /Alpha /G 10 0 R >> >>
+endobj
+6 0 obj
+<< /Type /ExtGState /ca .85 /SMask << /S /Luminosity /G 11 0 R >> >>
+endobj
+7 0 obj
+<< /Type /Pattern /PatternType 2 /Shading 8 0 R >>
+endobj
+8 0 obj
+<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [16 82 104 82] /Extend [true true]
+/Function << /FunctionType 2 /Domain [0 1] /C0 [1 .1 .1] /C1 [.1 .2 1] /N 1 >> >>
+endobj
+9 0 obj
+<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [166 108 5 166 108 28]
+/Extend [false false] /Function << /FunctionType 2 /Domain [0 1] /C0 [0 .2 0] /C1 [.1 .9 .3] /N 1 >> >>
+endobj
+10 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 110 140]
+/Group << /S /Transparency /I true /CS /DeviceGray >>
+/Resources << /ExtGState << /Low << /ca .25 >> /High << /ca .75 >> >> >> /Length 50 >>
+stream
+/Low gs 0 0 56 140 re f /High gs 56 0 54 140 re f
+endstream
+endobj
+11 0 obj
+<< /Type /XObject /Subtype /Form /BBox [126 78 204 137]
+/Group << /S /Transparency /I true /CS /DeviceGray >> /Length 48 >>
+stream
+.35 g 126 78 40 59 re f .85 g 166 78 38 59 re f
+endstream
+endobj
+12 0 obj
+<< /Type /XObject /Subtype /Form /BBox [122 8 212 64]
+/Group << /S /Transparency /I true /CS /DeviceGray >>
+/Resources << /ExtGState << /Low << /ca .45 >> /High << /ca .85 >> >> >> /Length 51 >>
+stream
+/Low gs 122 8 46 56 re f /High gs 168 8 44 56 re f
+endstream
+endobj
+13 0 obj
+<< /Type /ExtGState /SMask << /S /Alpha /G 12 0 R >> >>
+endobj
+14 0 obj
+<< /Type /XObject /Subtype /Form /BBox [122 8 212 64] /Group << /S /Transparency >>
+/Resources << /Pattern << /Lower << /Type /Pattern /PatternType 2 /Shading 15 0 R >> >> >> /Length 58 >>
+stream
+/Pattern cs /Lower scn 134 13 64 48 re 160 25 14 14 re f*
+endstream
+endobj
+15 0 obj
+<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [166 37 0 166 37 22]
+/Extend [true false] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 .8 0] /C1 [.1 .2 .9] /N 1 >> >>
+endobj
+xref
+0 16
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000367 00000 n 
+0000000577 00000 n 
+0000000655 00000 n 
+0000000739 00000 n 
+0000000805 00000 n 
+0000000986 00000 n 
+0000001177 00000 n 
+0000001454 00000 n 
+0000001659 00000 n 
+0000001938 00000 n 
+0000002010 00000 n 
+0000002290 00000 n 
+trailer
+<< /Size 16 /Root 1 0 R >>
+startxref
+2479
+%%EOF

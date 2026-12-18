@@ -347,7 +347,8 @@ acting on an entry that proposes a boundary change.
 
 - Evidence: Core's gzip reader verifies concatenated members and exposes each member's encoded
   boundaries and checksum. Zstandard supports concatenated and skippable frames. Both readers
-  take an input slice and accumulate output.
+  take an input slice and accumulate output. The underlying raw Deflate decoder can read and write
+  bounded chunks for ZIP verification.
   [Zstandard streaming API](https://github.com/facebook/zstd/blob/dev/lib/zstd.h)
 - Next: expose incremental input and output with member/frame boundaries, sizes, checksum
   results, output/window ceilings and cancellation. Reuse the same decoder state in the slice APIs.

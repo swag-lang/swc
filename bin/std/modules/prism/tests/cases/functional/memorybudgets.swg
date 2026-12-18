@@ -143,7 +143,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(warnings.items.isEmpty())
 }
 
-// The HUD shows the held warnings at the bottom center, and none once its warnings are off.
+// The HUD shows the held warnings at the top right, and none once its warnings are off.
 #test
 {
     var hud:   DebugDraw.Hud
@@ -151,7 +151,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 5 * GiB), meshBudget: 512 * MiB, imageBudget: GiB}
     state.updateWarnings(ref hud, memory, 1000)
     Swag.require(hud.warningCount() == 1 and hud.warnings[0].key == ViewWarnings.DeviceMemoryKey)
-    Swag.require(hud.lineCount(.BottomCenter) == 0)
+    Swag.require(hud.lineCount(.TopRight) == 0)
 
     state.settings.warnings = false
     state.updateWarnings(ref hud, memory, 1100)
@@ -181,9 +181,50 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     let memory = RendererMemory{device: localMemory(8 * GiB, 6 * GiB, 1536 * MiB), meshBudget: 512 * MiB,
                                 meshResident: 100 * MiB, imageBudget: 2 * GiB, imageResident: 300 * MiB}
     let runs = memoryRuns(memory)
-    Swag.require(runs.device[0].text == "VRAM" and runs.device[1].text == "  1.50 GiB / 6.00 GiB")
-    Swag.require(runs.geometry[0].text == "Geometry" and runs.geometry[1].text == "  100 MiB / 512 MiB")
-    Swag.require(runs.images[0].text == "Images" and runs.images[1].text == "  300 MiB / 2.00 GiB")
+    Swag.require(runs.device[0].text == "1.50 GiB / 6.00 GiB")
+    Swag.require(runs.geometry[0].text == "100 MiB / 512 MiB")
+    Swag.require(runs.images[0].text == "300 MiB / 2.00 GiB")
+}
+
+// The resolution reading gives the render size and the final size, or one size without upscaling.
+#test
+{
+    let upscaled = resolutionRuns({renderWidth: 1707, renderHeight: 960, outputWidth: 2560, outputHeight: 1440})
+    Swag.require(upscaled[0].text == "1707x960 -> 2560x1440")
+    let native = resolutionRuns({renderWidth: 1280, renderHeight: 720, outputWidth: 1280, outputHeight: 720})
+    Swag.require(native[0].text == "1280x720")
+}
+
+// The statistics panel lists the readings of the top right under a heading. A budget whose warning
+// the HUD shows has no reading of its own, and takes it back once the warning goes.
+#test
+{
+    var hud:   DebugDraw.Hud
+    var state: ViewHudState
+    let stats: FrameStats
+    let size   = ViewResolution{renderWidth: 960, renderHeight: 540, outputWidth: 1920, outputHeight: 1080}
+    var memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 1 * GiB), meshBudget: 512 * MiB, imageBudget: GiB}
+    state.updateWarnings(ref hud, memory, 1000)
+    state.updateReadings(ref hud, ref stats, memory, size, true)
+    Swag.require(hud.lineCount(.TopRight) == 4 and hud.lineCount(.BottomLeft) == 1)
+
+    memory.device = localMemory(8 * GiB, 4 * GiB, 5 * GiB)
+    state.updateWarnings(ref hud, memory, 2000)
+    state.updateReadings(ref hud, ref stats, memory, size, true)
+    Swag.require(hud.warningCount() == 1 and hud.lineCount(.TopRight) == 3)
+
+    state.settings.resolution = false
+    state.settings.memory     = false
+    state.updateReadings(ref hud, ref stats, memory, size, true)
+    Swag.require(hud.lineCount(.TopRight) == 0)
+
+    state.settings.resolution = true
+    state.settings.memory     = true
+    memory.device             = localMemory(8 * GiB, 4 * GiB, 1 * GiB)
+    state.updateWarnings(ref hud, memory, 2100 + ViewWarnings.HoldMs)
+    state.nextRateAt = 0
+    state.updateReadings(ref hud, ref stats, memory, size, true)
+    Swag.require(hud.warningCount() == 0 and hud.lineCount(.TopRight) == 4)
 }
 
 // A device too small, or without device-local memory, or already over its budget, gives the

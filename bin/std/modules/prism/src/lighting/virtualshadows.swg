@@ -1014,6 +1014,7 @@ impl VirtualShadowMaps
 
         .writeInput()
         .staleAll   = false
+        .redrawAll  = false
         .uncaptured = .current.lights != 0
     }
 
@@ -1049,6 +1050,39 @@ impl VirtualShadowMaps
         .staleAll = true
     }
 
+    // Draws every drawn page again over the next frames, as after a change of how the casters
+    // draw that leaves their old depths close: each page keeps serving the frames until it is
+    // drawn again, so that no shadow falls to a coarser level meanwhile.
+    mtd redrawDrawn()
+    {
+        .redrawAll = true
+    }
+
+    // Merges the invalidated rectangles of each level of each light into one, the moving ones
+    // apart, when there are more than the GPU input takes.
+    mtd mergeInvalidations()
+    {
+        var merged: Array!{VirtualInvalidation}
+        for invalidation in .invalidations
+        {
+            var found = false
+            for ref entry in merged where entry.light == invalidation.light and entry.level == invalidation.level and entry.moving == invalidation.moving
+            {
+                entry.rect = entry.rect.merged(invalidation.rect)
+                found      = true
+                break
+            }
+
+            if not found
+            {
+                merged.add(invalidation)
+            }
+        }
+
+        .invalidations.clear()
+        .invalidations.add(merged.toSlice())
+    }
+
     // Returns the coarser levels than a pixel's that its wide penumbra is filtered from, with
     // `settings`, as the record tells the shading.
     func wideLevels(settings: ShadowSettings)->u32
@@ -1071,7 +1105,6 @@ impl VirtualShadowMaps
     mtd const pageView(slot, level: u32, x, y: s32)->Matrix4x4
     {
         let light  = ref .lights[slot]
-        .redrawAll  = false
         let placed = .pageCenter(light, level, x, y)
         let half   = placed.texel * PageTexels * 0.5
         let view   = light.rotation.multiplied(Matrix4x4.createTranslation({-placed.center.x, -placed.center.y, 0}))
@@ -1107,39 +1140,6 @@ impl VirtualShadowMaps
     {
         let light  = ref .lights[slot]
         let first  = cast(u32, words.count / 4)
-    // Draws every drawn page again over the next frames, as after a change of how the casters
-    // draw that leaves their old depths close: each page keeps serving the frames until it is
-    // drawn again, so that no shadow falls to a coarser level meanwhile.
-    mtd redrawDrawn()
-    {
-        .redrawAll = true
-    }
-
-    // Merges the invalidated rectangles of each level of each light into one, the moving ones
-    // apart, when there are more than the GPU input takes.
-    mtd mergeInvalidations()
-    {
-        var merged: Array!{VirtualInvalidation}
-        for invalidation in .invalidations
-        {
-            var found = false
-            for ref entry in merged where entry.light == invalidation.light and entry.level == invalidation.level and entry.moving == invalidation.moving
-            {
-                entry.rect = entry.rect.merged(invalidation.rect)
-                found      = true
-                break
-            }
-
-            if not found
-            {
-                merged.add(invalidation)
-            }
-        }
-
-        .invalidations.clear()
-        .invalidations.add(merged.toSlice())
-    }
-
         let ortho  = Matrix4x4.createOrthographic(-1, 1, -1, 1, light.depthNear, light.depthFar)
         var toTile = Matrix4x4.createIdentity()
         toTile.m[2, 2] = 0.5
@@ -1698,6 +1698,17 @@ private impl VirtualShadowMaps
         var grants: [MaxLights] [MaxLevels] u32
         var moving: [MaxLights] [MaxLevels] u32
         var remaining = limit
+        var asked = 0_u32
+        for slot in MaxLights
+        {
+            for level in MaxLevels
+            {
+                asked += known[slot][level]
+            }
+        }
+
+        // A frame that knows no page it must draw guesses them all, and takes every slot.
+        var full = asked ? Math.min(fullLimit, limit) : limit
         for round in 4
         {
             var left: [MaxLights] [MaxLevels] u32
@@ -1712,6 +1723,8 @@ private impl VirtualShadowMaps
                     case 2:  left[slot][level] = guessed[slot][level]
                     default: left[slot][level] = hoped[slot][level]
                     }
+                }
+            }
 
             // The full slots are shared evenly between the levels that want them, the coarsest
             // first when they do not divide, so that no level waits for all the others.
@@ -1782,17 +1795,6 @@ private impl VirtualShadowMaps
         let invalidations = .invalidations.toSlice()
         .invalidations.sort(func(a, b: VirtualInvalidation)->s32 => cast(s32, (a.light * MaxLevels + a.level) * 2 + (a.moving ? 1 : 0)) - cast(s32, (b.light * MaxLevels + b.level) * 2 + (b.moving ? 1 : 0)))
         let rects = HeaderWords + MaxLights * LightWords
-        var asked = 0_u32
-        for slot in MaxLights
-        {
-            for level in MaxLevels
-            {
-                asked += known[slot][level]
-            }
-        }
-
-        // A frame that knows no page it must draw guesses them all, and takes every slot.
-        var full = asked ? Math.min(fullLimit, limit) : limit
         .input.clear()
         .input.resize(cast(u64, rects) + invalidations.count * 4)
         .input.fill(0)
@@ -1808,8 +1810,6 @@ private impl VirtualShadowMaps
         {
             let at = cast(u64, rects) + index * 4
             words[at]     = cast #bit (u32, invalidation.rect.x0)
-                }
-            }
             words[at + 1] = cast #bit (u32, invalidation.rect.y0)
             words[at + 2] = cast #bit (u32, invalidation.rect.x1)
             words[at + 3] = cast #bit (u32, invalidation.rect.y1)

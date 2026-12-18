@@ -15,10 +15,21 @@ lives in `app.scope.viewers.003`.
   and assigns the notes to the page that holds their reference row. A break inside a nested
   table, or several breaks inside one row, still moves the page boundary to the end of the
   containing row. Writer ignored the cached marker and explicit paragraph or run page breaks
-  in an otherwise short generated table. Odd/even section starts and multi-column sections
-  remain simplified. [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
-- Next: compare actual nested-table page splits in Word-authored files before modeling
-  intra-row pagination. Add fixtures for odd/even section starts and column breaks.
+  in an otherwise short generated table. An odd/even section start inserts an undecorated
+  sheet of the incoming size only when the physical pages need it, including an opening even-page
+  section. `NUMPAGES` includes the sheet, `PAGE` can still restart, and the first body page
+  keeps its authored first-page header and footer. Writer 26.8 agrees on the inserted page and
+  number fields in generated probes. Between Letter and 10 × 12-inch sections in either
+  direction, Writer gives the inserted sheet the incoming paper size. It selects the running
+  header and footer on some first pages after an insert. Parity follows Scope's projected pages,
+  including authored run breaks and paragraph page-before settings. Continuous sections can
+  occupy separate boxes, and pages emitted before a later section's trailing properties can use
+  the preceding geometry.
+  Multi-column sections remain simplified.
+  [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
+- Next: read the geometry of later sections before emitting their hard-break pages. Compare actual
+  nested-table page splits in Word-authored files before modeling intra-row pagination.
+  Add fixtures for column breaks.
 - Done when: the affected pages preserve section geometry and the supported nested breaks,
   with a specific notice for unsupported layout.
 - Related: app.scope.viewers.009

@@ -703,12 +703,7 @@ impl SlidePage
                                    shape.rotation == 270 or
                                    shape.rotation == -90 or
                                    shape.rotation == -270)
-            let rotation    = horizontalBrace ? 0.0_f32 : shape.rotation
-            let polygonFlip = (shape.triangle or shape.flowChartExtract) and
-                              shape.flipVertical and
-                              not rotation and
-                              not Latin1.trim(shape.plainText).count
-            let flipVertical = shape.flipVertical and not polygonFlip
+            let rotation = horizontalBrace ? 0.0_f32 : shape.rotation
             if horizontalBrace
             {
                 bounds = Math.Rectangle{shape.bounds.x + (shape.bounds.width - shape.bounds.height) * 0.5,
@@ -847,7 +842,7 @@ impl SlidePage
             }
             else if shape.triangle or shape.flowChartExtract
             {
-                result += shape.flowChartExtract != polygonFlip ?
+                result += shape.flowChartExtract ?
                           "clip-path:polygon(0 0,100% 0,50% 100%);" :
                           "clip-path:polygon(50% 0,100% 100%,0 100%);"
             }
@@ -884,27 +879,6 @@ impl SlidePage
                 result += Format.toString("clip-path:polygon(%);", shape.clipPolygon)
             }
 
-            if not shape.connector and (rotation or shape.flipHorizontal or flipVertical)
-            {
-                result += "transform:"
-                if rotation
-                {
-                    result += Format.toString("rotate(%{f2}deg) ", rotation)
-                }
-
-                if shape.flipHorizontal
-                {
-                    result += "scaleX(-1) "
-                }
-
-                if flipVertical
-                {
-                    result += "scaleY(-1) "
-                }
-
-                result += ";transform-origin:center;"
-            }
-
             if shape.centered
             {
                 result += "display:flex;flex-direction:column;justify-content:center;"
@@ -914,7 +888,7 @@ impl SlidePage
                 result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
-            if not shape.connector and (rotation or shape.flipHorizontal or flipVertical)
+            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
             {
                 var transform: String
                 if rotation
@@ -932,7 +906,7 @@ impl SlidePage
                     transform += "scaleX(-1)"
                 }
 
-                if flipVertical
+                if shape.flipVertical
                 {
                     if not transform.isEmpty()
                     {

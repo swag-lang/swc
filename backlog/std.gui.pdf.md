@@ -69,14 +69,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   a hard radial stitch step is aliased where Poppler is not. Text filled with a shading or tiling
   pattern paints the pattern through the glyph outlines (modes 0 only, fonts whose outlines
   resolve). Graphics-mask groups may flatten to image alpha on save, as on
-  `perf_transparency_soft_masks.pdf`. A shading pattern under a soft mask paints nothing.
-  Shading patterns are not applied to strokes, nor to text strokes or text in modes 1 to 6.
-- Next: add nonconcentric radial shadings (a two-circle brush in the CPU and OpenGL renderers, or a
-  baked image), antialias hard stitch steps, paint shading patterns for strokes, other text
-  modes and under soft masks (the gradient brush cannot be combined with the coverage texture),
-  and keep multi-input functions and the original function objects on save.
-- Done when: supported axial and radial cases honor clips and masks, shading patterns fill and
-  stroke paths and text, and the reader reports unsupported shadings by item.
+  `perf_transparency_soft_masks.pdf`. Supported axial and concentric radial fills under an active
+  alpha or luminosity mask now composite color and coverage at up to two samples per point and
+  2,048 pixels per side. The fitted view, tiles and PNG export reuse that raster with the original
+  shaped clip. Saving retains the masked result as an image. An unreadable mask stays diagnosable
+  without showing the shading at full strength.
+- Next: add nonconcentric radial shadings, antialias hard stitch steps, apply shading patterns to
+  strokes and other text modes, honor a shading pattern's own `/ExtGState`, and retain vector
+  shading and original function objects on save.
+- Done when: supported axial and radial cases honor clips and masks at full output resolution,
+  shading patterns fill and stroke paths and text, and the reader reports unsupported shadings by item.
 - Related: std.gui.pdf.006, std.gui.pdf.022
 
 ### std.gui.pdf.006 — Expand PDF tiling patterns beyond bounded rectangle cells

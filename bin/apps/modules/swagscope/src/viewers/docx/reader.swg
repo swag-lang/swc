@@ -6,6 +6,13 @@ using Core
 private const PageBreakMarker    = "<span data-docx-page-break=\"true\"></span>"
 private const ParagraphTabMarker = "<span data-docx-tab=\"true\"></span>"
 
+enum SectionPageParity
+{
+    Any
+    Odd
+    Even
+}
+
 struct SectionReferences
 {
     headerDefault:      String
@@ -17,6 +24,8 @@ struct SectionReferences
     titlePage:          bool
     pageNumberStart:    u64 = 1
     hasPageNumberStart: bool
+    pageParity:         SectionPageParity
+    layout:             PageLayout
 }
 
 // Only Word bookmark names made of ASCII letters, digits and underscores become HTML fragments.
@@ -986,11 +995,8 @@ private impl Reader
             .document.sectionLayoutSimplified = true
             .sectionBreak = "nextPage"
         }
-        else if .sectionBreak == "evenPage" or .sectionBreak == "oddPage"
-        {
-            // A continuous HTML flow cannot preserve which physical page parity Word starts on.
-            .document.sectionLayoutSimplified = true
-        }
+        .currentSectionRefs.pageParity = .sectionBreak == "oddPage" ? .Odd :
+                                         .sectionBreak == "evenPage" ? .Even : .Any
     }
 
     mtd readPageNumbering(token: *const Package.Token)
@@ -1727,7 +1733,8 @@ private impl Reader
         .pageIndex        += 1
         .sectionPageIndex += 1
         let pageStyle = .sectionLayout.css(true)
-        .document.html += "<div class=\"docx-section\" style=\"position:relative;"
+        .document.html += ReadingPageOpen
+        .document.html += " style=\"position:relative;"
         Package.appendHtmlEscaped(ref .document.html, pageStyle)
         .document.html += "\">"
         .document.html += Format.toString("<!--swagscope:docx-header:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
@@ -3024,11 +3031,10 @@ private impl Reader
 
         // A leading break belongs before the row or list marker that owns the paragraph.
         let leadingBreak = Utf8.startsWith(.paragraph, PageBreakMarker) and .pageBreakFootnoteCounts.count == 1
-        let notePageBefore = .paragraphFormat.pageBefore == .On and
-                             (.paragraphFootnoteStart > .pageFootnoteCursor or not .footnoteContinuation.parts.isEmpty())
+        let pageBefore   = .paragraphFormat.pageBefore == .On
         if .tableDepth == 1 and
            .rowLeadingParagraph and
-           (leadingBreak or .paragraphFormat.pageBefore == .On)
+           (leadingBreak or pageBefore)
         {
             .startPageBeforeTableRow(leadingBreak ? .pageBreakFootnoteCounts[0] : .paragraphFootnoteStart)
             if leadingBreak
@@ -3037,7 +3043,7 @@ private impl Reader
                 .pageBreakFootnoteCounts.clear()
             }
         }
-        else if not .tableDepth and (leadingBreak or notePageBefore)
+        else if not .tableDepth and (leadingBreak or pageBefore)
         {
             if .sectionHasVisibleContent
             {
@@ -3056,6 +3062,11 @@ private impl Reader
                     .openListContinuation()
                 }
             }
+            else if pageBefore and .paragraphFootnoteStart == .pageFootnoteCursor and .footnoteContinuation.parts.isEmpty()
+            {
+                .closeLists()
+                .sectionHtml += "<hr>"
+            }
 
             if leadingBreak
             {
@@ -3064,15 +3075,7 @@ private impl Reader
             }
         }
 
-        if .paragraphFormat.pageBefore == .On and not .tableDepth
-        {
-            if not notePageBefore
-            {
-            .closeLists()
-            .sectionHtml += "<hr>"
-            }
-        }
-        else if .paragraphFormat.pageBefore == .On and (.tableDepth != 1 or not .rowLeadingParagraph)
+        if pageBefore and .tableDepth and (.tableDepth != 1 or not .rowLeadingParagraph)
         {
             .pendingTablePageBreak = true
             .document.sectionLayoutSimplified = true
@@ -4248,6 +4251,7 @@ private impl Reader
     mtd finishSectionProperties()
     {
         .inSectionProperties = false
+        .currentSectionRefs.layout = .sectionLayout
         .sectionReferences.add(.currentSectionRefs)
         .currentSectionRefs = {}
         .sectionEndPending  = true

@@ -194,12 +194,14 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Evidence: the French Debian Administrator’s Handbook puts its download link above the
   fixed banner with `top: -37px`, rotates it by 45 degrees around the upper-left corner,
   and clips it to a 149-pixel square on wide viewports. Chromium shows the diagonal ribbon.
-  Scope shows the same empty corner as Chromium when only the rotation is disabled. Both
-  viewers show the unrotated horizontal banner below the authored 1000-pixel breakpoint.
+  Rotations in degrees, scales, and translations in pixels or percentages now affect box
+  painting, text selection and pointer hits without changing flow. A rotated overflow clip uses
+  its axis-aligned bounds. Fixed descendants of a transformed box still use the viewport for
+  positioning.
   [Debian Administrator’s Handbook 11, `fr-FR/sect.why-debian.html`](https://deb.debian.org/debian/pool/main/d/debian-handbook/debian-handbook_11.20220922_all.deb)
-- Next: parse `translate`, `scale`, `rotate`, and `transform-origin`. Apply the shared affine
-  transform to painting, clipping, and inverse hit testing, including positioned and fixed
-  ancestors and generated boxes.
+- Next: validate the Handbook ribbon on both sides of its 1000-pixel breakpoint. Clip at the
+  actual rotated edges and use the transformed box as the containing block of fixed descendants.
+  Track transformed scrollbar drags, angle units and transform functions outside the current subset.
 - Done when: the original ribbon appears and its link is clickable within the clip, the
   narrow layout keeps its horizontal banner, and translate and scale cases preserve their
   authored origin, flow dimensions, and transformed hit geometry.

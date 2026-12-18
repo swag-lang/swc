@@ -1,6 +1,6 @@
 #global private
 
-using Core, Viewers
+using Core, Gui, Pixel, Viewers
 
 func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value - expected) <= tolerance
 
@@ -140,4 +140,46 @@ func countOf(text, needle: string)->u32
     // The group's center is (100, 50); the child's mirrored center (100, 100) turns a quarter to (50, 50).
     let canvas = page.canvasHtml(960, 720)
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(") and Utf8.contains(canvas, "#336699"))
+}
+
+// The fitted renderer paints rotated fills outside their untransformed rectangles.
+#test
+{
+    let deck  = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/slide-transforms.pptx"))
+    let page  = ref deck.slides[1]
+    let html  = page.canvasHtml(deck.width, deck.height)
+    let view  = Math.Point{deck.width, deck.height}
+    let image = expect HtmlView.renderFixedImage(html, view, {0, 0, view.x, view.y}, 1)
+    Swag.require(image.pixelColor(400, 185) == Color.fromRgb(42, 157, 163))
+    Swag.require(image.pixelColor(700, 185) == Color.fromRgb(216, 162, 31))
+    Swag.require(image.pixelColor(365, 308) == Color.fromRgb(255, 255, 255))
+    Swag.require(image.pixelColor(78, 80) == Color.fromRgb(47, 111, 176))
+    Swag.require(Utf8.contains(page.readingHtml(), "Rot 30 flip V"))
+
+    var source  = Pptx.PrintPages.capture(ref deck)
+    let pages: Gui.Print.IPageSource = ref source
+    let printed = expect pages.renderPage(1, 4.0 / 3, {300, 138.75, 9, 9})
+    Swag.require(printed.pixelColor(4, 4) == image.pixelColor(404, 189))
+}
+
+// Unequal group scales act on the right axes of a quarter-turned child before the outer turn.
+#test
+{
+    let theme = Pptx.SlideTheme.defaults()
+    var images: Package.ImageCatalog
+    let page  = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:grpSp><p:grpSpPr>
+          <a:xfrm rot="5400000"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/>
+          <a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        </p:grpSpPr><p:sp><p:spPr>
+          <a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="381000" cy="190500"/></a:xfrm>
+          <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="336699"/></a:solidFill>
+        </p:spPr><p:txBody><a:p><a:r><a:t>Group label</a:t></a:r></a:p></p:txBody></p:sp>
+        </p:grpSp></p:spTree></p:sld>
+        """, ref theme, ref images)
+    Swag.require(not page.simplified and page.shapes.count == 1)
+    let shape = ref page.shapes[0]
+    Swag.require(near(shape.rotation, 180) and near(shape.bounds.x, 220) and near(shape.bounds.y, 70))
+    Swag.require(near(shape.bounds.width, 40) and near(shape.bounds.height, 40))
+    Swag.require(Utf8.contains(page.readingHtml(), "Group label"))
 }

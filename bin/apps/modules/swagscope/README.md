@@ -196,8 +196,9 @@ are also available.
   one to read that page. The grid adapts to the width of the pane. Supported Standard security
   handlers include RC4, AES-128 and AES-256. A password-protected document asks for its user
   password. Cancel leaves it locked with an **Open Protected PDF** action to try again.
-  Bounded isolated transparency groups are composited before page painting, and supported JBIG2
-  Huffman text regions can use shared and local symbol dictionaries. Annotation appearances are
+  Bounded isolated transparency groups are composited before page painting. Supported axial and
+  radial shadings retain soft masks, and JBIG2 Huffman text regions can use shared and local
+  symbol dictionaries. Annotation appearances are
   painted, and the information sheet inventories annotations, form fields and values, attachments, layers,
   signature fields and restrictions. Attachments and page images can be extracted, a region can
   be copied as a picture, and a presentation mode and link history are available. Embedded actions
@@ -236,12 +237,13 @@ are also available.
   unavailable fonts use the GUI's fallback. Broken optional parts keep prose readable with a
   simplification notice; unsupported pictures are named and external image relationships are not
   loaded. Per-section page geometry is kept, and first, even and default headers and footers
-  are rendered on each page. Long footnotes can continue at measured line boundaries, with body
+  are rendered on each page. Odd and even section starts insert an intervening page when needed.
+  Long footnotes can continue at measured line boundaries, with body
   blocks reflowed to keep note references and text in reading order. A continuation can share a page
   with the body after an authored break when the page geometry matches. Supported continuation
   captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
-  return to their authored ranges. Multi-column sections, odd/even section starts, revisions inside headers,
+  return to their authored ranges. Multi-column sections, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
@@ -283,8 +285,8 @@ are also available.
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
   supported. Print preview and PDF output use one saved rectangular print area and repeat up to
-  39 saved title rows. The print grid uses uniform cells and standard margins. Disjoint areas
-  use the whole visible sheet, and repeated columns and saved page setup are omitted. Formulas
+  39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
+  grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
   are not calculated, and formula search is not reproduced.
 - `OpenDocument Spreadsheet` opens ODS in the same native grid, sheet outline and text mode.
   Saved display strings retain the producer's number/date formatting; when only a typed value is
@@ -322,8 +324,9 @@ are also available.
 - `Presentation` reads `.pptx`, `.ppsx` and `.pptm` as static slide decks. VBA stays inert; legacy
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. Text boxes, bounded
-  raster pictures, solid backgrounds, common shapes, simple connectors, one-level groups, and
-  static tables keep their positions and sizes; title placeholders inherit layout/master bounds
+  raster pictures, solid backgrounds, common shapes, simple connectors, groups, and static tables
+  keep their supported positions and sizes. Supported shapes and their text follow authored rotation
+  and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, standard area and positive
   single-series pie charts render with direct RGB colors on bar, column, line and area series.
   Cached combo charts can plot clustered columns and a line group on separate value axes.
@@ -422,8 +425,9 @@ are also available.
   weights; the information sheet gives a member's sizes, compression and CRC-32, and opens it.
   Opening an entry asynchronously prepares a bounded temporary
   copy, verifies its declared size and CRC-32, and opens it through the ordinary viewer registry.
-  In Explorer, **Test Archive** checks stored and Deflate ZIP members in bounded chunks. A summary
-  reports the outcome, and the selected member's information shows its status and any error. The
+  In Explorer, **Test Archive** checks stored and Deflate ZIP members in bounded chunks. Member
+  reads and integrity checks reconcile local headers and data descriptors with the central directory.
+  A summary reports the outcome, and the selected member's information shows its status and any error. The
   test can be cancelled during a check.
   Closing the viewer returns to the archive. Stored and Deflate entries are decoded; encrypted entries,
   multi-disk archives, unsupported compression methods, oversized directories, and previews above

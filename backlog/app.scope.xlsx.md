@@ -198,12 +198,13 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.028 — Expand worksheet print ranges and page settings
 
-- Evidence: the active worksheet's page source applies one saved rectangular print area and up to
-  39 saved title rows in preview and PDF output. Disjoint areas and column titles fall back to the
-  visible grid behavior. The grid still uses uniform cells and standard margins, and print scope
-  cannot be overridden with the current cell selection.
-- Next: support disjoint areas, repeated columns and common page settings, including authored
-  margins, orientation, scaling and saved breaks. Allow the current selection as an explicit scope.
+- Evidence: the active worksheet previews and exports one saved rectangular area, a saved title block
+  of up to 39 rows when it fits, and saved orientation and edge margins on A4, Letter and Legal paper.
+  The grid uses uniform cells and falls back to default margins when an authored pair leaves no room
+  for a cell. Disjoint areas, column titles, header and footer content, and saved scaling or breaks
+  still lack worksheet pagination support.
+- Next: support disjoint areas, repeated columns, header and footer content, saved scaling and breaks.
+  Allow the current cell selection as an explicit print scope.
 - Done when: a saved or selected range can preview across multiple pages with repeated headers,
   authored settings and effective scope shown, and unsupported settings are explained.
 - Related: app.scope.xlsx.026, app.scope.viewers.002

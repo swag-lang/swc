@@ -3,11 +3,82 @@
 
 using Core
 
+private const PointsPerInch = 72.0_f32
+private const DefaultPaper  = Math.Point{210 * PointsPerInch / 25.4, 297 * PointsPerInch / 25.4}
+
+const WorksheetPrintMargin = 36.0_f32
+
+struct WorksheetPrintMargins
+{
+    left:   f32 = WorksheetPrintMargin
+    right:  f32 = WorksheetPrintMargin
+    top:    f32 = WorksheetPrintMargin
+    bottom: f32 = WorksheetPrintMargin
+}
+
+struct WorksheetPrintPaper
+{
+    portrait:  Math.Point = DefaultPaper
+    margins:   WorksheetPrintMargins
+    landscape: bool
+    authored:  bool
+}
+
+impl WorksheetPrintPaper
+{
+    mtd readSetup(token: *const Package.Token)
+    {
+        // OOXML uses the DMPAPER identifiers for saved standard paper sizes.
+        var size: Math.Point
+        switch token.attribute("paperSize") orelse ""
+        {
+        case "1": size = {612, 792}
+        case "5": size = {612, 1008}
+        case "9": size = DefaultPaper
+        }
+
+        if size.x > 0
+        {
+            .portrait = size
+            .authored = true
+        }
+
+        let orientation = token.attribute("orientation") orelse ""
+        if orientation == "portrait" or orientation == "landscape"
+        {
+            .landscape = orientation == "landscape"
+            .authored  = true
+        }
+    }
+
+    mtd readMargins(token: *const Package.Token)
+    {
+        func read(value: string, side: *f32)->bool
+        {
+            let inches = catch StrConv.toF64(value) { return false; }
+            if not Math.isFinite(inches) or inches < 0 or inches > 14
+            {
+                return false
+            }
+
+            deref side = cast(f32, inches) * PointsPerInch
+            return true
+        }
+
+        let left   = read(token.attribute("left") orelse "", ref .margins.left)
+        let right  = read(token.attribute("right") orelse "", ref .margins.right)
+        let top    = read(token.attribute("top") orelse "", ref .margins.top)
+        let bottom = read(token.attribute("bottom") orelse "", ref .margins.bottom)
+        .authored  = .authored or left or right or top or bottom
+    }
+}
+
 struct WorksheetPrintSettings
 {
     area:       MergedCells = {first: {Swag.U32.Max, 0}}
     firstTitle: u32
     endTitle:   u32
+    paper:      WorksheetPrintPaper
 }
 
 private func localPrintReference(source, sheet: string)->string fail
@@ -97,31 +168,31 @@ private func readPrintTitleRows(source, sheet: string)->{first: u32, end: u32}
     return result
 }
 
-func readWorksheetPrintSettings(names: [..] const DefinedName, index: u64, sheet: string)->WorksheetPrintSettings
+impl WorksheetPrintSettings
 {
-    var result: #returntype
-    for ref name in names where name.sheet == index and name.value.count <= 1024
+    mtd readRanges(names: [..] const DefinedName, index: u64, sheet: string)
     {
-        var source = Latin1.trim(name.value)
-        if source.count and source[0] == '='_u8
+        for ref name in names where name.sheet == index and name.value.count <= 1024
         {
-            source = Latin1.trim(source[1 to])
-        }
+            var source = Latin1.trim(name.value)
+            if source.count and source[0] == '='_u8
+            {
+                source = Latin1.trim(source[1 to])
+            }
 
-        if Utf8.compare(name.name, "_xlnm.Print_Area", .UnicodeNoCase) == 0
-        {
-            let local = catch localPrintReference(source, sheet) { continue; }
-            var reference = String.from(local)
-            reference.replace("$", "")
-            result.area = catch conditionalRange(reference) { continue; }
-        }
-        else if Utf8.compare(name.name, "_xlnm.Print_Titles", .UnicodeNoCase) == 0
-        {
-            let rows = readPrintTitleRows(source, sheet)
-            result.firstTitle = rows.first
-            result.endTitle   = rows.end
+            if Utf8.compare(name.name, "_xlnm.Print_Area", .UnicodeNoCase) == 0
+            {
+                let local = catch localPrintReference(source, sheet) { continue; }
+                var reference = String.from(local)
+                reference.replace("$", "")
+                .area = catch conditionalRange(reference) { continue; }
+            }
+            else if Utf8.compare(name.name, "_xlnm.Print_Titles", .UnicodeNoCase) == 0
+            {
+                let rows = readPrintTitleRows(source, sheet)
+                .firstTitle = rows.first
+                .endTitle   = rows.end
+            }
         }
     }
-
-    return result
 }

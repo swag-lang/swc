@@ -83,6 +83,13 @@ err_Encrypted          les entrées ZIP chiffrées ne sont pas prises en charge
 err_EntryTooLarge      l'entrée ZIP est trop volumineuse pour un aperçu
 err_PackedTooLarge     l'entrée ZIP compressée est trop volumineuse pour un aperçu
 err_Method             la méthode de compression ZIP % n'est pas prise en charge
+err_LocalMethodFlags La méthode de compression ou les indicateurs ZIP diffèrent du répertoire
+err_LocalName Le nom de fichier ZIP diffère de celui du répertoire
+err_LocalCrc La somme de contrôle de l’en-tête local ZIP diffère de celle du répertoire
+err_LocalSizes Les tailles de l’en-tête local ZIP diffèrent de celles du répertoire
+err_LocalZip64Sizes Les tailles sont absentes de l’en-tête local ZIP64
+err_DescriptorTruncated Le descripteur de données ZIP est manquant ou tronqué
+err_DescriptorMismatch La somme de contrôle ou les tailles du descripteur de données ZIP diffèrent de celles du répertoire
 err_LocalOutside       l'en-tête local ZIP se trouve hors du fichier
 err_LocalTruncated     l'en-tête local ZIP est tronqué
 err_LocalSignature     l'en-tête local ZIP porte une signature incorrecte

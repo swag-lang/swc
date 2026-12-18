@@ -46,6 +46,7 @@ struct VerificationRequest
 struct VerificationEntry
 {
     localOffset:      u64
+    framing:          ZipFraming
     compressedSize:   u64
     uncompressedSize: u64
     crc32:            u32
@@ -64,7 +65,7 @@ impl Zip
         result.entries.reserve(.entries.count)
         for ref entry in .entries
         {
-            result.entries.add({entry.localOffset, entry.compressedSize, entry.uncompressedSize,
+            result.entries.add({entry.localOffset, entry.framing, entry.compressedSize, entry.uncompressedSize,
                                 entry.crc32, entry.flags, entry.method, entry.isDirectory})
         }
 
@@ -102,7 +103,7 @@ impl Zip
         var remaining = Math.min(maxWork, VerifyByteLimit)
         for ref recorded, index in request.entries where not recorded.isDirectory
         {
-            let entry = ZipEntry{localOffset: recorded.localOffset, compressedSize: recorded.compressedSize,
+            let entry = ZipEntry{localOffset: recorded.localOffset, framing: recorded.framing, compressedSize: recorded.compressedSize,
                                  uncompressedSize: recorded.uncompressedSize, crc32: recorded.crc32,
                                  flags: recorded.flags, method: recorded.method}
             let item = ref result.entries[index]
@@ -169,7 +170,6 @@ private impl Zip
     func verifyMember(file: *File.FileStream, entry: *const ZipEntry, progress: maybe VerifyProgress)->MemberRange fail
     {
         let offset = try zipPayloadOffset(file, entry)
-        var input  = VerifyInput{file: file, offset: offset, remaining: entry.compressedSize}
         var output = VerifyOutput{progress: progress}
         if entry.method == 0
         {
@@ -178,6 +178,7 @@ private impl Zip
                 fail Errors.InvalidFormatError{texts().err_SizeMismatch}
             }
 
+            var input = VerifyInput{file: file, offset: offset, remaining: entry.compressedSize}
             var buffer: Array!{u8}
             buffer.resize(Math.min(VerifyChunk, entry.compressedSize))
             while input.remaining
@@ -188,20 +189,8 @@ private impl Zip
         }
         else
         {
-            let read     = func|input = ref input|(bytes: [..] u8)->u64 fail { return try input.read(bytes) }
-            let write    = func|output = ref output|(bytes: [..] const u8) fail { try output.write(bytes) }
-            var failure: Swag.Error
-            let consumed = catch Compress.Inflate.decompressStream(read, write, entry.uncompressedSize) into failure orelse 0
-            if failure.value() is Errors.UnsupportedFormatError
-            {
-                fail Errors.InvalidFormatError{texts().err_SizeMismatch}
-            }
-
-            try failure.raise()
-            if consumed != entry.compressedSize
-            {
-                fail Errors.InvalidFormatError{texts().err_VerifyPackedSize}
-            }
+            let write = func|output = ref output|(bytes: [..] const u8) fail { try output.write(bytes) }
+            try decodeZipDeflate(file, entry, offset, write)
         }
 
         if output.count != entry.uncompressedSize
@@ -215,6 +204,28 @@ private impl Zip
         }
 
         return {offset: offset, length: entry.compressedSize, known: true}
+    }
+}
+
+impl Zip
+{
+    // The compressed member length ends at the final Deflate block, before any descriptor.
+    func decodeZipDeflate(file: *File.FileStream, entry: *const ZipEntry, offset: u64, write: Compress.InflateWrite) fail
+    {
+        var input    = VerifyInput{file: file, offset: offset, remaining: entry.compressedSize}
+        let read     = func|input = ref input|(bytes: [..] u8)->u64 fail { return try input.read(bytes) }
+        var failure: Swag.Error
+        let consumed = catch Compress.Inflate.decompressStream(read, write, entry.uncompressedSize) into failure orelse 0
+        if failure.value() is Errors.UnsupportedFormatError
+        {
+            fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+        }
+
+        try failure.raise()
+        if consumed != entry.compressedSize
+        {
+            fail Errors.InvalidFormatError{texts().err_VerifyPackedSize}
+        }
     }
 }
 

@@ -83,13 +83,13 @@ using Core, Gui, Pixel
     let hex = assume cast(*Viewers.Hex.Panel, window.currentView)
     hex.grid.moveCaret(hex.grid.lastOffset(), false)
 
-    requirePrintPreviewRange(ref host)
+    requirePrintPreview(ref host)
 }
 
-func requirePrintPreviewRange(host: *Testing.HeadlessHost)
+func requirePrintPreview(host: *Testing.HeadlessHost, multiplePages = true)
 {
     var previewed = false
-    host.app.sigFrame += func|host, ref previewed|(app)
+    host.app.sigFrame += func|host, multiplePages, ref previewed|(app)
     {
         if not app.isInModalLoop()
         {
@@ -118,12 +118,16 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
                 if not previewed
                 {
                     previewed = true
-                    let next  = unwrap dlg.childById("gui.print.preview.next")
-                    let count = assume cast(*Label, unwrap dlg.childById("gui.print.preview.count"))
-                    Swag.require(next.isEnabled())
-                    let before = String.from(count.text())
-                    host.clickWnd(next)
-                    Swag.require(count.text() != before)
+                    let next = dlg.childById("gui.print.preview.next")
+                    Swag.require((next != null) == multiplePages)
+                    if next
+                    {
+                        let count  = expect cast(*Label, unwrap dlg.childById("gui.print.preview.count"))
+                        let before = String.from(count.text())
+                        Swag.require(next.isEnabled())
+                        host.clickWnd(next)
+                        Swag.require(count.text() != before)
+                    }
                     Swag.require(host.clickModalButton(Dialog.BtnCancel))
                 }
 
@@ -169,7 +173,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     Swag.require(Utf8.startsWith(line, "00000320  41 00 5A ") and Utf8.endsWith(line, "A.Z"), line)
 }
 
-// Ctrl+P on a decoded worksheet can preview a band beyond the active viewport.
+// The monthly budget fits on one sheet with the workbook's saved landscape orientation.
 #test
 {
     var host: Testing.HeadlessHost
@@ -177,7 +181,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Viewers.Xlsx.Panel)
-    requirePrintPreviewRange(ref host)
+    requirePrintPreview(ref host, multiplePages: false)
 }
 
 // The workbook's saved print area supplies both Ctrl+P preview and PDF export.
@@ -206,6 +210,54 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
 
     let pdf = expect Pdf.Reader.open(target)
     Swag.require(pdf.pageCount() == 3)
+}
+
+// The workbook's saved paper and margins reach the PDF produced by the print preview.
+#test
+{
+    let path = worksheetPrintLayoutTestPackage()
+    defer discard catch File.delete(path)
+    let target = Testing.tempFilePath("scope-print-worksheet-paper-", ".pdf")
+    defer discard catch File.delete(target)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView is Viewers.Xlsx.Panel)
+
+    selectPdfPrintDestination(ref host)
+    host.clickModalButtonWhenShown("gui.print.preview", maxFrames: 600)
+    host.thenClickModalButton(Dialog.BtnOk)
+    host.thenAcceptModalFileDialog(target)
+    host.shortcut(.P, .Control)
+    host.pump()
+    Swag.require(host.autoHandled, host.autoFailure)
+
+    let pdf = expect Pdf.Reader.open(target)
+    for index in pdf.pageCount()
+    {
+        let size = expect pdf.pageSize(index)
+        Swag.require(size.x == 792 and size.y == 612, Format.toString("Expected Letter landscape, got % × % pt", size.x, size.y))
+    }
+
+    Swag.require(pdf.pageCount() == 4)
+    let first = expect pdf.renderPage(0)
+    let white = first.pixelColor(0, 0)
+    Swag.require(first.pixelColor(30, 95) == white and first.pixelColor(120, 73) == white)
+    var horizontalLine = false
+    for y in 77 until 80 where first.pixelColor(120, y) != white
+    {
+        horizontalLine = true
+    }
+
+    var verticalLine = false
+    for x in 35 until 38 where first.pixelColor(x, 95) != white
+    {
+        verticalLine = true
+    }
+
+    Swag.require(horizontalLine and verticalLine)
 }
 
 // Snapshot the rows and columns the common XLSX/ODS grid actually shows. The print workers can
@@ -264,7 +316,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
         let panel = expect cast(*Viewers.Pptx.Panel, window.currentView)
         panel.showSlide(1)
         Swag.require(panel.slide == 1)
-        requirePrintPreviewRange(ref host)
+        requirePrintPreview(ref host)
         Swag.require(panel.slide == 1)
     }
 }
@@ -322,7 +374,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
         let window = framedViewerWindow(ref host, fixture, false, width: 640, height: 480)
         defer host.shutdown()
         Swag.require(window.choices[window.activeChoiceIndex].key == (index == 0 ? "docx" : "odt"))
-        requirePrintPreviewRange(ref host)
+        requirePrintPreview(ref host)
     }
 }
 
@@ -356,7 +408,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     host.click(bounds.center())
     completeQueuedViewerFile(ref host, window)
     Swag.require(Path.equals(panel.view.sourceFileName(), target))
-    requirePrintPreviewRange(ref host)
+    requirePrintPreview(ref host)
 }
 
 // Ctrl+P paginates the Markdown source independently of the current reading viewport.
@@ -375,7 +427,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     let window = framedViewerWindow(ref host, path, false, width: 640, height: 480)
     defer host.shutdown()
     Swag.require(window.choices[window.activeChoiceIndex].key == "markdown")
-    requirePrintPreviewRange(ref host)
+    requirePrintPreview(ref host)
 }
 
 // Prints decoded cue times and words beyond the selected cue, and exports only the chosen page.
@@ -406,7 +458,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     Swag.require(Utf8.contains(transcript, "00:00:00,000–00:00:00,750"))
     Swag.require(Utf8.contains(transcript, "00:01:35,000–00:01:35,750"))
     Swag.require(Utf8.contains(transcript, "Line one &amp; notes\nCaptions 96"))
-    requirePrintPreviewRange(ref host)
+    requirePrintPreview(ref host)
 
     let sourceName = unwrap Path.fileName(path)
     let fileName   = Format.toString("%.pdf", unwrap Path.fileNameWithoutExtension(sourceName))

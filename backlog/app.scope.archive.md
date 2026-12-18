@@ -27,18 +27,18 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   available before beginning extraction.
 - Related: app.scope.archive.002, app.scope.viewers.020, std.core.062
 
-### app.scope.archive.002 — Reconcile ZIP metadata and unsupported variants
+### app.scope.archive.002 — Decide which encrypted and split ZIP variants to support
 
-- Evidence: Test Archive checks stored and Deflate payloads by CRC-32 and decoded length with
-  fixed-size scratch buffers. The report follows each directory entry, including repeated names,
-  marks unreadable, unsupported, damaged and over-budget entries, and can be cancelled during
-  decompression. The check uses the preview per-entry size limit and a 1 GiB packed-plus-unpacked
-  limit for the archive. ZipCrypto, split archives and unsupported methods have separate rejection paths.
-- Next: reconcile local and central metadata and test signed and unsigned data descriptors,
-  including ZIP64. Decide whether Swag should support ZipCrypto and AES.
-- Done when: a variant matrix covers descriptor layouts, local/central conflicts, encryption and
-  supported methods. Each conflict or unsupported variant is diagnosed before reporting verified
-  content or publishing extraction output.
+- Evidence: preview, extraction and Test Archive compare ZIP local names, methods, flags, CRCs
+  and sizes with the central directory. Bit 3 entries accept deferred local fields and validate
+  signed or unsigned ZIP32 and ZIP64 descriptors at the end of the packed member. Test Archive
+  checks stored and Deflate payloads with bounded scratch buffers, cancellation and individual
+  results for repeated names. The existing per-entry size limit and 1 GiB packed-plus-unpacked
+  archive test limit still apply. ZipCrypto, split archives and unsupported methods are rejected.
+- Next: decide whether Swag should support ZipCrypto, AES and split ZIP files. If providing
+  a decryption path, define password ownership and when authenticated bytes can be published.
+- Done when: each selected variant has conformance inputs and reports invalid or unsupported
+  framing before publishing any member bytes.
 - Related: app.scope.viewers.020, app.scope.viewers.009
 
 ### app.scope.archive.003 — Reuse expanded TAR.GZ content across Archive reads

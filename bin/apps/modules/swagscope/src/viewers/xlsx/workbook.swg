@@ -1109,7 +1109,7 @@ impl Workbook
             let sheet  = ref result.sheets[index]
             if not sheet.chartSheet
             {
-                sheet.printSettings = readWorksheetPrintSettings(result.definedNames.toSlice(), index, sheet.name)
+                sheet.printSettings.readRanges(result.definedNames.toSlice(), index, sheet.name)
             }
 
             if not reference.dataBars.isEmpty()

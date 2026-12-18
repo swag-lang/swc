@@ -8,12 +8,53 @@ private const PrintRows        = 40_u64
 private const PrintPageLimit   = 512_u64
 private const PrintCellLimit   = 80_000_u64
 private const PrintTextLimit   = 8 * 1024 * 1024_u64
-private const PrintPixelLimit  = 4096.0_f32
+private const PrintPixelLimit  = 4352.0_f32     // Includes Legal at the shared print writer's 300 dpi.
 private const PrintColumnWidth = 80.0_f32
 private const PrintRowHeight   = 16.0_f32
 private const PrintRowHeading  = 38.0_f32
 private const PrintGridTop     = 24.0_f32
 private const PrintPageSize    = Math.Point{520, 682}
+
+private struct PrintGeometry
+{
+    size:     Math.Point     = PrintPageSize
+    content:  Math.Rectangle = {0, 0, PrintPageSize.x, PrintPageSize.y}
+    columns:  u64            = PrintColumns
+    rows:     u64            = PrintRows
+    authored: bool
+}
+
+private impl PrintGeometry
+{
+    func fromPaper(paper: *const WorksheetPrintPaper)->PrintGeometry
+    {
+        if not paper.authored
+        {
+            return {}
+        }
+
+        let size = paper.landscape ? Math.Point{paper.portrait.y, paper.portrait.x} : paper.portrait
+        var margin = paper.margins
+        // A margin pair must leave room for the headings and at least one complete cell.
+        if size.x - margin.left - margin.right < PrintRowHeading + PrintColumnWidth + 1
+        {
+            margin.left  = WorksheetPrintMargin
+            margin.right = WorksheetPrintMargin
+        }
+
+        if size.y - margin.top - margin.bottom < PrintGridTop + 2 * PrintRowHeight + 1
+        {
+            margin.top    = WorksheetPrintMargin
+            margin.bottom = WorksheetPrintMargin
+        }
+
+        let width  = size.x - margin.left - margin.right
+        let height = size.y - margin.top - margin.bottom
+        return {size, {margin.left, margin.top, width, height},
+                cast(u64, Math.floor((width - PrintRowHeading - 1) / PrintColumnWidth)),
+                cast(u64, Math.floor((height - PrintGridTop - PrintRowHeight - 1) / PrintRowHeight)), true}
+    }
+}
 
 private struct PrintCell
 {
@@ -108,6 +149,7 @@ struct PrintPages
     columns: Array!{u32}
     titles:  Array!{PrintRow}
     bands:   Array!{PrintRowBand}
+    private geometry: PrintGeometry
 }
 
 impl PrintPages
@@ -119,6 +161,7 @@ impl PrintPages
         result.name = sheet.name
 
         let settings  = ref sheet.printSettings
+        result.geometry = PrintGeometry.fromPaper(ref settings.paper)
         let hasArea   = settings.area.first.row != Swag.U32.Max
         let firstRow  = hasArea ? settings.area.first.row : 0
         let firstCol  = hasArea ? settings.area.first.column : 0
@@ -144,17 +187,23 @@ impl PrintPages
             fail Errors.OverflowError{texts().err_PrintTooLarge}
         }
 
-        result.rows = try capture.readRows(firstRow, endRow, bandLimit * PrintRows)
+        result.rows = try capture.readRows(firstRow, endRow, bandLimit * result.geometry.rows)
         if settings.endTitle - settings.firstTitle < PrintRows
         {
-            result.titles = try capture.readRows(settings.firstTitle, settings.endTitle, PrintRows - 1)
+            var titles = try capture.readRows(settings.firstTitle, settings.endTitle, PrintRows - 1)
+            if titles.count < result.geometry.rows
+            {
+                result.titles = #move titles
+            }
         }
 
         try result.buildRowBands(bandLimit)
         return result
     }
 
-    private mtd const columnBands()->u64 => Math.max(1_u64, (.columns.count + PrintColumns - 1) / PrintColumns)
+    mtd const hasAuthoredPageSetup()->bool => .geometry.authored
+
+    private mtd const columnBands()->u64 => Math.max(1_u64, (.columns.count + .geometry.columns - 1) / .geometry.columns)
 
     private mtd const count()->u64 => .bands.count * .columnBands()
 
@@ -180,7 +229,7 @@ impl PrintPages
                 }
             }
 
-            let capacity = PrintRows - (repeatTitles ? .titles.count : 0)
+            let capacity = .geometry.rows - (repeatTitles ? .titles.count : 0)
             let end = Math.min(first + capacity, .rows.count)
             .bands.add({first, end, repeatTitles})
             if end == .rows.count
@@ -226,7 +275,7 @@ impl Gui.Print.IPageSource for PrintPages
     mtd impl pageSize(index: u64)->Math.Point fail
     {
         try .checkIndex(index)
-        return PrintPageSize
+        return .geometry.size
     }
 
     mtd impl renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
@@ -237,7 +286,7 @@ impl Gui.Print.IPageSource for PrintPages
             fail Errors.BadParameterError{}
         }
 
-        let viewport = Math.Rectangle.intersect(region, {0, 0, PrintPageSize.x, PrintPageSize.y})
+        let viewport = Math.Rectangle.intersect(region, {0, 0, .geometry.size.x, .geometry.size.y})
         let width    = Math.ceil(viewport.width * scale)
         let height   = Math.ceil(viewport.height * scale)
         if not Math.isFinite(width) or
@@ -261,8 +310,8 @@ impl Gui.Print.IPageSource for PrintPages
         let face        = try Gui.embeddedTypeFace(false, .Regular)
         let font        = painter.renderer().fontCache().createFont(face, Math.max(1_u32, cast(u32, Math.round(10 * scale))), .Bitmap)
         let ink         = Color.fromRgb(196, 196, 196)
-        let left        = -viewport.x * scale
-        let top         = -viewport.y * scale
+        let left        = (.geometry.content.x - viewport.x) * scale
+        let top         = (.geometry.content.y - viewport.y) * scale
         let gridTop     = top + PrintGridTop * scale
         let heading     = PrintRowHeading * scale
         let columnWidth = PrintColumnWidth * scale
@@ -270,8 +319,8 @@ impl Gui.Print.IPageSource for PrintPages
         let inset       = 2 * scale
 
         let bands       = .columnBands()
-        let columnStart = (index % bands) * PrintColumns
-        let columnEnd   = Math.min(columnStart + PrintColumns, .columns.count)
+        let columnStart = (index % bands) * .geometry.columns
+        let columnEnd   = Math.min(columnStart + .geometry.columns, .columns.count)
         let rowBand     = ref .bands[index / bands]
         let titleCount  = rowBand.titles ? .titles.count : 0
         let rowCount    = titleCount + rowBand.end - rowBand.first
@@ -279,7 +328,7 @@ impl Gui.Print.IPageSource for PrintPages
         let gridHeight  = cast(f32, rowCount + 1) * rowHeight
         let line        = Math.max(1.0, 0.5 * scale)
 
-        drawPrintValue(painter, font, .name, {left, top, PrintPageSize.x * scale, PrintGridTop * scale}, inset)
+        drawPrintValue(painter, font, .name, {left, top, .geometry.content.width * scale, PrintGridTop * scale}, inset)
         painter.fillRect({left, gridTop, line, gridHeight}, ink)
         for column in columnStart until columnEnd
         {

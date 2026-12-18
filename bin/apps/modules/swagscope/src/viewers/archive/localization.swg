@@ -88,6 +88,13 @@ struct Texts
     err_EntryTooLarge:         string = "ZIP entry is too large to preview"
     err_PackedTooLarge:        string = "compressed ZIP entry is too large to preview"
     err_Method:                string = "ZIP compression method % is not supported"     // Placeholder: the method number.
+    err_LocalMethodFlags:      string = "ZIP compression method or flags differ from the directory"
+    err_LocalName:             string = "ZIP file name differs from the directory"
+    err_LocalCrc:              string = "ZIP local header checksum differs from the directory"
+    err_LocalSizes:            string = "ZIP local header sizes differ from the directory"
+    err_LocalZip64Sizes:       string = "ZIP64 local header is missing its size fields"
+    err_DescriptorTruncated:   string = "ZIP data descriptor is missing or truncated"
+    err_DescriptorMismatch:    string = "ZIP data descriptor checksum or sizes differ from the directory"
     err_LocalOutside:          string = "ZIP local header lies outside the file"
     err_LocalTruncated:        string = "ZIP local header is truncated"
     err_LocalSignature:        string = "ZIP local header has the wrong signature"

@@ -117,8 +117,10 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     // Two small proxies staged one frame apart enter in one update, when the first waited
     // `BatchFrames` frames.
     traced.stage(0, small.streams.view(small.indices.toSlice()), 0.1)
+    traced.awaitStaged()
     Swag.require(not expect traced.update(gpu))
     traced.stage(1, small.streams.view(small.indices.toSlice()), 0.2)
+    traced.awaitStaged()
     var frames = 1_u32
     for
     {
@@ -138,6 +140,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     // A batch of enough triangles enters at once.
     traced.stage(2, large.streams.view(large.indices.toSlice()), 0)
+    traced.awaitStaged()
     Swag.require(expect traced.update(gpu), "a full batch waited")
     Swag.require(traced.entered.count == 1 and
                  traced.entered[0] == 2 and
@@ -160,6 +163,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     // Staged again, a primitive leaves and enters in the same update.
     traced.stage(1, small.streams.view(small.indices.toSlice()), 0.3)
+    traced.awaitStaged()
     for RayScene.BatchFrames
     {
         if expect traced.update(gpu)
@@ -203,6 +207,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     // The last proxy on its way enters without waiting for its batch.
     traced.stage(3, small.streams.view(small.indices.toSlice()), 0)
+    traced.awaitStaged()
     Swag.require(expect traced.update(gpu, true), "the last proxy waited for its batch")
     Swag.require(traced.entered.count == 1 and traced.entered[0] == 3 and traced.stats().proxies == 3)
 
@@ -230,6 +235,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     let proxy = sphereStreams(1)
     traced.stage(0, proxy.streams.view(proxy.indices.toSlice()), 0)
+    traced.awaitStaged()
     let oldNodes = traced.blasNodeArray.buffer
     device.bufferQuota = 0
     var denied: Swag.Error
@@ -238,6 +244,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     Swag.require(traced.blasNodeArray.buffer == oldNodes)
 
     traced.stage(1, proxy.streams.view(proxy.indices.toSlice()), 0)
+    traced.awaitStaged()
     device.bufferQuota = Swag.U32.Max
     Swag.require(expect traced.update(gpu, true))
     Swag.require(traced.entered.count == 1 and traced.entered[0] == 0 and traced.revision == 1)

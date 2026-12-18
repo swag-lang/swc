@@ -819,7 +819,7 @@ impl Renderer
     // Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most,
     // which bounds the time a frame spends on them: an image whose ready levels do not fit gains
     // them over the following frames. The first change of a frame is made whatever its size, so
-    // that a budget of one byte raises one image by one step per frame. The default is 64 MiB.
+    // that a budget of one byte raises one image by one step per frame. The default is 16 MiB.
     mtd setImageUploadBudget(bytes: u64)
     {
         .imageUploadBudget = bytes

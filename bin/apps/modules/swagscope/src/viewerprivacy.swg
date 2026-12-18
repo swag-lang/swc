@@ -495,15 +495,9 @@ impl ViewerPrivacy
         var resume  = window.resumePoints
         var textBookmarkFiles = window.textBookmarkFiles
         var dialog  = window.fileDlgState
-        var sky     = Viewers.Model.g_ModelMemory.sky
         var skies   = Viewers.Model.g_ModelMemory.recentSkies
         if not serializer.isReading()
         {
-            if not .mayPersist(sky)
-            {
-                sky.clear()
-            }
-
             for index in reversed(skies.count) where not .mayPersist(skies[index])
             {
                 skies.removeAtOrdered(index)
@@ -587,7 +581,6 @@ impl ViewerPrivacy
         catch serializer.serialize("ViewerWindow.folderViews", ref views)
         catch serializer.serialize("ViewerWindow.musicChoices", ref music)
         catch serializer.serialize("ViewerWindow.textBookmarkFiles", ref textBookmarkFiles)
-        catch serializer.serialize("ViewerWindow.modelSky", ref sky)
         catch serializer.serialize("ViewerWindow.recentSkies", ref skies)
         if serializer.isReading()
         {
@@ -622,7 +615,6 @@ impl ViewerPrivacy
             window.pinnedFolders                    = #move pinned
             window.folderViews                      = #move views
             window.musicChoices                     = #move music
-            Viewers.Model.g_ModelMemory.sky         = #move sky
             Viewers.Model.g_ModelMemory.recentSkies = #move skies
         }
     }

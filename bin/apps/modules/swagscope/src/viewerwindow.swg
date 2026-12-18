@@ -884,8 +884,6 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.movieDetection", ref Viewers.Film.g_MovieDetectionSettings)
         catch evt.serializer.serialize("ViewerWindow.markdown", ref Viewers.MarkdownText.g_ViewerSettings)
         catch evt.serializer.serialize("ViewerWindow.midi", ref Viewers.Midi.g_ViewerSettings)
-        Viewers.Model.serializeRendererDefaults(evt.serializer)
-        catch evt.serializer.serialize("ViewerWindow.model", ref Viewers.Model.g_ModelMemory.settings)
 
         catch evt.serializer.serialize("ViewerWindow.optionGroups", ref me.optionGroups)
         if evt.serializer.isReading()

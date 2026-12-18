@@ -1423,7 +1423,7 @@ impl Renderer
     // Sets the bytes of streamed geometry the renderer writes to the GPU per frame, at most, which
     // bounds the time a frame spends on them: geometry that does not fit is written over the
     // following frames, in the order it was decoded. The first delivery of a frame is written
-    // whatever its size. The default is 64 MiB.
+    // whatever its size. The default is 16 MiB.
     mtd setMeshUploadBudget(bytes: u64)
     {
         .meshUploadBudget = bytes
@@ -2125,7 +2125,7 @@ internal impl Renderer
             try .writeGeometry(streamed.primitive, geometry.view)
             if streamed.proxyBound >= 0 and .rayScene.uploaded
             {
-                .rayScene.stage(streamed.primitive, geometry.view, 0)
+                .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)
             }
 
             streamed.wholeBytes = geometry.view.vertices.count * #sizeof(Vertex) +

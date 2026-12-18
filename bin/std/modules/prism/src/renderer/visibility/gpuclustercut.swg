@@ -1140,10 +1140,11 @@ impl GpuClusterCut
 
     // Makes the visibility of the views hold at least `words` words. Words created anew hold
     // nothing a view relies on: a header they happen to match only changes what the first phase
-    // draws.
+    // draws. A cut none of whose views keeps a word still gets a buffer, which the frame declares
+    // to its graph: the first frames of a streamed scene occlude before any cluster is drawn.
     mtd reserveVisibility(device: IDevice, words: u64) fail
     {
-        if .visibilityCapacity >= words
+        if .visibility.isValid() and .visibilityCapacity >= words
         {
             return
         }

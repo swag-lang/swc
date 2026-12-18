@@ -196,15 +196,17 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   identify their sheet and address, and navigation neither evaluates formulas nor opens linked workbooks.
 - Related: app.scope.xlsx.026
 
-### app.scope.xlsx.028 — Preview and print saved worksheet ranges
+### app.scope.xlsx.028 — Expand worksheet print ranges and page settings
 
-- Evidence: the generic print path rasterizes the visible viewer subtree. `readDefinedNames`
-  does not expose saved print areas or titles. [Apache POI's workbook model](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xssf/usermodel/XSSFWorkbook.java)
-  exposes print areas, and Calc's workbook view treats scaling and repeat rows as print settings.
-- Next: parse print areas, row/column titles and common page settings, then hand a bounded range
-  to the common pagination path when available.
-- Done when: a saved or explicitly selected sheet range can preview across multiple pages with
-  repeated headers, authored margins and scope shown, and unsupported print settings are explained.
+- Evidence: the active worksheet previews and exports one saved rectangular area, a saved title block
+  of up to 39 rows when it fits, and saved orientation and edge margins on A4, Letter and Legal paper.
+  The grid uses uniform cells and falls back to default margins when an authored pair leaves no room
+  for a cell. Disjoint areas, column titles, header and footer content, and saved scaling or breaks
+  still lack worksheet pagination support.
+- Next: support disjoint areas, repeated columns, header and footer content, saved scaling and breaks.
+  Allow the current cell selection as an explicit print scope.
+- Done when: a saved or selected range can preview across multiple pages with repeated headers,
+  authored settings and effective scope shown, and unsupported settings are explained.
 - Related: app.scope.xlsx.026, app.scope.viewers.002
 
 ### app.scope.xlsx.029 — Stream cross-sheet ranges and reuse shared workbook metadata

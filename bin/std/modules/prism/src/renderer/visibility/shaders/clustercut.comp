@@ -89,6 +89,21 @@
 // a second list names as its first instance the place of the same cluster in the first list. A
 // hidden cluster lies behind depth already drawn, so leaving it out changes no pixel.
 //
+// The traversal of a seeded camera view that draws, and whose cut no gate weighs, tests the
+// reach of its groups against the depth too, so that a hidden hierarchy stops its descent
+// (std.prism.135; `GroupOcclusion` in `push.occlusion`). Only a group that asks itself to be
+// refined is left hidden: it stays refined, so the cut outside its reach is the one a full
+// traversal makes, and it draws nothing. The first phase leaves hidden the groups whose reach the
+// second phase of the frame before found hidden, from a bit per group after the bits of the
+// clusters. The second phase (the steps marked `LateStep`) tests the reach of each such group the
+// first phase queued against the pyramid, keeps the result for the next frame, and queues again,
+// after what the first phase queued, the groups the first phase left hidden that show; it then
+// runs the waves, the raise, the residency passes and the emit over its own part of the queue,
+// leaving hidden a group whose reach the pyramid hides, and testing each cluster it draws against
+// the pyramid before appending it to its bucket and to the bucket's second list. Header word 10
+// counts the groups left hidden at the end of the frame, word 11 those the second phase descended
+// again.
+//
 // A seeded caster decides in the frame between its clusters and its classic level, as the CPU
 // decides for a caster it cuts (Prism.Renderer.shadowMeshClusters, std.prism.098): the seeding of
 // its primitive names a gate record, where the setup finds the primitive's local box, its finest
@@ -159,11 +174,15 @@ PRISM_BUFFER(ClusterCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClust
 // residency passes needed a workgroup per view; then the words of the value pool the seeded
 // casters asked for, the seeds the instance culling appended for gated views, and the words of
 // the value pool the camera's gated views asked for, each of which may exceed its room; then the
-// instances that found no seed and drew their classic level (instancecull.comp).
+// instances that found no seed and drew their classic level (instancecull.comp), the groups whose
+// reach the depth pyramid hid, which the traversal did not descend, and the groups the first phase
+// left hidden that the second found visible.
 const uint HeaderWords     = 12u;
 const uint ShadowPoolTaken = 6u;
 const uint SeedsTaken      = 7u;
 const uint CameraPoolTaken = 8u;
+const uint HiddenGroups    = 10u;
+const uint RevivedGroups   = 11u;
 
 // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
 const uint VisibilityHeader = 3u;
@@ -178,8 +197,9 @@ const uint ViewWords    = 56u;
 // words of the value pool the seeded views took, the length of the work queue, the range and the
 // arguments of the current wave, the arguments of a dispatch over the whole queue and of a
 // residency pass, whether that pass removed a group, the arguments of the passes of one workgroup
-// per view, the views resolved, and the seeds and words of the value pool the gated views asked
-// for, room or not (instancecull.comp); then the seeds, three words each: the instance slot, the
+// per view, the views resolved, the seeds and words of the value pool the gated views asked for,
+// room or not (instancecull.comp), and the first entry of the queue the second phase of occlusion
+// queued, zero in the first phase; then the seeds, three words each: the instance slot, the
 // primitive times two, plus one when the instance mirrors it, and the view, zero for the camera
 // and v + 1 for shadow view v.
 const uint SeedHeader   = 32u;
@@ -197,6 +217,7 @@ const uint ConvergeArgs = 20u;
 const uint ViewTotal    = 23u;
 const uint GatedSeeds   = 24u;
 const uint GatedPool    = 25u;
+const uint PhaseBegin   = 26u;
 
 // Words of the seeding of one primitive: the hierarchy it cuts (NoMesh when it is not seeded), its
 // first bucket unmirrored and mirrored (NoBucket when it does not draw), its view flags, the word
@@ -375,34 +396,14 @@ uint seedVisibility(uvec3 seed, uint entry)
            WORD(push.views, entry + 5u);
 }
 
-#if defined(CLUSTER_CUT_RESET)
-void main()
-{
-    // The setup dispatch covers the views the CPU wrote until seeds raise it.
-    uint word = gl_GlobalInvocationID.x;
-    if (word >= push.seedBase && word < push.seedBase + SeedHeader)
-    {
-        uint field = word - push.seedBase;
-        uint value = 0u;
-        if (field == SetupArgs)
-            value = (push.viewCount + 63u) / 64u;
-        else if (field == SetupArgs + 1u || field == SetupArgs + 2u)
-            value = 1u;
-        WORD(push.outputs, word) = value;
-    }
-    else if (word < push.resetWords)
-    {
-        WORD(push.outputs, word) = 0u;
-    }
-}
-#elif defined(CLUSTER_CUT_OCCLUSION)
-// Depth a cluster must lie behind the pyramid to be hidden, for the rounding of its projection
+// Depth a box must lie behind the pyramid to be hidden, for the rounding of its projection
 // against the rasterized depth, as instancecull.comp.
 const float DepthMargin = 1e-6;
 
 // Reports whether the box of `low` and `high`, placed by the rows `model` and projected by the
 // camera's transform, lies wholly behind the depth the pyramid holds, as instancecull.comp
-// decides for an instance. A box that reaches the near plane or behind the eye is never hidden.
+// decides for an instance: a cluster, or the reach of a group. A box that reaches the near plane
+// or behind the eye is never hidden.
 bool occluded(vec3 low, vec3 high, vec4 model[4])
 {
     uint  base     = push.frameTable + FrameRows;
@@ -451,6 +452,27 @@ bool occluded(vec3 low, vec3 high, vec4 model[4])
     return nearest > farthest + DepthMargin;
 }
 
+#if defined(CLUSTER_CUT_RESET)
+void main()
+{
+    // The setup dispatch covers the views the CPU wrote until seeds raise it.
+    uint word = gl_GlobalInvocationID.x;
+    if (word >= push.seedBase && word < push.seedBase + SeedHeader)
+    {
+        uint field = word - push.seedBase;
+        uint value = 0u;
+        if (field == SetupArgs)
+            value = (push.viewCount + 63u) / 64u;
+        else if (field == SetupArgs + 1u || field == SetupArgs + 2u)
+            value = 1u;
+        WORD(push.outputs, word) = value;
+    }
+    else if (word < push.resetWords)
+    {
+        WORD(push.outputs, word) = 0u;
+    }
+}
+#elif defined(CLUSTER_CUT_OCCLUSION)
 void main()
 {
     uint entry = gl_GlobalInvocationID.x;
@@ -504,6 +526,10 @@ const uint ConeFlag     = 16u;
 const uint ClassicFlag  = 32u;     // A gated seeded view that found no room in its value pool: it draws its classic level.
 const uint NoDemand     = 0xFFFFFFFFu;
 
+// Set in `push.occlusion` beside its first bit when the traversal tests the reach of groups
+// against the depth pyramid.
+const uint GroupOcclusion = 2u;
+
 // The steps of the cut, in the low byte of `push.step` (Prism.ClusterCutStep).
 const uint StepSetup      = 0u;
 const uint StepWaveArgs   = 1u;
@@ -519,10 +545,26 @@ const uint StepEmit       = 10u;
 const uint StepClear      = 11u;
 const uint StepGate       = 12u;
 const uint StepGatedEmit  = 13u;
+const uint StepPhase      = 14u;     // The second phase of occlusion starts its own part of the queue.
+const uint StepTest       = 15u;     // The second phase tests the groups the first could have left hidden.
+const uint StepPhaseArgs  = 16u;     // The groups of a dispatch over the second phase's part of the queue.
 
-// Marks a queued group whose reach the view may need: the groups that produced its children are
-// visited after it.
-const uint ExpandBit = 0x80000000u;
+// Marks a step of the second phase of occlusion (`push.step`), which works on the entries of the
+// queue from `PhaseBegin` on and reads the depth pyramid.
+const uint LateStep = 0x80u;
+
+// Marks of a queued group: its reach the view may need, so the groups that produced its children
+// are visited after it; its reach was hidden, so they were not; its reach is tested against the
+// depth pyramid (the view occludes groups and the group asks itself to be refined); and a group
+// the first phase left hidden that the second queues again to descend it.
+const uint ExpandBit    = 0x80000000u;
+const uint HiddenBit    = 0x40000000u;
+const uint CandidateBit = 0x20000000u;
+const uint RevivedBit   = 0x10000000u;
+const uint GroupMask    = 0x0FFFFFFFu;
+
+// Whether the current dispatch is a step of the second phase.
+bool lateStep = false;
 
 const float RootPriority = 1e30;
 
@@ -551,6 +593,8 @@ uint  viewLimit;     // Indices of its classic level within its error, two third
 uint  viewShadow;    // Word of the record of its shadow view.
 uint  viewLevel;     // The classic level it draws when it does not draw its clusters.
 float viewTexels;    // The texels of its measure.
+bool  viewHides;     // Whether the traversal tests the reach of its groups against the depth pyramid.
+uint  viewGroupBits; // First word of the bit of each group whose reach the pyramid hid.
 
 shared uint removedGroups;
 
@@ -903,6 +947,18 @@ void loadMesh()
     viewList         = viewRefine + meshGroupCount * 3u;
 }
 
+// Decides whether the traversal of view `view`, once loaded with its mesh, tests the reach of its
+// groups against the depth pyramid (std.prism.135): a seeded camera view that draws, with the
+// occlusion of groups, whose cut no gate weighs, since a gate weighs the indices of the whole
+// wanted cut. Its visibility holds, after the bit of each cluster, the bit of each group whose
+// reach the pyramid hid when last tested.
+void loadHiding(uint view)
+{
+    viewHides     = (push.occlusion & GroupOcclusion) != 0u && view >= push.viewCount &&
+                    (viewFlags & (DrawFlag | ShadowFlag)) == DrawFlag && viewGate == NoGate;
+    viewGroupBits = viewBits + VisibilityHeader + (meshClusterCount + 31u) / 32u;
+}
+
 // Loads view `view` from its resolved record, with its mesh.
 void loadView(uint view)
 {
@@ -932,6 +988,7 @@ void loadView(uint view)
     viewBits   = WORD(push.outputs, record + ResolvedBits);
     viewGate   = WORD(push.outputs, record + ResolvedGate);
     loadMesh();
+    loadHiding(view);
 }
 
 // Whether the box of `low` and `high` meets every plane of the view, as Frustum3.intersects.
@@ -1036,6 +1093,53 @@ bool reachesView(uint group)
     return bound > viewError;
 }
 
+// Whether the first phase of this frame reads the bits of the frame before: their header names
+// the same instance and mesh, stamped by the frame before.
+bool recalls()
+{
+    return WORD(push.visibility, viewBits) == viewSlot &&
+           WORD(push.visibility, viewBits + 1u) == viewMesh &&
+           WORD(push.visibility, viewBits + 2u) + 1u == push.stamp;
+}
+
+// Whether the reach of `group` lies wholly behind the depth pyramid.
+bool reachHidden(uint group)
+{
+    uint record = meshGroups + group * GroupWords;
+    return occluded(vectorAt(record, 12u), vectorAt(record, 15u), viewRows);
+}
+
+// Keeps for the next frame whether the reach of `group` was hidden.
+void keepHidden(uint group, bool hidden)
+{
+    uint word = viewGroupBits + group / 32u;
+    uint bit  = 1u << (group % 32u);
+    if (hidden)
+        atomicOr(WORD(push.visibility, word), bit);
+    else
+        atomicAnd(WORD(push.visibility, word), ~bit);
+}
+
+// Whether the traversal leaves `group` hidden, a group whose reach the view may need and which
+// asks to be refined: in the first phase, when the frame before found its reach hidden, which the
+// second phase tests again; in the second phase, when its reach lies behind the depth pyramid.
+//
+// Everything a hidden group's descent would draw lies in its reach, behind the depth already
+// drawn, so leaving it out changes no pixel. The group stays refined, since it asks itself, so
+// its descent could only have raised the magnitude of the values above it, never whether a group
+// is refined: the cut outside the reach is the one a full traversal makes.
+bool hides(uint group)
+{
+    if (!lateStep)
+        return recalls() && (WORD(push.visibility, viewGroupBits + group / 32u) & (1u << (group % 32u))) != 0u;
+
+    bool hidden = reachHidden(group);
+    keepHidden(group, hidden);
+    if (hidden)
+        atomicAdd(WORD(push.outputs, HiddenGroups), 1u);
+    return hidden;
+}
+
 float refineOf(uint group)
 {
     return uintBitsToFloat(WORD(push.outputs, viewValues + group));
@@ -1045,6 +1149,12 @@ float refineOf(uint group)
 bool residentRefines(uint group)
 {
     return WORD(push.outputs, viewResident + group) != 0u;
+}
+
+// Whether the traversal of this frame visited `group`; the groups below a hidden one may not be.
+bool visitedNow(uint group)
+{
+    return WORD(push.outputs, viewStamps + group) == push.cutStamp;
 }
 
 // Whether the cut refines `group`, the resident one when the view asks for it.
@@ -1067,7 +1177,7 @@ void enqueue(uint view, uint group)
 
 // Visits `group` of view `view` once in the frame: the invocation that claims it measures it when
 // its reach may need it, and adds it to the view's list and to the queue, marked for expansion
-// when it does.
+// when it does and is not hidden.
 void visit(uint view, uint group)
 {
     if (atomicExchange(WORD(push.outputs, viewStamps + group), push.cutStamp) == push.cutStamp)
@@ -1082,14 +1192,22 @@ void visit(uint view, uint group)
             value = projected;
     }
 
+    uint marks = expands ? ExpandBit : 0u;
+    if (expands && value > 0.0 && viewHides)
+        marks = CandidateBit | (hides(group) ? HiddenBit : ExpandBit);
+
     WORD(push.outputs, viewValues + group) = floatBitsToUint(value);
     uint at = atomicAdd(WORD(push.outputs, resolvedOf(view) + ResolvedVisited), 1u);
     WORD(push.outputs, viewList + at) = group;
-    enqueue(view, group | (expands ? ExpandBit : 0u));
+    enqueue(view, group | marks);
 }
 
 // Whether the refined group `group` stays refined in the resident cut: whether the groups its
 // products belong to do, and each child of it in view is resident or replaced by its producer.
+//
+// Every group around a refined group is visited, unless it lies below a hidden group (std.prism.135):
+// such a parent, whose products lie in the hidden reach, is taken as refined, and such a producer
+// as not, so that a hidden group stays refined only while its children in view are resident.
 bool keepsRefined(uint group)
 {
     uint entry = meshGroups + group * GroupWords;
@@ -1097,7 +1215,8 @@ bool keepsRefined(uint group)
     uint count = WORD(push.tables, entry + 8u);
     for (uint parent = first; parent < first + count; ++parent)
     {
-        if (!residentRefines(WORD(push.tables, meshParents + parent)))
+        uint above = WORD(push.tables, meshParents + parent);
+        if (visitedNow(above) && !residentRefines(above))
             return false;
     }
 
@@ -1110,7 +1229,7 @@ bool keepsRefined(uint group)
 
         uint record = meshClusters + cluster * ClusterWords;
         uint source = WORD(push.tables, record + 6u);
-        if (source != NoGroup && residentRefines(source))
+        if (source != NoGroup && visitedNow(source) && residentRefines(source))
             continue;
 
         if (meetsFrustum(vectorAt(record, 0u), vectorAt(record, 3u)))
@@ -1171,7 +1290,13 @@ uint queueLength()
     return min(WORD(push.outputs, blockWord(QueueLength)), WORD(push.views, push.frameTable + FrameQueueSize));
 }
 
-// Loads the view of queue entry `at` and returns its group, with `ExpandBit` as queued; `NoGroup`
+// The first entry of the part of the queue a step works on: that of the second phase in its steps.
+uint queueBegin()
+{
+    return lateStep ? WORD(push.outputs, blockWord(PhaseBegin)) : 0u;
+}
+
+// Loads the view of queue entry `at` and returns its group, with its marks as queued; `NoGroup`
 // past the queue.
 uint loadEntry(uint at, uint end)
 {
@@ -1204,12 +1329,42 @@ void setupView()
         return;
 
     loadMesh();
-    uint root = meshGroupCount - 1u;
+    loadHiding(view);
+    uint root  = meshGroupCount - 1u;
+    uint marks = viewHides ? CandidateBit | (hides(root) ? HiddenBit : ExpandBit) : ExpandBit;
     WORD(push.outputs, viewStamps + root) = push.cutStamp;
     WORD(push.outputs, viewValues + root) = floatBitsToUint(RootPriority);
     WORD(push.outputs, viewList)          = root;
     WORD(push.outputs, record + ResolvedVisited) = 1u;
-    enqueue(view, root | ExpandBit);
+    enqueue(view, root | marks);
+}
+
+// The second phase tests against the depth pyramid the reach of each group of the first phase's
+// part of the queue that it could leave hidden, keeps the result for the next frame, and queues
+// again each group the first phase left hidden whose reach shows, so that the second phase
+// descends it: what the first phase leaves out on the frame before's word, the second draws.
+void testGroups()
+{
+    uint at    = gl_GlobalInvocationID.x;
+    uint entry = loadEntry(at, WORD(push.outputs, blockWord(PhaseBegin)));
+    if (entry == NoGroup || !viewValid || !viewHides || (entry & CandidateBit) == 0u)
+        return;
+
+    uint group  = entry & GroupMask;
+    bool hidden = reachHidden(group);
+    keepHidden(group, hidden);
+    if ((entry & HiddenBit) == 0u)
+        return;
+
+    if (hidden)
+    {
+        atomicAdd(WORD(push.outputs, HiddenGroups), 1u);
+        return;
+    }
+
+    uint queue = WORD(push.views, push.frameTable + FrameQueue);
+    atomicAdd(WORD(push.outputs, RevivedGroups), 1u);
+    enqueue(WORD(push.outputs, queue + at * 2u), group | ExpandBit | RevivedBit);
 }
 
 // Each queued group of the current wave whose reach the view may need visits the groups that
@@ -1223,7 +1378,7 @@ void expandWave()
 
     uint queue      = WORD(push.views, push.frameTable + FrameQueue);
     uint view       = WORD(push.outputs, queue + at * 2u);
-    uint record     = meshGroups + (entry & ~ExpandBit) * GroupWords;
+    uint record     = meshGroups + (entry & GroupMask) * GroupWords;
     uint firstChild = WORD(push.tables, record + 10u);
     uint childCount = WORD(push.tables, record + 11u);
     for (uint cluster = firstChild; cluster < firstChild + childCount; ++cluster)
@@ -1238,11 +1393,11 @@ void expandWave()
 // lies below each of them, so each of them was visited.
 void raiseLevel(uint level)
 {
-    uint entry = loadEntry(gl_GlobalInvocationID.x, queueLength());
+    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
     if (entry == NoGroup || !viewValid)
         return;
 
-    uint group  = entry & ~ExpandBit;
+    uint group  = entry & GroupMask;
     uint record = meshGroups + group * GroupWords;
     uint value  = WORD(push.outputs, viewValues + group);
     if (WORD(push.tables, record + 9u) != level || value == 0u)
@@ -1254,14 +1409,15 @@ void raiseLevel(uint level)
         atomicMax(WORD(push.outputs, viewValues + WORD(push.tables, meshParents + parent)), value);
 }
 
-// The root takes its value back, and the resident cut starts as the wanted one.
+// The root takes its value back, and the resident cut starts as the wanted one. A group the second
+// phase descends again keeps what the first phase decided, which it drew with.
 void startResident()
 {
-    uint entry = loadEntry(gl_GlobalInvocationID.x, queueLength());
-    if (entry == NoGroup || !viewValid)
+    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
+    if (entry == NoGroup || !viewValid || (entry & RevivedBit) != 0u)
         return;
 
-    uint group = entry & ~ExpandBit;
+    uint group = entry & GroupMask;
 
     if (group == meshGroupCount - 1u)
         WORD(push.outputs, viewValues + group) = floatBitsToUint(RootPriority);
@@ -1273,11 +1429,11 @@ void startResident()
 // A pass of the resident cut: the refined groups that fail leave it.
 void removeFailing()
 {
-    uint entry = loadEntry(gl_GlobalInvocationID.x, queueLength());
-    if (entry == NoGroup || !viewValid || (viewFlags & ResidentFlag) == 0u)
+    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
+    if (entry == NoGroup || !viewValid || (viewFlags & ResidentFlag) == 0u || (entry & RevivedBit) != 0u)
         return;
 
-    uint group = entry & ~ExpandBit;
+    uint group = entry & GroupMask;
 
     if (residentRefines(group) && !keepsRefined(group))
     {
@@ -1329,17 +1485,36 @@ void convergeView()
 //
 // A seeded caster only counts here the indices of its wanted cut and the clusters its resident cut
 // draws; once the gate keeps its clusters, the `gated` pass lists them with their demand.
+//
+// A hidden group draws nothing and asks only for its children, at its value, which keep it
+// refined once its reach shows. The second phase tests each cluster its own part of the queue
+// draws against the depth pyramid, and appends the visible ones to their bucket and to its second
+// list.
 void emitClusters(bool gated)
 {
-    uint at     = gl_GlobalInvocationID.x;
+    uint at     = queueBegin() + gl_GlobalInvocationID.x;
     uint queued = loadEntry(at, queueLength());
     if (queued == NoGroup || !viewValid)
         return;
 
-    uint  group = queued & ~ExpandBit;
+    uint  group = queued & GroupMask;
     float value = refineOf(group);
     if (value == 0.0)
         return;
+
+    if ((queued & HiddenBit) != 0u)
+    {
+        if (!gated && (viewFlags & ResidentFlag) != 0u && viewDemand != NoDemand)
+        {
+            uint record = meshGroups + group * GroupWords;
+            uint first  = WORD(push.tables, record + 10u);
+            uint end    = first + WORD(push.tables, record + 11u);
+            for (uint cluster = first; cluster < end; ++cluster)
+                atomicMax(WORD(push.outputs, viewDemand + cluster), floatBitsToUint(min(value, RootPriority)));
+        }
+
+        return;
+    }
 
     uint queue = WORD(push.views, push.frameTable + FrameQueue);
     uint view  = WORD(push.outputs, queue + at * 2u);
@@ -1420,6 +1595,21 @@ void emitClusters(bool gated)
                 continue;
             }
 
+            // The second phase's own traversal tests its clusters here.
+            if (lateStep)
+            {
+                if (!occluded(vectorAt(entry, 0u), vectorAt(entry, 3u), viewRows))
+                {
+                    uint count = WORD(push.tables, entry + 8u);
+                    atomicOr(WORD(push.visibility, bits + cluster / 32u), 1u << (cluster % 32u));
+                    uint draw = appendDraw(viewBucket + chunk, count, 0u, first, viewSlot, NoDraw, 0.0);
+                    if (draw != NoDraw)
+                        appendDraw(viewBucket + chunk + push.bucketCount, count, 0u, first, viewSlot, draw, 0.0);
+                }
+
+                continue;
+            }
+
             // With occlusion, the first phase draws what was visible the frame before, and the
             // second tests every cluster in view.
             bool early = true;
@@ -1468,11 +1658,11 @@ void emitClusters(bool gated)
 // bit left from an earlier frame only lets a cluster draw in the first phase.
 void clearBits()
 {
-    uint entry = loadEntry(gl_GlobalInvocationID.x, queueLength());
+    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
     if (entry == NoGroup || !viewValid)
         return;
 
-    uint group = entry & ~ExpandBit;
+    uint group = entry & GroupMask;
 
     if (push.occlusion == 0u || (viewFlags & DrawFlag) == 0u || (viewFlags & ShadowFlag) != 0u)
         return;
@@ -1581,9 +1771,10 @@ void gateView()
 
 void main()
 {
-    uint step     = push.step & 0xFFu;
+    uint step     = push.step & 0x7Fu;
     uint argument = push.step >> 8u;
     bool first    = gl_GlobalInvocationID.x == 0u;
+    lateStep      = (push.step & LateStep) != 0u;
     switch (step)
     {
     case StepSetup:
@@ -1659,6 +1850,26 @@ void main()
         break;
     case StepGatedEmit:
         emitClusters(true);
+        break;
+    case StepPhase:
+        // The second phase queues after what the first phase queued.
+        if (first)
+        {
+            uint length = queueLength();
+            WORD(push.outputs, blockWord(PhaseBegin)) = length;
+            WORD(push.outputs, blockWord(WaveEnd))    = length;
+        }
+        break;
+    case StepTest:
+        testGroups();
+        break;
+    case StepPhaseArgs:
+        if (first)
+        {
+            uint length = queueLength();
+            writeArguments(QueueArgs, length - WORD(push.outputs, blockWord(PhaseBegin)));
+            WORD(push.outputs, 2u) = length - WORD(push.outputs, RevivedGroups);
+        }
         break;
     }
 }

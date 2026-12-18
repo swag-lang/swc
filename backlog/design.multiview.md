@@ -5,16 +5,6 @@ Related entries track the behavior behind the design.
 
 ## Entries
 
-### design.multiview.002 — Resolve the active scene tab’s visual treatment
-
-- Evidence: scene tabs use a raised active chip. The campaign mockup still calls for a 2 px Arc
-  underline with a 180 ms transition.
-- Next: reconcile the design with the shipped tab treatment and decide whether to adopt the
-  underline or update the reference to the chip.
-- Done when: the tab reference and its Encre golden describe the same treatment and the one-scene
-  presentation still uses its file title.
-- Related: app.scope.viewers.003
-
 ### design.multiview.007 — Meet the linked media grid’s half-frame drift target
 
 - Evidence: nine 1920 × 1080 H.264 streams at 24 fps under Xvfb/Mesa on four CPUs reached
@@ -38,10 +28,3 @@ Related entries track the behavior behind the design.
   change navigation keep all three panes aligned, and inserts on either side leave a visible gap
   in the other panes. The two-file comparison keeps its existing behavior.
 - Related: app.scope.diff.001
-
-### design.multiview.009 — Animate the arrival and departure of scene tabs
-
-- Next: animate the tab entering or leaving and ease the remaining tabs into their new positions,
-  including the transition between the single-scene caption and the tab strip.
-- Done when: opening or closing a scene moves tabs smoothly into place, input follows the new
-  layout immediately, and reduced motion applies the new layout instantly.

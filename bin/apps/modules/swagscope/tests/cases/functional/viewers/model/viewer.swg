@@ -53,9 +53,12 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.optionsButton.isLocallyVisible() and view.optionsButton.parent == view.info)
     let fit  = unwrap view.info.childById(ModelCommands.Recenter)
     let grid = unwrap view.info.childById(ModelCommands.Grid)
-    Swag.require(fit.position.right() <= grid.position.x)
+    let gap = window.themeMetrics().action_Gap
+    Swag.require(view.modeButton.isLocallyVisible() and view.modeButton.parent == view.info)
+    Swag.require(grid.position.x - fit.position.right() == gap)
     Swag.require(Utf8.contains(fit.sendComputeCommandStateEvent(fit.id).toolTip, "Right drag"))
-    Swag.require(grid.position.right() <= view.optionsButton.position.x)
+    Swag.require(view.modeButton.position.x - grid.position.right() == gap)
+    Swag.require(view.optionsButton.position.x - view.modeButton.position.right() == gap)
     let middle = window.readingLine.surfaceRect().vertCenter()
     for button in view.info.children
     {

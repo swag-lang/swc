@@ -717,17 +717,23 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(Utf8.contains(content.followLink.text(), Path.fileName(folder) orelse folder))
     Swag.require(workspace.focusLinkedExplorer(content) and workspace.activeDocument() == workspace.primary)
 
-    // Next and previous in the pane walk the Explorer's order, not the folder's, and the
-    // Explorer's choice follows: sorted backwards, the file after Alpha wraps to Gamma.
+    // The pane follows the descending Explorer order and stops at both ends.
     explorer.sortBy(0, true)
-    Swag.require(content.runCommand(ViewerCommands.NextFile))
-    completeQueuedViewerFile(ref host, content)
-    Swag.require((Path.fileName(content.currentFile) orelse "") == "Gamma.txt")
-    Swag.require((Path.fileName(explorer.entries[explorer.selected].path) orelse "") == "Gamma.txt")
-    Swag.require(content.runCommand(ViewerCommands.PreviousFile))
-    completeQueuedViewerFile(ref host, content)
-    Swag.require(content.currentFile == first)
+    workspace.selectView(1)
+    Swag.require(content.sendComputeCommandStateEvent(ViewerCommands.NextFile).disabled)
+    content.sendCommandEvent(ViewerCommands.NextFile)
+    Swag.require(content.currentFile == first and not content.hasFileRequest())
+    for name in ["Beta.txt", "Gamma.txt"]
+    {
+        content.sendCommandEvent(ViewerCommands.PreviousFile)
+        completeQueuedViewerFile(ref host, content)
+        Swag.require(Path.fileName(content.currentFile) == name)
+        Swag.require(Path.fileName(explorer.entries[explorer.selected].path) == name)
+        Swag.require(workspace.activeDocument() == content)
+    }
 
+    Swag.require(content.sendComputeCommandStateEvent(ViewerCommands.PreviousFile).disabled)
+    Swag.require(workspace.focusLinkedExplorer(content))
     let open = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
     Swag.require(not open.hidden and open.checked)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))

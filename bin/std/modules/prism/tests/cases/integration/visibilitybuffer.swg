@@ -205,3 +205,39 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 
     requireVisibilityMatches(comparison, 2000, ExactTolerance)
 }
+
+// An alpha-masked surface rasterized in compute, which tests its material's alpha at each pixel
+// center, resolves through the visibility buffer as the forward pass shades it, with the same
+// bounds as through the hardware visibility pass.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let features = gpu.features()
+    Swag.require(features.primitiveIds and
+                 features.fragmentInt64Atomics and
+                 features.compute and
+                 features.indirect)
+
+    var renderer = visibilityRenderer(gpu)
+    renderer.settings.softwareRaster      = true
+    renderer.visibilityRaster.smallPixels = 1 << 20
+    expect renderer.visibilityRaster.setCounting(gpu, true)
+    var scene = expect Prism.Scene.load(testFixturePath("transparency-mask.glb"))
+    var camera: Prism.OrbitCamera
+    camera.yaw   = Angle.fromDegrees(25)
+    camera.pitch = Angle.fromDegrees(-20)
+    camera.fit(scene.bounds())
+    let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "mask-software")
+    let counters   = expect renderer.visibilityRaster.readCounters(gpu)
+    Console.printf("visibility mask in compute: % chunks, % triangles and % pixels in compute, % triangles in the masked tail\n",
+                   counters.masked.computeClusters,
+                   counters.masked.computeTriangles,
+                   counters.masked.computePixels,
+                   counters.masked.clippedTriangles + counters.masked.clusterTriangles + counters.masked.wideTriangles)
+    Swag.require(livePasses(ref renderer, "visibility raster") == 1)
+    Swag.require(counters.masked.computeClusters > 0 and counters.masked.computePixels > 0)
+    requireVisibilityMatches(comparison, 2000, ExactTolerance)
+}

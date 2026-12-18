@@ -195,6 +195,7 @@ internal func show(from: *Surface, document: *Document, sourcePath: string)
 internal func showDocument(from: *Surface, document: *Document, sourcePath: string, devices: [..] const Printer)
 {
     var selected: PrintSettings
+    selected.options.setup = initialPageSetup(document)
     for ref device, i in devices where device.isDefault
     {
         selected.destination = cast(u32, i) + 1
@@ -220,6 +221,32 @@ internal func showDocument(from: *Surface, document: *Document, sourcePath: stri
             return
         }
     }
+}
+
+internal func initialPageSetup(document: *const Document)->PageSetup
+{
+    if not document.useSourcePaper or not document.pages
+    {
+        return {}
+    }
+
+    let size = catch document.pages.pageSize(0) { return {}; }
+    if not Math.isFinite(size.x) or not Math.isFinite(size.y)
+    {
+        return {}
+    }
+
+    let landscape = size.x > size.y
+    for paper in Papers
+    {
+        let standard = pdfSheet({paper: paper, landscape: landscape}).size
+        if Math.abs(standard.x - size.x) <= 0.1 and Math.abs(standard.y - size.y) <= 0.1
+        {
+            return {paper: paper, landscape: landscape, margin: 0}
+        }
+    }
+
+    return {}
 }
 
 // Returns true when the workflow should go back to the settings.

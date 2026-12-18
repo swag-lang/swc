@@ -12,6 +12,8 @@ enum HudIcon: u8
     Meshes
     Textures
     Environment
+    Memory
+    Resolution
     Ready
     Warning
     Error
@@ -49,6 +51,14 @@ private const EnvironmentStrokes: [?] IconStroke = [
     {{11, 7}, {21, 7}}, {{21, 7}, {25, 11}}, {{25, 11}, {25, 21}}, {{25, 21}, {21, 25}},
     {{21, 25}, {11, 25}}, {{11, 25}, {7, 21}}, {{7, 21}, {7, 11}}, {{7, 11}, {11, 7}},
     {{16, 2}, {16, 5}}, {{16, 27}, {16, 30}}, {{2, 16}, {5, 16}}, {{27, 16}, {30, 16}}]
+private const MemoryStrokes: [?] IconStroke = [
+    {{5, 9}, {27, 9}}, {{27, 9}, {27, 23}}, {{27, 23}, {5, 23}}, {{5, 23}, {5, 9}},
+    {{10, 9}, {10, 4}}, {{16, 9}, {16, 4}}, {{22, 9}, {22, 4}},
+    {{10, 23}, {10, 28}}, {{16, 23}, {16, 28}}, {{22, 23}, {22, 28}}]
+private const ResolutionStrokes: [?] IconStroke = [
+    {{4, 4}, {12, 4}}, {{4, 4}, {4, 12}}, {{28, 4}, {20, 4}}, {{28, 4}, {28, 12}},
+    {{4, 28}, {12, 28}}, {{4, 28}, {4, 20}}, {{28, 28}, {20, 28}}, {{28, 28}, {28, 20}},
+    {{11, 11}, {21, 11}}, {{21, 11}, {21, 21}}, {{21, 21}, {11, 21}}, {{11, 21}, {11, 11}}]
 private const ReadyStrokes:   [?] IconStroke = [{{5, 16}, {13, 24}}, {{13, 24}, {27, 9}}]
 private const WarningStrokes: [?] IconStroke = [
     {{16, 4}, {29, 27}}, {{29, 27}, {3, 27}}, {{3, 27}, {16, 4}},
@@ -69,6 +79,8 @@ private func iconStrokes(icon: HudIcon)->[..] const IconStroke
     case .Meshes:      return MeshStrokes
     case .Textures:    return TextureStrokes
     case .Environment: return EnvironmentStrokes
+    case .Memory:      return MemoryStrokes
+    case .Resolution:  return ResolutionStrokes
     case .Ready:       return ReadyStrokes
     case .Warning:     return WarningStrokes
     case .Error:       return ErrorStrokes

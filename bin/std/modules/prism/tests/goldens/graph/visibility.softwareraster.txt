@@ -8,8 +8,8 @@ resources
   culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
   visibility buffer target 64x64 Rg32Uint s1 sampled sampled-depth, transient
   visibility texels buffer 32768 bytes Storage, transient
-  visibility tail buffer 2588 bytes Storage | Indirect, transient
-  visibility raster dispatch buffer 16 bytes Storage | Indirect, transient
+  visibility tail buffer 2616 bytes Storage | Indirect, transient
+  visibility raster dispatch buffer 32 bytes Storage | Indirect, transient
   visibility decoded buffer 65536 bytes Storage, transient
   visibility tile masks buffer 256 bytes Storage, transient
   visibility tile lists buffer 512 bytes Storage, transient
@@ -18,7 +18,7 @@ passes
   pass 0 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 232, sizes 116
+    push constants 2, bytes 248, sizes 124
     P1: 1 dispatches
     P2: 1 dispatches
     barriers 4
@@ -28,10 +28,11 @@ passes
       instance culling input ShaderRead->AnyRead stages Compute->All
   pass 1 "visibility raster" Compute, queue Graphics
     uses culled instances:IndirectArgument, culled instances:StorageRead, visibility texels:StorageWrite, visibility tail:StorageWrite, visibility raster dispatch:StorageWrite
-    dispatches 2 (groups 64), indirect dispatches 1
-    push constants 3, bytes 240, sizes 80
+    dispatches 1 (groups 64), indirect dispatches 2
+    push constants 3, bytes 264, sizes 88
     P3: 1 dispatches
-    P4: 2 dispatches
+    P4: 1 dispatches
+    P5: 1 dispatches
     barriers 8
       culled instances ShaderWrite->AnyRead stages Compute->All
       visibility texels ShaderRead->ShaderWrite stages Vertex | Fragment | Compute->Compute discard
@@ -44,9 +45,10 @@ passes
   pass 2 "visibility" Graphics, queue Graphics, split 3
     uses culled instances:IndirectArgument, culled instances:StorageRead, visibility buffer:ColorTarget, visibility tail:IndirectArgument, visibility tail:StorageRead
     pass into visibility buffer, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
-    draws 0 (indexed 0), instances 0, triangles 0, indirect 1 (up to 1)
-    push constants 1, bytes 40, sizes 40
-    P5: 1 draws
+    draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
+    push constants 2, bytes 96, sizes 48
+    P6: 1 draws
+    P7: 1 draws
     barriers 3
       visibility buffer ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard
       visibility buffer depth DepthRead->DepthWrite discard
@@ -54,8 +56,8 @@ passes
   pass 3 "visibility merge" Compute, queue Graphics
     uses visibility buffer:Sampled, visibility buffer:DepthRead, visibility texels:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
-    push constants 1, bytes 80, sizes 80
-    P6: 1 dispatches
+    push constants 1, bytes 88, sizes 88
+    P8: 1 dispatches
     barriers 3
       visibility buffer ColorTarget->ShaderRead stages All->Compute
       visibility buffer depth DepthWrite->DepthRead
@@ -64,9 +66,9 @@ passes
     uses visibility buffer:Sampled, visibility texels:StorageRead, culled instances:IndirectArgument, culled instances:StorageRead, visibility decoded:StorageWrite, visibility tile masks:StorageWrite, visibility tile lists:StorageWrite, visibility tile draws:StorageWrite
     dispatches 3 (groups 66), indirect dispatches 0
     push constants 3, bytes 240, sizes 80
-    P7: 1 dispatches
-    P8: 1 dispatches
     P9: 1 dispatches
+    P10: 1 dispatches
+    P11: 1 dispatches
     barriers 9
       visibility texels ShaderWrite->ShaderRead stages Compute->Compute
       visibility decoded ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard aliased
@@ -82,7 +84,7 @@ passes
     pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 8, sizes 8
-    P10: 1 draws, 1 triangles
+    P12: 1 draws, 1 triangles
     barriers 3
       visibility texels ShaderRead->ShaderRead stages Compute->Vertex | Fragment
       scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
@@ -92,8 +94,8 @@ passes
     pass into scene color, keep color, keep depth
     draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
     push constants 2, bytes 192, sizes 96
-    P11: 1 draws
-    P12: 1 draws
+    P13: 1 draws
+    P14: 1 draws
     barriers 6
       scene color ColorTarget->ColorTarget
       scene color depth DepthWrite->DepthWrite
@@ -106,7 +108,7 @@ passes
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
     push constants 1, bytes 92, sizes 92
-    P13: 1 draws, 1 triangles
+    P15: 1 draws, 1 triangles
     barriers 3
       scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
       display ColorTarget->ColorTarget
@@ -116,14 +118,16 @@ pipelines
   P2: compute
   P3: compute
   P4: compute
-  P5: graphics, cull None, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rg32Uintx1+depth s1
-  P6: compute
-  P7: compute
+  P5: compute
+  P6: graphics, cull None, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rg32Uintx1+depth s1
+  P7: graphics, cull None, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rg32Uintx1+depth s1
   P8: compute
   P9: compute
-  P10: graphics, cull None, front CounterClockwise, depth test Always+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba16Floatx1+depth s1
-  P11: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-  P12: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P10: compute
+  P11: compute
+  P12: graphics, cull None, front CounterClockwise, depth test Always+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba16Floatx1+depth s1
   P13: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P14: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
+  P15: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
 totals: 8 live passes, 2 draws, 2 triangles, 9 dispatches
   queries: 16 timestamps, 8 resets (a pass has two timestamps and one reset unless listed)

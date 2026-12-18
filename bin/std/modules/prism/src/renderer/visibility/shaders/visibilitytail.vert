@@ -2,7 +2,8 @@
 // Prism.VisibilityRaster), inserted after visibilitydraws.glsl: the triangles the software
 // rasterization left to the hardware, three vertices each, fetched from the storage entries of
 // their primitives, or of the instances and clusters of the buckets the GPU culled or cut, and
-// placed as forward.vert places them.
+// placed as forward.vert places them. With VISIBILITY_TAIL_MASKED, the masked triangles, whose
+// first texture coordinates and material go to the alpha test of the fragment stage.
 
 PRISM_PUSH_CONSTANTS
 {
@@ -16,6 +17,8 @@ PRISM_PUSH_CONSTANTS
     uint buckets;       // Bucket records.
     uint bucketChunk;   // First chunk of the buckets.
     uint entries;       // Entries of the first lists.
+    uint materialTable; // Of the material records, whose alpha the masked triangles test.
+    uint capacity;      // Entries of the tail, the masked triangles from the last one down.
 } push;
 
 PRISM_BUFFER(VisibilityFrames) { mat4 viewProjection; } PRISM_BUFFER_INSTANCE(prismVisibilityFrames);
@@ -36,10 +39,19 @@ invariant gl_Position;
 layout(location = 0) flat out uint tailPosition;
 layout(location = 1) flat out uint tailTriangle;
 layout(location = 2) flat out uint tailFlags;
+#ifdef VISIBILITY_TAIL_MASKED
+layout(location = 3) flat out uint tailMaterial;
+layout(location = 4) out vec2 tailTexCoord;
+#endif
 
 void main()
 {
-    uint entry = prismBuffer(prismVisibilityWords, push.tail).values[4u + uint(gl_VertexIndex) / 3u];
+#ifdef VISIBILITY_TAIL_MASKED
+    uint slot = push.capacity - 1u - uint(gl_VertexIndex) / 3u;
+#else
+    uint slot = uint(gl_VertexIndex) / 3u;
+#endif
+    uint entry = prismBuffer(prismVisibilityWords, push.tail).values[VisibilityTailHeader + slot];
     uint chunk = entry / VisibilityChunkTriangles;
     uint local = entry % VisibilityChunkTriangles;
 
@@ -64,8 +76,13 @@ void main()
         tailTriangle = (chunk - draw.firstChunk) * VisibilityChunkTriangles + local;
     }
 
+    uint corner = tailTriangle * 3u + uint(gl_VertexIndex) % 3u;
     tailFlags = draw.flags;
-    vec3 vertex = visibilityCornerPosition(draw, firstIndex, tailTriangle * 3u + uint(gl_VertexIndex) % 3u);
+#ifdef VISIBILITY_TAIL_MASKED
+    tailMaterial = draw.material;
+    tailTexCoord = visibilityCornerTexCoord(draw, firstIndex, corner);
+#endif
+    vec3 vertex = visibilityCornerPosition(draw, firstIndex, corner);
     mat4 model  = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
     vec4 world  = model * vec4(vertex, 1.0);
     gl_Position = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection * world;

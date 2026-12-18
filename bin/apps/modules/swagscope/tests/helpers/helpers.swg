@@ -336,6 +336,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
     }
 
     Swag.require(steps < 4_096)
+    window.updateLoadingIndicator()
     expireViewerLoadingLinger(window)
     for 64 where window.readingState.restoring and (window.outgoingView or window.readingCover.isLocallyVisible())
     {

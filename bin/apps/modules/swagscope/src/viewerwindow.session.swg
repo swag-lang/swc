@@ -92,7 +92,7 @@ impl ViewerWindow
     mtd reloadCurrentFile()
     {
         if .currentFile.isEmpty() or
-           not .pendingFile.isEmpty() or
+           .hasFileRequest() or
            .activeChoiceIndex >= .instances.count
         {
             return
@@ -147,13 +147,33 @@ impl ViewerWindow
                   preserveReading = false,
                   offerForgetMissing = false,
                   autoplayScene = false,
-                  preserveViewerBar = false)
+                  preserveViewerBar = false,
+                  keepSequence = false,
+                  fileStep = false,
+                  restoreResume = false,
+                  archiveMember: string = "")
     {
+        .fileRequest += 1
+        if .choiceLoad.started
+        {
+            .choiceLoad.task.cancel()
+        }
+
+        if not keepSequence and not preserveReading
+        {
+            .explorerFiles.clear()
+            .linkedFileSource = null
+        }
+
+        .pendingReuseFolder = keepSequence and
+                              not .folderFilesPath.isEmpty() and
+                              Path.equals(.folderFilesPath, Path.directoryName(fileName) orelse "")
+
         .sceneAutoPlay = autoplayScene
         .workspace?.fillVacancy(me, fileName)
         .rememberTextBookmarkSessions()
         .captureResume()
-        if .isExploring() and not preserveReading
+        if .isExploring() and (keepSequence or not preserveReading)
         {
             .explorerTransition = true
         }
@@ -162,6 +182,17 @@ impl ViewerWindow
         if not preserveReading
         {
             .readingState = {}
+        }
+
+        if restoreResume
+        {
+            let point = archiveMember.count ? .memberResumePoint(archiveMember) :
+                        .resumePoint(fileName) orelse .workspace?.primary.resumePoint(fileName)
+            if point
+            {
+                .readingState = point.reading
+                .reloading    = true
+            }
         }
 
         // A query belongs to the document it was started against. Stop its file stream as soon as
@@ -176,10 +207,13 @@ impl ViewerWindow
 
         if .workspace and me == .workspace.primary and not .smokeRunning
         {
-            .workspace.adoptPrimary(fileName)
+            .workspace.adoptPrimary(fileName.count ? fileName : archiveMember)
         }
 
-        .pendingFile = fileName
+        .pendingFile   = fileName
+        .pendingMember = archiveMember
+        .pendingFailure.clear()
+        .pendingFileStep = fileStep
         .pendingEmpty.clear()
         .pendingViewerChoice     = Swag.U32.Max
         .pendingRemember         = remember
@@ -202,8 +236,9 @@ impl ViewerWindow
             }
         }
 
+        .refreshFileSteps()
         .updateLoadingIndicator()
-        if .startupTimer
+        if .startupTimer or archiveMember.count
         {
             return
         }
@@ -212,14 +247,58 @@ impl ViewerWindow
         if .currentView and
            not .choiceLoad.started and
            not .awaitingRetirement and
+           not .openingRequest and
            Jpg.matchesFileName(.pendingFile)
         {
-            .choiceLoad.start(ref .index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
+            .startFileClassification()
         }
         else
         {
             .startupTimer = .addTimer(1_ms)
         }
+    }
+
+    mtd queueArchiveMember(path: string, fileStep: bool)
+    {
+        .queueFile("", remember: false, keepSequence: true, fileStep: fileStep, restoreResume: true, archiveMember: path)
+    }
+
+    mtd finishArchiveMember(fileName: string, reason: string = "")
+    {
+        if .pendingMember.isEmpty()
+        {
+            return
+        }
+
+        if not fileName.count and not .pendingFileStep and .isExploring()
+        {
+            .pendingMember.clear()
+            .explorerTransition = false
+            .explorer?.setStatus(reason)
+            .updateLoadingIndicator()
+            return
+        }
+
+        .pendingFile = fileName.count ? fileName : .pendingMember.toString()
+        if not fileName.count
+        {
+            .pendingFailure = reason.count ? reason : appStrings().ui_OpenStopped
+        }
+
+        if not .startupTimer
+        {
+            .startupTimer = .addTimer(1_ms)
+        }
+    }
+
+    private mtd startFileClassification()
+    {
+        .choiceLoad.start(ref .index,
+                          .pendingFile,
+                          me,
+                          includeNeighbors: not .thumbnailMode and .pendingMember.isEmpty(),
+                          reuseFolder: .pendingReuseFolder,
+                          request: .fileRequest)
     }
 
     // Takes the queued file, empty state, or viewer selection one step further once what it waited for
@@ -268,6 +347,20 @@ impl ViewerWindow
     // that is still retiring ends its work with a task event below it.
     private mtd processQueuedFile()
     {
+        // The visible outgoing session is already retired. Retire a superseded staged
+        // session separately so it cannot replace that presentation or publish its result.
+        if .openingRequest
+        {
+            if not .destroyInstances(preserveVisible: .outgoingView != null)
+            {
+                .awaitingRetirement = true
+                return
+            }
+
+            .openingRequest = 0
+            .openingFile    = {}
+        }
+
         if .choiceLoad.started
         {
             if not .choiceLoad.isDone()
@@ -275,15 +368,15 @@ impl ViewerWindow
                 return
             }
 
-            if .choiceLoad.fileName != .pendingFile
+            if .choiceLoad.request != .fileRequest
             {
                 discard .choiceLoad.finish()
-                .choiceLoad.start(ref .index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
+                .startFileClassification()
                 return
             }
 
             // A save can temporarily remove the path. Keep the current document and retry.
-            if .reloading and (not .choiceLoad.result.exists or .choiceLoad.result.isDirectory)
+            if .readingState.liveReload and (not .choiceLoad.result.exists or .choiceLoad.result.isDirectory)
             {
                 discard .choiceLoad.finish()
                 .pendingFile.clear()
@@ -303,14 +396,19 @@ impl ViewerWindow
                 return
             }
 
-            let remember           = .pendingRemember
             let offerForgetMissing = .pendingForgetMissing
             let requested          = String.from(.pendingFile)
             var classified         = .choiceLoad.finish()
             .pendingFile.clear()
             .privacy.track(classified.absoluteFileName, classified.privacy)
-            if not classified.exists
+            if not classified.exists or .pendingFileStep and classified.isDirectory
             {
+                if .pendingFileStep or not .explorerFiles.isEmpty()
+                {
+                    .showFailedFile(#move classified, appStrings().ui_FailureNotFound)
+                    return
+                }
+
                 .showEmpty(appStrings().ui_DropTitle)
                 if offerForgetMissing
                 {
@@ -327,10 +425,10 @@ impl ViewerWindow
                 archive = chosenViewer == "archive"
             }
 
-            if not .thumbnailMode and (classified.isDirectory or archive)
+            if not .thumbnailMode and (classified.isDirectory or archive and not .pendingFileStep)
             {
                 .home.hide()
-                if archive and remember
+                if archive and .pendingRemember
                 {
                     .rememberRecent(classified.absoluteFileName)
                     .rememberFolder(classified.absoluteFileName)
@@ -340,11 +438,24 @@ impl ViewerWindow
                 return
             }
 
-            .openClassifiedFile(#move classified, remember)
+            .openClassifiedFile(#move classified)
             return
         }
 
-        .choiceLoad.start(ref .index, .pendingFile, me, includeNeighbors: not .thumbnailMode)
+        if not .pendingFailure.isEmpty()
+        {
+            if not .destroyInstances(preserveVisible: true)
+            {
+                .awaitingRetirement = true
+                return
+            }
+
+            let failed = ViewerClassifiedFile{absoluteFileName: #move .pendingFile}
+            .showFailedFile(failed, .pendingFailure)
+            return
+        }
+
+        .startFileClassification()
     }
 
     mtd chooseFile(newTab = false)
@@ -401,7 +512,15 @@ impl ViewerWindow
             .explorer.setShown(false)
         }
 
+        .fileRequest += 1
+        if .choiceLoad.started
+        {
+            .choiceLoad.task.cancel()
+        }
+
         .pendingFile.clear()
+        .pendingMember.clear()
+        .pendingFailure.clear()
         .pendingEmpty.clear()
         .reloading    = false
         .readingState = {}
@@ -459,6 +578,12 @@ impl ViewerWindow
         }
 
         .currentFile.clear()
+        .committedMember.clear()
+        .openingRequest = 0
+        .openingFile    = {}
+        .explorerFiles.clear()
+        .linkedFileSource = null
+        .folderFilesPath.clear()
 
         // When navigating into a nested archive the next listing still needs its preview.
         // Explorer releases unused files after it takes ownership of the new path.
@@ -706,7 +831,11 @@ impl ViewerWindow
     // Swaps presentations only after the incoming progressive viewer has something to show.
     mtd commitViewerTransition(expected: maybe *Wnd = null)
     {
-        if (not .outgoingView and not .explorerTransition) or .activeChoiceIndex >= .instances.count
+        if not .pendingFile.isEmpty() or
+           not .pendingEmpty.isEmpty() or
+           (.openingRequest and .openingRequest != .fileRequest) or
+           (not .openingRequest and not .outgoingView and not .explorerTransition) or
+           .activeChoiceIndex >= .instances.count
         {
             return
         }
@@ -720,6 +849,12 @@ impl ViewerWindow
         if instance.needsLoadingOverlay and instance.needsLoadingOverlay()
         {
             return
+        }
+
+        let moveFocus = .openingRequest and .pendingFileStep and .isWorkspaceActive()
+        if .openingRequest
+        {
+            .publishOpenedFile()
         }
 
         if .outgoingView
@@ -737,6 +872,7 @@ impl ViewerWindow
         }
 
         .adoptSession(ref .instances[.activeChoiceIndex])
+        .restoreOpenedReading()
         .armSlide()
         .currentView!.dockStyle = .Center
         if .currentCommands
@@ -745,6 +881,11 @@ impl ViewerWindow
         }
 
         .currentView.show()
+        if moveFocus and (not .focusedWindow() or .focusOnFileStep())
+        {
+            .viewerFocusTarget()?.setFocus()
+        }
+
         .currentInfo?.show()
         .currentCommands?.show()
         .workspace?.updateMediaViewport(me)
@@ -754,11 +895,24 @@ impl ViewerWindow
         .applyLayout()
         .invalidate()
         .workspace?.refreshComparison()
+        .workspace?.registerReadingLinks(me)
+        .workspace?.finishSceneCaption()
+    }
+
+    private mtd focusOnFileStep()->bool
+    {
+        let focused = .focusedWindow()
+        return focused == .readingLine.fileSteps.previous or focused == .readingLine.fileSteps.next
     }
 
     // Replaces a viewer that stopped after creation with the application's standard error surface.
     mtd replaceFailedViewer(view: *Wnd, reason: string, diagnostic: maybe *const Viewer.FailureDiagnostic = null)
     {
+        if not .acceptsViewerReport(view)
+        {
+            return
+        }
+
         var message = String.from(reason)
         if message.isEmpty()
         {
@@ -790,7 +944,7 @@ impl ViewerWindow
             }
 
             .sceneAutoPlay = false
-            if .outgoingView or .explorerTransition
+            if .openingRequest or .outgoingView or .explorerTransition
             {
                 .commitViewerTransition(errorView)
                 .updateLoadingIndicator()
@@ -858,9 +1012,11 @@ impl ViewerWindow
     {
         .commitViewerTransition()
         .finishReadingRestore()
-        let pending     = not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
-        var loading     = pending
-        var wantOverlay = not .pendingFile.isEmpty() or (.currentView != null and not .pendingEmpty.isEmpty())
+        let waiting = not .pendingFile.isEmpty() or
+                      not .pendingEmpty.isEmpty() or
+                      (not .pendingMember.isEmpty() and .openingRequest != .fileRequest)
+        var loading     = waiting
+        var wantOverlay = waiting and (.hasFileRequest() or .currentView != null)
         var progress: Viewer.LoadingProgress
         if not loading and .activeChoiceIndex < .instances.count
         {
@@ -892,6 +1048,7 @@ impl ViewerWindow
                     .loadingOverlay.reveal()
                 }
 
+                .loadingOverlay.setFile(.desiredFile())
                 .loadingOverlay.setProgress(progress)
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
                 .loadingOverlay.bringToFront()
@@ -905,6 +1062,7 @@ impl ViewerWindow
                         now - .loadingShownSince < LoadingMinVisibleMicroseconds
             if lingering
             {
+                .loadingOverlay.setFile("")
                 .loadingOverlay.setProgress({})
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
             }
@@ -1041,7 +1199,7 @@ impl ViewerWindow
             .actionParent    = me.readingLine
             .infoParent      = me.readingLine
             .commandParent   = me.viewerBar
-            .sourceFileName  = me.currentFile
+            .sourceFileName  = me.openingRequest ? me.openingFile.absoluteFileName : me.currentFile
             .pluginIcon      = me.pluginIcon(plugin, themeActionIconSize(me.themeMetrics()))
             .window          = me
             .hostServices    = viewerHostServices()
@@ -1084,7 +1242,7 @@ impl ViewerWindow
 
         if next.view is Viewers.Html.Panel as htmlView
         {
-            htmlView.fileVersion = .fileWatch.current.version
+            htmlView.fileVersion = .openingRequest ? .openingFile.observed.version : .fileWatch.current.version
         }
 
         if .reloading and
@@ -1116,14 +1274,14 @@ impl ViewerWindow
 
         .activeChoiceIndex = index
         .instances[index]  = #move next
-        .updateFileInfo(.instances[index].details)
-        .updateSearchAvailability()
-        if stage
+        if stage or .openingRequest
         {
             .commitViewerTransition(.instances[index].view)
         }
         else
         {
+            .updateFileInfo(.instances[index].details)
+            .updateSearchAvailability()
             .applyLayout()
         }
 
@@ -1134,7 +1292,7 @@ impl ViewerWindow
 
     mtd selectViewer(index: u32)
     {
-        if index >= .choices.count or not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
+        if index >= .choices.count or .hasFileRequest() or not .pendingEmpty.isEmpty()
         {
             return
         }
@@ -1244,7 +1402,8 @@ impl ViewerWindow
     // A missing or no-longer-applicable session choice leaves the classified default in charge.
     private mtd preferredChoiceIndex()->u32
     {
-        let viewer = .preferredFileViewer(.currentFile)
+        let path   = .openingRequest ? .openingFile.absoluteFileName : .currentFile
+        let viewer = .preferredFileViewer(path)
         for choice, index in .choices where choice.key == viewer
         {
             return cast(u32, index)
@@ -1265,66 +1424,75 @@ impl ViewerWindow
         }
     }
 
-    // Opens a file whose classification has finished: watches it for changes, fills the viewer
-    // selector, and activates this file's session choice or its default, with plain text as the
-    // fallback. `remember` records it in the recent files and folders.
-    private mtd openClassifiedFile(classified: #move ViewerClassifiedFile, remember: bool)
+    // A classified request can still be superseded while its viewer prepares its first frame.
+    private mtd openClassifiedFile(classified: #move ViewerClassifiedFile)
     {
         .home.hide()
-
-        .fileWatch.reset(#move classified.observed)
-        if not .fileWatchTimer
-        {
-            .fileWatchTimer = .addTimer(250_ms)
-        }
-
-        .currentFile = #move classified.absoluteFileName
-        .workspace?.updateDocumentPath(me, .currentFile)
-        .currentFileSize = #move classified.fileSize
-        .choices         = #move classified.choices
-        .folderFiles     = #move classified.folderFiles
-        .forgetLensFile()
-        if .explorer and .explorer.displayPath(.currentFile) != .currentFile.toString()
-        {
-            .folderFiles.clear()
-        }
-
-        .siblingsDirty = true
-        .rebuildSiblings()
-        .trackFolderReading(.playMode)
+        .openingRequest = .fileRequest
+        .choices        = #move classified.choices
+        .openingFile    = #move classified
         .instances.resize(.choices.count)
 
-        var selected = .preferredChoiceIndex()
-
-        if not .activateChoice(selected)
+        let selected = .preferredChoiceIndex()
+        if .activateChoice(selected)
         {
-            selected = Swag.U32.Max
-            for choice, index in .choices where choice.key == Viewers.PlainText.ViewerKey
-            {
-                selected = cast(u32, index)
-                break
-            }
+            return
+        }
 
-            if selected == Swag.U32.Max or not .activateChoice(selected)
+        for choice, index in .choices where choice.key == Viewers.PlainText.ViewerKey
+        {
+            if .activateChoice(cast(u32, index))
             {
-                .showEmpty(appStrings().ui_Unsupported)
                 return
             }
         }
 
-        .workspace?.updateMediaViewport(me)
-        if .reloading
-        {
-            if .choices[selected].key == .readingState.viewer
-            {
-                .readingState.applySettings(ref .instances[selected], .currentFile)
-                .readingState.restoreSearch(me)
-            }
+        .showFailedFile(#move .openingFile, appStrings().ui_Unsupported)
+    }
 
-            .reloading = false
+    private mtd showFailedFile(classified: #move ViewerClassifiedFile, reason: string)
+    {
+        .openingRequest  = .fileRequest
+        .openingFile     = #move classified
+        .pendingRemember = false
+        .choices.clear()
+        .instances.resize(1)
+        let session = ref .instances[0]
+        session.failureReason = reason
+        session.replaceWithFailure(.documentPanel)
+        .activeChoiceIndex = 0
+        .stageIncoming(session)
+        .commitViewerTransition(session.view)
+        .updateLoadingIndicator()
+    }
+
+    // The path, reading state and history change only when the winning view can be presented.
+    private mtd publishOpenedFile()
+    {
+        var classified = #move .openingFile
+        .openingRequest  = 0
+        .currentFile     = #move classified.absoluteFileName
+        .committedMember = .pendingMember.toString()
+        .pendingMember.clear()
+        .workspace?.updateDocumentPath(me, .currentFile)
+        .currentFileSize = #move classified.fileSize
+        .fileWatch.reset(#move classified.observed)
+        if not .fileWatchTimer and .committedMember.isEmpty()
+        {
+            .fileWatchTimer = .addTimer(250_ms)
         }
 
-        if remember
+        if not .pendingReuseFolder
+        {
+            .folderFiles     = #move classified.folderFiles
+            .folderFilesPath = Path.directoryName(.currentFile) orelse ""
+        }
+
+        .forgetLensFile()
+        .siblingsDirty = true
+        .rebuildSiblings()
+        .trackFolderReading(.playMode)
+        if .pendingRemember
         {
             .rememberRecent(.currentFile)
             .rememberFolder(.currentFile)
@@ -1335,10 +1503,38 @@ impl ViewerWindow
             }
         }
 
-        .applyLayout()
-        .updateLoadingIndicator()
-        .invalidate()
-        .workspace?.refreshComparison()
-        .workspace?.registerReadingLinks(me)
+        .revealCommittedFile()
+        .pendingFailure.clear()
+    }
+
+    private mtd restoreOpenedReading()
+    {
+        if not .reloading
+        {
+            return
+        }
+
+        if .activeChoiceIndex < .choices.count and .choices[.activeChoiceIndex].key == .readingState.viewer
+        {
+            .readingState.applySettings(ref .instances[.activeChoiceIndex], .currentFile)
+            .readingState.restoreSearch(me)
+        }
+
+        .reloading = false
+    }
+
+    mtd acceptsViewerReport(view: *Wnd)->bool
+    {
+        if not .pendingEmpty.isEmpty() or (.hasFileRequest() and .openingRequest != .fileRequest)
+        {
+            return false
+        }
+
+        for instance in .instances where instance.view == view
+        {
+            return true
+        }
+
+        return false
     }
 }

@@ -222,28 +222,30 @@ struct InstanceCullConstants
     output:       u32     // and of its culled buffer.
     slotCount:    u32     // Slots the pass culls; words the reset copies.
     bucketCount:  u32
-    frustum:      u32         // Word of the input where the planes and the transform from world to clip start.
-    visibility:   u32         // Buffer table entry of the visibility word of each slot, with occlusion.
-    phase:        u32         // `FrustumOnly`, `FirstPhase`, `SecondPhase` or `ShadowViews`.
-    history:      u32         // One when the visibility words hold the frame before's.
-    pyramid:      u32         // Texture table entry of the depth pyramid, which the second phase reads,
-    sampler:      u32         // and sampler table entry it is read with.
-    levels:       u32         // Levels of the pyramid.
-    viewCount:    u32         // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
-    viewSize:     [2] u32     // Pixels of the depth the pyramid reduces.
-    pyramidSize:  [2] u32     // Texels of the first level of the pyramid.
-    base:         u32         // Word of the culled buffer where the arguments start.
-    demand:       u32 = GpuCulling.NoDemand     // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
-    demandWords:  u32         // Words of that demand, which the reset zeroes.
-    seedBase:     u32         // Word of the cut buffer where the work block of the cut starts ([[ClusterSeeding]]),
-    seedCapacity: u32         // the seeds it holds, zero when the frame seeds none,
-    cutViews:     u32         // the views of the cut the CPU wrote, which the seeded views follow,
-    seeds:        u32         // the buffer table entry of the cut buffer,
-    cutTable:     u32         // and that of the views of the cut, where a seed that finds no room finds the classic bucket it draws instead,
-    cutFrame:     u32         // from the word where the frame's camera starts.
+    frustum:      u32                            // Word of the input where the planes and the transform from world to clip start.
+    visibility:   u32                            // Buffer table entry of the visibility word of each slot, with occlusion.
+    phase:        u32                            // `FrustumOnly`, `FirstPhase`, `SecondPhase` or `ShadowViews`.
+    history:      u32                            // One when the visibility words hold the frame before's.
+    pyramid:      u32                            // Texture table entry of the depth pyramid, which the second phase reads,
+    sampler:      u32                            // and sampler table entry it is read with.
+    levels:       u32                            // Levels of the pyramid.
+    viewCount:    u32                            // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
+    viewSize:     [2] u32                        // Pixels of the depth the pyramid reduces.
+    pyramidSize:  [2] u32                        // Texels of the first level of the pyramid.
+    base:         u32                            // Word of the culled buffer where the arguments start.
+    demand:       u32 = GpuCulling.NoDemand      // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
+    demandWords:  u32                            // Words of that demand, which the reset zeroes.
+    seedBase:     u32                            // Word of the cut buffer where the work block of the cut starts ([[ClusterSeeding]]),
+    seedCapacity: u32                            // the seeds it holds, zero when the frame seeds none,
+    cutViews:     u32                            // the views of the cut the CPU wrote, which the seeded views follow,
+    seeds:        u32                            // the buffer table entry of the cut buffer,
+    cutTable:     u32                            // and that of the views of the cut, where a seed that finds no room finds the classic bucket it draws instead,
+    cutFrame:     u32                            // from the word where the frame's camera starts.
+    cells:        u32 = GpuCulling.NoCells       // Buffer table entry of the box of each cell of slots, tested before its slots ([[DrawTable.CellSlots]]).
+    tested:       u32 = GpuCulling.NoCounter     // Word of the culled buffer that counts the slots tested past their cell, which the reset zeroes.
 }
 
-#assert(#sizeof(InstanceCullConstants) == 116)
+#assert(#sizeof(InstanceCullConstants) == 124)
 
 impl InstanceCullConstants
 {
@@ -413,6 +415,8 @@ struct GpuCulling
     demand:        Array!{CullDemand}
     measured:      bool
     seedsMeasured: bool
+
+    cellCulling: bool = true     // Whether the pass tests the box of each cell of slots before its slots; off only to measure what it saves.
 }
 
 // The streaming demand of one primitive in the instances a frame culled on the GPU, as
@@ -467,6 +471,10 @@ impl GpuCulling
 
     // Marks a pass that measures no streaming demand.
     const NoDemand = Swag.U32.Max
+
+    // Marks a pass that tests no cell of slots, and one that counts no slot test.
+    const NoCells   = Swag.U32.Max
+    const NoCounter = Swag.U32.Max
 
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
     // culls whose pipelines are not ready.
@@ -1219,6 +1227,10 @@ impl Renderer
                     let depth      = try .pipelineFor(gpu, .Depth, mirrored == 1, false)
                     let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
                     let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored == 1, false) : PipelineCache.Missing
+
+                    // The resolve shades the bucket as it shades a CPU draw of the primitive. It is
+                    // asked for with the other passes, so that its permutation cooks with theirs.
+                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
                     if not try .materialPipelineReady(shading, ref .pipelines) or
                        not try .materialPipelineReady(depth, ref .pipelines) or
                        not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -1227,15 +1239,10 @@ impl Renderer
                         continue
                     }
 
-                    // The resolve shades the bucket as it shades a CPU draw of the primitive.
                     var resolve = PipelineCache.Missing
-                    if visibility != PipelineCache.Missing and .visibilityStorage(gpu)
+                    if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines)
                     {
-                        let candidate = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
-                        if try .materialPipelineReady(candidate, ref .pipelines)
-                        {
-                            resolve = candidate
-                        }
+                        resolve = candidate
                     }
 
                     buckets.add(CullBucket{primitive: primitive,
@@ -1307,7 +1314,8 @@ impl Renderer
         let inputs      = frustum + GpuCulling.FrustumWords
         let demandWords = demands ? .primitives.count * GpuCulling.DemandWords : 0
         let outputWords = lists + demandWords + (occludes ? total + entries : entries)
-        let words       = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, culling.clusters ? 0 : outputWords)
+        let counted     = outputWords + 1
+        let words       = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, culling.clusters ? 0 : counted)
         let buffer      = ref culling.buffers[slot]
         culling.current = slot
 
@@ -1316,7 +1324,7 @@ impl Renderer
         var descriptor = buffer.outputDescriptor.index
         if culling.clusters
         {
-            base       = try culling.cut.reserveTail(.device, outputWords)
+            base       = try culling.cut.reserveTail(.device, counted)
             output     = culling.cut.output()
             descriptor = culling.cut.frames[culling.cut.current].outputDescriptor.index
         }
@@ -1442,7 +1450,9 @@ impl Renderer
                                                history: remembered ? 1 : 0,
                                                base: cast(u32, base),
                                                demand: demands ? cast(u32, base + lists) : GpuCulling.NoDemand,
-                                               demandWords: cast(u32, demandWords)}
+                                               demandWords: cast(u32, demandWords),
+                                               cells: culling.cellCulling ? table.cellBuffer.descriptor.index : GpuCulling.NoCells,
+                                               tested: cast(u32, base + outputWords)}
             if seeding
             {
                 .constants.seedBase     = culling.cut.constants.seedBase

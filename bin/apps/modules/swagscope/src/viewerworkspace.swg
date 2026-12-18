@@ -95,6 +95,7 @@ struct ViewerScene
     layout:             SceneLayout = .Auto
     active:             u64
     recent:             u64
+    tabId:              u64     // Survives index changes while the scene belongs to the strip.
     split:              f32         = 0.5
     columnCuts:         SceneTrackCuts
     rowCuts:            SceneTrackCuts
@@ -426,16 +427,13 @@ impl ViewerWorkspace
 
         if scene.views.count == 1
         {
-            let path = scene.views[0].path.toString()
-            return Path.fileName(path) orelse path
+            return sceneViewName(ref scene.views[0])
         }
 
         if scene.views.count == 2
         {
             let firstIndex = scene.cellOf(0) <= scene.cellOf(1) ? 0_u64 : 1
-            let firstPath  = scene.views[firstIndex].path.toString()
-            let secondPath = scene.views[1 - firstIndex].path.toString()
-            return Format.toString("% ↔ %", Path.fileName(firstPath) orelse firstPath, Path.fileName(secondPath) orelse secondPath)
+            return Format.toString("% ↔ %", sceneViewName(ref scene.views[firstIndex]), sceneViewName(ref scene.views[1 - firstIndex]))
         }
 
         for view in scene.views where .scenePlaybackKind(view) != .Film
@@ -444,6 +442,13 @@ impl ViewerWorkspace
         }
 
         return Format.toString(appStrings().scene_Videos, scene.views.count)
+    }
+
+    private func sceneViewName(view: *const SceneView)->string
+    {
+        let member = view.document?.committedMember.toString() orelse ""
+        let path   = member.count ? member : view.path.toString()
+        return Path.fileName(path) orelse path
     }
 
     mtd documentCount()->u64 => .scene()?.views.count orelse 0
@@ -706,6 +711,12 @@ impl ViewerWorkspace
             view.path      = path
             view.readState = false
             .tabs.layoutTabs()
+            let active = .activeDocument()
+            if active != document
+            {
+                active.refreshTitle()
+            }
+
             return
         }
     }

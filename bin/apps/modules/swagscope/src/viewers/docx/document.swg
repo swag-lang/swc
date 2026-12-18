@@ -3,6 +3,8 @@
 
 using Core
 
+const ReadingPageOpen = "<div class=\"docx-section\""
+
 private enum PageElementSlot
 {
     HeaderDefault
@@ -186,20 +188,44 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         scanAt = end + 3
     }
 
-    var pageNumberStarts: Array!{u64}
+    var pageStarts: Array!{SectionPageStart}
     var nextPageNumber = 1_u64
+    var physicalPages = 0_u64
+    var blankCount = 0_u64
     for section, index in sections
     {
+        let count = sectionPageCounts[index]
+        var start: SectionPageStart
+        // The break type on sectPr describes how this section begins, even when its
+        // properties follow all of its paragraphs. Page-number restarts are independent.
+        if count
+        {
+            let nextIsEven = (physicalPages + 1) % 2 == 0
+            start.blankBefore = (section.references.pageParity == .Odd and nextIsEven) or
+                                (section.references.pageParity == .Even and not nextIsEven)
+            if start.blankBefore
+            {
+                blankCount += 1
+                physicalPages += 1
+                nextPageNumber += 1
+            }
+        }
+
         if section.references.hasPageNumberStart
         {
             nextPageNumber = section.references.pageNumberStart
         }
 
-        pageNumberStarts.add(nextPageNumber)
-        nextPageNumber += sectionPageCounts[index]
+        start.number        = nextPageNumber
+        start.physicalShift = blankCount
+        pageStarts.add(start)
+        nextPageNumber += count
+        physicalPages += count
     }
 
+    total += blankCount
     var offset = 0_u64
+    let isHeader = kind == "header"
     while offset < source.count
     {
         let found = Utf8.indexOf(source[offset to], prefix)
@@ -233,19 +259,28 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         let sectionIndex = catch StrConv.toU64(fields[0 until first]) orelse 0
         let sectionPage  = catch StrConv.toU64(fields[first + 1 until secondAt]) orelse 0
         let pageIndex    = catch StrConv.toU64(fields[secondAt + 1 to]) orelse 0
-        result += source[offset until at]
         if sectionIndex < sections.count
         {
             let section    = ref sections[sectionIndex]
-            let pageNumber = sectionIndex < pageNumberStarts.count and sectionPage > 0 ?
-                             pageNumberStarts[sectionIndex] + sectionPage - 1 : pageIndex
-            let isHeader = kind == "header"
+            let start      = ref pageStarts[sectionIndex]
+            let physical   = pageIndex + start.physicalShift
+            let pageNumber = sectionPage ? start.number + sectionPage - 1 : physical
+            let region     = source[offset until at]
+            if isHeader and sectionPage == 1 and start.blankBefore
+            {
+                appendParityBlank(ref result, region, ref section.references.layout)
+            }
+            else
+            {
+                result += region
+            }
+
             var variant  = isHeader ? PageElementSlot.HeaderDefault : PageElementSlot.FooterDefault
             if section.references.titlePage and sectionPage == 1
             {
                 variant = isHeader ? .HeaderFirst : .FooterFirst
             }
-            else if hasEvenPages and pageIndex % 2 == 0
+            else if hasEvenPages and physical % 2 == 0
             {
                 variant = isHeader ? .HeaderEven : .FooterEven
             }
@@ -268,11 +303,51 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
         }
+        else
+        {
+            result += source[offset until at]
+        }
 
         offset = end + 3
     }
 
     return result
+}
+
+private struct SectionPageStart
+{
+    number:        u64
+    physicalShift: u64
+    blankBefore:   bool
+}
+
+private func appendParityBlank(output: *String, beforeHeader: string, layout: *const PageLayout)
+{
+    let pageAt = Utf8.lastIndexOf(beforeHeader, ReadingPageOpen)
+    if pageAt == Swag.U64.Max
+    {
+        deref output += beforeHeader
+        return
+    }
+
+    deref output += beforeHeader[0 until pageAt]
+    if output.count and not Utf8.endsWith(output.toString(), "<hr>")
+    {
+        deref output += "<hr>"
+    }
+
+    deref output += ReadingPageOpen
+    deref output += " data-docx-parity-blank=\"true\" style=\"position:relative;"
+    var blank = deref layout
+    if blank.height <= 0
+    {
+        // A section can omit pgSz. The blank must still occupy a sheet in the reader.
+        blank.height = 15840
+    }
+
+    Package.appendHtmlEscaped(output, blank.css())
+    deref output += "\"></div><hr>"
+    deref output += beforeHeader[pageAt to]
 }
 
 func relationshipPart(relationships: [..] const Package.Relationship, id, kind: string)->String

@@ -106,6 +106,9 @@ struct HtmlBox
     rect:    Math.Rectangle
     content: Math.Rectangle
 
+    // Paint-only CSS transform in document coordinates. Layout stays in its untransformed frame.
+    paintTransform = Math.Transform2.Identity
+
     // Complete subtree extent used to prune painting without losing visible overflow.
     paintBounds: Math.Rectangle
 

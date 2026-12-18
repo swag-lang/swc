@@ -7,6 +7,11 @@ private struct DiagnosticRequest
     view: String
 }
 
+private struct RenderModeRequest
+{
+    mode: String
+}
+
 private struct AnimationRequest
 {
     playing: bool
@@ -99,6 +104,19 @@ impl ModelView
         }
 
         .setAnimationPlaying(input.playing)
+    }
+
+    mtd setRenderModeCommand(arguments: [..] const string) fail
+    {
+        var input: RenderModeRequest
+        discard try CommandLine.parse(ref input, arguments)
+        for choice in RenderModes where input.mode == choice.name
+        {
+            try .setRenderMode(choice)
+            return
+        }
+
+        fail BadParameterError{"Unknown render mode"}
     }
 
     mtd setDiagnosticCommand(arguments: [..] const string) fail

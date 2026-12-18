@@ -202,11 +202,15 @@ impl SlideGroup
                                     scaleY <= 10_000
         if result.placementSupported and not uniform
         {
-            // A rotated child or group would skew under unequal scales.
-            result.placementSupported = not rotated
+            // Unequal scales precede the group's rotation. They skew only a child
+            // that already turns the local axes away from a multiple of 90 degrees.
             for shape in result.shapes where shape.rotation
             {
-                result.placementSupported = false
+                let quarter = Math.round(shape.rotation / 90)
+                if Math.abs(shape.rotation - quarter * 90) > 0.0001
+                {
+                    result.placementSupported = false
+                }
             }
         }
 
@@ -229,10 +233,11 @@ impl SlideGroup
                 continue
             }
 
-            let width  = shape.bounds.width * scaleX
-            let height = shape.bounds.height * scaleY
-            var x      = groupBounds.x + (shape.bounds.x + shape.bounds.width / 2 - childOffset.x) * scaleX
-            var y      = groupBounds.y + (shape.bounds.y + shape.bounds.height / 2 - childOffset.y) * scaleY
+            let swapAxes = not uniform and (cast(s32, Math.round(shape.rotation / 90)) & 1) != 0
+            let width    = shape.bounds.width * (swapAxes ? scaleY : scaleX)
+            let height   = shape.bounds.height * (swapAxes ? scaleX : scaleY)
+            var x        = groupBounds.x + (shape.bounds.x + shape.bounds.width / 2 - childOffset.x) * scaleX
+            var y        = groupBounds.y + (shape.bounds.y + shape.bounds.height / 2 - childOffset.y) * scaleY
             if flippedHorizontal
             {
                 // A mirrored group reflects each child's center and orientation about its own center.

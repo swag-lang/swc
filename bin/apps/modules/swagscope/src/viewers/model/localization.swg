@@ -45,6 +45,7 @@ struct Texts
     ui_Clip:                       string = "Clip"
     ui_ClipNumber:                 string = "Clip %"     // Clip without a name, with its position from 1.
     ui_Shaded:                     string = "Shaded"
+    cmd_RenderMode:                string = "Render Mode"     // Tooltip of the button that opens the menu of the render modes.
     ui_NaturalLighting:            string = "Normal Lighting"
     ui_NeutralLighting:            string = "Neutral Lighting"
     ui_AmbientOcclusion:           string = "Ambient Occlusion (AO)"

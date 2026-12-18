@@ -88,6 +88,8 @@ namespace ViewerCommands
     const OpenChosen        = "scope.explore.openChosen"
     const ExtractAll        = "scope.explore.extractAll"
     const ExtractChosen     = "scope.explore.extractChosen"
+    const TestArchive       = "scope.archive.testArchive"
+    const CancelArchiveTest = "scope.archive.cancelArchiveTest"
     const AlbumPlay         = "scope.explore.album.play"
     const AlbumShuffle      = "scope.explore.album.shuffle"
     const ArtworkOnline     = "scope.explore.artwork.online"
@@ -259,6 +261,7 @@ impl ViewerWindow
                           ViewerCommands.FilterArchives, ViewerCommands.FilterFolders, ViewerCommands.OnlineMovies,
                           ViewerCommands.OnlineMusic, ViewerCommands.ChooseMusic, ViewerCommands.OpenChosen,
                           ViewerCommands.ExtractAll, ViewerCommands.ExtractChosen,
+                          ViewerCommands.TestArchive, ViewerCommands.CancelArchiveTest,
                           ViewerCommands.AlbumPlay, ViewerCommands.AlbumShuffle],
                          inMenu: false)
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Modes, inMenu: false)
@@ -309,6 +312,8 @@ impl ViewerWindow
         .registerKeyShortcut(.Control, .O, ViewerCommands.Open)
         .registerKeyShortcut(.Control, .E, ViewerCommands.Explore)
         .registerKeyShortcut(.None, .F5, ViewerCommands.Reload)
+        .registerKeyShortcut(.Shift, .F8, ViewerCommands.PreviousFile)
+        .registerKeyShortcut(.None, .F8, ViewerCommands.NextFile)
         .registerKeyShortcut(.Control, .P, ViewerCommands.Print)
         .registerKeyShortcut(.Control, .F, ViewerCommands.Find)
         .registerKeyShortcut(.Control, .G, ViewerCommands.GoToLine)
@@ -1136,14 +1141,16 @@ impl ViewerWindow
             disabled = .printView() == null
 
         case ViewerCommands.PreviousFile:
-            name   = texts.cmd_PreviousFile
-            icon   = .commandGlyph(.ChevronLeft)
-            hidden = not hasFile or exploring
+            name     = texts.cmd_PreviousFile
+            icon     = .commandGlyph(.ChevronLeft)
+            disabled = not .fileSequence().canStep(-1)
+            hidden   = not hasFile or exploring
 
         case ViewerCommands.NextFile:
-            name   = texts.cmd_NextFile
-            icon   = .commandGlyph(.ChevronRight)
-            hidden = not hasFile or exploring
+            name     = texts.cmd_NextFile
+            icon     = .commandGlyph(.ChevronRight)
+            disabled = not .fileSequence().canStep(1)
+            hidden   = not hasFile or exploring
 
         case ViewerCommands.OpenLink:
             name                 = texts.cmd_OpenLink
@@ -1454,6 +1461,18 @@ impl ViewerWindow
             icon     = .commandGlyph(.OpenFile)
             hidden   = not exploring
             disabled = not exploring or .explorer!.selected >= .explorer.entries.count
+
+        case ViewerCommands.TestArchive:
+            name     = Viewers.Archive.texts().cmd_TestArchive
+            icon     = .commandGlyph(.Search)
+            hidden   = not exploring or not .explorer!.listing.archive.hasZipDirectory
+            disabled = hidden or .explorer!.verification.started or .explorer!.load.started
+
+        case ViewerCommands.CancelArchiveTest:
+            name     = Viewers.Archive.texts().cmd_CancelArchiveTest
+            icon     = .commandGlyph(.Stop)
+            hidden   = not exploring or not .explorer!.verification.started
+            disabled = hidden or .explorer!.verification.task.isCancelled()
 
         case ViewerCommands.ExtractAll:
             name   = texts.cmd_ExtractAll
@@ -2024,6 +2043,12 @@ impl ViewerWindow
 
         case ViewerCommands.OpenChosen:
             explorer.openSelection()
+
+        case ViewerCommands.TestArchive:
+            explorer.startArchiveVerification()
+
+        case ViewerCommands.CancelArchiveTest:
+            explorer.verification.task.cancel()
 
         case ViewerCommands.ExtractAll:
             explorer.chooseExtraction(all: true)

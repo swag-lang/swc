@@ -15,29 +15,39 @@ lives in `app.scope.viewers.003`.
   and assigns the notes to the page that holds their reference row. A break inside a nested
   table, or several breaks inside one row, still moves the page boundary to the end of the
   containing row. Writer ignored the cached marker and explicit paragraph or run page breaks
-  in an otherwise short generated table. Odd/even section starts and multi-column sections
-  remain simplified. [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
-- Next: compare actual nested-table page splits in Word-authored files before modeling
-  intra-row pagination. Add fixtures for odd/even section starts and column breaks.
+  in an otherwise short generated table. An odd/even section start inserts an undecorated
+  sheet of the incoming size only when the physical pages need it, including an opening even-page
+  section. `NUMPAGES` includes the sheet, `PAGE` can still restart, and the first body page
+  keeps its authored first-page header and footer. Writer 26.8 agrees on the inserted page and
+  number fields in generated probes. Between Letter and 10 × 12-inch sections in either
+  direction, Writer gives the inserted sheet the incoming paper size. It selects the running
+  header and footer on some first pages after an insert. Parity follows Scope's projected pages,
+  including authored run breaks and paragraph page-before settings. Continuous sections can
+  occupy separate boxes, and pages emitted before a later section's trailing properties can use
+  the preceding geometry.
+  Multi-column sections remain simplified.
+  [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
+- Next: read the geometry of later sections before emitting their hard-break pages. Compare actual
+  nested-table page splits in Word-authored files before modeling intra-row pagination.
+  Add fixtures for column breaks.
 - Done when: the affected pages preserve section geometry and the supported nested breaks,
   with a specific notice for unsupported layout.
 - Related: app.scope.viewers.009
 
-### app.scope.docx.002 — Carry DOCX footnotes across authored page breaks
+### app.scope.docx.002 — Match DOCX footnote placement across section changes
 
-- Evidence: per-page notes follow authored breaks in paragraphs, lists and table rows and link
-  back to their references. Within an authored page, Scope measures and reflows body paragraphs,
-  complete lists and tables, and splits oversized note paragraphs at measured lines. It keeps
-  adjacent notes in order, preserves the note and return anchors, and renders text from the
-  authored continuation rule. On a probe with 220 words in one paragraph, Scope first breaks
-  after word 42 and finishes both notes on page 5. Writer 26.8 also first breaks after word 42,
-  finishes the notes on page 6, and already renders the body after the authored break on page 3.
-  Scope drains the pending notes before advancing across the authored break, so the same body
-  appears on page 6. Writer did not display the probe's literal continuation caption.
-- Next: compare that probe in Word and carry the pending notes across an authored break
-  alongside the following body. Measure page occupancy with the continuation rule in place.
-- Done when: continued notes can share pages with the body after an authored break, the
-  continuation rule takes its authored place, and the same anchors and reading order survive.
+- Evidence: measured note fragments carry across authored run and paragraph page breaks in
+  the same layout. Following body and a continued note share a page when both fit. Later
+  notes remain behind the continuation, and the original note and return anchors survive.
+  At a section boundary, or when the available page geometry changes, Scope still finishes
+  the continuation separately before advancing the body. In the 220-word probe, Scope now
+  places the body after the authored break on page 2 with note words 43–86 and finishes the two
+  notes on page 5. Writer 26.8 places that body on page 3 and finishes the notes on page 6.
+- Next: compare a document with a continued note at a change of page width or section
+  margins in Word and Writer. Measure the continuation again at the new width before
+  placing it alongside the next section's body.
+- Done when: a continued note uses the appropriate section geometry, and its body, anchors
+  and continuation rule follow the measured reference.
 - Related: app.scope.docx.001, app.scope.viewers.009
 
 ### app.scope.docx.003 — DOCX comments are detached from their text ranges

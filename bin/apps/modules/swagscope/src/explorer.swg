@@ -276,6 +276,7 @@ struct Explorer
     generation:            u64
     selectedFiles:         Array!{u64}
     selected:              u64                   = Swag.U64.Max
+    visibleFiles:          Array!{String}
     pendingOpen:           u64                   = Swag.U64.Max
     temporaryFiles:        Array!{ExplorerTemporary}
     cached:                Array!{u64}
@@ -295,6 +296,8 @@ struct Explorer
     previewAspect:         f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
     listingBoardValue:     ExplorerBoard         = .Grid
     extraction:            ArchiveExtraction
+    verification:          Viewers.Archive.ZipVerification
+    verificationReady:     bool
     cacheClear:            ExplorerCacheClear
     clearingCaches:        bool
     cacheRoot:             String
@@ -1602,6 +1605,7 @@ impl Explorer
         }
 
         .updateFolderSpinner(Time.monotonicMicroseconds())
+        .window.workspace?.refreshFileSequences()
     }
 
     mtd rememberView()
@@ -2880,10 +2884,17 @@ impl Explorer
             .list.scrollWnd.setScrollPos(listPosition.x, listPosition.y)
         }
 
+        .visibleFiles.clear()
+        for index in .shown where .isReaderEntry(index)
+        {
+            .visibleFiles.add(.readerEntryPath(index))
+        }
+
         .grid.refreshLayout()
         .refreshQuietMenus()
         .prioritizeVisible()
         .refreshFoot()
+        .window.workspace?.refreshFileSequences()
     }
 
     // Fills the header with the shown columns, each at the width it last had. A column that was
@@ -3244,9 +3255,11 @@ impl Explorer
            file == .requested or
            file == .window.currentFile or
            file == .window.pendingFile or
+           file == .window.openingFile.absoluteFileName or
            (.load.started and file == .load.path) or
            (.window.choiceLoad.started and file == .window.choiceLoad.fileName) or
            (.extraction.started and file == .extraction.archiveFile) or
+           (.verification.started and file == .verification.fileName) or
            (information.started and file == information.archivePath)
         {
             return true
@@ -3380,6 +3393,43 @@ impl Explorer
         .activate(.selected)
     }
 
+    mtd isReaderEntry(index: u64)->bool
+    {
+        let entry = ref .entries[index]
+        return not entry.directory and not entry.archiveLink and not .listing.archive.isDebian()
+    }
+
+    mtd readerEntryPath(index: u64)->String
+    {
+        let path = .entries[index].path
+        if .listing.isArchive
+        {
+            return Format.toString("%/%", .logicalPath(.listing.path), path)
+        }
+
+        return String.from(path)
+    }
+
+    mtd revealReader(path: string)
+    {
+        for index, row in .shown where .isReaderEntry(index)
+        {
+            let entry = .readerEntryPath(index)
+            if .listing.isArchive ? entry == path : Path.equals(entry, path)
+            {
+                .revealRow(row)
+                return
+            }
+        }
+    }
+
+    mtd openArchiveReader(index: u64, fileStep = false)
+    {
+        .window.queueArchiveMember(.readerEntryPath(index), fileStep)
+        .pendingOpen = index
+        .requestPreview()
+    }
+
     mtd activate(index: u64)
     {
         if .load.started or index >= .entries.count
@@ -3416,13 +3466,13 @@ impl Explorer
         }
         else if .listing.isArchive
         {
-            .leave()
-            .pendingOpen = index
-            .requestPreview()
+            .window.explorerFiles = .visibleFiles
+            .openArchiveReader(index)
         }
         else if not (.window.workspace?.openLinkedExplorerFile(.window, entry.path) orelse false)
         {
-            .window.resumeFile(entry.path, fromHistory: false)
+            .window.explorerFiles = .visibleFiles
+            .window.queueFile(entry.path, keepSequence: true, restoreResume: true)
         }
     }
 
@@ -3797,6 +3847,13 @@ impl IWnd for Explorer
             return
         }
 
+        if .verification.claim(evt)
+        {
+            .finishArchiveVerification()
+            .releasePreviews()
+            return
+        }
+
         if .extraction.claim(evt)
         {
             .finishExtraction()
@@ -3855,8 +3912,9 @@ impl IWnd for Explorer
             }
 
             .failure.hide()
-            .listing               = #move listing
-            .folder                = .requestedFolder
+            .listing = #move listing
+            .forgetStaleVerification()
+            .folder = .requestedFolder
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
@@ -3937,11 +3995,11 @@ impl IWnd for Explorer
                     {
                         if preview.error.isEmpty() and extracted
                         {
-                            .window.queueFile(.temporaryFiles.back().file, remember: false)
+                            .window.finishArchiveMember(.temporaryFiles.back().file)
                         }
                         else
                         {
-                            .setStatus(preview.error)
+                            .window.finishArchiveMember("", preview.error)
                         }
                     }
                     else if preview.image.isValid() and (preview.online or not preview.needsOnline)
@@ -4061,6 +4119,8 @@ impl IWnd for Explorer
         .load.wait()
         .details.wait()
         .extraction.wait()
+        .verification.task.cancel()
+        .verification.wait()
 
         for preview in .previews
         {

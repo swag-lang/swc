@@ -83,6 +83,7 @@ struct Document
     image:      Image
     imageDpi:   f32 = 96
     pages:      maybe IPageSource
+    useSourcePaper: bool
     text:       String
     tabWidth:   u32 = 4
     readerMode: bool

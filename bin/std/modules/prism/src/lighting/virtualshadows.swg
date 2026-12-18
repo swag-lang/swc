@@ -76,6 +76,7 @@ struct VirtualLight
     regions:   [VirtualShadowMaps.MaxLevels] VirtualRect       // Per level, the pages the frame may ask for.
     previous:  [VirtualShadowMaps.MaxLevels] VirtualRect       // The same for the frame before, empty after an event.
     pending:   [VirtualShadowMaps.MaxLevels] u32               // Per level, pages the newest completed frame left waiting for a slot.
+    asked:     [VirtualShadowMaps.MaxLevels] u32               // Per level, pages the newest completed frame had to draw, drawn or left waiting.
 }
 
 struct VirtualLightInput
@@ -300,6 +301,7 @@ impl VirtualShadowMaps
 
     // The page slots.
     const MaxSlots       = 256_u32
+    const GuessedSlots   = 2_u32       // Slots a level takes for pages it may draw when the newest completed frame drew fewer.
     const StagingColumns = 16_u32
     const RecordWords    = cast(u32, GraphRecords.RecordBytes / 4)
 
@@ -675,7 +677,9 @@ impl VirtualShadowMaps
         {
             for level in MaxLevels
             {
-                light.pending[level] = words[GroupCounters + (cast(u32, slot) * MaxLevels + level) * 4 + 3]
+                let group = GroupCounters + (cast(u32, slot) * MaxLevels + level) * 4
+                light.asked[level]   = words[group + 1]
+                light.pending[level] = words[group + 3]
             }
         }
     }
@@ -1165,6 +1169,7 @@ private impl VirtualShadowMaps
         light.events   |= ResetLight
         light.previous = [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]
         light.pending  = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        light.asked    = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     }
 
     // Invalidates the drawn pages the boxes of the instances `world` changed since the last
@@ -1231,14 +1236,22 @@ private impl VirtualShadowMaps
     }
 
     // Gives the levels of the lights the page slots of the frame, at most `limit`, the coarsest
-    // level first, as the GPU draws them. After an event, a level gets a slot for every page the
-    // frame may ask for; otherwise for the pages it gains as the camera moves, those changes
-    // invalidated within it, and those the newest completed frame left waiting.
+    // level first, as the GPU draws them.
+    //
+    // The pages a level is known to draw come first: those the newest completed frame left
+    // waiting, or, when every drawn page is stale, those that frame had to draw. The slots left go
+    // to the pages a level may draw, which the CPU only bounds: every page the frame may ask for
+    // once the pages of the light are free, otherwise the pages the level gains as the camera
+    // moves and those changes invalidated within it. A slot costs its draws whether a page fills
+    // it or not, and the bounds are far above what the depth asks for, so but for free pages a
+    // level takes no more of them than it had to draw in the newest completed frame, and at least
+    // `GuessedSlots`: a page left out waits for the counters of its frame to name it.
     mtd planSlots(camera: VirtualCamera, limit: u32)
     {
         .groups.clear()
         .slots = 0
-        var wanted: [MaxLights] [MaxLevels] u32
+        var known:   [MaxLights] [MaxLevels] u32
+        var guessed: [MaxLights] [MaxLevels] u32
         for ref light, slot in .lights
         {
             for level in MaxLevels
@@ -1253,40 +1266,58 @@ private impl VirtualShadowMaps
                 // A page asked for out of the region of its level, which the bounds of the frustum
                 // should not leave out, has its level take the whole window for a frame.
                 let region = .levelRegion(light, level, camera)
-                let events = light.events != 0 or .staleAll or .clearState
-                let widen  = .outside and not events and light.pending[level] != 0
+                let freed  = (light.events & ResetLight) != 0 or .clearState
+                let stale  = (light.events & StaleLight) != 0 or .staleAll
+                let widen  = .outside and not freed and not stale and light.pending[level] != 0
                 let drawn  = widen ? windowRect(light.windows[level]) : region
-                var want   = drawn.count()
-                if not events
+                let all    = drawn.count()
+                var sure   = 0_u32
+                var guess  = all
+                if not freed
                 {
-                    var asked = (widen ? 0 : want - region.intersection(light.previous[level]).count()) + light.pending[level]
-                    for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level
+                    sure = stale ? light.asked[level] : light.pending[level]
+                    if not stale
                     {
-                        asked += invalidation.rect.intersection(drawn).count()
+                        guess = widen ? 0 : all - region.intersection(light.previous[level]).count()
+                        for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level
+                        {
+                            guess += invalidation.rect.intersection(drawn).count()
+                        }
                     }
 
-                    want = Math.min(asked, want)
+                    guess = Math.min(guess, Math.max(light.asked[level], GuessedSlots))
                 }
 
-                wanted[slot][level]   = want
+                known[slot][level]    = Math.min(sure, all)
+                guessed[slot][level]  = Math.min(guess, all - known[slot][level])
                 light.regions[level]  = drawn
                 light.previous[level] = region
             }
         }
 
+        var grants: [MaxLights] [MaxLevels] u32
         var remaining = limit
+        for round in 2
+        {
+            for step in MaxLevels
+            {
+                let level = MaxLevels - 1 - step
+                for slot in MaxLights
+                {
+                    let grant = Math.min(round == 0 ? known[slot][level] : guessed[slot][level], remaining)
+                    grants[slot][level] += grant
+                    remaining           -= grant
+                }
+            }
+        }
+
         for step in MaxLevels
         {
             let level = MaxLevels - 1 - step
-            for slot in MaxLights
+            for slot in MaxLights where grants[slot][level]
             {
-                let grant = Math.min(wanted[slot][level], remaining)
-                if grant
-                {
-                    .groups.add({slot, level, .slots, grant, Swag.U64.Max})
-                    .slots    += grant
-                    remaining -= grant
-                }
+                .groups.add({slot, level, .slots, grants[slot][level], Swag.U64.Max})
+                .slots += grants[slot][level]
             }
         }
     }

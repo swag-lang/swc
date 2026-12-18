@@ -77,10 +77,118 @@ internal struct NativeSurface
     clientResizePending: bool
     clientLayoutScale:   f32
 
+    borderResize: BorderResize
     composition:  SurfaceComposition
 
     inDiscretePlacement: bool
     preparingPlacement:  bool
+}
+
+internal struct BorderResize
+{
+    strips:   [4] HWND
+    hit:      WPARAM
+    pointer:  POINT
+    original: Math.Rectangle
+    preview:  Math.Rectangle
+}
+
+private impl BorderResize
+{
+    mtd create(owner: HWND)->bool
+    {
+        global var registered: bool
+        let className = Utf16.toZeroTerminated("Swag.Gui.ResizeOutline")
+        let instance  = GetModuleHandleW(null)
+        if not registered
+        {
+            let brush = catch CreateSolidBrush(RGB(Voltage.r, Voltage.g, Voltage.b)) orelse null
+            if not brush
+            {
+                return false
+            }
+
+            with var wc: WNDCLASSW
+            {
+                .hInstance     = instance
+                .lpfnWndProc   = cast(*const void, ref DefWindowProcW)
+                .hbrBackground = brush
+                .lpszClassName = className.buffer
+            }
+
+            catch RegisterClassW(wc)
+            {
+                catch DeleteObject(cast(HGDIOBJ, brush))
+                return false
+            }
+
+            registered = true
+        }
+
+        for ref strip in .strips
+        {
+            deref strip = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                          className.buffer,
+                                          null,
+                                          WS_POPUP | WS_DISABLED,
+                                          0,
+                                          0,
+                                          0,
+                                          0,
+                                          owner,
+                                          null,
+                                          instance,
+                                          null)
+            if not deref strip
+            {
+                .close()
+                return false
+            }
+        }
+
+        return true
+    }
+
+    mtd close()
+    {
+        for ref strip in .strips where deref strip
+        {
+            catch DestroyWindow(deref strip)
+            deref strip = null
+        }
+
+        .hit = 0
+    }
+
+    mtd show(bounds: Math.Rectangle, thickness: s32)
+    {
+        let left   = cast(s32, bounds.x)
+        let top    = cast(s32, bounds.y)
+        let width  = cast(s32, bounds.width)
+        let height = cast(s32, bounds.height)
+        let stroke = Math.min(thickness, Math.min(width, height))
+        let flags  = SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER
+        var batch  = BeginDeferWindowPos(.strips.count)
+        if not batch
+        {
+            return
+        }
+
+        let edges: [4] RECT = [{left, top, left + width, top + stroke},
+                               {left, top + height - stroke, left + width, top + height},
+                               {left, top, left + stroke, top + height},
+                               {left + width - stroke, top, left + width, top + height}]
+        for edge, index in edges
+        {
+            batch = DeferWindowPos(batch, .strips[index], null, edge.left, edge.top, edge.right - edge.left, edge.bottom - edge.top, flags)
+            if not batch
+            {
+                return
+            }
+        }
+
+        discard EndDeferWindowPos(batch)
+    }
 }
 
 // Fixed notification-area icon id. A surface owns at most one tray icon.
@@ -125,6 +233,148 @@ internal impl Surface
 
 private impl Surface
 {
+    mtd beginBorderResize(hit: WPARAM, pointer: POINT)
+    {
+        if .isMaximized or .isDisabled or not .flags.has(.Resizable) or .app.mouseCaptureWnd
+        {
+            return
+        }
+
+        var bounds: RECT
+        if not GetWindowRect(.hWnd, ref bounds) or not .borderResize.create(.hWnd)
+        {
+            return
+        }
+
+        discard SetCapture(.hWnd)
+        if GetCapture() != .hWnd
+        {
+            .borderResize.close()
+            return
+        }
+
+        let original = Math.Rectangle{cast(f32, bounds.left), cast(f32, bounds.top),
+                                      cast(f32, bounds.right - bounds.left), cast(f32, bounds.bottom - bounds.top)}
+        .borderResize.hit        = hit
+        .borderResize.pointer    = pointer
+        .borderResize.original   = original
+        .borderResize.preview    = original
+        .app.borderResizeSurface = me
+        .app.toolTip.hide()
+        .setSizing(true)
+        .showBorderResize()
+    }
+
+    mtd showBorderResize()
+    {
+        var bounds = .borderResize.preview
+        let inset  = Math.round(.shadowMargin() * .dpiScale)
+        if bounds.width > 2 * inset and bounds.height > 2 * inset
+        {
+            bounds.x      += inset
+            bounds.y      += inset
+            bounds.width  -= 2 * inset
+            bounds.height -= 2 * inset
+        }
+
+        let stroke = Math.max(1, cast(s32, Math.round(.wnd.themeMetrics().wnd_BorderSize * .dpiScale)))
+        .borderResize.show(bounds, stroke)
+    }
+
+    mtd updateBorderResize(clientPointer: POINT)
+    {
+        var pointer = clientPointer
+        if not ClientToScreen(.hWnd, ref pointer)
+        {
+            return
+        }
+
+        let hit      = .borderResize.hit
+        let original = .borderResize.original
+        let dx       = cast(f32, pointer.x - .borderResize.pointer.x)
+        let dy       = cast(f32, pointer.y - .borderResize.pointer.y)
+        let left     = hit == HTLEFT or hit == HTTOPLEFT or hit == HTBOTTOMLEFT
+        let top      = hit == HTTOP or hit == HTTOPLEFT or hit == HTTOPRIGHT
+        var next     = original
+        switch hit
+        {
+        case HTLEFT, HTTOPLEFT, HTBOTTOMLEFT:    next.width -= dx
+        case HTRIGHT, HTTOPRIGHT, HTBOTTOMRIGHT: next.width += dx
+        }
+
+        switch hit
+        {
+        case HTTOP, HTTOPLEFT, HTTOPRIGHT: next.height -= dy
+        case HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT: next.height += dy
+        }
+
+        next        = .clampToSizeLimits(next)
+        next.width  = Math.max(1, Math.round(next.width))
+        next.height = Math.max(1, Math.round(next.height))
+        if left
+        {
+            next.x = original.right() - next.width
+        }
+
+        if top
+        {
+            next.y = original.bottom() - next.height
+        }
+
+        if next == .borderResize.preview
+        {
+            return
+        }
+
+        .borderResize.preview = next
+        .showBorderResize()
+    }
+
+    internal mtd const borderResizeCursor()->Cursor
+    {
+        switch .borderResize.hit
+        {
+        case HTLEFT, HTRIGHT:          return Cursor.from(.ResizeHorizontal)
+        case HTTOP, HTBOTTOM:          return Cursor.from(.ResizeVertical)
+        case HTTOPLEFT, HTBOTTOMRIGHT: return Cursor.from(.ResizeNorthwestSoutheast)
+        case HTTOPRIGHT, HTBOTTOMLEFT: return Cursor.from(.ResizeNortheastSouthwest)
+        default: return Cursor.from(.Arrow)
+        }
+    }
+
+    internal mtd endBorderResize(commit: bool)
+    {
+        if not .borderResize.hit
+        {
+            return
+        }
+
+        let next    = .borderResize.preview
+        let changed = next != .borderResize.original
+
+        // ReleaseCapture synchronously dispatches WM_CAPTURECHANGED. Retire the gesture first.
+        .app.borderResizeSurface = null
+        .setSizing(false)
+        .borderResize.close()
+        if GetCapture() == .hWnd
+        {
+            discard ReleaseCapture()
+        }
+
+        .app.mouse.update()
+
+        if not commit or not changed
+        {
+            return
+        }
+
+        .inAppPlacement = true
+        defer .inAppPlacement = false
+        .inDiscretePlacement = true
+        defer .finishDiscretePlacement()
+        catch SetWindowPos(.hWnd, null, cast(s32, next.x), cast(s32, next.y), cast(s32, next.width), cast(s32, next.height), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS)
+    }
+
     // Keeps the application clock running while the desktop owns the message loop.
     //
     // Moving or sizing the window by its frame runs USER32's own loop until the button is
@@ -278,6 +528,11 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             return 0
 
         case WM_ACTIVATEAPP:
+            if not wParam
+            {
+                surface.endBorderResize(commit: false)
+            }
+
             surface.app.setActivated(wParam ? true : false)
             surface.applyNativeDwmBorder()
             return 0
@@ -363,8 +618,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
             EndPaint(hWnd, ref ps)
 
-            // Publish from the application clock, including its timer inside USER32's
-            // sizing loop. Several native size messages can share one paint and transfer.
+            // Publish from the application clock, including the timer in USER32's move loop.
             return 0
 
         case WM_NCRBUTTONDOWN:
@@ -388,6 +642,11 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
             // The system takes this press for itself, so no window hears it as a click.
             surface.app.notifyPressedElsewhere()
+            if wParam >= HTLEFT and wParam <= HTBOTTOMRIGHT
+            {
+                surface.beginBorderResize(wParam, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)})
+                return 0
+            }
 
             if wParam == HTCAPTION
             {
@@ -396,13 +655,27 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
                 surface.wnd.notifyCaptionPress(pt)
             }
 
-            // A press on the caption or a border runs USER32's move or size loop inside
-            // DefWindowProc. The window does not hear of it until the pointer has actually
-            // moved, so the clock is armed from the press and runs until the loop returns.
+            // USER32 does not announce a move loop until the pointer moves. Start the
+            // application clock before DefWindowProc enters the loop.
             surface.enterDesktopLoop()
             let result = DefWindowProcW(hWnd, msg, wParam, lParam)
             surface.exitDesktopLoop()
             return result
+
+        case WM_MOUSEMOVE, WM_LBUTTONUP:
+            if surface.borderResize.hit
+            {
+                surface.updateBorderResize({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)})
+                if msg == WM_LBUTTONUP
+                {
+                    surface.endBorderResize(commit: true)
+                }
+
+                return 0
+            }
+
+        case WM_CANCELMODE, WM_CAPTURECHANGED:
+            surface.endBorderResize(commit: false)
 
         case WM_TIMER:
             if wParam != DesktopLoopTimerId
@@ -688,6 +961,7 @@ private impl Surface
 
     internal mtd destroyNative()
     {
+        .endBorderResize(commit: false)
         if .rc.data and .composition.isOpen()
         {
             .app.renderer.setCurrentContext(.rc)
@@ -1387,6 +1661,7 @@ impl Surface
         }
 
         .isHidden = true
+        .endBorderResize(commit: false)
 
         if not .app.renderer.needsNativeWindow()
         {

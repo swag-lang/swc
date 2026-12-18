@@ -121,6 +121,11 @@ struct Application
     nativeKeyboardEvents: bool               // The native adapter dispatches queued keyboard transitions.
     nativeFocusSurface:   maybe *Surface     // Surface confirmed by the native keyboard-focus backend.
 
+    #static if #os == Swag.TargetOs.Windows
+    {
+        borderResizeSurface: maybe *Surface
+    }
+
     // Drag and drop tracking. A gesture carrying a payload gets no mouse events at all, so the
     // window it is over and the position it reached are followed apart from the pointer state.
     dragEnterWnd:  maybe *Wnd     // Window the drag last entered, or `null` outside a gesture.
@@ -324,6 +329,16 @@ private impl Application
         if not .renderer.needsNativeWindow()
         {
             return
+        }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            if let surface = .borderResizeSurface
+            {
+                Cursor.activate(surface.borderResizeCursor())
+                .frameCursor.clear()
+                return
+            }
         }
 
         // A drag in flight owns the pointer, and the gesture is already being delivered as its

@@ -59,7 +59,7 @@ impl Application
             }
         }
 
-        let active = .mouseCaptureWnd or .animator.activeCount() != 0
+        let active = .mouseCaptureWnd or .borderResizeSurface or .animator.activeCount() != 0
         let turnUs = active ? 1000_u64 : 16000_u64
         if elapsed >= turnUs
         {
@@ -306,6 +306,13 @@ impl Application
         var msg: MSG
         while PeekMessageW(ref msg, null, 0, 0, PM_REMOVE) != 0
         {
+            if let surface = .borderResizeSurface where msg.message == WM_KEYDOWN and msg.wParam == VK_ESCAPE
+            {
+                surface.endBorderResize(commit: false)
+                .keyboard.update()
+                continue
+            }
+
             if msg.message == WM_HOTKEY
             {
                 .sendHotKey(msg)

@@ -85,6 +85,16 @@ impl IWnd for SurfaceWnd
                 .sizingBorder = .None
             }
 
+            #static if #os == Swag.TargetOs.Windows
+            {
+                // Native border presses are captured by USER32. A polled client press
+                // must never start a second resize through the retained view.
+                if .sizingBorder != .None and srfn.app.renderer.needsNativeWindow()
+                {
+                    break
+                }
+            }
+
             if .sizingBorder == .None and not .hitTestCaption(evt.surfacePos)
             {
                 break

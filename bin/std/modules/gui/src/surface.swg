@@ -83,13 +83,10 @@ struct Surface
             isDisabled:        bool            // Whether the surface refuses input, for example during a modal operation.
             isMinimized:       bool            // Whether the surface is minimized.
 
-            // Whether the desktop owns a live border drag of this surface right now.
+            // Whether an interactive border resize of this surface is in progress.
             //
-            // The window manager runs that gesture in a loop of its own, so the application frame
-            // loop is suspended for as long as it lasts. The platform advances the frame clock
-            // during the gesture. Content whose layout follows the viewport reads this to know
-            // that the size it is being asked for is one of many, and that a reflow it cannot run
-            // at pointer cadence belongs after the gesture rather than in it.
+            // Backends that publish intermediate sizes let content defer costly reflow until
+            // the gesture ends. Windows mouse drags preview the bounds and commit once.
             isSizing: bool
 
             // Seconds between the last two painted frames of this surface.

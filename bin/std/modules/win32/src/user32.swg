@@ -1295,6 +1295,7 @@ func GET_Y_LPARAM(lp: LPARAM)->s32
     func MessageBoxA(hWnd: HWND, lpText: LPCSTR, lpCaption: LPCSTR, uType: u32)->s32
     func MessageBoxW(hWnd: HWND, lpText: LPCWSTR, lpCaption: LPCWSTR, uType: u32)->s32
     func SetCapture(hWnd: HWND)->HWND
+    func GetCapture()->HWND
     func ReleaseCapture()->BOOL
     func SetCursor(hCursor: HCURSOR)->HCURSOR
     func SetFocus(hWnd: HWND)->HWND

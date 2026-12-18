@@ -5,6 +5,10 @@ its resource layout for pipeline creation.
 
 - [[Vulkan.Shader.Compiler]] loads shaderc at run time (`libshaderc.so.1` on Linux, `shaderc_shared.dll`
   from the Vulkan SDK on Windows) and compiles GLSL to SPIR-V 1.6 for Vulkan 1.3.
+- [[Vulkan.Shader.Source]] carries [[Vulkan.Shader.CompileOptions]]: shaderc optimization level,
+  debug information, automatic resource bindings and automatic stage locations. The cache key
+  includes every option. The `Implicit` dialect keeps names and automatic assignments enabled so
+  [[Vulkan.Shader.Remap]] continues to match stages by name while performance optimization runs.
 - [[Vulkan.Shader.Cache]] treats a compiled shader as a cooked asset: it finds the SPIR-V of a source by
   its content, its included files, its definitions, its target and its compiler in any tier, a
   local one, a baked set shipped read-only with a program, or a shared one, and compiles it only
@@ -22,7 +26,7 @@ const ComputeText = """
 let tiers: [2] Assets.Cook.Tier = [{path: "cache/shaders"}, {path: "shaders", access: .Read}]
 var cache: Vulkan.Shader.Cache
 cache.open({cook: {tiers: tiers}})
-let source = Vulkan.Shader.Source{text: ComputeText, stage: .Compute, defines: [{"TILE", "16"}]}
+let source = Vulkan.Shader.Source{text: ComputeText, stage: .Compute, defines: [{"TILE", "16"}], compileOptions: {optimization: .Performance}}
 let words  = try cache.load(source)
 let stage  = try Vulkan.Shader.Reflection.parse(words.toSlice())
 let layout = try Vulkan.Shader.Layout.merge([stage])

@@ -45,7 +45,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">936</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">937</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Vulkan_Shader_Binding">Shader.Binding</a></li>
@@ -54,6 +54,7 @@
 <li><a href="#Vulkan_Shader_CacheOptions">Shader.CacheOptions</a></li>
 <li><a href="#Vulkan_Shader_CacheStats">Shader.CacheStats</a></li>
 <li><a href="#Vulkan_Shader_CompileError">Shader.CompileError</a></li>
+<li><a href="#Vulkan_Shader_CompileOptions">Shader.CompileOptions</a></li>
 <li><a href="#Vulkan_Shader_Compiler">Shader.Compiler</a></li>
 <li><a href="#Vulkan_Shader_CookedShader">Shader.CookedShader</a></li>
 <li><a href="#Vulkan_Shader_Define">Shader.Define</a></li>
@@ -987,11 +988,12 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">132</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">133</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Vulkan_Shader_Dialect">Shader.Dialect</a></li>
 <li><a href="#Vulkan_Shader_ImageDimension">Shader.ImageDimension</a></li>
+<li><a href="#Vulkan_Shader_OptimizationLevel">Shader.OptimizationLevel</a></li>
 <li><a href="#Vulkan_Shader_Origin">Shader.Origin</a></li>
 <li><a href="#Vulkan_Shader_ResourceKind">Shader.ResourceKind</a></li>
 <li><a href="#Vulkan_Shader_Stage">Shader.Stage</a></li>
@@ -1308,6 +1310,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <p><span class="code-inline">Vulkan.Shader</span> compiles GLSL to SPIR-V for Vulkan 1.3, caches each stage, and reflects its resource layout for pipeline creation.</p>
 <ul>
 <li><a href="#Vulkan_Shader_Compiler">Vulkan.Shader.Compiler</a> loads shaderc at run time (<span class="code-inline">libshaderc.so.1</span> on Linux, <span class="code-inline">shaderc_shared.dll</span> from the Vulkan SDK on Windows) and compiles GLSL to SPIR-V 1.6 for Vulkan 1.3.</li>
+<li><a href="#Vulkan_Shader_Source">Vulkan.Shader.Source</a> carries <a href="#Vulkan_Shader_CompileOptions">Vulkan.Shader.CompileOptions</a>: shaderc optimization level, debug information, automatic resource bindings and automatic stage locations. The cache key includes every option. The <span class="code-inline">Implicit</span> dialect keeps names and automatic assignments enabled so <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a> continues to match stages by name while performance optimization runs.</li>
 <li><a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a> treats a compiled shader as a cooked asset: it finds the SPIR-V of a source by its content, its included files, its definitions, its target and its compiler in any tier, a local one, a baked set shipped read-only with a program, or a shared one, and compiles it only when no tier holds it. A program without shaderc finds what its build cooked.</li>
 <li><a href="#Vulkan_Shader_Reflection_parse">Vulkan.Shader.Reflection.parse</a> reads the SPIR-V words of one stage, and <a href="#Vulkan_Shader_Layout_merge">Vulkan.Shader.Layout.merge</a> combines the stages of a pipeline into its descriptor sets and push-constant range.</li>
 </ul>
@@ -1320,7 +1323,7 @@ createInfo.pApplicationInfo = <span class="SKwd">ref</span> application
 <span class="SKwd">let</span> tiers: [<span class="SNum">2</span>] <span class="SCst">Assets</span>.<span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Tier">Tier</a></span> = [{path: <span class="SStr">"cache/shaders"</span>}, {path: <span class="SStr">"shaders"</span>, access: .<span class="SCst">Read</span>}]
 <span class="SKwd">var</span> cache: <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Cache">Cache</a></span>
 cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
-<span class="SKwd">let</span> source = <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>{text: <span class="SCst">ComputeText</span>, stage: .<span class="SCst">Compute</span>, defines: [{<span class="SStr">"TILE"</span>, <span class="SStr">"16"</span>}]}
+<span class="SKwd">let</span> source = <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>{text: <span class="SCst">ComputeText</span>, stage: .<span class="SCst">Compute</span>, defines: [{<span class="SStr">"TILE"</span>, <span class="SStr">"16"</span>}], compileOptions: {optimization: .<span class="SCst"><a href="#Vulkan_Shader_OptimizationLevel_Performance">Performance</a></span>}}
 <span class="SKwd">let</span> words  = <span class="SKwd">try</span> cache.<span class="SFct">load</span>(source)
 <span class="SKwd">let</span> stage  = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Reflection">Reflection</a></span>.<span class="SFct">parse</span>(words.<span class="SFct">toSlice</span>())
 <span class="SKwd">let</span> layout = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Vulkan_Shader_Layout">Layout</a></span>.<span class="SFct">merge</span>([stage])</span></div>
@@ -1352,6 +1355,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Vulkan_Shader_CacheStats">Shader.CacheStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Counters of a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_CompileError">Shader.CompileError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a shader that did not compile; the message holds the compiler's diagnostics.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompileOptions">Shader.CompileOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options that affect the SPIR-V produced for a shader source.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Compiler">Shader.Compiler</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.</p>
 </td></tr>
@@ -2314,6 +2319,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_ImageDimension">Shader.ImageDimension</a></td><td><p>Dimension of the image a descriptor reads, as SPIR-V declares it.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_OptimizationLevel">Shader.OptimizationLevel</a></td><td><p>Selects the shaderc optimization applied before the driver compiles the SPIR-V.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Origin">Shader.Origin</a></td><td><p>Where <a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> or <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> got a shader.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_ResourceKind">Shader.ResourceKind</a></td><td><p>The kind of resource one descriptor binding holds.</p>
@@ -2456,7 +2463,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tbody>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Cache_IncludePrefix">Cache.IncludePrefix</a></td><td><p>Prefix of the names of include assets, before the path of the file.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library shipped with the Vulkan SDK.</p>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library installed with the system packages.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_IncludeCooker">Shader.IncludeCooker</a></td><td><p>The cooker of include files: the text of one file with its own includes expanded, resource</p>
 </td></tr>
@@ -2593,7 +2600,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Cache_toolchain">Cache.toolchain</a></td><td><p>Returns the identity of the compiler shaders are cooked with, or the first one the local</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_compile">Compiler.compile</a></td><td><p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).</p>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_compile">Compiler.compile</a></td><td><p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6), using its compile options.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_load">Compiler.load</a></td><td><p>Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK</p>
 </td></tr>
@@ -3896,6 +3903,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_CompileError">Shader.CompileError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a shader that did not compile; the message holds the compiler's diagnostics.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompileOptions">Shader.CompileOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options that affect the SPIR-V produced for a shader source.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Compiler">Shader.Compiler</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_CookedShader">Shader.CookedShader</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The SPIR-V of a shader and where it came from.</p>
@@ -3926,6 +3935,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_ImageDimension">Shader.ImageDimension</a></td><td><p>Dimension of the image a descriptor reads, as SPIR-V declares it.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Vulkan_Shader_OptimizationLevel">Shader.OptimizationLevel</a></td><td><p>Selects the shaderc optimization applied before the driver compiles the SPIR-V.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Origin">Shader.Origin</a></td><td><p>Where <a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> or <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> got a shader.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_ResourceKind">Shader.ResourceKind</a></td><td><p>The kind of resource one descriptor binding holds.</p>
@@ -3940,7 +3951,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library shipped with the Vulkan SDK.</p>
+<tr><td class="code-type"><a href="#Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library installed with the system packages.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_IncludeCooker">Shader.IncludeCooker</a></td><td><p>The cooker of include files: the text of one file with its own includes expanded, resource</p>
 </td></tr>
@@ -4009,7 +4020,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Vulkan_Shader_Cache" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Cache</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L93">src</a></div>
 <p>Cooks GLSL into SPIR-V through a <a href="std.assets.html#Assets_Cook_Cache">Assets.Cook.Cache</a>: a compiled shader is an asset like any other, found by the content it is made from in any tier, and compiled only when no tier holds it.</p>
-<p>The key of a shader hashes its text with line endings normalized, its stage, entry point, dialect, sorted definitions, the device features of the source (<a href="#Vulkan_Shader_Source">Vulkan.Shader.Source</a> <span class="code-inline">features</span>), the target (<a href="#Vulkan_Shader_TargetEnvironment">Vulkan.Shader.TargetEnvironment</a>), the include directories, the identity of the compiler (<a href="#Vulkan_Shader_Compiler">Vulkan.Shader.Compiler</a> <span class="code-inline">identity</span>), and the key of every file it includes. Included files are found while the shader cooks, so they are discovered dependencies of a <a href="std.assets.html#Assets_Cook_Graph">Assets.Cook.Graph</a>: each file is an asset of its own, keyed by its content and its own includes, and a manifest beside the shader lists them, so a later lookup finds the shader without reading its text again, and a changed include cooks again exactly the shaders above it (<a href="std.assets.html#Assets_Cook_ReverseIndex">Assets.Cook.ReverseIndex</a>).</p>
+<p>The key of a shader hashes its text with line endings normalized, its stage, entry point, dialect, <a href="#Vulkan_Shader_Source">Vulkan.Shader.Source</a> <span class="code-inline">compileOptions</span>, sorted definitions, device features, target (<a href="#Vulkan_Shader_TargetEnvironment">Vulkan.Shader.TargetEnvironment</a>), include directories and compiler identity (<a href="#Vulkan_Shader_Compiler_identity">Vulkan.Shader.Compiler.identity</a>), along with the key of every included file. Included files are discovered dependencies of a <a href="std.assets.html#Assets_Cook_Graph">Assets.Cook.Graph</a>: each file is an asset of its own, keyed by its content and includes, and a manifest beside the shader lists them. A later lookup finds the shader without reading its text again, and a changed include cooks again exactly the shaders above it (<a href="std.assets.html#Assets_Cook_ReverseIndex">Assets.Cook.ReverseIndex</a>).</p>
 <p>A cache without a compiler (<span class="code-inline">compile</span> off, or shaderc not installed) still finds what any tier holds. Its keys then name the compilers listed by the local tiers in <a href="#Vulkan_Shader_ToolchainFileName">Vulkan.Shader.ToolchainFileName</a>: a baked set shipped read-only with a program lists the compiler that cooked it, so a program that ships no compiler finds the shaders its build cooked. A cache with a compiler looks the shaders of its own compiler up first, then those of the listed ones, and cooks with its own.</p>
 <p><a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> only looks up, on the calling thread, and never compiles: a frame uses it and draws with a fallback while <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> cooks on another thread. The cache is opened in place, must not move once open, and is safe to use from several threads; compilations on different threads run in parallel, each with a shaderc compiler of its own.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> tiers: [<span class="SNum">1</span>] <span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Tier">Tier</a></span> = [{path: <span class="SStr">"cache/shaders"</span>}]
@@ -4105,7 +4116,27 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Vulkan_Shader_Compiler" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Compiler</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L33">src</a></div>
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_CompileOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.CompileOptions</span> <a class="api-item-permalink" href="#Vulkan_Shader_CompileOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L38">src</a></div>
+<p>Options that affect the SPIR-V produced for a shader source.</p>
+<p>Every field is part of the shader cache key. The <a href="#Vulkan_Shader_Dialect_Implicit">Vulkan.Shader.Dialect.Implicit</a> dialect always keeps names and assigns missing bindings and locations so reflection and <a href="#Vulkan_Shader_Remap">Vulkan.Shader.Remap</a> keep working.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CompileOptions</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_CompileOptions_autoBindUniforms" class="code-type">autoBindUniforms</td><td class="code-type">bool</td><td><p>Assign bindings to resources without them.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CompileOptions_autoMapLocations" class="code-type">autoMapLocations</td><td class="code-type">bool</td><td><p>Assign locations to stage inputs and outputs without them.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CompileOptions_debugInfo" class="code-type">debugInfo</td><td class="code-type">bool</td><td><p>Generate source debug information; Implicit forces it to preserve names.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_CompileOptions_optimization" class="code-type">optimization</td><td class="code-type"><a href="#Vulkan_Shader_OptimizationLevel">Vulkan.Shader.OptimizationLevel</a></td><td><p>Optimization applied by shaderc.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Vulkan_Shader_Compiler" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Shader.Compiler</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L56">src</a></div>
 <p>Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.</p>
 <p>Shipped builds load SPIR-V cooked in advance through a <a href="#Vulkan_Shader_Cache">Vulkan.Shader.Cache</a> and need no compiler. A compiler can be used from several threads at once: each compilation takes a shaderc compiler no other compilation uses, created on demand and kept for the next one, so that compilations on different threads run in parallel.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
@@ -4123,7 +4154,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_compile">compile</a></td><td><p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).</p>
+<tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_compile">compile</a></td><td><p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6), using its compile options.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Vulkan_Shader_Compiler_load">load</a></td><td><p>Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK</p>
 </td></tr>
@@ -4311,6 +4342,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td id="Vulkan_Shader_Source_compileOptions" class="code-type">compileOptions</td><td class="code-type"><a href="#Vulkan_Shader_CompileOptions">Vulkan.Shader.CompileOptions</a></td><td><p>Shaderc options; every field is included in the cook key.</p>
+</td></tr>
 <tr><td id="Vulkan_Shader_Source_defines" class="code-type">defines</td><td class="code-type">[..] const <a href="#Vulkan_Shader_Define">Vulkan.Shader.Define</a></td><td><p>Variant definitions, in any order.</p>
 </td></tr>
 <tr><td id="Vulkan_Shader_Source_dialect" class="code-type">dialect</td><td class="code-type"><a href="#Vulkan_Shader_Dialect">Vulkan.Shader.Dialect</a></td><td><p>Rules the text follows.</p>
@@ -13162,6 +13195,23 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Vulkan_Shader_OptimizationLevel" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.OptimizationLevel</span> <a class="api-item-permalink" href="#Vulkan_Shader_OptimizationLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L27">src</a></div>
+<p>Selects the shaderc optimization applied before the driver compiles the SPIR-V.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">OptimizationLevel</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Vulkan_Shader_OptimizationLevel_None" class="code-type">None</td><td><p>Do not optimize the SPIR-V.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_OptimizationLevel_Performance" class="code-type">Performance</td><td><p>Optimize the SPIR-V for performance.</p>
+</td></tr>
+<tr><td id="Vulkan_Shader_OptimizationLevel_Size" class="code-type">Size</td><td><p>Optimize the SPIR-V for size.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Vulkan_Shader_Origin" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Shader.Origin</span> <a class="api-item-permalink" href="#Vulkan_Shader_Origin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L29">src</a></div>
 <p>Where <a href="#Vulkan_Shader_Cache_find">Vulkan.Shader.Cache.find</a> or <a href="#Vulkan_Shader_Cache_load">Vulkan.Shader.Cache.load</a> got a shader.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Origin</span></span></div>
@@ -16046,14 +16096,14 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </table>
 <h3 id="constants">Constants</h3>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Vulkan_Shader_Cache_IncludePrefix" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Cache.IncludePrefix</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_IncludePrefix" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L142">src</a></div>
+<div class="api-item api-item-const"><span id="Vulkan_Shader_Cache_IncludePrefix" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Cache.IncludePrefix</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_IncludePrefix" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L143">src</a></div>
 <p>Prefix of the names of include assets, before the path of the file.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IncludePrefix</span> = <span class="SStr">"include:"</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Vulkan_Shader_CompilerLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.CompilerLibraryName</span> <a class="api-item-permalink" href="#Vulkan_Shader_CompilerLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L9">src</a></div>
-<p>File name of the shaderc library shipped with the Vulkan SDK.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CompilerLibraryName</span> = <span class="SStr">"shaderc_shared.dll"</span></span></div>
+<div class="api-item api-item-const"><span id="Vulkan_Shader_CompilerLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.CompilerLibraryName</span> <a class="api-item-permalink" href="#Vulkan_Shader_CompilerLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L14">src</a></div>
+<p>File name of the shaderc library installed with the system packages.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CompilerLibraryName</span> = <span class="SStr">"libshaderc.so.1"</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Vulkan_Shader_IncludeCooker" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.IncludeCooker</span> <a class="api-item-permalink" href="#Vulkan_Shader_IncludeCooker" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L11">src</a></div>
@@ -16063,7 +16113,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Vulkan_Shader_ShaderCooker" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.ShaderCooker</span> <a class="api-item-permalink" href="#Vulkan_Shader_ShaderCooker" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L7">src</a></div>
 <p>The cooker of compiled shaders: one SPIR-V module per pack, resource <span class="code-inline">spirv</span>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ShaderCooker</span> = <span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Cooker">Cooker</a></span>{name: <span class="SStr">"shader"</span>, version: <span class="SNum">1</span>}</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ShaderCooker</span> = <span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Cooker">Cooker</a></span>{name: <span class="SStr">"shader"</span>, version: <span class="SNum">2</span>}</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Vulkan_Shader_SpirvMagic" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.SpirvMagic</span> <a class="api-item-permalink" href="#Vulkan_Shader_SpirvMagic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/reflection.swg#L93">src</a></div>
@@ -16071,7 +16121,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SpirvMagic</span> = <span class="SNum">0x07230203_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Vulkan_Shader_TargetEnvironment" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.TargetEnvironment</span> <a class="api-item-permalink" href="#Vulkan_Shader_TargetEnvironment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/source.swg#L50">src</a></div>
+<div class="api-item api-item-const"><span id="Vulkan_Shader_TargetEnvironment" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.TargetEnvironment</span> <a class="api-item-permalink" href="#Vulkan_Shader_TargetEnvironment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/source.swg#L51">src</a></div>
 <p>Target every compilation produces: the Vulkan version and the SPIR-V version, part of each cook key.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">TargetEnvironment</span> = <span class="SStr">"vulkan1.3 spirv1.6"</span></span></div>
 </section>
@@ -16081,9 +16131,9 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ToolchainFileName</span> = <span class="SStr">"shader-toolchains.txt"</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Vulkan_LoaderLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.LoaderLibraryName</span> <a class="api-item-permalink" href="#Vulkan_LoaderLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L8">src</a></div>
+<div class="api-item api-item-const"><span id="Vulkan_LoaderLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.LoaderLibraryName</span> <a class="api-item-permalink" href="#Vulkan_LoaderLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/loader.swg#L13">src</a></div>
 <p>File name of the Vulkan loader installed with the driver.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoaderLibraryName</span> = <span class="SStr">"vulkan-1.dll"</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoaderLibraryName</span> = <span class="SStr">"libvulkan.so.1"</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Vulkan_VK_API_VERSION_1_0" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.VK_API_VERSION_1_0</span> <a class="api-item-permalink" href="#Vulkan_VK_API_VERSION_1_0" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/version.swg#L7">src</a></div>
@@ -16469,79 +16519,79 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </section>
 <h3 id="functions">Functions</h3>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_canCompile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.canCompile</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_canCompile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L188">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_canCompile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.canCompile</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_canCompile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L189">src</a></div>
 <p>Returns whether a compiler is loaded: what no tier holds can be cooked.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">canCompile</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_compilerError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.compilerError</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_compilerError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L185">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_compilerError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.compilerError</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_compilerError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L186">src</a></div>
 <p>Returns why no compiler is available, when the options asked for one; empty otherwise.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">compilerError</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_cook" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.cook</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_cook" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L247">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_cook" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.cook</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_cook" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L248">src</a></div>
 <p>Returns the SPIR-V of <span class="code-inline">source</span>: found in a tier, else compiled with the compiler of the cache and published to its writable tiers; missing, with the reason, when no tier holds it and there is no compiler, or when it does not compile.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cook</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_CookedShader">CookedShader</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_cookCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.cookCache</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_cookCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L207">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_cookCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.cookCache</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_cookCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L208">src</a></div>
 <p>Returns the cook cache under the shaders, for its manifests and its counters.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cookCache</span>()-&gt;*<span class="SCst"><a href="std.assets.html#namespace_Assets_Cook">Cook</a></span>.<span class="SCst"><a href="std.assets.html#Assets_Cook_Cache">Cache</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_find" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.find</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_find" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L223">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_find" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.find</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_find" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L224">src</a></div>
 <p>Returns the SPIR-V of <span class="code-inline">source</span> when a tier holds it, without compiling.</p>
 <p>Runs on the calling thread and runs no other work there: the cost is a few small reads per compiler the keys may name, and a stamp of each included file.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">find</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_CookedShader">CookedShader</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.load</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L268">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.load</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L269">src</a></div>
 <p>Returns the SPIR-V of <span class="code-inline">source</span>, as <a href="#Vulkan_Shader_Cache_cook">Vulkan.Shader.Cache.cook</a> does.</p>
 <p>Fails with the compiler's diagnostics when the source does not compile, and when no tier holds the shader and no compiler is loaded.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">load</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.open</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L149">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.open</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L150">src</a></div>
 <p>Opens the tiers of <span class="code-inline">options</span>, loads shaderc when <span class="code-inline">compile</span> asks for it, and reads the compilers the local tiers list.</p>
 <p>A missing compiler is not an error: <a href="#Vulkan_Shader_Cache_compilerError">Vulkan.Shader.Cache.compilerError</a> tells why, and only the tiers answer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Vulkan_Shader_CacheOptions">CacheOptions</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_setCompileObserver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.setCompileObserver</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_setCompileObserver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L195">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_setCompileObserver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.setCompileObserver</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_setCompileObserver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L196">src</a></div>
 <p>Sets an optional observer called immediately before a cache miss reaches the compiler.</p>
 <p>It runs on the compiling thread, one call at a time while the observer lock is held, and compilations on several threads call it from each. The observer must not call back into this cache. Clear it with <span class="code-inline">null</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setCompileObserver</span>(observer: <span class="SKwd">maybe</span> <span class="SKwd">func</span>||())</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.stats</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L210">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.stats</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L211">src</a></div>
 <p>Returns the counters of the cache.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Vulkan_Shader_CacheStats">CacheStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_toolchain" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.toolchain</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_toolchain" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L204">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Cache_toolchain" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cache.toolchain</span> <a class="api-item-permalink" href="#Vulkan_Shader_Cache_toolchain" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/cache.swg#L205">src</a></div>
 <p>Returns the identity of the compiler shaders are cooked with, or the first one the local tiers list; empty when there is neither.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toolchain</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_compile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.compile</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_compile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L179">src</a></div>
-<p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).</p>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_compile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.compile</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_compile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L204">src</a></div>
+<p>Compiles <span class="code-inline">source</span> to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6), using its compile options.</p>
 <p>Fails with a <a href="#Vulkan_Shader_CompileError">Vulkan.Shader.CompileError</a> whose message holds the diagnostics when the source does not compile.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">compile</span>(source: <span class="SCst"><a href="#Vulkan_Shader_Source">Source</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.load</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L76">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.load</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L100">src</a></div>
 <p>Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK installation, and finally asks the platform loader to find the usual library name.</p>
 <p>Fails when the library or one of its entry points is missing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>()-&gt;<span class="SCst"><a href="#Vulkan_Shader_Compiler">Compiler</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_loadFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.loadFrom</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_loadFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L123">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_loadFrom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.loadFrom</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_loadFrom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L147">src</a></div>
 <p>Loads shaderc from <span class="code-inline">path</span>.</p>
 <p>The identity of the compiler combines the SPIR-V version it reports with the SPIR-V generator word and the digest of a probe shader it compiles, so that a different compiler build that changes code generation also changes every cache key.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadFrom</span>(path: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Vulkan_Shader_Compiler">Compiler</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.opDrop</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L64">src</a></div>
+<div class="api-item api-item-func"><span id="Vulkan_Shader_Compiler_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.opDrop</span> <a class="api-item-permalink" href="#Vulkan_Shader_Compiler_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/vulkan/src/shader/compiler.swg#L88">src</a></div>
 <p>Releases the shaderc compilers, then the library.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
@@ -16709,7 +16759,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1194</div>
 </footer>
 </section>
 </main>
@@ -19856,6 +19906,11 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 "v|Vulkan.Shader.CacheStats.missing|Vulkan_Shader_CacheStats_missing|Lookups that found nothing and cooked nothing.",
 "s|Vulkan.Shader.CompileError|Vulkan_Shader_CompileError|Reports a shader that did not compile; the message holds the compiler's diagnostics.",
 "v|Vulkan.Shader.CompileError.base|Vulkan_Shader_CompileError_base|Error state; the message holds the diagnostics.",
+"s|Vulkan.Shader.CompileOptions|Vulkan_Shader_CompileOptions|Options that affect the SPIR-V produced for a shader source.",
+"v|Vulkan.Shader.CompileOptions.autoBindUniforms|Vulkan_Shader_CompileOptions_autoBindUniforms|Assign bindings to resources without them.",
+"v|Vulkan.Shader.CompileOptions.autoMapLocations|Vulkan_Shader_CompileOptions_autoMapLocations|Assign locations to stage inputs and outputs without them.",
+"v|Vulkan.Shader.CompileOptions.debugInfo|Vulkan_Shader_CompileOptions_debugInfo|Generate source debug information; Implicit forces it to preserve names.",
+"v|Vulkan.Shader.CompileOptions.optimization|Vulkan_Shader_CompileOptions_optimization|Optimization applied by shaderc.",
 "s|Vulkan.Shader.Compiler|Vulkan_Shader_Compiler|Compiles GLSL to SPIR-V at run time through a dynamically loaded shaderc library.",
 "v|Vulkan.Shader.Compiler.identity|Vulkan_Shader_Compiler_identity|Names the compiler and its code generation in cache keys.",
 "s|Vulkan.Shader.CookedShader|Vulkan_Shader_CookedShader|The SPIR-V of a shader and where it came from.",
@@ -19892,6 +19947,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 "v|Vulkan.Shader.Remap.inputs|Vulkan_Shader_Remap_inputs|Locations of input variables.",
 "v|Vulkan.Shader.Remap.outputs|Vulkan_Shader_Remap_outputs|Locations of output variables.",
 "s|Vulkan.Shader.Source|Vulkan_Shader_Source|The input of one shader compilation: GLSL text, its stage and its variant definitions.",
+"v|Vulkan.Shader.Source.compileOptions|Vulkan_Shader_Source_compileOptions|Shaderc options; every field is included in the cook key.",
 "v|Vulkan.Shader.Source.defines|Vulkan_Shader_Source_defines|Variant definitions, in any order.",
 "v|Vulkan.Shader.Source.dialect|Vulkan_Shader_Source_dialect|Rules the text follows.",
 "v|Vulkan.Shader.Source.entryPoint|Vulkan_Shader_Source_entryPoint|Name of the entry point function.",
@@ -21476,6 +21532,10 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 "k|Vulkan.Shader.ImageDimension.None|Vulkan_Shader_ImageDimension_None|The resource is not an image.",
 "k|Vulkan.Shader.ImageDimension.Rect|Vulkan_Shader_ImageDimension_Rect|Rectangle image, addressed by texel coordinates.",
 "k|Vulkan.Shader.ImageDimension.SubpassData|Vulkan_Shader_ImageDimension_SubpassData|Input attachment.",
+"e|Vulkan.Shader.OptimizationLevel|Vulkan_Shader_OptimizationLevel|Selects the shaderc optimization applied before the driver compiles the SPIR-V.",
+"k|Vulkan.Shader.OptimizationLevel.None|Vulkan_Shader_OptimizationLevel_None|Do not optimize the SPIR-V.",
+"k|Vulkan.Shader.OptimizationLevel.Performance|Vulkan_Shader_OptimizationLevel_Performance|Optimize the SPIR-V for performance.",
+"k|Vulkan.Shader.OptimizationLevel.Size|Vulkan_Shader_OptimizationLevel_Size|Optimize the SPIR-V for size.",
 "e|Vulkan.Shader.Origin|Vulkan_Shader_Origin|Where Vulkan.Shader.Cache.find or Vulkan.Shader.Cache.load got a shader.",
 "k|Vulkan.Shader.Origin.Cooked|Vulkan_Shader_Origin_Cooked|It was compiled by this call.",
 "k|Vulkan.Shader.Origin.Found|Vulkan_Shader_Origin_Found|A tier held it.",
@@ -21606,7 +21666,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 "c|Vulkan.VK_UUID_SIZE|Vulkan_VK_UUID_SIZE|",
 "c|Vulkan.VK_WHOLE_SIZE|Vulkan_VK_WHOLE_SIZE|",
 "c|Vulkan.Shader.Cache.IncludePrefix|Vulkan_Shader_Cache_IncludePrefix|Prefix of the names of include assets, before the path of the file.",
-"c|Vulkan.Shader.CompilerLibraryName|Vulkan_Shader_CompilerLibraryName|File name of the shaderc library shipped with the Vulkan SDK.",
+"c|Vulkan.Shader.CompilerLibraryName|Vulkan_Shader_CompilerLibraryName|File name of the shaderc library installed with the system packages.",
 "c|Vulkan.Shader.IncludeCooker|Vulkan_Shader_IncludeCooker|The cooker of include files: the text of one file with its own includes expanded, resource",
 "c|Vulkan.Shader.ShaderCooker|Vulkan_Shader_ShaderCooker|The cooker of compiled shaders: one SPIR-V module per pack, resource spirv.",
 "c|Vulkan.Shader.SpirvMagic|Vulkan_Shader_SpirvMagic|The SPIR-V magic number, the first word of every module.",
@@ -22202,7 +22262,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 "f|Vulkan.Shader.Cache.setCompileObserver|Vulkan_Shader_Cache_setCompileObserver|Sets an optional observer called immediately before a cache miss reaches the compiler.",
 "f|Vulkan.Shader.Cache.stats|Vulkan_Shader_Cache_stats|Returns the counters of the cache.",
 "f|Vulkan.Shader.Cache.toolchain|Vulkan_Shader_Cache_toolchain|Returns the identity of the compiler shaders are cooked with, or the first one the local",
-"f|Vulkan.Shader.Compiler.compile|Vulkan_Shader_Compiler_compile|Compiles source to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).",
+"f|Vulkan.Shader.Compiler.compile|Vulkan_Shader_Compiler_compile|Compiles source to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6), using its compile options.",
 "f|Vulkan.Shader.Compiler.load|Vulkan_Shader_Compiler_load|Loads shaderc from the Vulkan SDK environment variable, then from a standard Windows SDK",
 "f|Vulkan.Shader.Compiler.loadFrom|Vulkan_Shader_Compiler_loadFrom|Loads shaderc from path.",
 "f|Vulkan.Shader.Compiler.opDrop|Vulkan_Shader_Compiler_opDrop|Releases the shaderc compilers, then the library.",

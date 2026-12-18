@@ -6525,6 +6525,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the probes, as `probeDiffuseLight` does. This also shortens the recovery after a camera cut.
 - Next: compute the host math of a frame (sun, lights, shadows, camera, environment) in double
   precision and round it, then record again the goldens that still differ, with the reason.
+- Evidence (18/12): `cpu.hud` and the 15 `cpu/gi` images pass on Windows at c2916e2dc6. The GI
+  images had all moved with e6652a465f (cascaded DDGI); the CPU device agrees with the Vulkan oracle
+  on the Arc, so they were re-recorded on Windows. On Linux (WSL, glibc) the same images still
+  differ: 1 to 6 levels on 100 pixels for most, but 654 pixels up to 170 levels on the light wells
+  and 1,915 up to 72 on the periscopes. Moving the probe ray rotation and Fibonacci directions to
+  `SoftGpu.Det` changed none of these numbers: the discrete flip comes from other host math.
+- Next: on WSL (`VULKAN_SDK` pointing at an unpacked `libshaderc1`), dump the probe constants and
+  the environment cube of `light-well-blackout` on both hosts and diff them to find the first
+  host value that differs, then compute it with `SoftGpu.Det`.
 - Done when: the `golden` tests pass on master on both systems, and each accepted golden names the
   change that moved it.
 - Related: std.prism.036, std.prism.116, std.prism.118

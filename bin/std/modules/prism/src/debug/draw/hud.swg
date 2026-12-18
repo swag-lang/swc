@@ -20,8 +20,9 @@ const HudAnchorCount = 6
 /*
 How a [[Prism.DebugDraw.Hud]] draws over the scene, in pixels of the view.
 
-Panels share the same type size, inset, padding, and background. The bottom-right log and the
-top-right readings panel keep the same fixed width, within the space available at their anchor.
+Panels share the same type size, inset, padding, and background. The bottom-right log keeps its
+fixed width, while the top-right readings panel is narrower, within the space available at its
+anchor.
 Badges at the top left each take a panel of their own. The warnings stand in the top-right panel,
 each in a band on a ground of its severity.
 

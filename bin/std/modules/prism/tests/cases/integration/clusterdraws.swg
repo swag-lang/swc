@@ -173,6 +173,8 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
         let culling = ref onGpu.viewState.gpuCulling
         Swag.require(culling.clusters and culling.buckets.count > 0, "the GPU cuts no cluster through the visibility buffer")
         Swag.require(livePasses(ref onGpu, "visibility") == 1 and livePasses(ref onGpu, "depth prepass") == 0)
+        let last = culling.buckets.back()
+        Swag.require(culling.entries == last.entry + last.capacity, "the visibility identifiers do not cover the last cluster bucket")
         for bucket in culling.buckets where bucket.level == NoLevel
         {
             Swag.require(bucket.resolve != PipelineCache.Missing, "a bucket of clusters is not resolved")
@@ -683,6 +685,7 @@ func coveredPixels(image: Pixel.Image)->u32
         Swag.require(classic > 0 and draws.classic > 0 and culling.classicCameras > 0, "no seeded instance draws its classic level: the test shows nothing of the gate")
         Swag.require(culling.overflowCameras == 0 and culling.overflowSeeds == 0, "a settled frame still lacks room for the camera's clusters")
         Swag.require(not software or computed > 0, "no bucket of clusters is rasterized in compute")
+        Swag.require(pixels.rejected == 0, "the visibility buffer contains a culled identifier outside its bucket")
         Swag.require(pixels.resolved > 0 and pixels.forward == 0, "the forward pass still shades pixels of the visibility buffer")
 
         let againstCpu     = pixelDifference(expected, image)

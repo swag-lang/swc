@@ -164,19 +164,19 @@ impl GlassReflectionPass
     {
         let history = filterSource(HistorySource)
         let spatial = filterSource(SpatialSource)
-        device.prepareComputePipeline({shaders: {glslCompute: history}})
-        device.prepareComputePipeline({shaders: {glslCompute: spatial}})
+        device.prepareComputePipeline({shaders: {glslCompute: history, name: "glassreflections.temporal.comp"}})
+        device.prepareComputePipeline({shaders: {glslCompute: spatial, name: "glassreflections.spatial.comp"}})
     }
 
-    private func createFilterPipeline(device: IDevice, sourceCode: string)->PipelineHandle fail
+    private func createFilterPipeline(device: IDevice, name, sourceCode: string)->PipelineHandle fail
     {
         let source = filterSource(sourceCode)
-        return try device.createComputePipeline({shaders: {glslCompute: source},
+        return try device.createComputePipeline({shaders: {glslCompute: source, name: name},
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 
-    func createHistoryPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, HistorySource)
-    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, SpatialSource)
+    func createHistoryPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, "glassreflections.temporal.comp", HistorySource)
+    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, "glassreflections.spatial.comp", SpatialSource)
 
     // Projects a conservative box of the glass into a grid of at most 320 by 180 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.

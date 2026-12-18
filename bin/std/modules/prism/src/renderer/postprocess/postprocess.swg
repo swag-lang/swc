@@ -119,7 +119,7 @@ impl PostProcess
     // Returns the description of the pass that halves the scene color into the source.
     private func sourceDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, SourceShader)},
+        return {shaders: {cast(string, FullScreenShader), cast(string, SourceShader), name: "postsource.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: .Rgba16Float, samples: 1},
@@ -130,10 +130,11 @@ impl PostProcess
     internal func preparePipelines(device: *VulkanDevice)
     {
         device.preparePipeline(sourceDesc())
+        const names: [4] string = ["bloom.comp", "exposure.histogram.comp", "exposure.local.comp", "exposure.resolve.comp"]
         let computes: [4] string = [cast(string, BloomShader), cast(string, HistogramShader), cast(string, LocalShader), cast(string, ResolveShader)]
         for index in computes.count
         {
-            device.prepareComputePipeline({shaders: {glslCompute: computes[index]}})
+            device.prepareComputePipeline({shaders: {glslCompute: computes[index], name: names[index]}})
         }
     }
 
@@ -144,13 +145,13 @@ impl PostProcess
         defer #fail result.release(device)
 
         result.sourcePipeline = try device.createPipeline(sourceDesc())
-        result.bloomPipeline  = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader)},
+        result.bloomPipeline  = try device.createComputePipeline({shaders: {glslCompute: cast(string, BloomShader), name: "bloom.comp"},
                                                                   pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
-        result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, HistogramShader)},
+        result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, HistogramShader), name: "exposure.histogram.comp"},
                                                                      pushConstantBytes: cast(u32, #sizeof(HistogramConstants))})
-        result.localPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, LocalShader)},
+        result.localPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, LocalShader), name: "exposure.local.comp"},
                                                                  pushConstantBytes: cast(u32, #sizeof(LocalExposureConstants))})
-        result.resolvePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, ResolveShader)},
+        result.resolvePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, ResolveShader), name: "exposure.resolve.comp"},
                                                                    pushConstantBytes: cast(u32, #sizeof(ExposureConstants))})
 
         result.sampler      = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})

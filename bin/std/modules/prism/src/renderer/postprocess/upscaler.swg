@@ -108,7 +108,7 @@ impl Upscaler
     // Returns the description of the sharpening pass.
     private func sharpenDesc(fullScreenVertex: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, cast(string, SharpenSource)},
+        return {shaders: {fullScreenVertex, cast(string, SharpenSource), name: "sharpen.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: OutputFormat, samples: 1},
@@ -121,8 +121,8 @@ impl Upscaler
     {
         let temporal = ScreenSpaceLighting.source(cast(string, UpscaleSource))
         let spatial  = ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine)
-        device.prepareComputePipeline({shaders: {glslCompute: temporal}})
-        device.prepareComputePipeline({shaders: {glslCompute: spatial}})
+        device.prepareComputePipeline({shaders: {glslCompute: temporal, name: "upscale.temporal.comp"}})
+        device.prepareComputePipeline({shaders: {glslCompute: spatial, name: "upscale.spatial.comp"}})
         device.preparePipeline(sharpenDesc(fullScreenVertex))
     }
 
@@ -132,11 +132,11 @@ impl Upscaler
         let bytes = ScreenDispatch.PushConstantBytes
         if temporal and not .temporalPipeline.id
         {
-            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource))}, pushConstantBytes: bytes})
+            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource)), name: "upscale.temporal.comp"}, pushConstantBytes: bytes})
         }
         else if not temporal and not .spatialPipeline.id
         {
-            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine)}, pushConstantBytes: bytes})
+            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine), name: "upscale.spatial.comp"}, pushConstantBytes: bytes})
         }
     }
 

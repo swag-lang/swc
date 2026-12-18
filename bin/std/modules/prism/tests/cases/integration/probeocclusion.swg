@@ -196,7 +196,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
             imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), vec4(visibility, 0, 0, 1));
         }
         """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.probeocclusion"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, storage: true}, [])

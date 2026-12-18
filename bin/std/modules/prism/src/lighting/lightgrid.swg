@@ -1020,7 +1020,7 @@ internal impl LightGrid
             source += pass
             source += "\n"
             source += cast(string, ClustersSource)
-            .clusterPipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(LightClusterConstants))})
+            .clusterPipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "lightclusters.comp"}, pushConstantBytes: cast(u32, #sizeof(LightClusterConstants))})
         }
     }
 

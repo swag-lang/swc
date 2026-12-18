@@ -77,7 +77,7 @@ impl ProbeDebug
             var fragment = vertex
             vertex    += cast(string, VertexSource)
             fragment  += cast(string, FragmentSource)
-            .pipeline = try device.createPipeline({shaders: {vertex, fragment}, cullMode: .None, pushConstantBytes: cast(u32, #sizeof(ProbeDebugConstants))})
+            .pipeline = try device.createPipeline({shaders: {vertex, fragment, name: "probedebug.frag"}, cullMode: .None, pushConstantBytes: cast(u32, #sizeof(ProbeDebugConstants))})
         }
 
         .color     = color

@@ -57,7 +57,7 @@ impl CellResources
         result.sampler  = expect gpu.createSampler({})
         result.white    = expect gpu.createTextureDescriptor(result.texture)
         result.linear   = expect gpu.createSamplerDescriptor(result.sampler)
-        result.pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment},
+        result.pipeline = expect gpu.createPipeline({shaders: {CellVertex, CellFragment, name: "test.CellFragment"},
                                                      attributes: attributes,
                                                      pushConstantBytes: cast(u32, #sizeof(CellConstants)),
                                                      cullMode: .None,

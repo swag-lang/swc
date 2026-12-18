@@ -1311,14 +1311,7 @@ impl Renderer
         }
 
         // The entries of the instances follow those of the clusters the cut draws.
-        var clusterEntries = 0_u64
-        if culling.clusters
-        {
-            for bucket in culling.buckets
-            {
-                clusterEntries = Math.max(clusterEntries, cast(u64, bucket.entry) + bucket.capacity)
-            }
-        }
+        let clusterEntries = cast(u64, culling.entries)
 
         // The texels of the visibility buffer name the CPU draws, then the entries of both lists.
         // The culling filter bounds the entries before the camera culls; a frame of more draws

@@ -98,11 +98,18 @@ func failed(error: Swag.Error)->bool => error.value() != null
     let vertex   = "layout(location = 0) in vec3 position;\nvoid main() { gl_Position = vec4(position, 1.0); }\n"
     let fragment = "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n"
     let attributes: [1] VertexAttribute = [VertexAttribute{0, .Float3, 0, 0}]
-    let desc     = PipelineDesc{shaders: {glslVertex: vertex, glslFragment: fragment}, attributes: attributes}
+    let desc     = PipelineDesc{shaders: {glslVertex: vertex, glslFragment: fragment, name: "test.cpudevice.targets"}, attributes: attributes}
     let pipeline = expect gpu.createPipeline(desc)
     gpu.destroyPipeline(pipeline)
 
     var error: Swag.Error
+    var unnamed = desc
+    unnamed.shaders.name = ""
+    discard catch gpu.createPipeline(unnamed) into error
+    Swag.require(failed(error))
+    discard catch gpu.createComputePipeline({shaders: {glslCompute: "layout(local_size_x = 1) in; void main() {}"}}) into error
+    Swag.require(failed(error))
+
     var bad = desc
     bad.shaders.glslFragment = "void main() { not glsl }"
     discard catch gpu.createPipeline(bad) into error

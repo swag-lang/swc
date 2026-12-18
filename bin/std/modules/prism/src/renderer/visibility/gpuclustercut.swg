@@ -3018,6 +3018,7 @@ impl Renderer
             }
         }
 
+        culling.entries  = cast(u32, entries)
         culling.clusters = true
         culling.occludes = occludes
         culling.seeded   = seeding

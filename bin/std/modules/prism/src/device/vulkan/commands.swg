@@ -483,6 +483,24 @@ impl VulkanEncoder
         let device = .device
         let list   = .list
 
+        let labelled = device.debugNames and list.passName.count != 0 and
+                       device.vkd.vkCmdBeginDebugUtilsLabelEXT != null and
+                       device.vkd.vkCmdEndDebugUtilsLabelEXT != null
+        if labelled
+        {
+            let name: String = list.passName
+            let label = VkDebugUtilsLabelEXT{pLabelName: name.buffer}
+            device.vkd.vkCmdBeginDebugUtilsLabelEXT!(.commands, ref label)
+        }
+
+        defer
+        {
+            if labelled
+            {
+                device.vkd.vkCmdEndDebugUtilsLabelEXT!(.commands)
+            }
+        }
+
         // The bindless tables stay bound for the whole buffer, and push constants start at zero.
         let sets: [1] VkDescriptorSet = [device.bindlessSet]
         if .graphics

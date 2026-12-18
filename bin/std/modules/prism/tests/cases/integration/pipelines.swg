@@ -49,9 +49,9 @@ func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, col
     let target       = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
 
-    let tested = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment}, cullMode: .None, pushConstantBytes: 16})
-    let open   = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment}, cullMode: .None, depthTest: false, pushConstantBytes: 16})
-    let always = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment}, cullMode: .None, depthCompare: .Always, pushConstantBytes: 16})
+    let tested = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, cullMode: .None, pushConstantBytes: 16})
+    let open   = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, cullMode: .None, depthTest: false, pushConstantBytes: 16})
+    let always = expect gpu.createPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, cullMode: .None, depthCompare: .Always, pushConstantBytes: 16})
     defer gpu.destroyPipeline(tested)
     defer gpu.destroyPipeline(open)
     defer gpu.destroyPipeline(always)

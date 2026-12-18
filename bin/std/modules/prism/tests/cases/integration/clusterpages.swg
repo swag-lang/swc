@@ -71,7 +71,7 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
     var source = String.from("#version 450\n")
     source += cast(string, ClusterPagePool.Source)
     source += PageDecodeBody
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: source.toString()}, pushConstantBytes: cast(u32, #sizeof(PageDecodeConstants))})
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: source.toString(), name: "test.clusterpages"}, pushConstantBytes: cast(u32, #sizeof(PageDecodeConstants))})
 
     for page in pages
     {

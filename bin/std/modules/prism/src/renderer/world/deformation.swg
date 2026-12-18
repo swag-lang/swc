@@ -424,7 +424,7 @@ impl DeformationResources
         let features = device.features()
         if features.compute and features.storageBuffers and not .palettePipeline.isValid()
         {
-            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, PaletteSource)},
+            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, PaletteSource), name: "jointpalette.comp"},
                                                                  pushConstantBytes: cast(u32, #sizeof(PaletteConstants))})
         }
 

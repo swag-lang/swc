@@ -1532,6 +1532,7 @@ private impl RenderGraph
         let job   = .beginJob(entry.name, parent)
         let start = Time.monotonicTicks()
         list.clear()
+        list.passName = entry.name
         if not first
         {
             list.declareResumed()

@@ -255,14 +255,18 @@ impl VulkanDevice
         var info = VkShaderModuleCreateInfo{codeSize: words.count * 4, pCode: words.buffer}
         var result: VkShaderModule
         try check(.vkd.vkCreateShaderModule(.device, ref info, null, ref result), "vkCreateShaderModule")
-        if name.count and .debugNames and .vkd.vkSetDebugUtilsObjectNameEXT
+        .nameObject(.VK_OBJECT_TYPE_SHADER_MODULE, cast(u64, result), name)
+        return result
+    }
+
+    mtd nameObject(kind: VkObjectType, handle: u64, name: string)
+    {
+        if .debugNames and .vkd.vkSetDebugUtilsObjectNameEXT
         {
             let text: String = name
-            let nameInfo     = VkDebugUtilsObjectNameInfoEXT{objectType: .VK_OBJECT_TYPE_SHADER_MODULE, objectHandle: cast(u64, result), pObjectName: text.buffer}
+            let nameInfo     = VkDebugUtilsObjectNameInfoEXT{objectType: kind, objectHandle: handle, pObjectName: text.buffer}
             discard .vkd.vkSetDebugUtilsObjectNameEXT(.device, ref nameInfo)
         }
-
-        return result
     }
 
     // Returns the largest supported sample count not above `samples`.
@@ -446,6 +450,7 @@ impl VulkanDevice
 
         var result: VkPipeline
         try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
+        .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result), pipeline.name)
         pipeline.variants.add(VulkanVariant{colors, samples, depth, result})
         return result
     }

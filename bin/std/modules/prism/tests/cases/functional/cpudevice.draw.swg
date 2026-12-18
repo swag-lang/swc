@@ -36,7 +36,7 @@ func pixelAt(image: *const Pixel.Image, x, y: u32)->[4] u8
     let gpu: IDevice = device
 
     let attributes: [2] VertexAttribute = [VertexAttribute{0, .Float2, 0, 0}, VertexAttribute{1, .Float3, 0, 8}]
-    let desc = PipelineDesc{shaders: {glslVertex: SolidVertex, glslFragment: SolidFragment}, attributes: attributes,
+    let desc = PipelineDesc{shaders: {glslVertex: SolidVertex, glslFragment: SolidFragment, name: "test.SolidFragment"}, attributes: attributes,
                             cullMode: .None, depthTest: false}
     let pipeline = expect gpu.createPipeline(desc)
 
@@ -106,7 +106,7 @@ const TexturedFragment = """
     let gpu: IDevice = device
 
     let attributes: [2] VertexAttribute = [VertexAttribute{0, .Float3, 0, 0}, VertexAttribute{1, .Float2, 0, 12}]
-    let desc = PipelineDesc{shaders: {glslVertex: TexturedVertex, glslFragment: TexturedFragment}, attributes: attributes,
+    let desc = PipelineDesc{shaders: {glslVertex: TexturedVertex, glslFragment: TexturedFragment, name: "test.TexturedFragment"}, attributes: attributes,
                             cullMode: .None, pushConstantBytes: 8}
     let pipeline = expect gpu.createPipeline(desc)
 
@@ -169,7 +169,7 @@ const WriteCompute = """
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: WriteCompute}, pushConstantBytes: 4})
+    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: WriteCompute, name: "test.WriteCompute"}, pushConstantBytes: 4})
     let buffer   = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, [])
     let index    = (expect gpu.createBufferDescriptor(buffer, 0, 0)).index
 

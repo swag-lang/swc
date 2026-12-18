@@ -29,7 +29,7 @@ const TriangleFragment = """
     let target           = expect gpu.createTarget({width: 32, height: 32, samples: 4})
 
     let attributes: [1] VertexAttribute = [{location: 0, format: .Float2, slot: 0}]
-    let pipeline = expect gpu.createPipeline({shaders: {TriangleVertex, TriangleFragment},
+    let pipeline = expect gpu.createPipeline({shaders: {TriangleVertex, TriangleFragment, name: "test.TriangleFragment"},
                                               attributes: attributes,
                                               pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                               cullMode: .None})

@@ -341,6 +341,7 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
                        different)
         Swag.require(levels > 0, "no instance draws a classic level: the test shows nothing")
         Swag.require(not software or computed == levels, "a draw of a classic level stays in the hardware visibility pass")
+        Swag.require(pixels.rejected == 0, "the visibility buffer contains a culled identifier outside its bucket")
         Swag.require(pixels.resolved > 0)
         Swag.require(different == 0, "the classic levels resolved draw other pixels than the forward frame")
     }

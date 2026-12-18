@@ -210,6 +210,7 @@ impl VulkanPassFormats
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
 struct VulkanPipeline
 {
+    name:            String     // Debug name shared by the attachment variants.
     live:            bool
     cookError:       String     // Failure of a pipeline requested asynchronously.
     compute:         bool

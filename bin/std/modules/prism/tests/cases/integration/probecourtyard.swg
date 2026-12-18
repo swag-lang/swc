@@ -43,7 +43,7 @@ using Core, Core.Math
     var shader = String.from(volume)
     shader += cast(string, sampling)
     shader += dispatch
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader}, pushConstantBytes: 4})
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader, name: "test.probecourtyard"}, pushConstantBytes: 4})
     defer gpu.destroyPipeline(pipeline)
     let values = expect gpu.createBuffer({size: 20, usage: .Storage | .CopySource}, [])
     defer gpu.destroyBuffer(values)

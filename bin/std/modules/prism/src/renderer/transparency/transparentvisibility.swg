@@ -55,14 +55,14 @@ impl TransparentVisibilityPass
     func createPipeline(device: IDevice)->PipelineHandle fail
     {
         let source = TransparentVisibilityPass.traceSource()
-        return try device.createComputePipeline({shaders: {glslCompute: source},
+        return try device.createComputePipeline({shaders: {glslCompute: source, name: "transparentvisibility.comp"},
                                                  pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     }
 
     func createFilterPipeline(device: IDevice)->PipelineHandle fail
     {
         let source = TransparentVisibilityPass.filterSource()
-        return try device.createComputePipeline({shaders: {glslCompute: source},
+        return try device.createComputePipeline({shaders: {glslCompute: source, name: "transparentvisibility.filter.comp"},
                                                  pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 

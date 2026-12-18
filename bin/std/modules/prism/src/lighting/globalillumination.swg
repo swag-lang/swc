@@ -335,15 +335,15 @@ impl GlobalIllumination
         .irradianceStore = try device.createStorageTextureDescriptor(.irradiance, 0)
         .visibilityStore = try device.createStorageTextureDescriptor(.visibility, 0)
 
-        .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "", cast(string, ScheduleSource), false)
+        .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "probeschedule.comp", "", cast(string, ScheduleSource), false)
         if settings.useRadianceCache
         {
-            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "", cast(string, CacheSource), false)
+            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "probecache.comp", "", cast(string, CacheSource), false)
         }
 
-        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "", cast(string, RelocateSource), false)
-        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
-        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "", cast(string, UpdateSource), false)
+        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "proberelocate.comp", "", cast(string, RelocateSource), false)
+        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
+        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "probeupdate.comp", "", cast(string, UpdateSource), false)
         .passes = [{me, .Schedule}, {me, .Trace}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
@@ -364,11 +364,11 @@ impl GlobalIllumination
         return result
     }
 
-    private func compile(device: IDevice, define: string, stage: string, traces: bool)->PipelineHandle fail
+    private func compile(device: IDevice, name, define: string, stage: string, traces: bool)->PipelineHandle fail
     {
         let source    = stageSource(define, stage, traces)
         let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
-        return try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, constants)})
+        return try device.createComputePipeline({shaders: {glslCompute: source, name: name}, pushConstantBytes: cast(u32, constants)})
     }
 
     // Returns the definitions of the probe trace, which has ray queries only with `rayQuery`.
@@ -392,24 +392,24 @@ impl GlobalIllumination
     {
         let defines = traceDefines(rayQueries, diffuseTrace(scene))
         let text    = stageSource(defines, cast(string, TraceSource), true)
-        device.prepareComputePipeline({shaders: {glslCompute: text}})
+        device.prepareComputePipeline({shaders: {glslCompute: text, name: "probetrace.comp"}})
     }
 
     // Starts building the probe passes that every scene uses. Only the scene can select the
     // trace pipeline, so its native compilation is requested when that variant is needed.
     internal func preparePipelines(device: *VulkanDevice)
     {
-        func prepare(device: *VulkanDevice, define: string, stage: string)
+        func prepare(device: *VulkanDevice, name, define: string, stage: string)
         {
             let text = stageSource(define, stage, false)
-            device.prepareComputePipeline({shaders: {glslCompute: text}})
+            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
         }
 
-        prepare(device, "", cast(string, ScheduleSource))
-        prepare(device, "", cast(string, CacheSource))
-        prepare(device, "", cast(string, RelocateSource))
-        prepare(device, "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource))
-        prepare(device, "", cast(string, UpdateSource))
+        prepare(device, "probeschedule.comp", "", cast(string, ScheduleSource))
+        prepare(device, "probecache.comp", "", cast(string, CacheSource))
+        prepare(device, "proberelocate.comp", "", cast(string, RelocateSource))
+        prepare(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource))
+        prepare(device, "probeupdate.comp", "", cast(string, UpdateSource))
     }
 
     // Places the cascades using the scene bounds and eye, then counts the frame.
@@ -472,7 +472,7 @@ impl GlobalIllumination
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
             let defines = traceDefines(.traceRayQuery, diffuse)
-            deref pipeline = try compile(device, defines, cast(string, TraceSource), traces: true)
+            deref pipeline = try compile(device, "probetrace.comp", defines, cast(string, TraceSource), traces: true)
             compiled       = true
         }
 

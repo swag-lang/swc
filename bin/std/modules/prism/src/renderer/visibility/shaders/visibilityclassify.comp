@@ -52,7 +52,7 @@ void main()
     if (word < push.tiles * push.maskWords)
         WORDS(push.masks)[word] = 0u;
 
-    if (word < 2u && push.counters != 0u)
+    if (word < 3u && push.counters != 0u)
         WORDS(push.counters)[word] = 0u;
 
     if (word < push.groups)
@@ -74,13 +74,23 @@ layout(local_size_x = 8, local_size_y = 8) in;
 uint culledDraw(uint entry, out uint instance, out uint firstIndex)
 {
     uint listed = entry >= push.entries ? entry - push.entries : entry;
+    if (listed >= push.entries || push.buckets == 0u)
+        return VisibilityEmpty;
+
     uint bucket = WORDS(push.blocks)[listed / VisibilityLookupBlock];
+    if (bucket >= push.buckets)
+        return VisibilityEmpty;
+
     while (bucket + 1u < push.buckets && DRAWS[push.cpuDraws + bucket + 1u].firstEntry <= listed)
         ++bucket;
 
-    VisibilityDraw draw  = DRAWS[push.cpuDraws + bucket];
-    uint           index = entry - draw.firstEntry;
-    instance   = WORDS(push.culled)[draw.instance + index];
+    VisibilityDraw draw   = DRAWS[push.cpuDraws + bucket];
+    uint           index  = listed - draw.firstEntry;
+    bool           second = entry != listed;
+    if (index >= draw.capacity || (second && (draw.commands != 0u || draw.secondList == 0u)))
+        return VisibilityEmpty;
+
+    instance   = WORDS(push.culled)[(second ? draw.secondList : draw.instance) + index];
     firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 3u] : draw.firstIndex;
     return push.cpuDraws + bucket;
 }
@@ -133,6 +143,13 @@ void main()
         if (position >= push.cpuDraws)
         {
             record = culledDraw(position - push.cpuDraws, instance, firstIndex);
+            if (record == VisibilityEmpty)
+            {
+                if (push.counters != 0u)
+                    atomicAdd(WORDS(push.counters)[2], 1u);
+                prismBuffer(prismVisibilityDecoded, push.decoded).pixels[index] = result;
+                return;
+            }
         }
         else
         {

@@ -97,6 +97,7 @@ struct Command
 // none before the part it resumes.
 struct CommandList
 {
+    passName:    string = ""         // Graph pass recorded in this list, for GPU debug labels.
     commands:    Array!{Command}
     data:        Array!{u8}              // Push constants of the `SetPushConstants` commands, which give their range.
     barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
@@ -117,6 +118,7 @@ impl CommandList
     // Forgets every recorded command.
     mtd clear()
     {
+        .passName = ""
         .commands.clear()
         .data.clear()
         .barrierData.clear()

@@ -159,7 +159,7 @@ func drawTexel(gpu: IDevice, pipeline: PipelineHandle, constants: LightingConsta
 // Returns a pipeline drawing `fragment` over a full screen triangle into a 32-bit float texture.
 func texelPipeline(gpu: IDevice, fragment: string)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {LightingFullScreen, fragment},
+    return expect gpu.createPipeline({shaders: {LightingFullScreen, fragment, name: "test.LightingFullScreen"},
                                       cullMode: .None,
                                       depthTest: false,
                                       pushConstantBytes: cast(u32, #sizeof(LightingConstants)),
@@ -223,7 +223,7 @@ func requireNear(actual, expected: Vector4)
     let gradientEntry = expect gpu.createStorageTextureDescriptor(gradient, 0)
     let countEntry    = expect gpu.createStorageTextureDescriptor(counts, 0)
     Swag.require(gradientEntry.kind == .StorageTexture and countEntry.index != gradientEntry.index)
-    let store = expect gpu.createComputePipeline({shaders: {glslCompute: StoreCompute}, pushConstantBytes: cast(u32, #sizeof(LightingConstants))})
+    let store = expect gpu.createComputePipeline({shaders: {glslCompute: StoreCompute, name: "test.StoreCompute"}, pushConstantBytes: cast(u32, #sizeof(LightingConstants))})
 
     var commands: CommandList
     commands.barrier(Barrier.ofTexture(gradient, .ShaderRead, .ShaderWrite))
@@ -279,8 +279,8 @@ func requireNear(actual, expected: Vector4)
     let copyEntry = expect gpu.createStorageTextureDescriptor(copied, 0)
     let sampled   = expect gpu.createTextureDescriptor(filled)
     let pushBytes = cast(u32, #sizeof(LightingConstants))
-    let fill      = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: pushBytes})
-    let copy      = expect gpu.createComputePipeline({shaders: {glslCompute: CopyCompute}, pushConstantBytes: pushBytes})
+    let fill      = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}, pushConstantBytes: pushBytes})
+    let copy      = expect gpu.createComputePipeline({shaders: {glslCompute: CopyCompute, name: "test.CopyCompute"}, pushConstantBytes: pushBytes})
 
     var stale = 0
     for 8
@@ -334,7 +334,7 @@ func requireNear(actual, expected: Vector4)
     }
 
     let extraColors: [3] TextureFormat = [.Rg16Float, .Rgba8, .Rgba8]
-    let twoOutputs = expect gpu.createPipeline({shaders: {LightingFullScreen, TwoOutputsFragment},
+    let twoOutputs = expect gpu.createPipeline({shaders: {LightingFullScreen, TwoOutputsFragment, name: "test.TwoOutputsFragment"},
                                                 cullMode: .None,
                                                 depthTest: false,
                                                 attachments: {color: .Rgba8, samples: 1, depth: false, colorCount: 2, extraColors: extraColors}})
@@ -356,7 +356,7 @@ func requireNear(actual, expected: Vector4)
 
     // A target of two color images and a sampled depth image, drawn at depth one half.
     let target      = expect gpu.createTarget({width: 4, height: 4, format: .Rgba8, sampled: true, colorCount: 2, extraFormats: extraColors, sampledDepth: true})
-    let depthTested = expect gpu.createPipeline({shaders: {LightingFullScreen, TwoOutputsFragment},
+    let depthTested = expect gpu.createPipeline({shaders: {LightingFullScreen, TwoOutputsFragment, name: "test.TwoOutputsFragment"},
                                                  cullMode: .None,
                                                  attachments: {color: .Rgba8, samples: 1, colorCount: 2, extraColors: extraColors}})
     let colorEntry   = expect gpu.createTargetColorDescriptor(target, 1)
@@ -477,7 +477,7 @@ func requireNear(actual, expected: Vector4)
     let results     = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref initial[0]), 32))
     let readback    = expect gpu.createBuffer(BufferDesc{size: 32, usage: .CopyDest, memory: .Readback}, [])
     let resultEntry = expect gpu.createBufferDescriptor(results, 0, 0)
-    let trace       = expect gpu.createComputePipeline({shaders: {glslCompute: TraceCompute}, pushConstantBytes: cast(u32, #sizeof(RayQueryConstants))})
+    let trace       = expect gpu.createComputePipeline({shaders: {glslCompute: TraceCompute, name: "test.TraceCompute"}, pushConstantBytes: cast(u32, #sizeof(RayQueryConstants))})
     let tracePush   = RayQueryConstants{[cast(u32, address & 0xFFFFFFFF), cast(u32, address >> 32)], resultEntry.index}
 
     // Submits `commands`, waits for them, and returns the two hits the trace wrote.

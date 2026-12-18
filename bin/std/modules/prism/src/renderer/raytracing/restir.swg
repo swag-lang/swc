@@ -63,7 +63,7 @@ impl EmissiveLighting
     {
         var result: #returntype
         let source = EmissiveLighting.source()
-        result.pipeline = try device.createComputePipeline({shaders: {glslCompute: source},
+        result.pipeline = try device.createComputePipeline({shaders: {glslCompute: source, name: "restir.comp"},
                                                             pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
         return result
     }

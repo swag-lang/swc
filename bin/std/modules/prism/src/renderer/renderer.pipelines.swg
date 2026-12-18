@@ -12,9 +12,9 @@ impl Renderer
     // emissive passes wait for the scene that needs them.
     internal func preparePipelines(device: *VulkanDevice)
     {
-        func compute(device: *VulkanDevice, text: string)
+        func compute(device: *VulkanDevice, name, text: string)
         {
-            device.prepareComputePipeline({shaders: {glslCompute: text}})
+            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
         }
 
         let features   = device.caps
@@ -28,19 +28,19 @@ impl Renderer
         if device.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
         {
             let alpha = alphaShaders()
-            compute(device, alpha.clear)
+            compute(device, "alphaclear.comp", alpha.clear)
             device.preparePipeline(alphaResolveDesc(alpha.resolveVertex, alpha.resolveFragment))
         }
 
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            compute(device, cast(string, DownsampleShader))
-            compute(device, cast(string, TransmissionRefreshShader))
+            compute(device, "downsample.comp", cast(string, DownsampleShader))
+            compute(device, "transmissionrefresh.comp", cast(string, TransmissionRefreshShader))
         }
 
         if features.sampledDepth
         {
-            compute(device, cast(string, StreamingOcclusion.Source))
+            compute(device, "streamingdepth.comp", cast(string, StreamingOcclusion.Source))
         }
 
         prepareVisibilityPipelines(device)
@@ -49,7 +49,7 @@ impl Renderer
 
         if features.compute and features.storageBuffers
         {
-            compute(device, cast(string, DeformationResources.PaletteSource))
+            compute(device, "jointpalette.comp", cast(string, DeformationResources.PaletteSource))
         }
 
         if PostProcess.isSupported(device)
@@ -60,7 +60,7 @@ impl Renderer
         if ScreenSpaceLighting.supports(features)
         {
             ScreenSpaceLighting.preparePipelines(device, cast(string, FullScreenShader))
-            compute(device, cast(string, ScreenContactShadows.source()))
+            compute(device, "contactshadow.comp", cast(string, ScreenContactShadows.source()))
             GlassReflectionPass.preparePipelines(device)
         }
 
@@ -105,7 +105,7 @@ internal impl Renderer
     // Returns the description of the output pass, which tone maps the scene color.
     func toneMapDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
+        return {shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader), name: "tonemap.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
@@ -114,7 +114,7 @@ internal impl Renderer
     // Returns the description of the tone-mapped resolve of the multisampled scene color.
     func resolveDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader)},
+        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader), name: "sceneresolve.frag"},
                 cullMode: .None,
                 depthTest: false,
                 depthWrite: false,
@@ -125,7 +125,7 @@ internal impl Renderer
     // Returns the description of the pass that copies the opaque scene for transmission.
     func copyDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, CopyShader)},
+        return {shaders: {cast(string, FullScreenShader), cast(string, CopyShader), name: "copy.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(CopyConstants))}
@@ -135,7 +135,7 @@ internal impl Renderer
     // `fragment`.
     func backgroundDesc(fragment: string)->PipelineDesc
     {
-        return {shaders: {cast(string, BackgroundVertex), fragment},
+        return {shaders: {cast(string, BackgroundVertex), fragment, name: "background.frag"},
                 pushConstantBytes: cast(u32, #sizeof(ForwardConstants)),
                 cullMode: .None,
                 depthCompare: .LessEqual,
@@ -145,7 +145,7 @@ internal impl Renderer
     // Returns the description of the pass that composes views into a destination.
     func compositionDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, ComposeVertex), cast(string, ComposeShader)},
+        return {shaders: {cast(string, ComposeVertex), cast(string, ComposeShader), name: "compose.frag"},
                 cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(CompositionConstants))}
     }
 
@@ -373,7 +373,7 @@ internal impl Renderer
         // (shaders/meshclusters.glsl), and is created at once.
         if mesh
         {
-            desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment}
+            desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]}
             desc.fallback          = {}
             desc.attributes        = []
             desc.pushConstantBytes = #sizeof(MeshForwardConstants)
@@ -400,7 +400,7 @@ internal impl Renderer
     mtd createAlphaPipelines() fail
     {
         let shaders = alphaShaders()
-        let clear   = try .device.createComputePipeline({shaders: {glslCompute: shaders.clear},
+        let clear   = try .device.createComputePipeline({shaders: {glslCompute: shaders.clear, name: "alphaclear.comp"},
                                                          pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
         defer #fail .device.destroyPipeline(clear)
         .alphaResolvePipeline = try .device.createPipeline(alphaResolveDesc(shaders.resolveVertex, shaders.resolveFragment))
@@ -413,7 +413,7 @@ private impl Renderer
     // Returns the description of the resolve of the exact alpha layers.
     func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {vertex, fragment},
+        return {shaders: {vertex, fragment, name: "alpharesolve.frag"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float, samples: 1},
                 pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}

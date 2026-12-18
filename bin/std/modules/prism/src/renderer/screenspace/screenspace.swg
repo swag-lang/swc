@@ -498,10 +498,10 @@ impl ScreenSpaceLighting
         return result
     }
 
-    private func compute(device: IDevice, body: string, defines: string = "")->PipelineHandle fail
+    private func compute(device: IDevice, name, body: string, defines: string = "")->PipelineHandle fail
     {
         let text = ScreenSpaceLighting.source(body, defines)
-        return try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        return try device.createComputePipeline({shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 
     // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
@@ -595,7 +595,7 @@ impl ScreenSpaceLighting
     // Returns the description of the pass that composes the volumetric fog over the scene.
     private func fogComposeDesc(fullScreenVertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment},
+        return {shaders: {fullScreenVertex, fragment, name: "volumetricfog.compose"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float},
                 pushConstantBytes: cast(u32, #sizeof(FogComposeConstants))}
@@ -604,7 +604,7 @@ impl ScreenSpaceLighting
     // Returns the description of the pass that copies the depth of a single-sampled frame.
     private func depthCopyDesc(fullScreenVertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment},
+        return {shaders: {fullScreenVertex, fragment, name: "depthcopy.frag"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,
@@ -615,49 +615,49 @@ impl ScreenSpaceLighting
     // Prepares the common pipelines. Diagnostic and scene tracing variants compile on demand.
     internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
     {
-        func prepare(device: *VulkanDevice, body: string, defines: string = "")
+        func prepare(device: *VulkanDevice, name, body: string, defines: string = "")
         {
             let text = ScreenSpaceLighting.source(body, defines)
-            device.prepareComputePipeline({shaders: {glslCompute: text}})
+            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
         }
 
-        func gather(device: *VulkanDevice, text: string)
+        func gather(device: *VulkanDevice, name, text: string)
         {
-            device.prepareComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
-        prepare(device, cast(string, HzbSource))
-        prepare(device, cast(string, CutSource))
+        prepare(device, "hzb.comp", cast(string, HzbSource))
+        prepare(device, "cut.comp", cast(string, CutSource))
         for variant in FogVariants.count
         {
-            prepare(device, cast(string, fogBody(variant)), FogVariants[variant])
+            prepare(device, "volumetricfog.comp", cast(string, fogBody(variant)), FogVariants[variant])
         }
 
         let composeText   = source(cast(string, VolumetricFogSource), FogComposeDefine)
         let depthCopyText = source(cast(string, DepthCopySource))
         device.preparePipeline(fogComposeDesc(fullScreenVertex, composeText))
         device.preparePipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
-        prepare(device, cast(string, GuideSource))
-        prepare(device, cast(string, TaaSource))
-        prepare(device, cast(string, OpaqueSource))
-        prepare(device, cast(string, GtaoSource))
-        prepare(device, cast(string, TemporalSource), OcclusionTemporal)
-        prepare(device, cast(string, TemporalSource), ReflectionTemporal)
-        prepare(device, cast(string, TraceSource))
-        prepare(device, cast(string, ResolveSource))
-        prepare(device, cast(string, TemporalSource), DiffuseTemporal)
-        prepare(device, cast(string, ResolveSource), DiffuseResolve)
-        prepare(device, cast(string, diffuseTraceBody()), DiffuseTrace)
+        prepare(device, "guide.comp", cast(string, GuideSource))
+        prepare(device, "taa.comp", cast(string, TaaSource))
+        prepare(device, "opaquecopy.comp", cast(string, OpaqueSource))
+        prepare(device, "gtao.comp", cast(string, GtaoSource))
+        prepare(device, "temporal.comp", cast(string, TemporalSource), OcclusionTemporal)
+        prepare(device, "temporal.comp", cast(string, TemporalSource), ReflectionTemporal)
+        prepare(device, "trace.comp", cast(string, TraceSource))
+        prepare(device, "resolve.comp", cast(string, ResolveSource))
+        prepare(device, "temporal.comp", cast(string, TemporalSource), DiffuseTemporal)
+        prepare(device, "resolve.comp", cast(string, ResolveSource), DiffuseResolve)
+        prepare(device, "trace.comp", cast(string, diffuseTraceBody()), DiffuseTrace)
 
         // The adaptive final gather of `High` and `UltraHigh`: its placement, cell refresh, trace,
         // filter and history. Its diagnostic variant compiles on demand.
         if GlobalIllumination.supports(device.caps)
         {
-            gather(device, cast(string, gatherSource(false, true)))
-            gather(device, cast(string, gatherSource(false, false, true)))
-            gather(device, cast(string, gatherSource(false)))
-            prepare(device, cast(string, gatherFilterBody()))
-            prepare(device, cast(string, TemporalSource), GatherTemporal)
+            gather(device, "gatherplace.comp", cast(string, gatherSource(false, true)))
+            gather(device, "gatherrefresh.comp", cast(string, gatherSource(false, false, true)))
+            gather(device, "finalgather.comp", cast(string, gatherSource(false)))
+            prepare(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
+            prepare(device, "temporal.comp", cast(string, TemporalSource), GatherTemporal)
         }
     }
 
@@ -677,8 +677,8 @@ impl ScreenSpaceLighting
             return
         }
 
-        .hzbPipeline = try compute(device, cast(string, HzbSource))
-        .cutPipeline = try compute(device, cast(string, CutSource))
+        .hzbPipeline = try compute(device, "hzb.comp", cast(string, HzbSource))
+        .cutPipeline = try compute(device, "cut.comp", cast(string, CutSource))
 
         .nearestSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
         .linearSampler  = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
@@ -693,11 +693,11 @@ impl ScreenSpaceLighting
     // temporal resolve even when screen-space rays are disabled.
     mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool) fail
     {
-        func ensure(device: IDevice, pipeline: *PipelineHandle, body: string, defines: string = "") fail
+        func ensure(device: IDevice, pipeline: *PipelineHandle, name, body: string, defines: string = "") fail
         {
             if not pipeline.id
             {
-                deref pipeline = try ScreenSpaceLighting.compute(device, body, defines)
+                deref pipeline = try ScreenSpaceLighting.compute(device, name, body, defines)
             }
         }
 
@@ -713,7 +713,7 @@ impl ScreenSpaceLighting
                     continue
                 }
 
-                try ensure(device, ref .fogPipelines[i], cast(string, fogBody(i)), define)
+                try ensure(device, ref .fogPipelines[i], "volumetricfog.comp", cast(string, fogBody(i)), define)
             }
 
             if not .fogComposePipeline.id
@@ -732,18 +732,18 @@ impl ScreenSpaceLighting
                 if not .gatherPlacementPipeline.id
                 {
                     let text = gatherSource(false, true)
-                    .gatherPlacementPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                    .gatherPlacementPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "gatherplace.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
                 }
 
                 if not .gatherFilterPipeline.id
                 {
-                    .gatherFilterPipeline = try compute(device, cast(string, gatherFilterBody()))
+                    .gatherFilterPipeline = try compute(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
                 }
 
                 if not .gatherRefreshPipeline.id
                 {
                     let text = gatherSource(false, false, true)
-                    .gatherRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                    .gatherRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "gatherrefresh.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
                 }
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
@@ -761,21 +761,21 @@ impl ScreenSpaceLighting
                     .surfaceEntry = try device.createBufferDescriptor(.surfaceCache, 0, 0)
                 }
 
-                try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)], cast(string, TemporalSource), GatherTemporal)
+                try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)], "temporal.comp", cast(string, TemporalSource), GatherTemporal)
             }
 
             let pipeline = diagnostics ? ref .verifyPipeline : ref .gatherPipeline
             if not pipeline.id
             {
                 let text = gatherSource(diagnostics)
-                deref pipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                deref pipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: diagnostics ? "probeverify.comp" : "finalgather.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
             }
         }
 
         if (settings.debugView != .None or diagnostics) and not .debugPipeline.id
         {
             let debugText = source(cast(string, DebugSource))
-            .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
+            .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText, name: "debugview.frag"},
                                                         cullMode: .None,
                                                         depthTest: false,
                                                         pushConstantBytes: cast(u32, #sizeof(ScreenDebugConstants))})
@@ -791,29 +791,29 @@ impl ScreenSpaceLighting
            settings.reflections.enabled or
            settings.diffuse.enabled
         {
-            try ensure(device, ref .guidePipeline, cast(string, GuideSource))
+            try ensure(device, ref .guidePipeline, "guide.comp", cast(string, GuideSource))
         }
 
         if antiAliasing
         {
-            try ensure(device, ref .antiAliasingPipeline, cast(string, TaaSource))
+            try ensure(device, ref .antiAliasingPipeline, "taa.comp", cast(string, TaaSource))
         }
 
         if opaqueCopy
         {
-            try ensure(device, ref .opaqueCopyPipeline, cast(string, OpaqueSource))
+            try ensure(device, ref .opaqueCopyPipeline, "opaquecopy.comp", cast(string, OpaqueSource))
         }
 
         if settings.occlusion.enabled and settings.occlusion.traced and not .tracedOcclusionPipeline.id
         {
             let text = tracedOcclusionSource()
-            .tracedOcclusionPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            .tracedOcclusionPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "tracedocclusion.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
         if settings.occlusion.enabled
         {
-            try ensure(device, ref .gtaoPipeline, cast(string, GtaoSource))
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), OcclusionTemporal)
+            try ensure(device, ref .gtaoPipeline, "gtao.comp", cast(string, GtaoSource))
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], "temporal.comp", cast(string, TemporalSource), OcclusionTemporal)
         }
 
         // The traced shadow shares the denoiser of the occlusion, a visibility too.
@@ -822,30 +822,30 @@ impl ScreenSpaceLighting
             if not .tracedShadowPipeline.id
             {
                 let text = tracedShadowSource()
-                .tracedShadowPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                .tracedShadowPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "tracedshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
             }
 
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], cast(string, TemporalSource), OcclusionTemporal)
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], "temporal.comp", cast(string, TemporalSource), OcclusionTemporal)
         }
 
         if settings.reflections.enabled or reflects
         {
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], cast(string, TemporalSource), ReflectionTemporal)
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Reflections)], "temporal.comp", cast(string, TemporalSource), ReflectionTemporal)
         }
 
         if settings.reflections.enabled
         {
-            try ensure(device, ref .tracePipelines[0], cast(string, TraceSource))
-            try ensure(device, ref .resolvePipelines[0], cast(string, ResolveSource))
+            try ensure(device, ref .tracePipelines[0], "trace.comp", cast(string, TraceSource))
+            try ensure(device, ref .resolvePipelines[0], "resolve.comp", cast(string, ResolveSource))
         }
 
         if settings.diffuse.enabled
         {
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], cast(string, TemporalSource), DiffuseTemporal)
-            try ensure(device, ref .resolvePipelines[1], cast(string, ResolveSource), DiffuseResolve)
+            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Diffuse)], "temporal.comp", cast(string, TemporalSource), DiffuseTemporal)
+            try ensure(device, ref .resolvePipelines[1], "resolve.comp", cast(string, ResolveSource), DiffuseResolve)
             if not .tracePipelines[1].id
             {
-                .tracePipelines[1] = try compute(device, cast(string, diffuseTraceBody()), DiffuseTrace)
+                .tracePipelines[1] = try compute(device, "trace.comp", cast(string, diffuseTraceBody()), DiffuseTrace)
             }
         }
     }

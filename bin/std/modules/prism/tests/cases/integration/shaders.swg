@@ -62,7 +62,7 @@ func drawCover(gpu: IDevice, pipeline: PipelineHandle)->Pixel.Color fail
 // Creates the cover pipeline drawing `fragment`, with `fallback` as its fallback fragment.
 func createCover(gpu: IDevice, fragment: string, fallback: string = "")->PipelineHandle fail
 {
-    var desc = PipelineDesc{shaders: {CoverVertex, fragment}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false}
+    var desc = PipelineDesc{shaders: {CoverVertex, fragment, name: "test.CoverVertex"}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false}
     if fallback.count
     {
         desc.fallback = {CoverVertex, fallback}
@@ -211,7 +211,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
     defer closeTestDevice(gpu)
     let before   = gpu.stats()
-    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment}, pushConstantBytes: cast(u32, #sizeof(Vector4)),
+    let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverVertex, CoverFragment, name: "test.CoverFragment"}, pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                                      cullMode: .None, depthTest: false, attachments: {samples: 1}})
     defer releasePipeline(gpu, pipeline)
     Swag.require(not (expect gpu.materialPipelineReady(pipeline)))

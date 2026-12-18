@@ -38,7 +38,7 @@ impl EdgeScene
         let corners:    [6] f32              = [-1, -1, 1, -0.35, -1, 1]
         let attributes: [1] VertexAttribute  = [{location: 0, format: .Float2, slot: 0}]
         let vertices                         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
-        let pipeline                         = expect gpu.createPipeline({shaders: {EdgeVertex, EdgeFragment},
+        let pipeline                         = expect gpu.createPipeline({shaders: {EdgeVertex, EdgeFragment, name: "test.EdgeFragment"},
                                                                           attributes: attributes,
                                                                           pushConstantBytes: cast(u32, #sizeof(Vector4)),
                                                                           cullMode: .None,

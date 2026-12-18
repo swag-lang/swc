@@ -271,3 +271,7 @@ and bake a shader set that a device without shaderc then draws from.
 | 3D textures, 2D arrays | `VK_IMAGE_TYPE_3D`, array layers | 3D and array resources |
 | acceleration structures | `VK_KHR_acceleration_structure` | raytracing acceleration structures |
 | ray queries | `VK_KHR_ray_query` | inline ray tracing, DXR 1.1 |
+
+## Finding a pipeline in Vulkan tools
+
+Set `ShaderSources.name` on every graphics and compute pipeline, including pipelines prepared in advance. Use the main shader filename or a stable pass name. Pipeline creation fails for an empty name. With `VK_EXT_debug_utils`, Prism labels the shader modules and native pipelines with this name and labels command buffers with their render graph pass while recording. To instrument selected shaders with Khronos GPU-assisted validation, set `VK_KHRONOS_VALIDATION_GPUAV_SELECT_INSTRUMENTED_SHADERS=1` and set `VK_KHRONOS_VALIDATION_GPUAV_SHADERS_TO_INSTRUMENT` to the matching names.

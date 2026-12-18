@@ -71,8 +71,8 @@ struct CpuCullSlots
     position: Array!{u32}      // Position of each slot in `slots`, or `None`.
     cursor:   ChangeCursor     // Change log of the world, read up to here.
     changes:  Array!{u32}
-    revision: u64     // Revision of the filter the set was built with, zero for none.
-    moving:   bool    // Whether the set holds the moving instances too, as the shadow views cull them.
+    revision: u64      // Revision of the filter the set was built with, zero for none.
+    moving:   bool     // Whether the set holds the moving instances too, as the shadow views cull them.
 }
 
 impl CpuCullSlots
@@ -241,11 +241,12 @@ struct InstanceCullConstants
     seeds:        u32                            // the buffer table entry of the cut buffer,
     cutTable:     u32                            // and that of the views of the cut, where a seed that finds no room finds the classic bucket it draws instead,
     cutFrame:     u32                            // from the word where the frame's camera starts.
-    cells:        u32 = GpuCulling.NoCells       // Buffer table entry of the box of each cell of slots, tested before its slots ([[DrawTable.CellSlots]]).
-    tested:       u32 = GpuCulling.NoCounter     // Word of the culled buffer that counts the slots tested past their cell, which the reset zeroes.
+    tree:         u32 = GpuCulling.NoTree        // Buffer table entry of the hierarchy of boxes over the slots, tested from the top down before its slots ([[InstanceTree]]).
+    scratch:      u32 = GpuCulling.NoCounter     // Word of the culled buffer where the counts of the slots and nodes tested and the lists of the tree's levels start ([[InstanceTree.scratchWords]]).
+    step:         u32                            // The level of the nodes whose children a dispatch tests; for the reset, one to zero the counts.
 }
 
-#assert(#sizeof(InstanceCullConstants) == 124)
+#assert(#sizeof(InstanceCullConstants) == 128)
 
 impl InstanceCullConstants
 {
@@ -416,7 +417,7 @@ struct GpuCulling
     measured:      bool
     seedsMeasured: bool
 
-    cellCulling: bool = true     // Whether the pass tests the box of each cell of slots before its slots; off only to measure what it saves.
+    treeCulling: bool = true     // Whether the pass tests the hierarchy of boxes over the slots before the slots; off only to measure what it saves.
 }
 
 // The streaming demand of one primitive in the instances a frame culled on the GPU, as
@@ -472,8 +473,8 @@ impl GpuCulling
     // Marks a pass that measures no streaming demand.
     const NoDemand = Swag.U32.Max
 
-    // Marks a pass that tests no cell of slots, and one that counts no slot test.
-    const NoCells   = Swag.U32.Max
+    // Marks a pass that tests no hierarchy of boxes over the slots, and one that counts no test.
+    const NoTree    = Swag.U32.Max
     const NoCounter = Swag.U32.Max
 
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
@@ -837,8 +838,11 @@ impl GpuCullBuffer
 // The compute pass that culls the instances of a frame into the lists of its buckets
 // ([[GpuCulling]]), before the passes that draw them: a dispatch copies the arguments of the
 // buckets from the input into the culled buffer and zeroes the streaming demand, then a dispatch
-// culls the slots. The second phase of occlusion culls the slots alone, against the depth pyramid.
-// The last phase copies the demand to the readback buffer of the frame slot.
+// culls the slots, or with the hierarchy of boxes over the slots ([[InstanceTree]]), one dispatch
+// per level tests the children of the nodes the level above kept, from the root down to the
+// slots. The second phase of occlusion culls the slots alone, against the depth pyramid, once a
+// dispatch zeroes the arguments of the tree's levels again. The last phase copies the demand to
+// the readback buffer of the frame slot.
 struct InstanceCullPass
 {
     pipelines:  [2] PipelineHandle     // The reset, then the culling.
@@ -848,7 +852,8 @@ struct InstanceCullPass
     pyramid:    GraphResource          // The depth pyramid the second phase reads.
     buffer:     BufferHandle           // The culled buffer.
     readback:   BufferHandle           // Where the demand goes, when this pass copies it.
-    groups:     u32
+    groups:     u32                    // Without a tree, the workgroups over the slots.
+    levels:     u32                    // With one, the levels of its nodes.
     constants:  InstanceCullConstants
 }
 
@@ -856,35 +861,70 @@ impl IRenderPass for InstanceCullPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
+        var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
+        barrier.beforeStages = .Compute
+        barrier.afterStages  = .Compute
+
+        // The first phase copies the arguments and zeroes the demand and the counts of the tests;
+        // the second zeroes the arguments of the tree's levels alone.
         var constants = .constants
+        var reset     = constants
+        reset.slotCount = 0
+        reset.demand    = GpuCulling.NoDemand
+        reset.step      = 0
         if .pyramid.isValid()
         {
             constants.pyramid = graph.textureDescriptor(.pyramid).index
         }
         else
         {
-            var reset = constants
             reset.slotCount = .constants.blocks() * cast(u32, GpuCulling.ArgumentWords)
-
-            // A pass of the shadow views that only seeds the cut has no arguments to copy.
-            let words = reset.slotCount + (reset.demand != GpuCulling.NoDemand ? reset.demandWords : 0)
-            if words
-            {
-                commands.setPipeline(.pipelines[0])
-                commands.setPushConstants(reset)
-                commands.dispatch((words + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
-
-                var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
-                barrier.beforeStages = .Compute
-                barrier.afterStages  = .Compute
-                commands.barrier(barrier)
-            }
+            reset.demand    = constants.demand
+            reset.step      = 1
         }
 
-        // The shadow views take one row of groups each.
+        // A pass of the shadow views that only seeds the cut has no arguments to copy.
+        var words = reset.slotCount + (reset.demand != GpuCulling.NoDemand ? reset.demandWords : 0)
+        if reset.scratch != GpuCulling.NoCounter
+        {
+            words = Math.max(words, InstanceTree.MaxLevels * 4)
+        }
+
+        if words
+        {
+            commands.setPipeline(.pipelines[0])
+            commands.setPushConstants(reset)
+            commands.dispatch((words + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            commands.barrier(barrier)
+        }
+
+        // The shadow views take one row of groups each, at the root of the tree or over the slots.
+        let rows = constants.phase == InstanceCullConstants.ShadowViews ? constants.viewCount : 1
         commands.setPipeline(.pipelines[1])
-        commands.setPushConstants(constants)
-        commands.dispatch(.groups, constants.phase == InstanceCullConstants.ShadowViews ? constants.viewCount : 1)
+        if not .levels
+        {
+            commands.setPushConstants(constants)
+            commands.dispatch(.groups, rows)
+        }
+
+        // Each level below the root takes a workgroup per node the level above kept.
+        for index in .levels
+        {
+            let level = .levels - 1 - index
+            constants.step = level
+            commands.setPushConstants(constants)
+            if index == 0
+            {
+                commands.dispatch(1, rows)
+            }
+            else
+            {
+                commands.barrier(barrier)
+                commands.barrier(Barrier.ofBuffer(.buffer, .ShaderWrite, .IndirectArgument))
+                commands.dispatchIndirect(.buffer, (cast(u64, constants.scratch) + 2 + cast(u64, level) * 4) * #sizeof(u32))
+                commands.barrier(Barrier.ofBuffer(.buffer, .IndirectArgument, .ShaderWrite))
+            }
+        }
 
         if .readback.isValid()
         {
@@ -1315,7 +1355,7 @@ impl Renderer
         let inputs      = frustum + GpuCulling.FrustumWords
         let demandWords = demands ? .primitives.count * GpuCulling.DemandWords : 0
         let outputWords = lists + demandWords + (occludes ? total + entries : entries)
-        let counted     = outputWords + 1
+        let counted     = outputWords + table.tree.scratchWords(1)
         let words       = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, culling.clusters ? 0 : counted)
         let buffer      = ref culling.buffers[slot]
         culling.current = slot
@@ -1421,11 +1461,13 @@ impl Renderer
             buffer.seedDemand       = seeding
         }
 
-        // Words created anew by the reservation hold no visibility.
-        let remembered = occludes and history and culling.visibilityCapacity >= world.slotCount()
+        // Words created anew by the reservation hold no visibility. The words of the nodes of the
+        // tree follow those of the slots.
+        let visibilityWords = world.slotCount() + table.tree.nodeCount
+        let remembered      = occludes and history and culling.visibilityCapacity >= visibilityWords
         if occludes
         {
-            try culling.reserveVisibility(.device, world.slotCount())
+            try culling.reserveVisibility(.device, visibilityWords)
         }
 
         culling.instanced      = true
@@ -1438,6 +1480,7 @@ impl Renderer
             .readback  = demands and not occludes ? buffer.readback : BufferHandle{}
             .pyramid   = {}
             .groups    = cast(u32, (world.slotCount() + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            .levels    = culling.treeCulling ? table.tree.levels : 0
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
                                                cullTable: table.cullBuffer.descriptor.index,
                                                boxes: table.primitiveBoxes.descriptor.index,
@@ -1452,8 +1495,8 @@ impl Renderer
                                                base: cast(u32, base),
                                                demand: demands ? cast(u32, base + lists) : GpuCulling.NoDemand,
                                                demandWords: cast(u32, demandWords),
-                                               cells: culling.cellCulling ? table.cellBuffer.descriptor.index : GpuCulling.NoCells,
-                                               tested: cast(u32, base + outputWords)}
+                                               tree: culling.treeCulling ? table.tree.buffer.descriptor.index : GpuCulling.NoTree,
+                                               scratch: cast(u32, base + outputWords)}
             if seeding
             {
                 .constants.seedBase     = culling.cut.constants.seedBase

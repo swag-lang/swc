@@ -72,7 +72,7 @@ passes
   pass 6 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite, instance visibility:StorageRead
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 248, sizes 124
+    push constants 2, bytes 256, sizes 128
     P9: 1 dispatches
     P10: 1 dispatches
   pass 7 "g-buffer" Graphics, queue Graphics, split 2
@@ -94,8 +94,9 @@ passes
     P13: 1 dispatches
   pass 10 "instance occlusion" Compute, queue Graphics
     uses instance culling input:StorageRead, occlusion depth pyramid:Sampled, culled instances:StorageWrite, instance visibility:StorageWrite
-    dispatches 1 (groups 1), indirect dispatches 0
-    push constants 1, bytes 124, sizes 124
+    dispatches 2 (groups 2), indirect dispatches 0
+    push constants 2, bytes 256, sizes 128
+    P9: 1 dispatches
     P10: 1 dispatches
   pass 11 "g-buffer, second phase" Graphics, queue Graphics, split 2
     uses culled instances:IndirectArgument, culled instances:StorageRead, g-buffer:Sampled, g-buffer:ColorTarget
@@ -216,5 +217,5 @@ pipelines
   P27: compute
   P28: compute
   P29: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-totals: 27 live passes, 4 draws, 4 triangles, 34 dispatches
+totals: 27 live passes, 4 draws, 4 triangles, 35 dispatches
   queries: 54 timestamps, 27 resets (a pass has two timestamps and one reset unless listed)

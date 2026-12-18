@@ -287,7 +287,8 @@ impl Renderer
         let map     = lists + blocks
         let frustum = map + .primitives.count * 2
         let inputs  = frustum + viewCount * ShadowCulling.FrustumWords
-        let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, Math.max(lists + viewCount * entries, 1))
+        let scratch = lists + viewCount * entries
+        let words   = try GpuCullBuffer.reserve(.device, ref culling.buffers, slot, inputs, scratch + table.tree.scratchWords(viewCount))
         culling.current = slot
         culling.entries = cast(u32, entries)
         culling.lists   = cast(u32, lists)
@@ -344,6 +345,7 @@ impl Renderer
             .buffer    = buffer.output
             .pyramid   = {}
             .groups    = cast(u32, (world.slotCount() + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            .levels    = me.gpuCulling.treeCulling ? table.tree.levels : 0
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
                                                cullTable: table.cullBuffer.descriptor.index,
                                                boxes: table.primitiveBoxes.descriptor.index,
@@ -355,7 +357,8 @@ impl Renderer
                                                frustum: cast(u32, frustum),
                                                phase: InstanceCullConstants.ShadowViews,
                                                viewCount: viewCount,
-                                               cells: me.gpuCulling.cellCulling ? table.cellBuffer.descriptor.index : GpuCulling.NoCells}
+                                               tree: me.gpuCulling.treeCulling ? table.tree.buffer.descriptor.index : GpuCulling.NoTree,
+                                               scratch: cast(u32, scratch)}
             if seeding
             {
                 .constants.seedBase     = cut.cut.constants.seedBase

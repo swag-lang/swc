@@ -47,10 +47,11 @@ struct GlobalIllumination
     passes:          [6] ProbePass
     debug:           ProbeDebug     // The debug view of the settings.
     active:          bool           // Whether the shading of the frame reads the probes.
-    lightingHash:    u64            // Hash of the lights and environment of the last frame.
+    lightingHash:    u64            // Hash of the lights, the environment and the intensity of the last frame.
     lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
     gridFrame:       u32            // Last frame that introduced a new cascade layout.
     lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
+    lightingMoving:  bool           // Whether that edit followed another one by a few frames.
     placementHash:   u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
     placementFrame:  u32            // First frame that can supply a current placement for that geometry.
 }
@@ -158,6 +159,8 @@ impl GlobalIllumination
 {
     // Three placement and scheduling texels, then two directional radiance texels per probe.
     private const ProbeBytes        = 80_u64
+    // Frames between two edits of the lighting past which they are not one animation.
+    private const LightingAnimationGap = 4_u32
     private const ProbeCommonSource = #include("shaders/probecommon.glsl")
     private const ProbesSource      = #include("shaders/probes.glsl")
     private const ScheduleSource    = #include("shaders/probeschedule.comp")
@@ -238,6 +241,7 @@ impl GlobalIllumination
         .volume          = {}
         .lightingKnown   = false
         .lightingFrame   = 0
+        .lightingMoving  = false
         .placementFrame  = 0
     }
 
@@ -492,10 +496,18 @@ impl GlobalIllumination
         .constants.schedule[1] = .placementFrame
         .constants.schedule[2] = cast(u32, directMesh or scene.frame.counts[0] == 0)
         .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)
-        let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
+        let intensity = Swag.makeSlice(cast([*] const u8, ref .constants.params[2]), #sizeof(f32))
+        let hash      = Hash.xxHash64(intensity, Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh))))))
+        let since     = .volume.frame - Math.min(.lightingFrame, .volume.frame)
         if .lightingKnown and hash != .lightingHash
         {
-            .lightingFrame = .volume.frame
+            // Edits a few frames apart are one animation of the lighting.
+            .lightingMoving = since <= LightingAnimationGap
+            .lightingFrame  = .volume.frame
+        }
+        else if since > LightingAnimationGap
+        {
+            .lightingMoving = false
         }
 
         .lightingHash        = hash
@@ -604,4 +616,13 @@ impl GlobalIllumination
     // Returns the index of the probe data in the buffer table, zero when shading does not read
     // the probes.
     mtd const probeDataIndex()->u32 => .active ? .dataEntry.index : 0
+
+    // Returns the frames since the lighting was edited: a light, the environment, the traced
+    // geometry or the intensity of the probes' light. Before any edit, the frames since the
+    // layout was set. An animation edits the lighting every few frames: the frames it lasts
+    // return `Swag.U32.Max`, for a history shortened at each of them would never settle.
+    mtd const lightingAge()->u32
+    {
+        return .lightingMoving ? Swag.U32.Max : .volume.frame - Math.min(.lightingFrame, .volume.frame)
+    }
 }

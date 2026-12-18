@@ -30,6 +30,7 @@ struct ScreenProbes
     data:      u32
     resources: ProbeResources
     age:       u32     // Frames since the probe layout was initialized.
+    edited:    u32     // Frames since the last edit of the lighting, `Swag.U32.Max` while it is animated.
 }
 
 // Returns `settings` with its reach limited to the near field of probes `spacing` meters apart.

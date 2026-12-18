@@ -6041,6 +6041,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The error after a fast turn does not move (1.68 and 1.71 against 1.70 at the stop over 6 rooms),
   nor the cold start: new cells are not what lasts after a turn.
 - Next: a light switched off still shows for up to 24 frames in cells no stamp reaches: measure it.
+- Evidence: `gatherStamps` had its two stamps crossed: the frame of the lighting edit went to the
+  placement half and the frame of the placements, with the intensity, to the lighting half. An
+  edited light bounded a cell to 4 frames (`GatherCellMoved`) and a moved object to one
+  (`GatherCellRelit`). Each now reads its own frame, and the intensity stays with the lighting.
+- Evidence: Cove is brighter without the emissive lights pass (`-emissive-lights false`): mean
+  29.8 against 31.6 codes at 60 frames. The reservoirs of the direct emissive light give less
+  than the emission the gather finds along its own rays. Not explained: it may be part of the
+  dark bias of Cove.
 - The optional `radiancecache.glsl` is not a base for this: it stores outgoing light, returns it as
   incident light, and has no side in its key, so both faces of a thin wall share an entry. It
   cost 0.42 to 1.01 ms (std.prism.036).
@@ -6166,8 +6174,44 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   cells, no luminance test in `probeSupport`.
 - Next: no measure covers a light that changes in a still view. Add a lamp step to the benchmark
   before tuning the response again.
-- Next: restart the history from the lighting stamp of the cells (std.prism.114), which knows that a
-  light was edited, and keep the statistical test for what no stamp sees.
+- Evidence: a step of the intensity of the indirect light from 1 to 0.4 in a still view (the one
+  lighting change the work-area driver can make: `-step N -step-intensity X`), as the mean
+  distance to the final image in codes after 1, 2, 4, 8, 16, 32, 64 and 128 frames: BounceLamp
+  33.6, 33.5, 33.2, 32.4, 28.8, 15.6, 6.2, 2.5 of a change of 35.8, UplinkSilver 16.1, 16.0, 15.8,
+  15.4, 13.2, 6.5, 2.6, 1.2 of 17.6. Nothing moved for 8 frames. The response needs the frames to
+  lie on the same side of the history about ten times in a row, whatever the size of the change:
+  its evidence is clamped at 0.44 deviation of the noise, so it is a test of signs.
+- Evidence: that test also fired on the noise of the rays in a still view, and each false restart
+  to 16 frames left a patch (std.prism.128). With the response and the `change` weight off, two
+  settled frames 50 apart differ by 0.21 code instead of 0.26, and 0.5 % of the pixels differ by
+  more than one code instead of 1.1 %.
+- Evidence: the history now takes the edit from the application. `GlobalIllumination.lightingAge`
+  gives the frames since the lighting hash changed, which now covers the intensity too, and the
+  gather history counts no more frames than that, or 8 (`GatherEditLength`, `editAge` in
+  `temporal.comp`). The still threshold of the sign test rose from 0.86 to 0.97, sixteen frames in
+  a row. The same step: BounceLamp 32.9, 31.4, 27.6, 20.9, 14.8, 9.8, 6.1, 2.9, UplinkSilver 15.4,
+  14.5, 12.3, 8.8, 5.6, 3.5, 2.3, 1.3. Still frames 50 apart: 0.23 code, 0.8 % beyond one code.
+  The error at the stop of a fast turn and the cold start are unchanged (1.88 against 1.92).
+- Evidence: edits less than five frames apart are one animation (`LightingAnimationGap`): its
+  frames keep their histories as before, since a history cut to 8 frames at every frame would
+  never settle. No measure covers an animated light: the length a history should keep during one
+  is not chosen.
+- Evidence: the input of the history lags too. Without any history (`pc.blend` forced to one), the
+  same step leaves 29.8, 23.1, 16.7, 12.2, 8.9, 6.4, 5.1, 4.4 of 37.9 in BounceLamp: 44 % after 4
+  frames, 24 % after 16, and the mean level of the indirect view of UplinkSilver goes from 22.4 to
+  10.0 by 19.4, 16.1, 14.2, 13.7, 13.1 over the first five frames, then 11.3 at 16. The probes,
+  whose blend restarts at the edit, and the bounces read from cells of the frame before carry it.
+- Evidence: tried and dropped: a test on the trend of the difference measured in units of its own
+  noise, with restarts to 4, 6 or 16 frames (no faster than the stamp at 16 frames, and 1.2 to
+  2.0 % of still pixels beyond one code); a history that is a plain mean up to its longest length;
+  dropping the sector history of the gather probes at the edit (no change).
+- Next: animate a light in the benchmark (a lamp that dims over 60 frames, one that moves), then
+  choose the length of the history during an animation and at its end.
+- Next: shorten the lag of the input: update first the probes a gather ray can reach after an edit,
+  and let a cell that is `Relit` wait for its refresh instead of serving the light before the edit.
+- Next: an edited material or a moved instance changes the light too and only dates the
+  placements: the history does not hear of it. A moved object should restart the histories near
+  it, not the whole view.
 - Done when: a 4 % change of a lamp is 90 % complete after 32 frames and static noise does not rise.
 - Related: std.prism.036, std.prism.064
 
@@ -6385,6 +6429,33 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   instead of eight. RicePaper and Lanterns have no emitter and do not use these cells.
 - Next: the mean follows a change of light behind a sheet in about 32 frames, against 8 before.
   Measure it once the benchmark can switch a lamp (std.prism.119).
+- Evidence: a still image drifts slowly, which the deviation over 16 consecutive frames (0.06 to
+  0.17 code) does not show. Two settled frames differ by 0.2 to 0.4 code 50 frames apart and 0.3
+  to 0.7 code 250 apart, in patches about 40 pixels wide: the size of a tile of the gather after
+  its filter. Over BounceLamp, UplinkSilver, Porch and Cove between frames 750 and 1000: 0.26 code
+  50 apart, 0.39 code 250 apart, 99th percentile 0.97, 1.1 % of the pixels beyond one code.
+- Evidence: what does not cause it, each tried alone: the cells frozen after 140 frames (0.25), the
+  probes frozen (0.27), twice the rays (0.25: the still history averages longer where the frames
+  are noisier, so the settled drift hardly depends on the ray count), no history of the gather
+  sectors (0.24), no jitter of the tile grid (0.33, worse), the anti-aliasing, the emissive
+  lights, the traced reflections and the occlusion. A still history of 24 frames gives 0.72 and
+  12.5 % beyond one code. The change detectors of the gather history were the one cause found
+  (std.prism.119): 0.21 without them, 0.23 as committed.
+- Evidence: the gathered light of one frame, without history, deviates by 6.7 codes of 71 in
+  BounceLamp and 4.6 of 22 in UplinkSilver over 64 frames. A mean over 33 pixels keeps 70 % of
+  it: the noise is at the scale of a tile, not of a pixel. Consecutive frames correlate by 0.21
+  to 0.27, and not beyond. Twice the rays multiply it by 0.67.
+- Next: the remaining drift is that noise through a history of 140 to 200 frames. Lower the noise
+  of a frame at the scale of a tile: a wider filter between the probes of neighbouring tiles
+  where their receivers agree, rays drawn toward the sectors that carried light (the sector
+  history only weights them today), or a reservoir per receiver.
+- Evidence: the error at the stop of a fast turn splits in two. On edges 2.2 to 4.8 codes at the
+  stop and 1.0 to 2.2 after 16 frames; without the anti-aliasing 1.7 to 3.9 and 0.7 to 1.5. On
+  flat surfaces 0.8 to 1.7 then 0.45 to 0.9, with or without it. The anti-aliasing carries about
+  half of the edge error, and the gather all of the flat one, in the same 40-pixel patches.
+- Next: the work area holds the measures to move into `prismbench`: `drift.py` (still frames 50
+  and 250 apart after 600 frames), `turnsplit.py` (edges and flat surfaces at a stop), `step.py`
+  (the step of std.prism.119), `rawstat.py` (64 consecutive frames without history).
 - Done when: the list of the 44 rooms is in the repository (only their number is written today, and
   Canopy is not among the 59 archived views), and one command compares two builds on them for
   error, bias, noise, response and time per pass.

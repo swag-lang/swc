@@ -1160,7 +1160,7 @@ internal impl Renderer
             if d.screenSpace
             {
                 let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame} : ScreenProbes{}
+                me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.lightingAge()} : ScreenProbes{}
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.
                 let tracesOcclusion = screenSettings.occlusion.traced and (d.emissive or d.reflects or d.traces)

@@ -85,6 +85,7 @@ struct ScreenTemporalConstants
     depthTolerance:      f32
     clipGamma:           f32
     probeAge:            u32
+    editAge:             u32     // Frames since the last edit of the lighting, `Swag.U32.Max` while it is animated.
 }
 
 const TemporalHistoryLimit = 32_f32
@@ -980,7 +981,8 @@ impl ScreenSpaceLighting
                                                 blend: settings.temporal.blend,
                                                 depthTolerance: settings.temporal.depthTolerance,
                                                 clipGamma: settings.temporal.clipGamma,
-                                                probeAge: .probes.age}
+                                                probeAge: .probes.age,
+                                                editAge: .probes.volume != 0 ? .probes.edited : Swag.U32.Max}
         var dispatch = ScreenDispatch.of(.temporalPipelines[cast(u32, kind)], constants, width, height)
         if kind == .Gather
         {

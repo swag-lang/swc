@@ -50,6 +50,7 @@ PRISM_PUSH_CONSTANTS
     float depthTolerance;    // Relative depth difference past which the history is dropped.
     float clipGamma;         // Deviations of the neighborhood the history may stay from its mean.
     uint  probeAge;          // Frames since the cascades were initialized.
+    uint  editAge;           // Frames since the last edit of the lighting, the largest value while it is animated.
 } pc;
 
 // Whether the clipping of a still texel also allows the noise measured over its frames. The diffuse
@@ -67,6 +68,10 @@ const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera c
 // fixed weight leaves.
 const float MaxHistoryLength = 64.0;
 const float GatherRestartLength = 16.0;    // Frames a gather history keeps when its light has changed.
+// The history cannot see by itself a change smaller than the noise of a frame, which is a fifth
+// of the light where a small bright surface lights a room. The application knows when it edits
+// the lighting: the history then counts the frames since the edit, or this many.
+const float GatherEditLength    = 8.0;
 
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
@@ -486,6 +491,9 @@ void main()
             motionBlend = min(motionBlend, max(coverageChange, 0.0));
 #endif
             historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
+#ifdef SURFACE_GATHER
+            historyLength = min(historyLength, max(GatherEditLength, float(min(pc.editAge, 65535u)) + 1.0));
+#endif
             float moving = smoothstep(0.0, 1.0, speed);
 #ifdef SURFACE_GATHER
             float steady = mix(1.0 / MaxHistoryLength, 0.65 * pc.blend, moving);
@@ -524,10 +532,10 @@ void main()
             response.x = mix(previousState.z, evidence, 0.20);
             // Keep a short local response after motion stops. On a static
             // surface require stronger evidence to avoid chasing ray noise,
-            // on a noisy receiver as much as on a quiet one. Require agreement
-            // over several prior frames so isolated bright paths cannot
-            // accelerate their own history.
-            float threshold = mix(0.86, 0.70, response.y);
+            // on a noisy receiver as much as on a quiet one: the frames must
+            // lie on the same side of the history sixteen times in a row or so,
+            // which the noise of the rays does once in thousands of frames.
+            float threshold = mix(0.97, 0.70, response.y);
             // Use evidence from earlier frames only. Giving a bright outlier
             // extra weight in its own frame biases the accumulated result.
             float fast = smoothstep(threshold, min(threshold + 0.3, 1.0), abs(previousState.z));

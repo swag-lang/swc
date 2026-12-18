@@ -6976,7 +6976,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (VK_EXT_debug_utils enabled whenever present), so that the validation layer instruments only
   the shaders matching `VK_KHRONOS_VALIDATION_GPUAV_SHADERS_TO_INSTRUMENT` with
   `VK_KHRONOS_VALIDATION_GPUAV_SELECT_INSTRUMENTED_SHADERS=1`. The visibility, culling, cluster-cut,
-  virtual shadow and material pipelines are named.
+  virtual shadow and material pipelines are named. The classification of the visibility buffer
+  (`visibilityclassify.comp`) now bounds every name it decodes: an identifier past the entries,
+  past its bucket's capacity, or a record whose permutation passes the resolve groups leaves its
+  pixel uncovered instead of reading the culled buffer or writing a tile mask out of bounds.
+  Lavapipe bounds every storage access itself, so the Linux integrations could not show such an
+  index; enabling `robustBufferAccess` (and robustness2) on the Arc would tell whether the loss is
+  one.
 - Next: finish the bisection between 61f41a4a80 and 4cd9a7bf3c (one or two steps); read the
   culprit against the visibility resolve; fix it and check the Bistro at High for several minutes.
   Then make the name mandatory: name the remaining pipelines (about 60 sites), let

@@ -71,15 +71,27 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // index of its draw. The second lists of occlusion repeat the identifiers of the first ones, past
 // their entries; the table of blocks gives the bucket of the first identifier of each block of
 // VisibilityLookupBlock, from which the search walks the few buckets that start in the block.
+// An identifier past the entries of both lists, or past the capacity of its bucket, names no
+// record: VisibilityNoRecord, and nothing is read for it.
+const uint VisibilityNoRecord = 0xffffffffu;
+
 uint culledDraw(uint entry, out uint instance, out uint firstIndex)
 {
+    instance   = 0u;
+    firstIndex = 0u;
     uint listed = entry >= push.entries ? entry - push.entries : entry;
-    uint bucket = WORDS(push.blocks)[listed / VisibilityLookupBlock];
+    if (listed >= push.entries || push.buckets == 0u)
+        return VisibilityNoRecord;
+
+    uint bucket = min(WORDS(push.blocks)[listed / VisibilityLookupBlock], push.buckets - 1u);
     while (bucket + 1u < push.buckets && DRAWS[push.cpuDraws + bucket + 1u].firstEntry <= listed)
         ++bucket;
 
-    VisibilityDraw draw  = DRAWS[push.cpuDraws + bucket];
-    uint           index = entry - draw.firstEntry;
+    VisibilityDraw draw = DRAWS[push.cpuDraws + bucket];
+    if (listed < draw.firstEntry || listed - draw.firstEntry >= draw.capacity)
+        return VisibilityNoRecord;
+
+    uint index = entry - draw.firstEntry;
     instance   = WORDS(push.culled)[draw.instance + index];
     firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 3u] : draw.firstIndex;
     return push.cpuDraws + bucket;
@@ -106,6 +118,12 @@ void main()
             covered  = false;
             textured = false;
         }
+        else if (stored.x != VisibilityCulled && push.buckets == 0u && (stored.x >> 7) >= push.bucketChunk)
+        {
+            // A chunk past those of the CPU draws without a bucket names nothing.
+            covered  = false;
+            textured = false;
+        }
         else if (stored.x != VisibilityCulled)
         {
             VisibilityTexel texel = visibilityTexel(stored.x, push.chunks, push.draws, push.cpuDraws, push.bucketChunk, push.buckets, push.entries);
@@ -125,11 +143,11 @@ void main()
         front    = (stored.x & 1u) != 0u;
     }
 
+    uint record     = VisibilityNoRecord;
+    uint instance   = 0u;
+    uint firstIndex = 0u;
     if (covered)
     {
-        uint record;
-        uint instance;
-        uint firstIndex = 0u;
         if (position >= push.cpuDraws)
         {
             record = culledDraw(position - push.cpuDraws, instance, firstIndex);
@@ -141,6 +159,13 @@ void main()
             firstIndex = DRAWS[position].firstIndex;
         }
 
+        // A stale or corrupt name shades nothing rather than read or write past its buffers.
+        if (record == VisibilityNoRecord || DRAWS[record].group > push.groups)
+            covered = false;
+    }
+
+    if (covered)
+    {
         uint group = DRAWS[record].group;
         if (push.counters != 0u)
             atomicAdd(WORDS(push.counters)[group != 0u ? 0u : 1u], 1u);

@@ -94,7 +94,7 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
 // or write it, so that a storage load and a sample need no layout change.
 func imageLayout(image: *const VulkanImage, state: ResourceState, info: VulkanStateInfo)->VkImageLayout
 {
-    if image.storage and (state == .ShaderRead or state == .ShaderWrite)
+    if (image.storage or image.sharedRead) and (state == .ShaderRead or state == .ShaderWrite)
     {
         return .VK_IMAGE_LAYOUT_GENERAL
     }

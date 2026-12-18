@@ -21,7 +21,15 @@ impl ImageStreaming
     {
         if let job = image.preparation
         {
-            job.cancelled = true
+            if let planner = .planner where planner.planning
+            {
+                planner.cancelled.add(job)
+            }
+            else
+            {
+                job.cancelled = true
+            }
+
             image.preparation = null
         }
     }
@@ -100,5 +108,64 @@ impl ImageStreaming
         image.preparingFrom  = image.resident
         image.preparingDrop  = dropping
         return false
+    }
+}
+
+// Replacement textures stay unpublished while the transfer is recorded or in flight.
+struct ImageTransfer
+{
+    sequence: u64
+    from: u32
+    first: u32
+    dropping: bool
+    textures: [2] ImageReplacement
+}
+
+impl Renderer
+{
+    mtd discardImageTransfer(image: *StreamedImage)
+    {
+        if image.transfer.sequence
+        {
+            .releaseImageReplacements(image.transfer.textures)
+            image.transfer = {}
+        }
+    }
+
+    mtd takeImageTransfer(image: *StreamedImage, first: u32, dropping: bool, result: *[2] ImageReplacement)->bool fail
+    {
+        let pending = ref image.transfer
+        if not pending.sequence
+        {
+            return false
+        }
+
+        if pending.from != image.resident or pending.first != first or pending.dropping != dropping
+        {
+            .discardImageTransfer(image)
+            return false
+        }
+
+        let device = try cast(*VulkanDevice, .device)
+        if not device.streamDone(pending.sequence)
+        {
+            return false
+        }
+
+        deref result = pending.textures
+        deref pending = {}
+        return true
+    }
+
+    mtd describeImageReplacements(replacements: *[2] ImageReplacement) fail
+    {
+        for ref texture in deref replacements where texture.texture.isValid()
+        {
+            texture.entry = try .device.createTextureDescriptor(texture.texture)
+            if texture.normalZ.texture.isValid()
+            {
+                texture.normalZ.entry = try .device.createTextureDescriptor(texture.normalZ.texture)
+            }
+        }
     }
 }

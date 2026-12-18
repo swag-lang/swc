@@ -104,7 +104,7 @@ using Core, Core.Math
     last.seen  = true
     last.scale = 100
     streaming.plan(Base * 7 + 64)
-    Swag.require(streaming.keys.isEmpty() and streaming.clusterBudget == 64)
+    Swag.require(streaming.planScratch.keys.isEmpty() and streaming.clusterBudget == 64)
     for ref mesh in streaming.meshes
     {
         Swag.require(mesh.target == 0)
@@ -118,7 +118,7 @@ using Core, Core.Math
     }
 
     streaming.plan(Base)
-    Swag.require(streaming.keys.isEmpty() and not streaming.clusterBudget)
+    Swag.require(streaming.planScratch.keys.isEmpty() and not streaming.clusterBudget)
     for ref mesh in streaming.meshes
     {
         Swag.require(mesh.target == 2)

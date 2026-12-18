@@ -194,6 +194,15 @@ struct VulkanDevice
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
     uploads:  VkCommandBuffer
+    captureTransfers: bool
+    streamSequence: u64
+    streamCompleted: u64
+    streamCompletedSubmit: u64
+    streamDraft: maybe *VulkanStreamBatch
+    streamExecutor: Swag.Executor
+    streamBatches: Array!{maybe *VulkanStreamBatch}
+    streamReleased: Array!{maybe *VulkanStreamBatch}
+    streamChunks: Array!{VulkanStreamChunk}
     chunks:   Array!{VulkanChunk}
     garbage:  Array!{VulkanGarbage}
     readback: VulkanChunk     // Host buffer of readTarget and readTexture.
@@ -265,7 +274,15 @@ impl VulkanDevice
         .stopCooking()
         if .device != cast(VkDevice, 0)
         {
+            .drainStreamTransfers()
+            .streamExecutor.close()
             discard .vkd.vkDeviceWaitIdle(.device)
+            for block in .streamChunks
+            {
+                .vkd.vkDestroyBuffer(.device, block.data.buffer, null)
+                .memory.free(block.data.allocation)
+            }
+
             .collectImagePreparations(true)
             .destroyEverything()
             .imageExecutor.close()

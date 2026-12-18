@@ -6,37 +6,7 @@ impl IDevice for VulkanDevice
 {
     mtd impl features()->DeviceFeatures => .caps
 
-    mtd impl memoryStatus()->DeviceMemory
-    {
-        var budgets    = VkPhysicalDeviceMemoryBudgetPropertiesEXT{}
-        var properties = VkPhysicalDeviceMemoryProperties2{pNext: .memoryBudgets ? ref budgets : null}
-        .vki.vkGetPhysicalDeviceMemoryProperties2(.physical, ref properties)
-
-        let heaps  = ref properties.memoryProperties
-        var result = DeviceMemory{heapCount: Math.min(heaps.memoryHeapCount, MaxDeviceMemoryHeaps), measured: .memoryBudgets}
-        var owned  = .memory.allocatedBytes
-        for index in result.heapCount
-        {
-            let heap  = heaps.memoryHeaps[index]
-            let local = (heap.flags & .VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0
-            with ref result.heaps[index]
-            {
-                .size        = heap.size
-                .deviceLocal = local
-                .budget      = result.measured ? budgets.heapBudget[index] : heap.size
-                .usage       = result.measured ? budgets.heapUsage[index] : 0
-            }
-
-            // Without the driver's count, what the device allocated goes to its first local heap.
-            if not result.measured and local
-            {
-                result.heaps[index].usage = owned
-                owned = 0
-            }
-        }
-
-        return result
-    }
+    mtd impl memoryStatus()->DeviceMemory => .accountHeapUsage(.queryHeaps())
 
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
     {
@@ -52,6 +22,12 @@ impl IDevice for VulkanDevice
         let id              = .addBuffer(buffer, allocation, desc, usage, false)
         let device: IDevice = me
         defer #fail device.destroyBuffer({id})
+
+        if data.count and .captureTransfers
+        {
+            try .captureStreamBuffer(ref .buffers[id - 1], 0, data)
+            return {id}
+        }
 
         if data.count
         {
@@ -83,7 +59,7 @@ impl IDevice for VulkanDevice
     mtd impl destroyBuffer(buffer: BufferHandle)
     {
         let owned   = catch .buffer(buffer) { return; }
-        var garbage = VulkanGarbage{buffer: owned.buffer}
+        var garbage = VulkanGarbage{buffer: owned.buffer, afterStream: owned.lastStream}
         garbage.allocations.add(owned.allocation)
         .discardLater(#move garbage)
         deref owned = {}
@@ -121,6 +97,12 @@ impl IDevice for VulkanDevice
 
         if not data.count
         {
+            return
+        }
+
+        if .captureTransfers
+        {
+            try .captureStreamBuffer(owned, offset, data)
             return
         }
 
@@ -219,6 +201,7 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .texture(texture) { return; }
         var garbage: VulkanGarbage
+        garbage.afterStream = owned.lastStream
         garbage.preparedImage = owned.prepared
         garbage.images.add(owned.image.image)
         garbage.allocations.add(owned.image.allocation)
@@ -243,6 +226,12 @@ impl IDevice for VulkanDevice
         if pixels.count != texture.format.byteCount(width, height)
         {
             fail Errors.BadParameterError{"texture pixels do not match the size of the level"}
+        }
+
+        if .captureTransfers
+        {
+            try .captureStreamImage(texture, view.level, arrayLayer(texture.dimension, view), width, height, pixels)
+            return
         }
 
         let staging = try .transient(pixels.count, 16)
@@ -284,6 +273,12 @@ impl IDevice for VulkanDevice
             }
 
             regions.add(region)
+        }
+
+        if .captureTransfers
+        {
+            try .capturePreservedLevels(from, dest, regions.toSlice())
+            return
         }
 
         let commands = try .uploadCommands()
@@ -583,8 +578,8 @@ impl IDevice for VulkanDevice
         let owned = try .texture(texture)
         let index = try .takeIndex(.Texture)
 
-        // A storage texture stays in GENERAL while shaders read it.
-        .writeTextureIn(index, owned.image.view, owned.image.storage ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        // Storage textures and streamed textures shared with other queues stay in GENERAL.
+        .writeTextureIn(index, owned.image.view, (owned.image.storage or owned.image.sharedRead) ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         return {.Texture, index}
     }
 
@@ -1108,6 +1103,13 @@ internal impl VulkanDevice
         if offset > owned.size or size > owned.size - offset
         {
             fail Errors.BadParameterError{"a streamed level lies outside its upload buffer"}
+        }
+
+        if .captureTransfers
+        {
+            try .captureStreamImage(texture, view.level, arrayLayer(texture.dimension, view), width, height, [],
+                                    owned, offset, size, texture.format.byteCount(1, 1))
+            return
         }
 
         var staging = VulkanStaging{owned.buffer, offset, unwrap owned.allocation.mapped + offset}
@@ -1713,5 +1715,51 @@ internal impl VulkanDevice
         let id = allocate(ref .targets, func(t: *const VulkanTarget)->bool => not t.live)
         .targets[id - 1] = #move target
         return {id}
+    }
+}
+
+internal impl VulkanDevice
+{
+    // Only the physical device is queried. A worker can sample it without touching allocations.
+    mtd const queryHeaps()->DeviceMemory
+    {
+        var budgets    = VkPhysicalDeviceMemoryBudgetPropertiesEXT{}
+        var properties = VkPhysicalDeviceMemoryProperties2{pNext: .memoryBudgets ? ref budgets : null}
+        .vki.vkGetPhysicalDeviceMemoryProperties2(.physical, ref properties)
+
+        let heaps  = ref properties.memoryProperties
+        var result = DeviceMemory{heapCount: Math.min(heaps.memoryHeapCount, MaxDeviceMemoryHeaps), measured: .memoryBudgets}
+        for index in result.heapCount
+        {
+            let heap  = heaps.memoryHeaps[index]
+            let local = (heap.flags & .VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0
+            with ref result.heaps[index]
+            {
+                .size        = heap.size
+                .deviceLocal = local
+                .budget      = result.measured ? budgets.heapBudget[index] : heap.size
+                .usage       = result.measured ? budgets.heapUsage[index] : 0
+            }
+        }
+
+        return result
+    }
+
+    mtd const accountHeapUsage(heaps: DeviceMemory)->DeviceMemory
+    {
+        if heaps.measured
+        {
+            return heaps
+        }
+
+        // Without the driver's count, committed Vulkan memory belongs to the first local heap.
+        var result = heaps
+        for ref heap in result.heaps[0 until result.heapCount] where heap.deviceLocal
+        {
+            heap.usage = .memory.allocatedBytes
+            break
+        }
+
+        return result
     }
 }

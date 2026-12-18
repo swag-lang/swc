@@ -10,24 +10,17 @@ internal impl Renderer
                (.meshStreaming and .meshStreaming.active.items.count != 0)
     }
 
-    // The same cull lists serve both streaming and drawing. The upload plan can see every
-    // camera in the batch even when draws must run in a particular order.
-    mtd scheduleStreaming(graph: *Threading.TaskGraph, world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler, viewDemandOnly: bool)->Threading.TaskNode
+    // Sends the visibility sample produced by the frame. The scheduler reads the sample
+    // at its next admission boundary. No plan or delivery is a dependency of the draw.
+    mtd requestVisibleAssets(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler)
     {
-        let renderer    = me
-        let needsDemand = .hasStreamingDemand()
-        return .addDeviceJob(graph, func|renderer, world, views, frames, profiler, needsDemand, viewDemandOnly|(_) fail
+        .meshStreaming?.resetClusterDemand()
+        if .hasStreamingDemand()
         {
-            renderer.meshStreaming?.resetClusterDemand()
-            if needsDemand
-            {
-                let measuring = profiler.beginJob("streaming demand")
-                renderer.measureViewDemand(world, views, frames)
-                profiler.endJob(measuring)
-            }
-
-            try renderer.beginStreamingFrame(profiler, viewDemandOnly)
-        })
+            let measuring = profiler.beginJob("streaming demand")
+            .measureViewDemand(world, views, frames)
+            profiler.endJob(measuring)
+        }
     }
 
     func viewPixels(camera: OrbitCamera, height: u32)->f32 => cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
@@ -340,31 +333,82 @@ private impl Renderer
         }
     }
 
-    mtd beginStreamingFrame(profiler: *FrameProfiler, viewDemandOnly: bool) fail
+}
+
+internal impl Renderer
+{
+    // Called outside the frame graph. This step may use the device but never joins a plan.
+    // On a View the device executor also owns presentation, so serialize just this bounded
+    // device step with it before building the next graph.
+    mtd advanceStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
+    {
+        if let executor = .deviceThread
+        {
+            var publishing: Swag.Work
+            let renderer = me
+            publishing.submit(func|renderer, profiler, viewDemandOnly|()
+            {
+                var failure: Swag.Error
+                catch renderer.publishStreaming(profiler, viewDemandOnly) into failure
+                renderer.streamFailure = #move failure
+            }, executor: executor)
+            publishing.wait()
+            let failure = #move .streamFailure
+            if not failure.isEmpty()
+            {
+                fail failure
+            }
+
+            return
+        }
+
+        try .publishStreaming(profiler, viewDemandOnly)
+    }
+}
+
+private impl Renderer
+{
+    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
-        .followDeviceMemory()
-        .deferredPipelines?.swapCooked()
-        if .imageStreaming
+        let budget = StreamingFrameBudget.start(.streamScheduler != null)
+        let memory = profiler.beginJob("stream memory", streaming)
+        if .device is VulkanDevice as device where .streamScheduler
         {
-            .imageStreaming.viewDemandOnly = viewDemandOnly or not .streamOnUpload
-        }
-
-        let pump = profiler.beginJob("stream pump", streaming)
-        if .device is VulkanDevice as vulkan
-        {
-            let device: *VulkanDevice = vulkan
-            device.beginStreamingUploads()
-            defer device.endStreamingUploads()
-            try .pumpStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0)
+            let scheduler = unwrap .streamScheduler
+            .applyDeviceMemory(scheduler.sampleMemory(device, .deviceMemory), true)
         }
         else
         {
-            try .pumpStreaming(.imageStreaming, .meshStreaming)
+            .followDeviceMemory()
         }
 
-        profiler.endJob(pump)
+        profiler.endJob(memory)
+        if .device is VulkanDevice as vulkan
+        {
+            let device: *VulkanDevice = vulkan
+            let reclaim = profiler.beginJob("stream reclaim", streaming)
+            device.beginStreamingUploads()
+            profiler.endJob(reclaim)
+            device.captureTransfers = .streamScheduler != null
+            defer
+            {
+                device.captureTransfers = false
+                device.sealStreamBatch()
+                device.endStreamingUploads()
+            }
+            let pump = profiler.beginJob("stream pump", streaming)
+            defer profiler.endJob(pump)
+            try .admitStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
+        }
+        else
+        {
+            let pump = profiler.beginJob("stream pump", streaming)
+            defer profiler.endJob(pump)
+            try .admitStreaming(.imageStreaming, .meshStreaming, capped: false, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
+        }
+
         if .rayScene.uploaded
         {
             let materials = profiler.beginJob("stream traced materials", streaming)
@@ -373,7 +417,17 @@ private impl Renderer
         }
 
         let traced = profiler.beginJob("stream traced scene", streaming)
-        try .updateTracedScene()
+        .rayStructures.publishBuiltProxies(.device)
+        if budget.hasRoom()
+        {
+            try .updateTracedScene()
+        }
+
+        if budget.hasRoom()
+        {
+            try .rayStructures.submitProxyBuilds(.device)
+        }
+
         profiler.endJob(traced)
         .meshStreaming?.resetDrawDemand()
     }

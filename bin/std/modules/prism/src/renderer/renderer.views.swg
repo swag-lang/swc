@@ -91,15 +91,20 @@ impl Renderer
 
         let renderer = me
         let jobs     = ref .frameJobs
-        let prepare  = .addDeviceJob(jobs, func|renderer, views|(_) fail
+        let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
+        if .imageStreaming or .meshStreaming or .rayScene.uploaded
         {
+            try .advanceStreaming(profiler, true)
+        }
+
+        let prepare  = .addDeviceJob(jobs, func|renderer, world, views, profiler|(_) fail
+        {
+            renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()
             try renderer.beginViewBatch(views)
         })
         let features    = .device.features()
-        let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
         let needsDemand = .hasStreamingDemand()
-        let streaming   = .scheduleStreaming(jobs, world, views, .cameraFrames.toSlice(), profiler, true)
         var culling     = false
         for view in views
         {
@@ -118,7 +123,6 @@ impl Renderer
         }
 
         var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
-        .frameJobs.precede(streaming, prepare)
         .frameJobs.precede(prepare, previous)
 
         var submitted    = 0_u64
@@ -146,7 +150,7 @@ impl Renderer
             let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, world.slotCount(), seeding))
             if needsDemand
             {
-                .frameJobs.precede(cull, streaming)
+                .frameJobs.precede(cull, prepare)
             }
 
             // The view takes the renderer's state, prepares its draws, records and submits its
@@ -309,6 +313,11 @@ private impl Renderer
 {
     mtd beginViewBatch(views: [..] const RenderView) fail
     {
+        if not .imageStreaming and not .meshStreaming and not .rayScene.uploaded
+        {
+            .deviceMemory = .device.memoryStatus()
+        }
+
         defer .batchOverlays.clear()
         for request in views
         {

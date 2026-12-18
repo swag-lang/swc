@@ -170,6 +170,8 @@ struct Renderer
     imageStreaming:                      maybe *ImageStreaming       // Images streamed from their files, created by the first upload that has one.
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
+    streamFailure:                       Swag.Error
+    streamScheduler:                     maybe *StreamingScheduler
     streamUploads:                       Array!{StreamingUpload}
     streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
@@ -458,6 +460,12 @@ impl Renderer
         if .meshStreaming
         {
             Memory.delete(.meshStreaming)
+        }
+
+        if let scheduler = .streamScheduler
+        {
+            scheduler.executor.close()
+            Memory.delete(scheduler)
         }
 
         // The streaming states waited for the decodes that publish to the cache; the baker waits

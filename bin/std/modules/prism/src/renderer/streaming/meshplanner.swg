@@ -1,0 +1,397 @@
+#global internal
+
+using Core
+
+struct MeshPlanScratch
+{
+    steps: Array!{MeshPlanStep}
+    keys:  Array!{u64}
+}
+
+impl MeshPlanScratch
+{
+    // Plans the finest level each primitive with levels keeps within `budget` bytes of GPU
+    // memory (`target`). The bytes no plan takes back come first: the primitives drawn whole and
+    // the coarsest level of each, down to its proxy level when the traced scene takes one. Then the finer levels of every primitive, most needed first, a
+    // resident level counting as needed twice as much so that levels do not trade places for a
+    // small change of the view: each is taken while it fits, and a primitive whose next level
+    // does not fit takes no finer one. A primitive the last frame drew takes no level finer than
+    // the screen needs or a draw still shows (`needed`); one it did not draw keeps its resident
+    // levels as candidates, least needed of all, until their memory goes to others.
+    mtd planMeshes!{T}(meshes: [..] T, active: [..] const u32, budget, wholeBytes: u64, levelError, shadowError: f32)->u64
+    {
+        var fixed  = wholeBytes
+        var detail = 0_u64
+        .steps.clear()
+        .keys.clear()
+        for index in active where meshes[index].levels.count
+        {
+            let streamed = ref meshes[index]
+            let coarsest = cast(u32, streamed.levels.count - 1)
+            let proxy    = Math.min(streamed.proxy, coarsest)
+            for level in proxy to coarsest
+            {
+                fixed += streamed.levels[level].bytes
+            }
+
+            streamed.target = proxy
+            switch streamed.stage
+            {
+            case .Paused, .Failed: streamed.needed = streamed.resident
+            default: streamed.needed = streamed.seen or streamed.shadow > 0 ? Math.min(wantedMeshLevel!{T}(streamed, levelError, shadowError), streamed.drawn) : streamed.resident
+            }
+
+            // A primitive that can no longer read its levels keeps those it holds.
+            if streamed.packless or streamed.stage == .Paused
+            {
+                streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
+            }
+
+            // The levels the screen needed a moment ago stay resident, so that a view stepping back
+            // and returning finds them: the finest one needed within `MeshStreaming.RetainedPlans` plans.
+            if streamed.needed <= streamed.keep or streamed.keepAge >= MeshStreaming.RetainedPlans
+            {
+                streamed.keep    = streamed.needed
+                streamed.keepAge = 0
+            }
+            else
+            {
+                streamed.keepAge += 1
+            }
+
+            // Most frames can keep every requested level without ranking primitives.
+            if fixed < budget and detail <= budget - fixed
+            {
+                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.keep, streamed.resident)))
+                for level in streamed.target until proxy
+                {
+                    detail += streamed.levels[level].bytes
+                }
+            }
+        }
+
+        var room = budget > fixed ? budget - fixed : 0
+        if detail <= room
+        {
+            return room - detail
+        }
+
+        // Restore the mandatory levels before competing for the remaining space.
+        // Equal priorities keep the original coarse-to-fine order.
+        for index in active where meshes[index].levels.count
+        {
+            let streamed = ref meshes[index]
+            let proxy    = Math.min(streamed.proxy, cast(u32, streamed.levels.count - 1))
+            streamed.target = proxy
+            if not room or streamed.needed >= proxy
+            {
+                continue
+            }
+
+            for offset in reversed(proxy - streamed.needed)
+            {
+                let level    = streamed.needed + cast(u32, offset)
+                let resident = level >= streamed.resident
+                let need     = meshLevelPriority!{T}(streamed, level, levelError, shadowError) + (resident ? ResidentBonus : 0)
+                .keys.add((cast(u64, ~orderedBits(need)) << 32) | .steps.count)
+                .steps.add(MeshPlanStep{index, level})
+            }
+        }
+
+        Slice.sort(.keys.toSlice())
+        for key in .keys
+        {
+            let step     = .steps[key & 0xFFFF_FFFF]
+            let streamed = ref meshes[step.mesh]
+            if step.level + 1 != streamed.target
+            {
+                continue
+            }
+
+            let bytes = streamed.levels[step.level].bytes
+            if bytes <= room
+            {
+                streamed.target = step.level
+                room -= bytes
+            }
+        }
+
+        return room
+    }
+}
+
+func meshNeed!{T}(streamed: *const T)->f32
+{
+    if streamed.priority <= 0
+    {
+        return MeshStreaming.PausedNeed
+    }
+
+    let caller = Math.log2(streamed.priority)
+    if not streamed.seen and not streamed.shadow
+    {
+        return MeshStreaming.UnseenNeed + caller
+    }
+
+    return Math.log2(Math.max(streamed.coverage, MeshStreaming.MinMeasure)) + caller
+}
+
+// Urgency of level `level` of a primitive: its coarsest one comes with the first data; a
+// finer one is needed as much as the error of the level above it covers pixels on screen, or
+// texels of a shadow view, in shares of what each allows.
+func meshLevelPriority!{T}(streamed: *const T, level: u32, levelError, shadowError: f32)->f32
+{
+    let coarsest = cast(u32, streamed.levels.count - 1)
+    if level >= coarsest
+    {
+        return (MeshStreaming.CoarsePriority + meshNeed!{T}(streamed))
+    }
+
+    // The levels down to the proxy come right after the coarsest one, whatever the view.
+    if level >= streamed.proxy
+    {
+        return (MeshStreaming.CoarsePriority + meshNeed!{T}(streamed)) - MeshStreaming.ProxyLag
+    }
+
+    if streamed.priority <= 0
+    {
+        return MeshStreaming.PausedNeed
+    }
+
+    let caller = Math.log2(streamed.priority)
+    if not streamed.seen and not streamed.shadow
+    {
+        return MeshStreaming.UnseenNeed + caller
+    }
+
+    let error  = streamed.levels[level + 1].error
+    let screen = error * streamed.scale / Math.max(levelError, MeshStreaming.MinMeasure)
+    let shadow = error * streamed.shadow / Math.max(shadowError, MeshStreaming.MinMeasure)
+    return Math.log2(Math.max(Math.max(screen, shadow), MeshStreaming.MinMeasure)) + caller
+}
+
+// Returns the coarsest level of a primitive whose error covers at most `levelError` pixels
+// where the last frame drew it, and at most `shadowError` texels where a shadow view drew
+// it: the finest level it needs.
+func wantedMeshLevel!{T}(streamed: *const T, levelError, shadowError: f32)->u32
+{
+    var level = cast(u32, streamed.levels.count - 1)
+    while level and (streamed.levels[level].error * streamed.scale > levelError or streamed.levels[level].error * streamed.shadow > shadowError)
+    {
+        level -= 1
+    }
+
+    return level
+}
+
+struct MeshPlanLevel
+{
+    bytes: u64
+    error: f32
+}
+
+struct MeshPlanEntry
+{
+    index:    u32
+    revision: u64
+    first:    u64
+    count:    u64
+    levels:   [..] const MeshPlanLevel = []
+
+    stage:     StreamedMeshStage
+    packless:  bool
+    seen:      bool
+    proxy:     u32
+    resident:  u32
+    drawn:     u32
+    keep:      u32
+    keepAge:   u32
+    scale:     f32
+    shadow:    f32
+    coverage:  f32
+    priority:  f32
+
+    target: u32
+    needed: u32
+}
+
+// Snapshots only the demand and level metadata needed to make a plan. The worker does not
+// borrow live mesh records, since draws and cluster feedback read and update them.
+#[Swag.NoCopy]
+struct MeshPlanner
+{
+    scheduler: maybe *StreamingScheduler
+    work:     Swag.Work
+    scratch:  MeshPlanScratch
+    clusters: ClusterPlanner
+    headers:  MeshHeaderQueue
+    retireWork: Swag.Work
+
+    entries: Array!{MeshPlanEntry}
+    levels:  Array!{MeshPlanLevel}
+    active:  Array!{u32}
+    running: bool
+    input:   u64
+    output:  u64
+    clusterBudget: u64
+
+    nextDelivery: u64
+    nextRequest:  u64
+    nextUpload:   u64
+    nextCleanup:  u64
+}
+
+impl MeshPlanner
+{
+    mtd clearPlan()
+    {
+        .entries.clear()
+        .levels.clear()
+        .active.clear()
+        .running = false
+        .input   = 0
+        .output  = 0
+    }
+
+    mtd capture(streaming: *const MeshStreaming, budget: u64, clock: Time.Stopwatch)
+    {
+        let end = Math.min(streaming.meshes.count, .input + 256)
+        while .input < end and clock.elapsedMicroseconds() < 1500
+        {
+            let index = cast(u32, .input)
+            .input += 1
+            if index >= streaming.active.positions.count or not streaming.active.positions[index]
+            {
+                continue
+            }
+
+            let mesh = ref streaming.meshes[index]
+            if mesh.levels.isEmpty()
+            {
+                continue
+            }
+
+            .active.add(cast(u32, .entries.count))
+            .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
+                          stage: mesh.stage, packless: mesh.packless, seen: mesh.seen, proxy: mesh.proxy,
+                          resident: mesh.resident, drawn: mesh.drawn, keep: mesh.keep, keepAge: mesh.keepAge,
+                          scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority})
+            for level in mesh.levels
+            {
+                .levels.add({level.bytes, level.error})
+            }
+        }
+
+        if .input != streaming.meshes.count
+        {
+            return
+        }
+
+        let planner    = me
+        let levelError = streaming.levelError
+        let shadowError = streaming.shadowError
+        let wholeBytes = streaming.wholeBytes
+        .running = true
+        let scheduler = unwrap .scheduler
+        scheduler.submit(ref .work, func|planner, budget, wholeBytes, levelError, shadowError|()
+        {
+            let levels = planner.levels.toSlice()
+            for ref entry in planner.entries
+            {
+                entry.levels = levels[entry.first until entry.first + entry.count]
+            }
+
+            planner.clusterBudget = planner.scratch.planMeshes!{MeshPlanEntry}(planner.entries.toSlice(), planner.active.toSlice(), budget,
+                                                               wholeBytes, levelError, shadowError)
+        })
+    }
+}
+
+impl Renderer
+{
+    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)
+    {
+        var clock: Time.Stopwatch
+        clock.start()
+        if planner.running and not planner.work.isPending()
+        {
+            let end = Math.min(planner.entries.count, planner.output + 128)
+            while planner.output < end and clock.elapsedMicroseconds() < 700
+            {
+                let entry = ref planner.entries[planner.output]
+                planner.output += 1
+                let mesh = ref streaming.meshes[entry.index]
+                if not streaming.active.positions[entry.index] or mesh.levelRevision != entry.revision or
+                   mesh.levels.count != entry.count or mesh.priority != entry.priority or mesh.stage != entry.stage
+                {
+                    continue
+                }
+
+                mesh.target  = entry.target
+                mesh.needed  = entry.needed
+                mesh.keep    = entry.keep
+                mesh.keepAge = entry.keepAge
+                .dropMeshLevelsOf(streaming, mesh)
+            }
+
+            if planner.output == planner.entries.count
+            {
+                streaming.clusterBudget = planner.clusterBudget
+                planner.clearPlan()
+            }
+        }
+
+        planner.headers.publish(streaming, clock)
+
+        let meshes = streaming
+        meshes.loader.batch(func|meshes, planner, clock|()
+        {
+            if planner.nextDelivery == meshes.delivered.count
+            {
+                planner.nextDelivery = 0
+                meshes.delivered.clear()
+                meshes.loader.pump(ref meshes.delivered)
+            }
+
+            let end = Math.min(meshes.delivered.count, planner.nextDelivery + 32)
+            while planner.nextDelivery < end and planner.headers.waiting.count < 64 and clock.elapsedMicroseconds() < 1100
+            {
+                meshes.deliver(meshes.delivered[planner.nextDelivery])
+                planner.nextDelivery += 1
+            }
+
+            let count = meshes.active.items.count
+            if count
+            {
+                for Math.min(count, 64_u64)
+                {
+                    if clock.elapsedMicroseconds() >= 1250
+                    {
+                        break
+                    }
+
+                    planner.nextRequest %= count
+                    meshes.followDemandOf(meshes.active.items[planner.nextRequest])
+                    planner.nextRequest += 1
+                }
+            }
+        })
+
+        planner.headers.dispatch(streaming, unwrap planner.scheduler)
+
+        if not planner.retireWork.isPending() and not streaming.retiredPacks.isEmpty() and streaming.loader.isIdle()
+        {
+            let pack = streaming.retiredPacks[0]
+            if pack.isIdle()
+            {
+                streaming.retiredPacks.removeAt(0)
+                planner.scheduler.submit(ref planner.retireWork, func|pack|() { Memory.delete(pack) })
+            }
+        }
+
+        if not planner.running and not streaming.active.items.isEmpty()
+        {
+            planner.capture(streaming, budget, clock)
+        }
+    }
+}

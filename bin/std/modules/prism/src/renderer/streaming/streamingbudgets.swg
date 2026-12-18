@@ -83,8 +83,8 @@ impl Renderer
     // in place of those set with [[Prism.Renderer.setMeshMemoryBudget]] and
     // [[Prism.Renderer.setImageMemoryBudget]], from now on.
     //
-    // This is how a renderer starts. Each frame reads the memory of the device and follows a
-    // budget that moved enough: see [[Prism.StreamingBudgets.fromDevice]].
+    // This is how a renderer starts. Streaming follows recent device memory samples as the
+    // reported budget moves: see [[Prism.StreamingBudgets.fromDevice]].
     mtd useDeviceMemoryBudgets()
     {
         .meshBudgetSet  = false
@@ -92,7 +92,7 @@ impl Renderer
         .followDeviceMemory(settle: false)
     }
 
-    // Returns the memory of the device when the last frame began, and what the streamed geometry
+    // Returns the most recent device memory sample and what the streamed geometry
     // and images hold against their budgets now.
     mtd memoryReport()->RendererMemory
     {
@@ -120,7 +120,12 @@ internal impl Renderer
     // renderer that starts or goes back to the device does.
     mtd followDeviceMemory(settle = true)
     {
-        .deviceMemory = .device.memoryStatus()
+        .applyDeviceMemory(.device.memoryStatus(), settle)
+    }
+
+    mtd applyDeviceMemory(memory: DeviceMemory, settle: bool)
+    {
+        .deviceMemory = memory
         if .meshBudgetSet and .imageBudgetSet
         {
             return

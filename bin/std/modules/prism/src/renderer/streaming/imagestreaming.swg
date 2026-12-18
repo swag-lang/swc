@@ -163,6 +163,7 @@ internal struct StreamedImage
     preparingFrom:  u32
     preparingDrop:  bool
     preparingFrame: u64
+    transfer:       ImageTransfer
     wholeWidth:    u32     // Size of an image read whole, once resident.
     wholeHeight:   u32
     demand:        f32 = UnseenDemand     // Log2 of the most screen pixels one texture unit covered in the last frame.
@@ -185,6 +186,7 @@ internal struct ImageStreaming
     images:      Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     active:      StreamingIndices
     imageCount:  u32
+    planner:     maybe *ImagePlanner
     delivered:   Array!{Streaming.Request}
     sampled:     u64
     compression: TextureCompression
@@ -232,7 +234,7 @@ internal impl ImageStreaming
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 1000_f32
 
-    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
         result.cache          = cache
@@ -240,7 +242,13 @@ internal impl ImageStreaming
         result.source         = Streaming.FileSource.create()
         result.uploads.device = device
         result.loader         = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null})
-        result.compression    = features.preferredTextureCompression()
+        if scheduler
+        {
+            result.planner = Memory.new!{ImagePlanner}()
+            result.planner.scheduler = scheduler
+        }
+
+        result.compression = features.preferredTextureCompression()
         if cache and vulkanBc7 and features.samplesFormat(.Bc7)
         {
             result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
@@ -269,11 +277,20 @@ internal impl ImageStreaming
         }
 
         Memory.delete(.vulkanBc7)
+        Memory.delete(.planner)
     }
 
     // Releases every request; the images stop where they are.
     mtd clear()
     {
+        .invalidatePlan()
+        if let planner = .planner
+        {
+            planner.demand.clear()
+            planner.sample.clear()
+            planner.stats = {}
+        }
+
         for ref image in .images
         {
             .stop(image)
@@ -352,6 +369,11 @@ internal impl ImageStreaming
         if .images.count <= index
         {
             .images.resize(index + 1)
+        }
+
+        if let planner = .planner
+        {
+            planner.demand.resize(.images.count)
         }
 
         let image = ref .images[index]
@@ -566,7 +588,7 @@ internal impl ImageStreaming
     // Requests every level down to its target that an image does not hold and has not requested:
     // the tail when it is not resident, then each finer level. Reads the header again when the
     // image released it.
-    mtd requestLevels(image: *StreamedImage)
+    mtd requestLevels(image: *StreamedImage, index = Swag.U32.Max)
     {
         let tail    = image.resident == image.levels.levelCount and not image.requests[image.tailFirst].isValid()
         var missing = tail
@@ -577,6 +599,12 @@ internal impl ImageStreaming
 
         if not missing
         {
+            return
+        }
+
+        if let planner = .planner where planner.planning and image.mapped.count
+        {
+            planner.mapped.add(index)
             return
         }
 
@@ -722,6 +750,24 @@ internal impl ImageStreaming
     }
 
     mtd stats()->ImageStreamingStats
+    {
+        if let planner = .planner where planner.work.isPending()
+        {
+            var result = planner.stats
+            result.images = .imageCount
+            result.active = cast(u32, .active.items.count)
+            result.resident = .residentBytes
+            result.changes = .changes
+            result.evicted = .evicted
+            result.mappedUploadBytes = .mappedUploadBytes
+            result.loader = .loader.stats()
+            return result
+        }
+
+        return .readStats()
+    }
+
+    mtd readStats()->ImageStreamingStats
     {
         var result: #returntype
         result.images  = .imageCount
@@ -931,6 +977,7 @@ impl Renderer
     {
         if let streaming = .imageStreaming
         {
+            streaming.invalidatePlan()
             streaming.setPriority(image, priority)
         }
     }
@@ -950,6 +997,7 @@ impl Renderer
             return
         }
 
+        streaming.invalidatePlan()
         let image = ref streaming.images[index]
         if image.stage == .Idle or active == (image.stage != .Dormant)
         {
@@ -981,6 +1029,7 @@ internal impl Renderer
     mtd releaseImageLevels(index: u32, image: *StreamedImage)
     {
         let streaming = unwrap .imageStreaming
+        .discardImageTransfer(image)
         if image.residentBytes
         {
             var placeholders: [2] ImageReplacement
@@ -1010,6 +1059,7 @@ internal impl Renderer
     // changing shader key when the image arrives.
     mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
     {
+        .imageStreaming?.invalidatePlan()
         for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
             if not .imageStreaming
@@ -1020,7 +1070,7 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device)
+                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
                 .imageStreaming.activity = .activity
             }
 
@@ -1085,39 +1135,9 @@ internal impl Renderer
     mtd prepareImageUploads(streaming: *ImageStreaming, trim: bool, parent: ProfileJob) fail
     {
         streaming.frame += 1
-        streaming.headersRead   = 0
-        streaming.requestsMade  = 0
-        streaming.headerMicros  = 0
-        streaming.requestMicros = 0
         let memoryBudget = trim ? 0_u64 : .imageMemoryBudget
-        let images: *ImageStreaming = streaming
         let profiler = ref .frameProfiler
-        images.loader.batch(func|images, memoryBudget, profiler, parent|()
-        {
-            let pump = profiler.beginJob("texture loader", parent)
-            images.delivered.clear()
-            images.loader.pump(ref images.delivered)
-            profiler.endJob(pump)
-            let headers = profiler.beginJob("texture headers", parent)
-            images.readDeliveries()
-            profiler.endJob(headers)
-            let plan = profiler.beginJob("texture plan", parent)
-            images.plan(memoryBudget)
-            profiler.endJob(plan)
-            let requests = profiler.beginJob("texture requests", parent)
-            for index in images.active.items
-            {
-                let image = ref images.images[index]
-                switch image.stage
-                {
-                case .Levels:         images.updateRequests(image)
-                case .Header, .Whole: images.followDemand(image)
-                default:              break
-                }
-            }
-            profiler.endJob(requests)
-        })
-
+        streaming.prepareReads(memoryBudget, profiler, parent)
         let rank = profiler.beginJob("texture rank", parent)
         let needed = streaming.planRaises(.imageUploadBudget, memoryBudget)
         profiler.endJob(rank)
@@ -1128,29 +1148,47 @@ internal impl Renderer
 
     mtd finishImageUploads(streaming: *ImageStreaming)
     {
-        streaming.collectPacks()
+        streaming.finishPlan()
+    }
+}
+
+internal impl ImageStreaming
+{
+    mtd finishPlan()
+    {
+        .collectPacks()
         // An image that waits for no level lets its header go; a later level reads it again.
-        for index in streaming.active.items
+        for index in .active.items
         {
-            let image = ref streaming.images[index]
-            if image.preparation and streaming.frame - image.preparingFrame > 2
+            let image = ref .images[index]
+            if image.preparation and .frame - image.preparingFrame > 2
             {
-                streaming.cancelPreparation(image)
+                .cancelPreparation(image)
             }
 
-            if image.stage != .Header and image.head.isValid() and not streaming.isLoading(image)
+            if image.stage != .Header and image.head.isValid() and not .isLoading(image)
             {
-                streaming.loader.release(image.head)
+                .loader.release(image.head)
                 image.head = {}
             }
         }
     }
 
+}
+
+internal impl Renderer
+{
     // Writes the whole image or raises the resident levels as the plan requests.
     mtd raiseLevels(streaming: *ImageStreaming, raise: PlannedRaise, parent: ProfileJob) fail
     {
         let image = ref streaming.images[raise.image]
         var first = raise.first
+        if image.transfer.sequence and not image.transfer.dropping and image.transfer.from == image.resident and
+           image.transfer.first >= first and image.transfer.first - first < raise.partCount
+        {
+            first = image.transfer.first
+        }
+
         if image.preparation and not image.preparingDrop and image.preparingFrom == image.resident and
            image.preparingFirst >= first and image.preparingFirst - first < raise.partCount
         {
@@ -1174,11 +1212,13 @@ internal impl Renderer
         defer streaming.updateMicros += watch.elapsedMicroseconds()
         let skip  = first - raise.first
         let parts = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)
+        let before = streaming.imageStatus(image)
         if not (try .raiseResidency(streaming, raise.image, image, first, parts, parent))
         {
             return
         }
 
+        defer streaming.recordImageStatus(before, image)
         for part in parts where part.mapped
         {
             streaming.mappedUploadBytes += part.bytes.count
@@ -1255,14 +1295,32 @@ internal impl Renderer
         let desc = TextureDesc{width: top.width, height: top.height, format: top.format, levels: delivered + held}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
-        if not (try streaming.prepareReplacement(image, first, false, desc, top.normalZ, ref replacements))
+        let completed = try .takeImageTransfer(image, first, false, ref replacements)
+        if not completed and (image.transfer.sequence or not (try streaming.prepareReplacement(image, first, false, desc, top.normalZ, ref replacements)))
         {
             return false
         }
 
         let publish = .frameProfiler.beginJob("stream image publish", parent)
         defer .frameProfiler.endJob(publish)
-        if let device = streaming.uploads.device
+        let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
+        if capturing
+        {
+            let device = unwrap streaming.uploads.device
+            if not device.canQueueStreamTransfer()
+            {
+                .releaseImageReplacements(replacements)
+                return false
+            }
+
+            for part in parts
+            {
+                let request = image.stage == .Whole ? image.whole : image.requests[part.first]
+                try device.keepStreamRead(ref streaming.loader, request)
+            }
+        }
+
+        if let device = streaming.uploads.device where not capturing and not completed
         {
             let gpu: IDevice = device
             for part in parts where part.mapped
@@ -1271,7 +1329,7 @@ internal impl Renderer
             }
         }
 
-        for pass in 2
+        for pass in 2 where not completed
         {
             let color = pass == 0
             if color ? not image.colorUse : not image.dataUse
@@ -1321,7 +1379,10 @@ internal impl Renderer
                             let size   = format.byteCount(width, height)
                             let blue   = head.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
                             end -= size + blue
-                            upload.submitted = device.queues[0].submitted + 1
+                            if not capturing
+                            {
+                                upload.submitted = device.queues[0].submitted + 1
+                            }
                             try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
                             if blue
                             {
@@ -1370,12 +1431,16 @@ internal impl Renderer
                 }
             }
 
-            replacement.entry = try .device.createTextureDescriptor(replacement.texture)
-            if top.normalZ
-            {
-                replacement.normalZ.entry = try .device.createTextureDescriptor(replacement.normalZ.texture)
-            }
         }
+
+        if capturing
+        {
+            image.transfer = {sequence: streaming.uploads.device!.streamDraft!.sequence, from: image.resident,
+                              first: first, textures: replacements}
+            return false
+        }
+
+        try .describeImageReplacements(ref replacements)
 
         .swapImageTextures(index, replacements)
         image.format      = top.format

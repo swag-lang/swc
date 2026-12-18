@@ -151,7 +151,18 @@ impl ClusterPagePool
                 deref corner = cast(u32, index)
             }
 
-            .corners = try device.createBuffer(BufferDesc{size: #sizeof(corners), usage: BufferUsage.Index}, Swag.makeSlice(cast([*] const u8, ref corners), #sizeof(corners)))
+            let pixels = Swag.makeSlice(cast([*] const u8, ref corners), #sizeof(corners))
+            if device is VulkanDevice as vulkan where vulkan.captureTransfers
+            {
+                var owned: Array!{u8}
+                owned.add(pixels)
+                .corners = try device.createBuffer(BufferDesc{size: #sizeof(corners), usage: BufferUsage.Index}, owned.toSlice())
+                vulkan.streamDraft!.payloads.add(#move owned)
+            }
+            else
+            {
+                .corners = try device.createBuffer(BufferDesc{size: #sizeof(corners), usage: BufferUsage.Index}, pixels)
+            }
         }
 
         var result: #returntype

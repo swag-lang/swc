@@ -478,6 +478,11 @@ internal impl Renderer
     // Releases the GPU copy of the uploaded scene, which no frame in flight may read.
     mtd releaseScene()
     {
+        if .device is VulkanDevice as vulkan
+        {
+            vulkan.drainStreamTransfers()
+        }
+
         .streamTrim  = false
         .thinShadows = false
         .cullPrimitives.clear()
@@ -491,8 +496,10 @@ internal impl Renderer
 
         if .imageStreaming
         {
-            for image in .imageStreaming.images
+            .imageStreaming.invalidatePlan()
+            for ref image in .imageStreaming.images
             {
+                .discardImageTransfer(image)
                 .releaseNormalZ(image.normalZ)
             }
 

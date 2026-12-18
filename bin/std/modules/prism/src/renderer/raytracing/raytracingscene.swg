@@ -24,8 +24,8 @@ struct RayPlacement
 //
 // A streamed primitive's proxy level of detail ([[RayScene.stage]]) gets a bottom level of its
 // own, over its own copy of its positions and triangles, when it enters the traced scene, and
-// loses it when it leaves: the next frame builds the bottom levels created since the last one,
-// and nothing else.
+// loses it when it leaves. Streamed Vulkan bottom levels are built in separate submissions
+// and enter the instance table once their tickets have completed.
 //
 // Facing is not read from the structures: `traceSurface` finds it from the triangle, so a
 // mirrored instance needs no flag. The instance mask lets persistent probes skip the rest pose
@@ -37,7 +37,10 @@ struct RayTracingScene
     indices:          BufferHandle     // Three vertex indices per triangle record, in record order.
     bottoms:          Array!{AccelerationStructureHandle}     // One per primitive, invalid for a primitive without triangles.
     proxyInputs:      Array!{RayProxyInputs}     // Positions and indices of each primitive traced through a proxy; invalid for the others.
-    building:         Array!{u32}      // Primitives whose bottom levels the next frame builds.
+    building:         Array!{u32}      // Bottom levels of the initially uploaded scene.
+    proxyBuilds:      Array!{RayProxyBuild}
+    proxyBuilding:    Array!{RayProxyBuild}
+    proxyTicket:      SubmitTicket
     entering:         u64              // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
@@ -58,6 +61,14 @@ struct RayProxyInputs
 {
     positions: BufferHandle     // Its positions, three floats each.
     indices:   BufferHandle     // Three of its vertex indices per triangle record, in record order.
+    pending:   AccelerationStructureHandle
+    uploadSequence: u64
+}
+
+struct RayProxyBuild
+{
+    primitive: u32
+    bottom:    AccelerationStructureHandle
 }
 
 // Records the builds of a [[RayTracingScene]]: its bottom levels, or its top level.
@@ -125,8 +136,12 @@ impl RayTracingScene
         {
             device.destroyBuffer(inputs.positions)
             device.destroyBuffer(inputs.indices)
+            device.destroyAccelerationStructure(inputs.pending)
         }
 
+        .proxyBuilds.clear()
+        .proxyBuilding.clear()
+        .proxyTicket = {}
         .bottoms.clear()
         .proxyInputs.clear()
         .building.clear()
@@ -206,26 +221,42 @@ impl RayTracingScene
             return
         }
 
-        var positions: Array!{f32}
-        positions.reserve(cast(u64, span.vertexCount) * 3)
-        for vertex in scene.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount]
+        var positions, indices: Array!{u8}
+        positions.resize(cast(u64, span.vertexCount) * 3 * #sizeof(f32))
+        indices.resize(cast(u64, record.triangleCount) * 3 * #sizeof(u32))
+        let xyz  = cast([*] f32, unwrap positions.buffer)
+        let corners = cast([*] u32, unwrap indices.buffer)
+        for vertex, index in scene.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount]
         {
-            positions.add([vertex.position.x, vertex.position.y, vertex.position.z])
+            xyz[index * 3]     = vertex.position.x
+            xyz[index * 3 + 1] = vertex.position.y
+            xyz[index * 3 + 2] = vertex.position.z
         }
 
-        // In record order, over its own vertices.
-        var indices: Array!{u32}
-        indices.reserve(cast(u64, record.triangleCount) * 3)
-        for triangle in scene.triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+        for triangle, index in scene.triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
         {
-            indices.add([triangle.a - span.firstVertex, triangle.b - span.firstVertex, triangle.c - span.firstVertex])
+            corners[index * 3]     = triangle.a - span.firstVertex
+            corners[index * 3 + 1] = triangle.b - span.firstVertex
+            corners[index * 3 + 2] = triangle.c - span.firstVertex
         }
 
-        let inputs        = ref .proxyInputs[primitive]
-        let positionBytes = Swag.makeSlice(cast([*] const u8, positions.toSlice().buffer), positions.count * #sizeof(f32))
-        let indexBytes    = Swag.makeSlice(cast([*] const u8, indices.toSlice().buffer), indices.count * #sizeof(u32))
-        inputs.positions = try device.createBuffer(BufferDesc{size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
-        inputs.indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
+        let inputs = ref .proxyInputs[primitive]
+        if device is VulkanDevice as vk where vk.captureTransfers
+        {
+            let batch = try vk.streamBatch()
+            let positionBytes = positions.toSlice()
+            let indexBytes    = indices.toSlice()
+            batch.payloads.add(#move positions)
+            batch.payloads.add(#move indices)
+            inputs.uploadSequence = batch.sequence
+            inputs.positions = try device.createBuffer({size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
+            inputs.indices   = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
+        }
+        else
+        {
+            inputs.positions = try device.createBuffer({size: positions.count, usage: .AccelerationInput}, positions.toSlice())
+            inputs.indices   = try device.createBuffer({size: indices.count, usage: .AccelerationInput}, indices.toSlice())
+        }
 
         let testsHit = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.RayCandidateFlags) != 0
         let geometries: [1] AccelerationGeometry = [{vertexBuffer: inputs.positions,
@@ -234,9 +265,18 @@ impl RayTracingScene
                                                      indexCount: record.triangleCount * 3,
                                                      opaque: not testsHit}]
         let fastBuild = .preferFastBuild and record.triangleCount <= FastBuildTriangleLimit
-        .bottoms[primitive] = try device.createAccelerationStructure({level: .Bottom, geometries: geometries, preferFastBuild: fastBuild})
-        .building.add(primitive)
-        .placements.clear()     // The new bottom replaces a masked placeholder.
+        let bottom = try device.createAccelerationStructure({level: .Bottom, geometries: geometries, preferFastBuild: fastBuild})
+        if device is VulkanDevice and not Swag.jit()
+        {
+            inputs.pending = bottom
+            .proxyBuilds.add({primitive, bottom})
+        }
+        else
+        {
+            .bottoms[primitive] = bottom
+            .building.add(primitive)
+            .placements.clear()
+        }
     }
 
     // Publishes the last batch, keeping its progress if a bottom level cannot be allocated.
@@ -253,8 +293,29 @@ impl RayTracingScene
             .pendingProxies = true
         }
 
+        var vulkan: maybe *VulkanDevice
+        if device is VulkanDevice as native where not Swag.jit()
+        {
+            vulkan = native
+            native.captureTransfers = true
+        }
+
+        defer
+        {
+            if vulkan
+            {
+                vulkan.captureTransfers = false
+                vulkan.sealStreamBatch()
+            }
+        }
+
         while .entering < scene.entered.count
         {
+            if vulkan and not vulkan.canQueueStreamTransfer()
+            {
+                return
+            }
+
             try .enter(device, scene, scene.entered[.entering])
             .entering += 1
         }
@@ -274,6 +335,7 @@ impl RayTracingScene
 
         .placements.clear()     // Even a masked placeholder may refer to this bottom.
         device.destroyAccelerationStructure(.bottoms[primitive])
+        device.destroyAccelerationStructure(inputs.pending)
         device.destroyBuffer(inputs.positions)
         device.destroyBuffer(inputs.indices)
         .bottoms[primitive] = {}
@@ -283,6 +345,78 @@ impl RayTracingScene
             .building.removeAtOrdered(index)
             break
         }
+    }
+
+    // Exposes completed streamed bottom levels to the frame's next instance table. The
+    // previous table or the software scene remains available while the GPU builds the batch.
+    mtd publishBuiltProxies(device: IDevice)
+    {
+        if not .proxyTicket.isValid() or not device.isComplete(.proxyTicket)
+        {
+            return
+        }
+
+        for build in .proxyBuilding
+        {
+            let inputs = ref .proxyInputs[build.primitive]
+            if inputs.pending == build.bottom
+            {
+                device.destroyAccelerationStructure(.bottoms[build.primitive])
+                .bottoms[build.primitive] = build.bottom
+                inputs.pending = {}
+                .placements.clear()
+            }
+        }
+
+        .proxyBuilding.clear()
+        .proxyTicket = {}
+    }
+
+    // Submits a small batch separately from the render graph. Publication only polls its ticket.
+    mtd submitProxyBuilds(device: IDevice) fail
+    {
+        if .proxyTicket.isValid() or .proxyBuilds.isEmpty()
+        {
+            return
+        }
+
+        var commands: CommandList
+        .proxyBuilding.clear()
+        let count = Math.min(.proxyBuilds.count, 4)
+        var consumed = 0_u64
+        for build in .proxyBuilds.toSlice()[0 until count]
+        {
+            let inputs = ref .proxyInputs[build.primitive]
+            if inputs.pending != build.bottom
+            {
+                consumed += 1
+                continue
+            }
+
+            if device is VulkanDevice as vulkan where not vulkan.streamDone(inputs.uploadSequence)
+            {
+                break
+            }
+
+            consumed += 1
+
+            commands.barrier(Barrier.ofBuffer(inputs.positions, .AnyRead, .AccelerationInput))
+            commands.barrier(Barrier.ofBuffer(inputs.indices, .AnyRead, .AccelerationInput))
+            commands.barrier(Barrier.ofAccelerationStructure(build.bottom, .AccelerationRead, .AccelerationWrite))
+            commands.buildAccelerationStructure(build.bottom)
+            commands.barrier(Barrier.ofAccelerationStructure(build.bottom, .AccelerationWrite, .AccelerationRead))
+            commands.barrier(Barrier.ofBuffer(inputs.positions, .AccelerationInput, .AnyRead))
+            commands.barrier(Barrier.ofBuffer(inputs.indices, .AccelerationInput, .AnyRead))
+            .proxyBuilding.add(build)
+        }
+
+        if not .proxyBuilding.isEmpty()
+        {
+            let lists: [1] *const CommandList = [ref commands]
+            .proxyTicket = try device.submit({lists: lists})
+        }
+
+        .proxyBuilds.removeAtOrdered(0, consumed)
     }
 
     // Lists the instances of the top level from the instance records of `scene`, prepared for the

@@ -219,14 +219,16 @@ using Core, Core.Math
     Swag.require(hidden.resident == hidden.tailFirst and hidden.target == hidden.tailFirst)
 
     // Both views have already drawn and the large view holds the only finest mip the budget
-    // fits. At the teleport, even when drawn second, it plans for the destination immediately.
+    // fits. The teleport sends demand for its destination at the next boundary, even when
+    // the teleported view draws second.
     let firstImage = streamed(ref renderer, 0)
     renderer.setImageMemoryBudget(firstImage.residentBytes + streamed(ref renderer, 1).residentBytes + hidden.residentBytes)
     var swapped: [2] RenderView = [views[1], views[0]]
     swapped[1].camera.fit(squareBounds(2))
     expect renderer.renderViews(ref world, swapped)
-    Swag.require(hidden.target == 0 and firstImage.target == firstImage.tailFirst)
     Swag.require(hidden.demand == demand and hidden.coverage > streamed(ref renderer, 1).coverage)
+    expect renderer.renderViews(ref world, swapped)
+    Swag.require(hidden.target == 0 and firstImage.target == firstImage.tailFirst)
 }
 
 // Same-size views reuse one scene target while retaining separate sampled outputs.

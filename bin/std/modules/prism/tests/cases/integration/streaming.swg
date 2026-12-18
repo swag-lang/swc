@@ -53,6 +53,12 @@ func requireSameFrame(a, b: Pixel.Image)
     Swag.require(a.pixels.toSlice() == b.pixels.toSlice(), "the streamed frame differs from the synchronous one")
 }
 
+struct ImagePlanGate
+{
+    release: Sync.Event
+    timedOut: Swag.AtomicFlag
+}
+
 // A KTX2 texture streamed by level is drawn with a neutral texel, then with its tail, whose
 // largest level is 128 texels wide, then with level zero, one change per frame under a budget of
 // one byte; the last frame equals the one drawn from the same image decoded before the upload.
@@ -79,6 +85,72 @@ func requireSameFrame(a, b: Pixel.Image)
     expect renderer.upload(ref scene)
     var stats = renderer.imageStreamingStats()
     Swag.require(stats.images == 1 and stats.drawable == 0 and stats.complete == 0)
+
+    // Keep an unrelated job ahead of the plan. Frames must still draw the current texture.
+    if not Swag.jit()
+    {
+        let planner = unwrap renderer.imageStreaming!.planner
+        let gate = Memory.new!{ImagePlanGate}()
+        gate.release.init()
+        defer Memory.delete(gate)
+        var blocker: Swag.Work
+        let scheduler = unwrap planner.scheduler
+        scheduler.submit(ref blocker, func|gate|()
+        {
+            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            {
+                discard gate.timedOut.raise()
+            }
+        })
+        defer
+        {
+            gate.release.signal()
+            blocker.wait()
+        }
+
+        discard drawFrame(gpu, ref renderer, ref scene, target)
+        discard drawFrame(gpu, ref renderer, ref scene, target)
+        Swag.require(not gate.timedOut.isRaised() and planner.work.isPending())
+        Swag.require(renderer.imageStreamingStats().images == 1 and renderer.imageStreamingStats().drawable == 0)
+    }
+
+    // Block transfer recording after planning. Rendering continues with the last texture
+    // while the first replacement has a ticket but no commands ready for the graphics queue.
+    if not Swag.jit()
+    {
+        if not device.streamExecutor.isStarted()
+        {
+            device.streamExecutor.start()
+        }
+
+        var gate: ImagePlanGate
+        gate.release.init()
+        var blocker: Swag.Work
+        let waiting = ref gate
+        blocker.submit(func|waiting|()
+        {
+            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            {
+                discard waiting.timedOut.raise()
+            }
+        }, executor: ref device.streamExecutor)
+        defer
+        {
+            gate.release.signal()
+            blocker.wait()
+        }
+
+        let image = ref renderer.imageStreaming!.images[0]
+        for 500 where not image.transfer.sequence
+        {
+            discard drawFrame(gpu, ref renderer, ref scene, target)
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+
+        Swag.require(image.transfer.sequence != 0 and not device.streamDone(image.transfer.sequence))
+        discard drawFrame(gpu, ref renderer, ref scene, target)
+        Swag.require(renderer.imageStreamingStats().drawable == 0 and not gate.timedOut.isRaised())
+    }
 
     let coarse = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)
     stats = renderer.imageStreamingStats()

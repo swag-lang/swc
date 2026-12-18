@@ -562,6 +562,12 @@ struct RayScene
     revision:        u64             // Changes with every update of the geometry.
     offsets:         bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
     counters:        TracedSceneStats
+    publishedGeometry: TracedSceneStats
+    proxyTransfer:   u64
+    pendingNodes:      ElementArray
+    pendingVertices:   RayVertexStorage
+    pendingTriangles:  ElementArray
+    pendingPrimitives: ElementArray
     pendingUpload:   bool     // Whether the CPU proxy batch still needs to reach the GPU.
     compacted:       bool
     keptNodes:       u64
@@ -693,6 +699,7 @@ impl RayScene
         device.destroyDescriptor(.brdfDescriptor)
         .brdfTexture    = {}
         .brdfDescriptor = {}
+        .releaseProxyTransfer(device)
         .blasNodeArray.release(device)
         .vertexArray.release(device)
         .triangleArray.release(device)
@@ -959,6 +966,13 @@ internal impl RayScene
     // them.
     mtd place(world: *const RenderWorld)
     {
+        // Geometry changed on the CPU. Keep the matching published placements until its
+        // replacement tables can be swapped with them.
+        if .pendingUpload
+        {
+            return
+        }
+
         let revision = world.placementRevision
         if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
         {
@@ -1203,15 +1217,14 @@ internal impl RayScene
     // proxy is on its way. An update moves at most `InsertTriangles` triangles; the proxies it
     // leaves, and those still building, enter at the next ones. Writes what changed to the GPU, and returns whether the geometry changed; `entered` and
     // `left` then list the primitives added and removed.
-    mtd update(device: IDevice, last: bool = false)->bool fail
+    mtd update(device: IDevice, last: bool = false, asyncTransfer: bool = false)->bool fail
     {
         .reapRetired()
         var clock: Time.Stopwatch
         if .pendingUpload
         {
             clock.start()
-            try .publishProxies(device, clock)
-            return true
+            return try .publishProxies(device, clock, asyncTransfer)
         }
 
         .entered.clear()
@@ -1247,6 +1260,7 @@ internal impl RayScene
         }
 
         clock.start()
+        .publishedGeometry = .stats()
         .preparedPlacement = 0
         .keptNodes         = .blasNodes.count
         .keptVertices      = .vertices.count
@@ -1289,27 +1303,108 @@ internal impl RayScene
         }
 
         .pendingUpload = true
-        try .publishProxies(device, clock)
-        return true
+        return try .publishProxies(device, clock, asyncTransfer)
     }
 
     // Replays an interrupted GPU publication without consuming the next CPU batch.
-    mtd publishProxies(device: IDevice, clock: Time.Stopwatch) fail
+    mtd publishProxies(device: IDevice, clock: Time.Stopwatch, asyncTransfer: bool)->bool fail
     {
         let nodes     = .compacted ? .baseNodes : .keptNodes
         let vertices  = .compacted ? .baseVertices : .keptVertices
         let triangles = .compacted ? .baseTriangles : .keptTriangles
-        try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), nodes * 2)
-        try .vertexArray.write(device, elementsOf(.vertices.toSlice()), device.features().maxStorageBufferBytes, kept: vertices * 3, growing: true)
-        try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), triangles)
+        if device is VulkanDevice as vulkan where asyncTransfer
+        {
+            if not (try .transferProxies(vulkan, nodes * 2, vertices * 3, triangles))
+            {
+                return false
+            }
+        }
+        else
+        {
+            try .blasNodeArray.writeGrowing(device, elementsOf(.blasNodes.toSlice()), nodes * 2)
+            try .vertexArray.write(device, elementsOf(.vertices.toSlice()), device.features().maxStorageBufferBytes, kept: vertices * 3, growing: true)
+            try .triangleArray.writeGrowing(device, elementsOf(.triangles.toSlice()), triangles)
+            try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
+        }
 
-        try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
         .pendingUpload        = false
         .counters.compactions += cast(u32, .compacted)
         .revision             += 1
         .counters.updates     += 1
         .counters.lastUpdate  = clock.elapsedMicroseconds()
         .counters.updateTime  += .counters.lastUpdate
+        return true
+    }
+
+    mtd releaseProxyTransfer(device: IDevice)
+    {
+        .pendingNodes.release(device)
+        .pendingVertices.release(device)
+        .pendingTriangles.release(device)
+        .pendingPrimitives.release(device)
+        .proxyTransfer = 0
+    }
+
+    mtd transferProxies(device: *VulkanDevice, nodes, vertices, triangles: u64)->bool fail
+    {
+        if .proxyTransfer
+        {
+            if not device.streamDone(.proxyTransfer)
+            {
+                return false
+            }
+
+            .blasNodeArray.release(device)
+            .vertexArray.release(device)
+            .triangleArray.release(device)
+            .primitiveArray.release(device)
+            .blasNodeArray  = #move .pendingNodes
+            .vertexArray    = #move .pendingVertices
+            .triangleArray  = #move .pendingTriangles
+            .primitiveArray = #move .pendingPrimitives
+            .pendingNodes      = {}
+            .pendingVertices   = {}
+            .pendingTriangles  = {}
+            .pendingPrimitives = {}
+            .proxyTransfer     = 0
+            return true
+        }
+
+        if not device.canQueueStreamTransfer()
+        {
+            return false
+        }
+
+        device.captureTransfers = true
+        defer
+        {
+            device.captureTransfers = false
+            device.sealStreamBatch()
+        }
+
+        // If admission stops after a prefix was queued, its buffers retire through that
+        // ticket and the CPU geometry can be retried on a later frame.
+        catch
+        {
+            defer #fail .releaseProxyTransfer(device)
+            try .pendingNodes.writeSnapshot(device, .blasNodeArray.buffer, elementsOf(.blasNodes.toSlice()), nodes)
+            try .pendingVertices.write(device, elementsOf(.vertices.toSlice()), device.caps.maxStorageBufferBytes,
+                                       kept: vertices, source: .vertexArray.data.buffer)
+            try .pendingTriangles.writeSnapshot(device, .triangleArray.buffer, elementsOf(.triangles.toSlice()), triangles)
+
+            // New catalog records may grow this array while the batch is in flight.
+            let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
+            try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
+            .proxyTransfer = device.streamDraft!.sequence
+        } as error
+        {
+            if not (error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+        }
+
+        return false
     }
 
     // Returns the counters of the traced scene.
@@ -1317,6 +1412,14 @@ internal impl RayScene
     {
         var result = .counters
         result.staged    = cast(u32, .staged.count)
+        if .pendingUpload
+        {
+            result.proxies   = .publishedGeometry.proxies
+            result.triangles = .publishedGeometry.triangles
+            result.bytes     = .publishedGeometry.bytes
+            return result
+        }
+
         result.triangles = .triangles.count - .garbage
         result.bytes     = .blasNodes.count * #sizeof(BvhNode) + .vertices.count * #sizeof(TracedVertex) + .triangles.count * #sizeof(TracedTriangle)
         for span in .spans where span.streamed

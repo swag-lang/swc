@@ -66,6 +66,19 @@ impl ElementArray
         try .replace(device, capacity, bytes)
     }
 
+    // Fills an unpublished table, taking its common prefix from the published table.
+    mtd writeSnapshot(device: *VulkanDevice, source: BufferHandle, elements: [..] const Vector4, kept: u64) fail
+    {
+        if not kept
+        {
+            try .write(device, elements)
+            return
+        }
+
+        try .replace(device, elements.count, [])
+        try .writeAfterCopy(device, source, elements, kept)
+    }
+
     // Keeps the current storage valid until the replacement and its descriptor are ready.
     mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8) fail
     {

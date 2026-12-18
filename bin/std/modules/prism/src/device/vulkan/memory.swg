@@ -298,6 +298,12 @@ impl VulkanMemory
         try check(.vkd.vkFlushMappedMemoryRanges(.device, 1, ref range), "vkFlushMappedMemoryRanges")
     }
 
+    // Snapshot the mapped range on the allocator's owner before handing it to a worker.
+    mtd const streamFlushRange(allocation: VulkanAllocation, offset, size: u64)->VkMappedMemoryRange
+    {
+        return allocation.coherent ? {} : .atomRange(allocation, offset, size)
+    }
+
     // Makes device writes of a range visible to the host, when the memory is not coherent.
     mtd const invalidate(allocation: VulkanAllocation, offset, size: u64) fail
     {

@@ -22,13 +22,17 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     let done = ref released
     let desc = Streaming.RequestDesc{source: ref source, resource: "texture", size: destination.count}
     let first = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
+    Swag.require(not loader.retainReady(first).isValid())
     discard pumped(ref loader)
     source.advance()
     discard pumped(ref loader)
-    let view = loader.data(first)
-    Swag.require(view.buffer == cast([*] const u8, destination.buffer) and cast(string, view) == "mips")
-    Swag.require(not released.isRaised())
+    let lease = loader.retainReady(first)
+    Swag.require(lease.isValid() and lease != first)
     loader.release(first)
+    let view = loader.data(lease)
+    Swag.require(view.buffer == cast([*] const u8, destination.buffer) and cast(string, view) == "mips")
+    Swag.require(not released.isRaised() and pumped(ref loader).isEmpty())
+    loader.release(lease)
     Swag.require(released.isRaised())
     released.reset()
 
@@ -115,6 +119,58 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(loader.state(read) == .Ready and cast(string, loader.data(read)) == "mips")
     Swag.require(source.thread.load() != 0 and (Swag.jit() or source.thread.load() != caller))
     loader.release(read)
+}
+
+// A busy worker leaves the caller free to render. A later batch sends its reads on the worker.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: ObservedReadSource
+    source.source.add("data", "ready")
+    var loader = Streaming.Loader.create({submitOnWorker: true})
+    var entered = Core.Sync.Event.create()
+    var leave   = Core.Sync.Event.create()
+    var worker: Swag.Work
+    let loads   = ref loader
+    let inside  = ref entered
+    let outside = ref leave
+    worker.submit(func|loads, inside, outside|()
+    {
+        let admitted = expect loads.tryBatch(func|inside, outside|() fail
+        {
+            inside.signal()
+            Swag.require(try outside.waitFor(Core.Time.Duration.fromMilliseconds(5000)))
+        })
+        Swag.require(admitted)
+    })
+    defer
+    {
+        leave.signal()
+        worker.wait()
+    }
+
+    Swag.require(expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000)))
+    let busy = expect loader.tryBatch(func||() fail { Swag.require(false) })
+    Swag.require(not busy)
+    leave.signal()
+    worker.wait()
+
+    let io = ref source
+    var request: Streaming.Request
+    let admitted = expect loader.tryBatch(func|loads, io, ref request|() fail
+    {
+        request = loads.request({source: io, resource: "data", size: 5})
+        Swag.require(loads.state(request) == .Queued)
+    })
+    Swag.require(admitted)
+    loader.waitFor(request)
+    Swag.require(cast(string, loader.data(request)) == "ready")
+    Swag.require(source.thread.load() != Core.Env.Process.currentThreadId())
+    loader.release(request)
 }
 
 // Reads start most urgent first, one at a time under a limit of one read in flight.

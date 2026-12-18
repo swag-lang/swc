@@ -205,11 +205,11 @@ func checkCookedLevels(subdivisions: u32)
 }
 
 // Each frame can upload one decoded mesh. Turning at a fixed eye position and then
-// teleporting should each move the newly visible mesh ahead of the waiting work.
+// teleporting each sends demand that moves the newly visible mesh ahead at the next boundary.
 #test
 {
     var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 4, 2)
+    let path  = writeSpheresDocument(ref files, 6, 2)
     var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     scene.nodes[2].translation = {0, 0, 8}
     var world: RenderWorld
@@ -228,7 +228,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
     var camera = OrbitCamera{distance: 4, sceneRadius: 20}
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 3)
+    Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 5)
     Swag.require(streaming.ready[0].mesh == 1 and streaming.ready[1].mesh == 2)
 
     let eye = camera.position()
@@ -236,13 +236,17 @@ func checkCookedLevels(subdivisions: u32)
     camera.target = {0, 0, 8}
     Swag.require((camera.position() - eye).length() < 1e-5)
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(streamedMesh(ref renderer, 2).whole and not streamedMesh(ref renderer, 1).whole)
-    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 2)
+    Swag.require(streaming.ready.count == 4 and streamedMesh(ref renderer, 2).seen)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(streamedMesh(ref renderer, 2).whole and not streamedMesh(ref renderer, 3).whole)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 3)
 
     camera.yaw    = Angle.fromDegrees(0)
-    camera.target = {3 * SphereSpacing, 0, 0}
+    camera.target = {5 * SphereSpacing, 0, 0}
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(streamedMesh(ref renderer, 3).whole and not streamedMesh(ref renderer, 1).whole)
+    Swag.require(streaming.ready.count == 2 and streamedMesh(ref renderer, 5).seen)
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(streamedMesh(ref renderer, 5).whole and not streamedMesh(ref renderer, 4).whole)
     Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 1)
 }
 

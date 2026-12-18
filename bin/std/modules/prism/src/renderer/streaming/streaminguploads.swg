@@ -39,34 +39,100 @@ impl StreamingUpload
 
 internal impl Renderer
 {
+    // Keep the last published resources usable when the loader owns its request tables.
+    mtd admitStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped, viewDemandOnly: bool, budget: StreamingFrameBudget) fail
+    {
+        let renderer = me
+        if let textures = images where textures.planner
+        {
+            if textures.planAvailable() and budget.hasRoom() and try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, budget|() fail
+            {
+                try renderer.admitMeshBatch(textures, meshes, capped, viewDemandOnly, budget)
+            })
+            {
+                return
+            }
+
+            try .admitMeshBatch(null, meshes, capped, viewDemandOnly, budget)
+            return
+        }
+
+        try .admitMeshBatch(images, meshes, capped, viewDemandOnly, budget)
+    }
+
+    mtd admitMeshBatch(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped, viewDemandOnly: bool, budget: StreamingFrameBudget) fail
+    {
+        let renderer = me
+        if let geometry = meshes where geometry.planner
+        {
+            if budget.hasRoom() and try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, budget|() fail
+            {
+                try renderer.pumpStreaming(images, geometry, capped, viewDemandOnly, budget)
+            })
+            {
+                return
+            }
+
+            if images
+            {
+                try .pumpStreaming(images, null, capped, viewDemandOnly, budget)
+            }
+
+            return
+        }
+
+        if images or meshes
+        {
+            try .pumpStreaming(images, meshes, capped, viewDemandOnly, budget)
+        }
+    }
+
     // The logical texture and mesh planners still select their levels and budgets. Commit
     // their ready deliveries together, so the Vulkan ceiling sees the most useful data first.
-    mtd pumpStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped: bool = false) fail
+    mtd pumpStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped: bool = false, viewDemandOnly = false, budget: StreamingFrameBudget = {}) fail
     {
         .streamUploads.clear()
         var imageBaseReady = false
         var meshBaseReady  = false
         let preparing = .frameProfiler.beginJob("stream prepare")
-        if images
+        let readyImages = images and images.planAvailable() ? images : null
+        if let ready = readyImages
         {
-            try .prepareImageUploads(images, .streamTrim, preparing)
-            for raise, index in images.raises
+            if let planner = ready.planner
             {
-                let image   = ref images.images[raise.image]
-                let base    = image.stage == .Whole or image.resident == image.levels.levelCount
-                let visible = image.demand != UnseenDemand
-                let detail  = base ? 0 : images.levelPriority(image, image.resident - 1, 1)
-                let urgent  = visible and base
-                .streamUploads.add({StreamingUpload.rank(visible, base, image.coverage, image.priority, detail), cast(u32, index), true, urgent})
-                imageBaseReady = imageBaseReady or urgent
+                try .takeImagePlan(ready, planner, .streamTrim ? 0_u64 : .imageMemoryBudget)
+            }
+            else
+            {
+                ready.viewDemandOnly = viewDemandOnly
+                try .prepareImageUploads(ready, .streamTrim, preparing)
+            }
+            if let planner = ready.planner
+            {
+                .streamUploads.add(planner.uploads.toSlice()[0 until Math.min(planner.uploads.count, 64)])
+                imageBaseReady = planner.baseReady
+            }
+            else
+            {
+                imageBaseReady = ready.rankImageUploads(ref .streamUploads)
             }
         }
 
         if meshes
         {
             .prepareMeshUploads(meshes, .streamTrim)
-            for delivery, index in meshes.ready where .pendingMeshUpload(delivery)
+            let count = meshes.ready.count
+            let first = meshes.planner and count ? meshes.planner.nextUpload % count : 0
+            let batch = meshes.planner ? Math.min(count, 64) : count
+            for offset in batch
             {
+                let index = (first + offset) % count
+                let delivery = meshes.ready[index]
+                if not .pendingMeshUpload(delivery)
+                {
+                    continue
+                }
+
                 let mesh    = ref meshes.meshes[delivery.mesh]
                 let continuing = delivery.level == MeshStreaming.Whole and mesh.cookedDelivery == delivery.request
                 let level      = continuing ? mesh.resident - 1 : delivery.level
@@ -77,9 +143,17 @@ internal impl Renderer
                 .streamUploads.add({StreamingUpload.rank(visible, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
                 meshBaseReady = meshBaseReady or urgent
             }
+
+            if let planner = meshes.planner
+            {
+                planner.nextUpload = first + batch
+            }
         }
 
-        .streamUploads.sort(ref StreamingUpload.compare)
+        if meshes or (readyImages and not readyImages.planner)
+        {
+            .streamUploads.sort(ref StreamingUpload.compare)
+        }
         .frameProfiler.endJob(preparing)
         let writing = .frameProfiler.beginJob("stream writes")
 
@@ -90,6 +164,11 @@ internal impl Renderer
         var blockedBase  = false
         for upload in .streamUploads
         {
+            if not budget.hasRoom()
+            {
+                break
+            }
+
             if upload.image
             {
                 let textures = unwrap images
@@ -154,15 +233,39 @@ internal impl Renderer
         .streamTrim = blockedBase
         if meshes
         {
-            var kept = 0_u64
-            for delivery in meshes.ready where .pendingMeshUpload(delivery)
+            if let planner = meshes.planner
             {
-                meshes.ready[kept] = delivery
-                kept += 1
+                for Math.min(meshes.ready.count, 64)
+                {
+                    if meshes.ready.isEmpty()
+                    {
+                        break
+                    }
+
+                    planner.nextCleanup %= meshes.ready.count
+                    if .pendingMeshUpload(meshes.ready[planner.nextCleanup])
+                    {
+                        planner.nextCleanup += 1
+                    }
+                    else
+                    {
+                        meshes.ready.removeAt(planner.nextCleanup)
+                    }
+                }
+            }
+            else
+            {
+                var kept = 0_u64
+                for delivery in meshes.ready where .pendingMeshUpload(delivery)
+                {
+                    meshes.ready[kept] = delivery
+                    kept += 1
+                }
+
+                meshes.ready.resize(kept)
             }
 
-            meshes.ready.resize(kept)
-            if meshes.hasClusters
+            if meshes.hasClusters and budget.hasRoom()
             {
                 let clusters = .frameProfiler.beginJob("stream clusters")
                 defer .frameProfiler.endJob(clusters)
@@ -176,10 +279,18 @@ internal impl Renderer
             }
         }
 
-        if images
+        if let ready = readyImages
         {
             let finishing = .frameProfiler.beginJob("stream finish images")
-            .finishImageUploads(images)
+            if ready.planner
+            {
+                ready.startPlan(.imageMemoryBudget, .imageUploadBudget, .streamTrim, viewDemandOnly)
+            }
+            else
+            {
+                .finishImageUploads(ready)
+            }
+
             .frameProfiler.endJob(finishing)
         }
     }

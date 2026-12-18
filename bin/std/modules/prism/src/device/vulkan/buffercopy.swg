@@ -11,6 +11,12 @@ impl VulkanDevice
         let from = try .buffer(source)
         let into = try .buffer(target)
         Swag.assert(source != target and size <= from.size and size <= into.size)
+        if .captureTransfers
+        {
+            try .captureStreamBufferPrefix(from, into, size)
+            return
+        }
+
         let commands = try .uploadCommands()
         let state    = into.state
         var barriers: Array!{VkBufferMemoryBarrier2}

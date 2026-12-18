@@ -15,8 +15,8 @@ impl Renderer
     // Fails when an overlay fails, when a pipeline the frame needs does not compile, or when the
     // device fails.
     //
-    // The camera's visible draws set the priorities of streamed images and meshes before
-    // uploading ready data within the frame's streaming budgets.
+    // Ready render resources can be integrated between frames within the streaming budget.
+    // The camera's visible draws supply the demand for later frames.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let desc = try .device.targetDesc(target)
@@ -413,6 +413,11 @@ internal impl Renderer
             return .frames.slot()
         }
 
+        if not .imageStreaming and not .meshStreaming and not .rayScene.uploaded
+        {
+            .deviceMemory = .device.memoryStatus()
+        }
+
         return try .frames.begin(.device)
     }
 
@@ -500,13 +505,19 @@ private impl Renderer
     // slot ([[Renderer.drawTableSlot]]). When the frame before is in flight with the same settings,
     // and nothing streams, they start as soon as that frame has declared its passes, with the
     // placement of the traced scene's instances, so they run while those passes record and submit;
-    // otherwise they follow streaming, as the other device jobs do.
+    // otherwise they work from the resources admitted at the frame boundary.
     mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null) fail
     {
         let overlapped = completed != null and .deviceThread != null and not picking
-        if not overlapped or prepareScene
+        let admitting = not prepareScene and (.imageStreaming != null or .meshStreaming != null or .rayScene.uploaded)
+        if not overlapped or prepareScene or admitting
         {
             .finishFrames()
+        }
+
+        if admitting
+        {
+            try .advanceStreaming(ref .frameProfiler, false)
         }
 
         let previous = ref .frameSlots[.frameSlot]
@@ -609,9 +620,9 @@ private impl Renderer
             renderer.takeFrameSlot(slot)
         })
 
-        let streaming = .scheduleStreaming(graph, world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler, false)
-        let prepare   = jobs.device(func|renderer, frame, picking|(_) fail
+        let prepare = jobs.device(func|renderer, world, input, frame, profiler, picking|(_) fail
         {
+            renderer.requestVisibleAssets(world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler)
             if picking
             {
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
@@ -634,7 +645,7 @@ private impl Renderer
             renderer.holdDraws(slot)
         })
 
-        // Once the frame has streamed and drawn, it decides the seeds of the frames after it.
+        // The frame's draws determine the seeds for later visibility queries.
         let seeds = graph.add(func|renderer, slot, frame|(_)
         {
             renderer.refreshClusterSeeds(ref slot.seeds, frame.clusterSeeds, ref slot.request.settings)
@@ -642,8 +653,7 @@ private impl Renderer
 
         jobs.precede(cull, begin)
         jobs.precede(cull, handover)
-        jobs.precede(handover, streaming)
-        jobs.precede(streaming, prepare)
+        jobs.precede(handover, prepare)
         jobs.precede(prepare, view)
         jobs.precede(table, view)
         jobs.precede(begin, view)
@@ -661,12 +671,11 @@ private impl Renderer
 
         // Early, the environment and the screen-space view of the frame wait for the preparation,
         // which reads those of the frame before, the same with the same settings. Late, the
-        // preparation follows them, as it follows streaming.
+        // preparation follows them.
         if slot.early
         {
             jobs.precede(begin, handover)
             jobs.precede(begin, table)
-            jobs.precede(uploads.places, streaming)
             jobs.precede(prepared.lists, view)
             jobs.precede(prepared.sort, view)
         }

@@ -219,7 +219,12 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8)->S
 }
 
 // Returns the state of image `image` the renderer streams.
-func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage => ref (unwrap renderer.imageStreaming).images[image]
+func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage
+{
+    let streaming = unwrap renderer.imageStreaming
+    streaming.planner?.work.wait()
+    return ref streaming.images[image]
+}
 
 // Draws frames of `world` seen by `camera` into `target` until `done` holds and the loader reads
 // and decodes nothing, requiring after each frame that the streamed images hold at most

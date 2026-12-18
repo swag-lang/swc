@@ -83,6 +83,12 @@ internal impl ImageStreaming
 {
     mtd resetDemand()
     {
+        if let planner = .planner
+        {
+            planner.demandFrame += 1
+            return
+        }
+
         for index in .active.items
         {
             let image = ref .images[index]
@@ -390,7 +396,7 @@ internal impl ImageStreaming
 
     // Brings the requests of a streamed image in line with its plan: cancels the levels finer
     // than its target, follows the demand, and requests the levels missing.
-    mtd updateRequests(image: *StreamedImage)
+    mtd updateRequests(image: *StreamedImage, index: u32)
     {
         for level in image.target where image.requests[level].isValid()
         {
@@ -399,7 +405,7 @@ internal impl ImageStreaming
         }
 
         .followDemand(image)
-        .requestLevels(image)
+        .requestLevels(image, index)
     }
 
     // Gives the requests of an image the priorities of its current demand when it changed by
@@ -857,16 +863,35 @@ internal impl Renderer
         for i in streaming.useFirst[material] until streaming.useFirst[material + 1]
         {
             let use   = streaming.uses[i]
-            let image = ref streaming.images[use.image]
-            if image.stage == .Dormant or .viewSlots.contains((cast(u64, material) << 32) | use.slot)
+            if .viewSlots.contains((cast(u64, material) << 32) | use.slot)
             {
                 continue
             }
 
             let texels = streaming.texelScales[primitive][Math.min(use.texCoord, 1)] * use.scale
             let demand = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
-            image.demand   = Math.max(image.demand, demand)
-            image.coverage = Math.min(image.coverage + coverage, 1)
+            if let planner = streaming.planner
+            {
+                let sample = ref planner.demand[use.image]
+                if sample.frame != planner.demandFrame
+                {
+                    deref sample = {planner.demandFrame, demand, coverage}
+                }
+                else
+                {
+                    sample.scale    = Math.max(sample.scale, demand)
+                    sample.coverage = Math.min(sample.coverage + coverage, 1)
+                }
+            }
+            else
+            {
+                let image = ref streaming.images[use.image]
+                if image.stage != .Dormant
+                {
+                    image.demand   = Math.max(image.demand, demand)
+                    image.coverage = Math.min(image.coverage + coverage, 1)
+                }
+            }
         }
     }
 
@@ -881,13 +906,25 @@ internal impl Renderer
             return false
         }
 
-        var pending = false
         streaming.planDrops(bytes)
-        for index in streaming.active.items
+        return try .publishImageDrops(streaming, streaming.active.items.toSlice())
+    }
+
+    mtd publishImageDrops(streaming: *ImageStreaming, indices: [..] const u32)->bool fail
+    {
+        var pending = false
+        for index in indices
         {
+            if not streaming.canUpdateImages()
+            {
+                return true
+            }
+
             let image = ref streaming.images[index]
             if image.levels.levelCount and image.dropTo > image.resident
             {
+                let before = streaming.imageStatus(image)
+                defer streaming.recordImageStatus(before, image)
                 let lowered = catch .lowerResidency(streaming, index, image) as error
                 {
                     if error is GpuMemoryBudgetError
@@ -924,12 +961,20 @@ internal impl Renderer
         let desc = TextureDesc{width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: image.format, levels: count}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
-        if not (try streaming.prepareReplacement(image, first, true, desc, image.normalZ.texture.isValid(), ref replacements))
+        let completed = try .takeImageTransfer(image, first, true, ref replacements)
+        if not completed and (image.transfer.sequence or not (try streaming.prepareReplacement(image, first, true, desc, image.normalZ.texture.isValid(), ref replacements)))
         {
             return false
         }
 
-        for pass in 2
+        let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
+        if capturing and not streaming.uploads.device!.canQueueStreamTransfer()
+        {
+            .releaseImageReplacements(replacements)
+            return false
+        }
+
+        for pass in 2 where not completed
         {
             let color = pass == 0
             if color ? not image.colorUse : not image.dataUse
@@ -945,7 +990,6 @@ internal impl Renderer
                 replacement.texture = try .device.createTexture({width: desc.width, height: desc.height, format: format, levels: count}, [])
             }
             try .device.copyTextureLevels(old, first - image.resident, replacement.texture, 0, count)
-            replacement.entry = try .device.createTextureDescriptor(replacement.texture)
             if not color and image.normalZ.texture.isValid()
             {
                 if not replacement.normalZ.texture.isValid()
@@ -953,10 +997,17 @@ internal impl Renderer
                     replacement.normalZ.texture = try .device.createTexture({width: desc.width, height: desc.height, format: .Bc4, levels: count}, [])
                 }
                 try .device.copyTextureLevels(image.normalZ.texture, first - image.resident, replacement.normalZ.texture, 0, count)
-                replacement.normalZ.entry = try .device.createTextureDescriptor(replacement.normalZ.texture)
             }
         }
 
+        if capturing
+        {
+            image.transfer = {sequence: streaming.uploads.device!.streamDraft!.sequence, from: image.resident,
+                              first: first, dropping: true, textures: replacements}
+            return false
+        }
+
+        try .describeImageReplacements(ref replacements)
         .swapImageTextures(index, replacements)
         streaming.evicted += first - image.resident
         streaming.changes += 1

@@ -7,6 +7,7 @@ using Core, Core.Math, Assets
 // load (std.prism.012).
 struct MeshCluster
 {
+    uploadSequence: u64
     bounds:     Bounds
     cone:       Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]).
     source:     u32         // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
@@ -783,23 +784,11 @@ private impl Renderer
     // together lie next to each other in the page pool and draw as one range.
     mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64) fail
     {
-        for load in streaming.previousDemand
+        .keepPreviousClusters(streaming)
+        if let planner = streaming.planner
         {
-            let dag     = ref streaming.meshes[load.mesh].clusters
-            let cluster = ref dag.clusters[load.cluster]
-            if cluster.wanted
-            {
-                continue
-            }
-
-            if cluster.resident and streaming.plans - cluster.needed < streaming.retention
-            {
-                streaming.clusterDemand.add(load)
-                cluster.wanted = true
-                continue
-            }
-
-            .dropMeshCluster(streaming, dag, load.cluster)
+            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent)
+            return
         }
 
         var resident = 0_u64
@@ -867,6 +856,37 @@ private impl Renderer
         }
     }
 
+    mtd keepPreviousClusters(streaming: *MeshStreaming)
+    {
+        var dropped = 0_u32
+        var clock: Time.Stopwatch
+        if streaming.planner
+        {
+            clock.start()
+        }
+
+        for load in streaming.previousDemand
+        {
+            let dag     = ref streaming.meshes[load.mesh].clusters
+            let cluster = ref dag.clusters[load.cluster]
+            if cluster.wanted
+            {
+                continue
+            }
+
+            let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
+            if deferred or (cluster.resident and streaming.plans - cluster.needed < streaming.retention)
+            {
+                streaming.clusterDemand.add(load)
+                cluster.wanted = true
+                continue
+            }
+
+            .dropMeshCluster(streaming, dag, load.cluster)
+            dropped += 1
+        }
+    }
+
     mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
     {
         let cluster = ref dag.clusters[number]
@@ -875,6 +895,13 @@ private impl Renderer
         {
             streaming.loader.release(cluster.request)
             cluster.request = {}
+        }
+
+        if cluster.uploadSequence
+        {
+            .clusterPages.release(.device, cluster.place)
+            cluster.place = {}
+            cluster.uploadSequence = 0
         }
 
         .releaseMeshCluster(streaming, dag, number)
@@ -942,6 +969,18 @@ private impl Renderer
     {
         let dag     = ref mesh.clusters
         let cluster = ref dag.clusters[number]
+        if cluster.uploadSequence
+        {
+            let device = expect cast(*VulkanDevice, .device)
+            if device.streamDone(cluster.uploadSequence)
+            {
+                cluster.uploadSequence = 0
+                .publishMeshCluster(streaming, mesh, number)
+            }
+
+            return
+        }
+
         let data    = streaming.loader.data(cluster.request)
         let page    = catch ClusterPage.check(data)
         {
@@ -966,7 +1005,27 @@ private impl Renderer
             return
         }
 
+        if .device is VulkanDevice as device where device.captureTransfers
+        {
+            if not device.canQueueStreamTransfer()
+            {
+                return
+            }
+
+            try device.keepStreamRead(ref streaming.loader, cluster.request)
+            cluster.place = try .clusterPages.place(.device, data)
+            cluster.uploadSequence = device.streamDraft!.sequence
+            return
+        }
+
         cluster.place = try .clusterPages.place(.device, data)
+        .publishMeshCluster(streaming, mesh, number)
+    }
+
+    mtd publishMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32)
+    {
+        let dag     = ref mesh.clusters
+        let cluster = ref dag.clusters[number]
         if cluster.slot == NoLevel
         {
             cluster.slot = cast(u32, .meshLevels.count)

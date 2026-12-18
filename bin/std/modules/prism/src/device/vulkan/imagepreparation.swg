@@ -37,6 +37,7 @@ impl VulkanImagePreparation
             try check(vk.vkd.vkCreateImage(vk.device, ref info.info, null, ref image.image), "vkCreateImage")
             vk.vkd.vkGetImageMemoryRequirements(vk.device, image.image, ref .requirements[index])
             image.describe(info.info, info.aspect)
+            image.sharedRead = vk.queues.count > 1
             .viewTypes[index] = info.viewType
         }
     }

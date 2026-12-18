@@ -64,6 +64,7 @@ struct VulkanBuffer
     address:    u64
     state:      ResourceState
     live:       bool
+    lastStream: u64
 }
 
 // An image, its memory, the view over every subresource, and the state of each subresource.
@@ -84,6 +85,7 @@ struct VulkanImage
     faces:      u32
     samples:    u32
     storage:    bool
+    sharedRead: bool
     states:     Array!{ResourceState}     // By level, then face.
 }
 
@@ -115,6 +117,7 @@ struct VulkanTexture
     passViews:    Array!{VkImageView}
     storageViews: Array!{VkImageView}
     prepared:     bool
+    lastStream:   u64
     live:         bool
 }
 
@@ -276,6 +279,7 @@ struct VulkanChunk
 struct VulkanGarbage
 {
     retirement:   VulkanRetirement
+    afterStream:  u64
     buffer:       VkBuffer
     buffers:      Array!{VkBuffer}
     images:       Array!{VkImage}
@@ -747,10 +751,11 @@ impl VulkanDevice
         }
 
         .collectImageRetirements(all)
+        .collectStreamTransfers()
         var index = 0_u64
         while index < .garbage.count
         {
-            if not all and (.garbage[index].afterUploads or not .isRetired(.garbage[index].retirement, false))
+            if not all and (.garbage[index].afterUploads or not .streamDone(.garbage[index].afterStream) or not .isRetired(.garbage[index].retirement, false))
             {
                 index += 1
                 continue
@@ -881,6 +886,7 @@ impl VulkanDevice
             if .lastStreamingDenials != .memory.budgetDenials
             {
                 .lastStreamingDenials = .memory.budgetDenials
+                .trimStreamStaging()
                 var index = 0_u64
                 while index < .chunks.count
                 {
@@ -1017,14 +1023,46 @@ impl VulkanDevice
             buffers.add(VkCommandBufferSubmitInfo{commandBuffer: buffer})
         }
 
-        var waitInfos: Array!{VkSemaphoreSubmitInfo}
+        // A ready transfer joins the same queue call as graphics, but has its own signal.
+        // Waiting for a frame slot therefore does not wait for the following transfers.
+        var transfers: Array!{maybe *VulkanStreamBatch}
+        var transferBuffers: Array!{VkCommandBufferSubmitInfo}
+        if not queueIndex
+        {
+            for batch in .streamBatches where batch and not batch.submitted
+            {
+                if batch.work.isPending()
+                {
+                    break
+                }
+
+                if not batch.error.isEmpty()
+                {
+                    fail Swag.SystemError{Errors.mkString(batch.error)}
+                }
+
+                transfers.add(batch)
+                transferBuffers.add({commandBuffer: batch.commands})
+            }
+        }
+
+        var required: [3] u64
+        // A completed transfer is already safe to publish. The semaphore also makes
+        // its writes visible to work submitted on another queue.
+        required[0] = .streamCompletedSubmit
         for wait in waits where wait.value
         {
-            let waited = .kindQueue[cast(u32, wait.queue)]
-            if waited != queueIndex
+            let index = .kindQueue[cast(u32, wait.queue)]
+            if index != queueIndex
             {
-                waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .queues[waited].timeline, value: wait.value, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+                required[index] = Math.max(required[index], wait.value)
             }
+        }
+
+        var waitInfos: Array!{VkSemaphoreSubmitInfo}
+        for value, waited in required where value and (waited != queueIndex or not waited)
+        {
+            waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .queues[waited].timeline, value: value, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
         }
 
         if waitBinary != cast(VkSemaphore, 0)
@@ -1046,11 +1084,39 @@ impl VulkanDevice
             .pSignalSemaphoreInfos    = ref signals[0]
         }
 
-        try check(.vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0)), "vkQueueSubmit2")
-        queue.submitted = submitted
+        var transferWaits: Array!{VkSemaphoreSubmitInfo}
+        let transferValue = submitted + 1
+        let transferSignal = VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: transferValue, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+        var submissions: [2] VkSubmitInfo2 = [info, {}]
+        if transfers.count
+        {
+            // Old sampled levels may also be read on a compute queue.
+            for other, index in .queues where index != queueIndex and other.submitted
+            {
+                transferWaits.add(VkSemaphoreSubmitInfo{semaphore: other.timeline, value: other.submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+            }
+
+            with ref submissions[1]
+            {
+                .waitSemaphoreInfoCount = cast(u32, transferWaits.count)
+                .pWaitSemaphoreInfos    = transferWaits.buffer
+                .commandBufferInfoCount = cast(u32, transferBuffers.count)
+                .pCommandBufferInfos    = transferBuffers.buffer
+                .signalSemaphoreInfoCount = 1
+                .pSignalSemaphoreInfos    = ref transferSignal
+            }
+        }
+
+        try check(.vkd.vkQueueSubmit2(queue.queue, transfers.count ? 2 : 1, ref submissions[0], cast(VkFence, 0)), "vkQueueSubmit2")
+        queue.submitted = transfers.count ? transferValue : submitted
+        for batch in transfers where batch
+        {
+            batch.submitted = transferValue
+        }
+
         for buffer, index in commands
         {
-            queue.busy.add(VulkanBusyCommands{buffer, queue.submitted, index < lanes.count ? lanes[index] : 0})
+            queue.busy.add(VulkanBusyCommands{buffer, submitted, index < lanes.count ? lanes[index] : 0})
         }
 
         // What this submission used is retired with it.
@@ -1061,7 +1127,7 @@ impl VulkanDevice
             chunk.retirement = retirement
         }
 
-        return queue.submitted
+        return submitted
     }
 
     // Waits until `queue` reaches `value`.

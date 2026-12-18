@@ -14,8 +14,8 @@ byte ranges of its vertex arrays. The loader reads the most urgent
 requests first, a bounded number at a time and within a staging memory budget, gives the reads to
 their source in batches, then, on the runtime pool at `Background` priority, checks and
 decompresses what the source did not and decodes, and delivers the results through
-[[Assets.Streaming.Loader.pump]], on the thread that calls it, typically once per frame. Nothing
-waits: between two pumps, each stage starts on the thread that finished the previous one. Reads
+[[Assets.Streaming.Loader.pump]], on the thread that calls it, typically once per frame. Use
+[[Assets.Streaming.Loader.tryBatch]] to skip the pump when a worker is updating the loader. Reads
 land in page-aligned staging memory that the loader keeps from one read to the next, within its
 budget, so a read does not pay the page faults of fresh memory; a range with nothing to check,
 decode or inflate is ready as it lands and is delivered from that memory.
@@ -43,6 +43,8 @@ struct Loader
 {
     options:         LoaderOptions
     mutex:           Mutex
+    batchOwner:      AtomicValue!{u64}     // Thread that acquired a nonblocking batch.
+    batchAdvance:    bool                 // The batch changed requests the submission worker can advance.
     completions:     CompletionQueue
     dispatcher:      maybe *ReadDispatcher
     batchesSent:     AtomicValue!{u64}
@@ -75,6 +77,7 @@ private struct ReadDispatcher
     batches:  Array!{Array!{*Read}}
     started:  bool
     stopping: bool
+    advance:  bool
 }
 
 // Limits of a [[Assets.Streaming.Loader]].
@@ -352,8 +355,8 @@ impl Loader
         var result: Request
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
+            .lock()
+            defer .unlock()
             result = .addRequest(desc, destination, released)
             .advance(ref batch)
         }
@@ -371,10 +374,16 @@ impl Loader
     // waiting for a read from this loader.
     mtd batch(action: func||())
     {
+        if .ownsBatch()
+        {
+            action()
+            return
+        }
+
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
+            .lock()
+            defer .unlock()
             .readBatches += 1
         }
 
@@ -383,13 +392,48 @@ impl Loader
         var reads: Array!{*Read}
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
+            .lock()
+            defer .unlock()
             .readBatches -= 1
             .advance(ref reads)
         }
 
         .submit(reads)
+    }
+
+    // Runs `action` when an asynchronous loader can grant immediate access to its requests.
+    //
+    // Returns false without running `action` when the loader is busy or lacks a submission
+    // worker. [[Assets.Streaming.LoaderOptions.submitOnWorker]] enables this worker for native,
+    // automatic loaders. The worker starts requests queued in `action`, including when `action`
+    // fails. The callback may pump, inspect delivered data and enqueue requests. It must return
+    // promptly and may neither wait on a load nor call `tryBatch` recursively on this loader.
+    mtd tryBatch(action: func||() fail)->bool fail
+    {
+        let dispatcher = .dispatcher
+        if not dispatcher or not .mutex.tryLock()
+        {
+            return false
+        }
+
+        .batchOwner.store(Env.Process.currentThreadId())
+        .batchAdvance = false
+        .readBatches += 1
+        defer
+        {
+            .readBatches -= 1
+            let advance = .batchAdvance
+            .batchOwner.store(0)
+            .mutex.unlock()
+            if advance
+            {
+                var reads: Array!{*Read}
+                .queueDispatch(unwrap dispatcher, #move reads, advance: true)
+            }
+        }
+
+        try action()
+        return true
     }
 
     // Releases the caller's handle.
@@ -402,8 +446,8 @@ impl Loader
         var batch: Array!{*Read}
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
+            .lock()
+            defer .unlock()
             .dropTicket(request)
             .advance(ref batch)
         }
@@ -420,8 +464,8 @@ impl Loader
         var batch: Array!{*Read}
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
+            .lock()
+            defer .unlock()
             let ticket = .ticketOf(request)
             if not ticket
             {
@@ -439,10 +483,27 @@ impl Loader
     // Returns where the load of a handle is.
     mtd state(request: Request)->RequestState
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        .lock()
+        defer .unlock()
         let entry = .entryOf(request)
         return entry ? entry.state : .Released
+    }
+
+    // Keeps a ready load alive through another holder, returning an empty handle if unavailable.
+    // The returned handle needs release and does not receive another ready notification.
+    mtd retainReady(request: Request)->Request
+    {
+        .lock()
+        defer .unlock()
+        let ticket = .ticketOf(request)
+        if not ticket or ticket.entry!.state != .Ready
+        {
+            return {}
+        }
+
+        let result = .addTicket(unwrap ticket.entry, ticket.priority, false)
+        .tickets[result.index - 1].delivered = true
+        return result
     }
 
     // Returns the data of a ready load, empty otherwise.
@@ -450,8 +511,8 @@ impl Loader
     // The data stays valid until the handle is released.
     mtd data(request: Request)->[..] const u8
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        .lock()
+        defer .unlock()
         let entry = .entryOf(request)
         if not entry or entry.state != .Ready
         {
@@ -464,8 +525,8 @@ impl Loader
     // Returns why a load failed, empty otherwise. It stays valid until the handle is released.
     mtd error(request: Request)->string
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        .lock()
+        defer .unlock()
         let entry = .entryOf(request)
         return entry ? entry.error.toString() : ""
     }
@@ -473,8 +534,8 @@ impl Loader
     // Returns the counters of the loader.
     mtd stats()->LoaderStats
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        .lock()
+        defer .unlock()
         var result = .statistics
         result.stagingCapacity = .staging.heldBytes
         result.batches = .batchesSent.load()
@@ -486,8 +547,8 @@ impl Loader
     // Every request is then ready, failed or released.
     mtd isIdle()->bool
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        .lock()
+        defer .unlock()
         return .readQueue.isEmpty() and
                .readsInFlight == 0 and
                .decodesInFlight == 0 and
@@ -511,8 +572,8 @@ impl Loader
         var batch: Array!{*Read}
         scope
         {
-            .mutex.lock()
-            defer .mutex.unlock()
+            .lock()
+            defer .unlock()
             .startReads(ref batch)
             var ready: Array!{Request}
             for request in .delivery
@@ -582,9 +643,37 @@ impl Loader
 
 private impl Loader
 {
+    mtd const ownsBatch()->bool
+    {
+        let owner = .batchOwner.load()
+        return owner != 0 and owner == Env.Process.currentThreadId()
+    }
+
+    mtd lock()
+    {
+        if not .ownsBatch()
+        {
+            .mutex.lock()
+        }
+    }
+
+    mtd unlock()
+    {
+        if not .ownsBatch()
+        {
+            .mutex.unlock()
+        }
+    }
+
     // Starts the reads the limits allow, unless the loader advances only when pumped.
     mtd advance(batch: *Array!{*Read})
     {
+        if .batchOwner.load()
+        {
+            .batchAdvance = true
+            return
+        }
+
         if not .options.manual
         {
             .startDecodes()
@@ -1147,13 +1236,18 @@ private impl Loader
         .sendReads(#move batch)
     }
 
-    mtd queueDispatch(dispatcher: *ReadDispatcher, batch: #move Array!{*Read})
+    mtd queueDispatch(dispatcher: *ReadDispatcher, batch: #move Array!{*Read}, advance = false)
     {
         scope
         {
             dispatcher.mutex.lock()
             defer dispatcher.mutex.unlock()
-            dispatcher.batches.add(#move batch)
+            dispatcher.advance = dispatcher.advance or advance
+            if batch.count
+            {
+                dispatcher.batches.add(#move batch)
+            }
+
             if not dispatcher.started
             {
                 dispatcher.started = true
@@ -1171,21 +1265,24 @@ private impl Loader
         var pending: Array!{Array!{*Read}}
         for
         {
+            var advance: bool
             scope
             {
                 dispatcher.mutex.lock()
                 defer dispatcher.mutex.unlock()
-                while dispatcher.batches.isEmpty() and not dispatcher.stopping
+                while dispatcher.batches.isEmpty() and not dispatcher.advance and not dispatcher.stopping
                 {
                     dispatcher.ready.wait(ref dispatcher.mutex)
                 }
 
-                if dispatcher.batches.isEmpty()
+                if dispatcher.stopping and dispatcher.batches.isEmpty()
                 {
                     return
                 }
 
                 swap(ref pending, ref dispatcher.batches)
+                advance = dispatcher.advance
+                dispatcher.advance = false
             }
 
             for ref batch in pending
@@ -1194,6 +1291,18 @@ private impl Loader
             }
 
             pending.clear()
+            if advance
+            {
+                var reads: Array!{*Read}
+                scope
+                {
+                    .mutex.lock()
+                    defer .mutex.unlock()
+                    .advance(ref reads)
+                }
+
+                .sendReads(#move reads)
+            }
         }
     }
 

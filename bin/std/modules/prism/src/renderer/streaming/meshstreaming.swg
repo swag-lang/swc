@@ -258,10 +258,16 @@ internal struct StreamedMesh
     cookPath:         String                      // File of its pack, once a lookup found it.
     looking:          bool                        // Whether `head` is the lookup of its pack.
     stage:            StreamedMeshStage
+    preparingHead:    Streaming.Request                // Identity of a header owned by the preparation worker.
     head:             Streaming.Request                // The first bytes of its pack, while they are read.
     request:          Streaming.Request                // Its whole geometry, decoded or cooked.
+    uploadRequest:    Streaming.Request
+    uploadBuffers:    GeometryBuffers
+    uploadSequence:   u64
+    uploadLevel:      u32
     cookedDelivery:   Streaming.Request                // Cooked delivery whose levels already have a GPU range.
     pack:             maybe *Streaming.Pack.Source     // The pack its levels are read from.
+    levelRevision:    u64                              // Changes if the layout behind a pending plan is replaced.
     levels:           Array!{StreamedMeshLevel}        // Levels of detail, finest first, once known.
     resident:         u32                              // Finest level on the GPU, those coarser all are; `levels.count` for none.
     whole:            bool                             // Whether its whole geometry is on the GPU, without levels.
@@ -311,12 +317,14 @@ internal struct MeshStreaming
     activity:        maybe *ViewActivityLog
     loader:          Streaming.Loader
     source:          Streaming.FileSource
+    retiredPacks:    Array!{*Streaming.Pack.Source}
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     meshes:          Array!{StreamedMesh}
     active:          StreamingIndices
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
+    transferDevice:  maybe IDevice
     transfer:        MeshTransfer            // One large delivery reserves its buffers across frames.
     delivered:       Array!{Streaming.Request}
     byPrimitive:     Array!{u32}                   // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
@@ -324,8 +332,8 @@ internal struct MeshStreaming
     wholeBytes:      u64                           // Bytes of the buffers of the primitives written whole, without levels.
     levelError:      f32 = 1                       // Screen pixels a level's error may cover where it is drawn.
     shadowError:     f32 = 1                       // Shadow texels a caster's level error may cover.
-    steps:           Array!{MeshPlanStep}          // Finer levels the plan weighs, kept between frames.
-    keys:            Array!{u64}                   // `steps` by need, most needed first.
+    planner:         maybe *MeshPlanner
+    planScratch:     MeshPlanScratch
     evicted:         u32                           // Levels dropped for the memory budget since the upload.
     released:        u32                           // Levels dropped as finer than the screen needs since the upload.
     residentRegions: u32                           // Clusters currently on the GPU.
@@ -408,36 +416,70 @@ internal impl MeshStreaming
     // Change of priority, in powers of two, below which a load keeps the one it was given.
     const PriorityStep = 0.25_f32
 
-    func create(cache: maybe *Cook.Cache, onDemand: bool)->*MeshStreaming
+    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null)->*MeshStreaming
     {
         let result = Memory.new!{MeshStreaming}()
         result.source   = Streaming.FileSource.create()
-        result.loader   = loaderOf()
+        result.loader   = loaderOf(scheduler != null)
         result.cache    = cache
         result.onDemand = onDemand
+        if scheduler
+        {
+            result.planner = Memory.new!{MeshPlanner}()
+            result.planner.scheduler = scheduler
+        }
+
         return result
     }
 
     // The loader of the primitives, many of whose ranges are small reads. The frame draws what its
     // decodes deliver: in the background they would queue behind the pipelines cooked ahead and the
     // hierarchies of traced proxies, which the pool admits one at a time on a busy processor.
-    func loaderOf()->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal})
+    func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32,
+                                                                                     decodePriority: .Normal,
+                                                                                     submitOnWorker: submitOnWorker})
 
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()
     {
         .clear()
+        Memory.delete(.planner)
     }
 
     // Releases every request and forgets the primitives; the loads stop where they are.
     mtd clear()
     {
+        if let planner = .planner
+        {
+            planner.work.wait()
+            planner.clusters.work.wait()
+            planner.retireWork.wait()
+            planner.headers.clear()
+            planner.clusters.running = false
+            planner.clearPlan()
+            planner.nextRequest = 0
+            planner.nextDelivery = 0
+            planner.nextUpload   = 0
+            planner.nextCleanup  = 0
+        }
+
         .transfer.release()
         // Replacing the loader waits for the decodes in flight, which read the files of `meshes`,
         // and for the reads of the packs.
-        .loader = loaderOf()
+        .loader = loaderOf(.planner != null)
+        for pack in .retiredPacks
+        {
+            Memory.delete(pack)
+        }
+
+        .retiredPacks.clear()
         for ref streamed in .meshes
         {
+            if streamed.uploadSequence
+            {
+                streamed.uploadBuffers.release(unwrap .transferDevice)
+            }
+
             Memory.delete(streamed.pack)
             Memory.delete(streamed.file)
         }
@@ -654,6 +696,17 @@ internal impl MeshStreaming
                 .transfer.release()
             }
 
+            if let owner = .owners.tryFind(request.id())
+            {
+                let mesh = ref .meshes[owner.value]
+                if mesh.uploadRequest == request
+                {
+                    mesh.uploadBuffers.release(unwrap .transferDevice)
+                    mesh.uploadRequest = {}
+                    mesh.uploadSequence = 0
+                }
+            }
+
             .owners.remove(request.id())
             .loader.release(request)
         }
@@ -666,8 +719,9 @@ internal impl MeshStreaming
         let streamed = ref .meshes[index]
         .forget(streamed.head)
         .forget(streamed.request)
-        streamed.head    = {}
-        streamed.request = {}
+        streamed.head          = {}
+        streamed.preparingHead = {}
+        streamed.request       = {}
         for ref level in streamed.levels
         {
             .forget(level.request)
@@ -705,114 +759,72 @@ internal impl MeshStreaming
         }
     }
 
-    // Opens the pack whose index a primitive read, then requests the levels the screen needs;
-    // reads more of the index when it does not fit, and cooks the primitive again when the pack is
-    // not one this primitive and this build would write.
+    // Transfers a ready prefix to the worker or prepares it inline on a synchronous device.
     mtd readHeader(index: u32)
     {
-        let streamed = ref .meshes[index]
-        let data     = .loader.data(streamed.head)
-        let needed   = catch Streaming.Pack.Index.indexSize(data) orelse 0
-        if needed > data.count
+        let mesh = ref .meshes[index]
+        if let planner = .planner
         {
-            .requestHead(index, needed)
+            let request = mesh.head
+            .owners.remove(request.id())
+            mesh.head          = {}
+            mesh.preparingHead = request
+            planner.headers.waiting.add({mesh: index, request: request, path: mesh.cookPath,
+                                         cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)})
             return
         }
 
-        var failure: Swag.Error
-        let pack = catch Streaming.Pack.Index.parse(data) into failure orelse Streaming.Pack.Index{}
-        .forget(streamed.head)
-        streamed.head = {}
-        if not failure.isEmpty()
+        let request = mesh.head
+        var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath,
+                                     cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)}
+        header.prepare(ref .loader, ref .source)
+        .forget(request)
+        mesh.head = {}
+        .installHeader(ref header)
+    }
+
+    mtd installHeader(header: *MeshPackHeader)
+    {
+        let index = header.mesh
+        let mesh  = ref .meshes[index]
+        if header.prefixSize
+        {
+            .requestHead(index, header.prefixSize)
+            return
+        }
+
+        if not header.pack
         {
             .rejectPack(index)
             return
         }
 
-        // The pack of a paged primitive holds its cluster hierarchy alone, whose cuts are its
-        // levels; any other holds its levels.
-        let resource = pack.find(MeshCook.Resource)
-        let cuts     = streamed.cook.paged and resource == Streaming.Pack.NoResource
-        if pack.producer != MeshCook.cooker().producer() or
-           pack.key != streamed.cook.key.value64() or
-           (not cuts and (resource == Streaming.Pack.NoResource or pack.resourceKind(resource) != cast(u32, CookedSection.MeshBuffers)))
+        // The layout can change when a warm pack replaces an earlier cooked fallback.
+        if header.levels.count != mesh.levels.count
         {
-            .rejectPack(index)
-            return
+            mesh.resident = cast(u32, header.levels.count)
         }
 
-        var parsed: Array!{StreamedMeshLevel}
-        var opened = false
-        if cuts
+        mesh.proxy  = proxyLevelOf(header.levels.toSlice(), mesh.proxyBound)
+        mesh.target = Math.min(mesh.resident, mesh.proxy)
+        mesh.reopen = false
+        mesh.cuts   = not header.clusters.isEmpty()
+        mesh.levelRevision += 1
+        mesh.levels = #move header.levels
+        mesh.pack   = header.pack
+        header.pack = null
+        if mesh.cuts and mesh.clusters.isEmpty()
         {
-            if streamed.clusters.isEmpty()
-            {
-                streamed.clusters = readMeshClusters(ref pack, cast(u32, (unwrap streamed.file).indexCount))
-                opened = not streamed.clusters.isEmpty()
-            }
-
-            if streamed.clusters.isEmpty()
-            {
-                .rejectPack(index)
-                return
-            }
-
-            let dag = ref streamed.clusters
-            for level in ClusterLevel.levelsOf(dag.groups.toSlice(), dag.clusters.toSlice())
-            {
-                parsed.add(StreamedMeshLevel{threshold: level.threshold, error: level.error, indexCount: level.indexCount, bytes: level.bytes})
-            }
-        }
-        else
-        {
-            // The parts are the levels, coarsest first, each of the size its descriptor gives.
-            let levels = MeshCook.levelsOf(pack.descriptor(resource))
-            if levels.count == 0 or pack.partCount(resource) != levels.count
-            {
-                .rejectPack(index)
-                return
-            }
-
-            for part in levels.count
-            {
-                let level = levels[levels.count - 1 - part]
-                let range = pack.part(resource, cast(u32, levels.count - 1 - part))
-                if range.size != level.bytes or level.indexCount == 0
-                {
-                    .rejectPack(index)
-                    return
-                }
-
-                parsed.add(StreamedMeshLevel{part: range, error: level.error, indexCount: level.indexCount, bytes: range.size})
-            }
-        }
-
-        // Resident levels of an earlier pack of another shape are replaced, not kept.
-        if parsed.count != streamed.levels.count
-        {
-            streamed.resident = cast(u32, parsed.count)
-        }
-
-        // Until the next plan, the coarsest level and the proxy are asked for, beside those resident.
-        streamed.proxy  = proxyLevelOf(parsed.toSlice(), streamed.proxyBound)
-        streamed.target = Math.min(streamed.resident, streamed.proxy)
-        streamed.reopen = false
-        streamed.cuts   = cuts
-        streamed.levels = #move parsed
-        streamed.pack   = Memory.new!{Streaming.Pack.Source}()
-        streamed.pack.open(pack, streamed.cookPath, ref .source)
-        if opened
-        {
-            .hasClusters     = true
+            mesh.clusters = #move header.clusters
+            .hasClusters  = true
             .clusterRevision += 1
 
-            // Demand measured before the index arrived named the whole mesh. Wait
-            // for this frame's view before requesting any classic detail.
-            streamed.scale = 0
+            // The first classic detail request uses the new hierarchy's visibility.
+            mesh.scale = 0
         }
 
-        streamed.awaitingClusters = false
-        streamed.stage = .Levels
+        mesh.awaitingClusters = false
+        mesh.stage = .Levels
     }
 
     // Handles the failed read of levels of a primitive: its pack is deleted and the primitive
@@ -823,7 +835,15 @@ internal impl MeshStreaming
         .stop(index)
         if let pack = streamed.pack
         {
-            Memory.delete(pack)
+            if .planner
+            {
+                .retiredPacks.add(pack)
+            }
+            else
+            {
+                Memory.delete(pack)
+            }
+
             streamed.pack = null
         }
 
@@ -969,181 +989,18 @@ internal impl MeshStreaming
 
     // Returns how much the screen needs a primitive: the log2 of the share of the screen its
     // draws covered, and of its caller's priority.
-    mtd const need(streamed: *const StreamedMesh)->f32
-    {
-        if streamed.priority <= 0
-        {
-            return PausedNeed
-        }
-
-        let caller = Math.log2(streamed.priority)
-        if not streamed.seen and not streamed.shadow
-        {
-            return UnseenNeed + caller
-        }
-
-        return Math.log2(Math.max(streamed.coverage, MinMeasure)) + caller
-    }
+    mtd const need(streamed: *const StreamedMesh)->f32 => meshNeed!{StreamedMesh}(streamed)
 
     // Urgency of the first data of a primitive.
     mtd const coarsePriority(streamed: *const StreamedMesh)->f32 => CoarsePriority + .need(streamed)
 
-    // Urgency of level `level` of a primitive: its coarsest one comes with the first data; a
-    // finer one is needed as much as the error of the level above it covers pixels on screen, or
-    // texels of a shadow view, in shares of what each allows.
-    mtd const levelPriority(streamed: *const StreamedMesh, level: u32)->f32
-    {
-        let coarsest = cast(u32, streamed.levels.count - 1)
-        if level >= coarsest
-        {
-            return .coarsePriority(streamed)
-        }
+    mtd const levelPriority(streamed: *const StreamedMesh, level: u32)->f32 => meshLevelPriority!{StreamedMesh}(streamed, level, .levelError, .shadowError)
 
-        // The levels down to the proxy come right after the coarsest one, whatever the view.
-        if level >= streamed.proxy
-        {
-            return .coarsePriority(streamed) - ProxyLag
-        }
+    mtd const wantedLevel(streamed: *const StreamedMesh)->u32 => wantedMeshLevel!{StreamedMesh}(streamed, .levelError, .shadowError)
 
-        if streamed.priority <= 0
-        {
-            return PausedNeed
-        }
-
-        let caller = Math.log2(streamed.priority)
-        if not streamed.seen and not streamed.shadow
-        {
-            return UnseenNeed + caller
-        }
-
-        let error  = streamed.levels[level + 1].error
-        let screen = error * streamed.scale / Math.max(.levelError, MinMeasure)
-        let shadow = error * streamed.shadow / Math.max(.shadowError, MinMeasure)
-        return Math.log2(Math.max(Math.max(screen, shadow), MinMeasure)) + caller
-    }
-
-    // Returns the coarsest level of a primitive whose error covers at most `levelError` pixels
-    // where the last frame drew it, and at most `shadowError` texels where a shadow view drew
-    // it: the finest level it needs.
-    mtd const wantedLevel(streamed: *const StreamedMesh)->u32
-    {
-        var level = cast(u32, streamed.levels.count - 1)
-        while level and (streamed.levels[level].error * streamed.scale > .levelError or streamed.levels[level].error * streamed.shadow > .shadowError)
-        {
-            level -= 1
-        }
-
-        return level
-    }
-
-    // Plans the finest level each primitive with levels keeps within `budget` bytes of GPU
-    // memory (`target`). The bytes no plan takes back come first: the primitives drawn whole and
-    // the coarsest level of each, down to its proxy level when the traced scene takes one. Then the finer levels of every primitive, most needed first, a
-    // resident level counting as needed twice as much so that levels do not trade places for a
-    // small change of the view: each is taken while it fits, and a primitive whose next level
-    // does not fit takes no finer one. A primitive the last frame drew takes no level finer than
-    // the screen needs or a draw still shows (`needed`); one it did not draw keeps its resident
-    // levels as candidates, least needed of all, until their memory goes to others.
     mtd plan(budget: u64)
     {
-        var fixed  = .wholeBytes
-        var detail = 0_u64
-        .steps.clear()
-        .keys.clear()
-        for index in .active.items where .meshes[index].levels.count
-        {
-            let streamed = ref .meshes[index]
-            let coarsest = cast(u32, streamed.levels.count - 1)
-            let proxy    = Math.min(streamed.proxy, coarsest)
-            for level in proxy to coarsest
-            {
-                fixed += streamed.levels[level].bytes
-            }
-
-            streamed.target = proxy
-            switch streamed.stage
-            {
-            case .Paused, .Failed: streamed.needed = streamed.resident
-            default: streamed.needed = streamed.seen or streamed.shadow > 0 ? Math.min(.wantedLevel(streamed), streamed.drawn) : streamed.resident
-            }
-
-            // A primitive that can no longer read its levels keeps those it holds.
-            if streamed.packless or streamed.stage == .Paused
-            {
-                streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
-            }
-
-            // The levels the screen needed a moment ago stay resident, so that a view stepping back
-            // and returning finds them: the finest one needed within `RetainedPlans` plans.
-            if streamed.needed <= streamed.keep or streamed.keepAge >= RetainedPlans
-            {
-                streamed.keep    = streamed.needed
-                streamed.keepAge = 0
-            }
-            else
-            {
-                streamed.keepAge += 1
-            }
-
-            // Most frames can keep every requested level without ranking primitives.
-            if fixed < budget and detail <= budget - fixed
-            {
-                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.keep, streamed.resident)))
-                for level in streamed.target until proxy
-                {
-                    detail += streamed.levels[level].bytes
-                }
-            }
-        }
-
-        var room = budget > fixed ? budget - fixed : 0
-        if detail <= room
-        {
-            .clusterBudget = room - detail
-            return
-        }
-
-        // Restore the mandatory levels before competing for the remaining space.
-        // Equal priorities keep the original coarse-to-fine order.
-        for index in .active.items where .meshes[index].levels.count
-        {
-            let streamed = ref .meshes[index]
-            let proxy    = Math.min(streamed.proxy, cast(u32, streamed.levels.count - 1))
-            streamed.target = proxy
-            if not room or streamed.needed >= proxy
-            {
-                continue
-            }
-
-            for offset in reversed(proxy - streamed.needed)
-            {
-                let level    = streamed.needed + cast(u32, offset)
-                let resident = level >= streamed.resident
-                let need     = .levelPriority(streamed, level) + (resident ? ResidentBonus : 0)
-                .keys.add((cast(u64, ~orderedBits(need)) << 32) | .steps.count)
-                .steps.add(MeshPlanStep{index, level})
-            }
-        }
-
-        Slice.sort(.keys.toSlice())
-        for key in .keys
-        {
-            let step     = .steps[key & 0xFFFF_FFFF]
-            let streamed = ref .meshes[step.mesh]
-            if step.level + 1 != streamed.target
-            {
-                continue
-            }
-
-            let bytes = streamed.levels[step.level].bytes
-            if bytes <= room
-            {
-                streamed.target = step.level
-                room -= bytes
-            }
-        }
-
-        .clusterBudget = room
+        .clusterBudget = .planScratch.planMeshes!{StreamedMesh}(.meshes.toSlice(), .active.items.toSlice(), budget, .wholeBytes, .levelError, .shadowError)
     }
 
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
@@ -1707,7 +1564,7 @@ internal impl Renderer
     {
         if not .meshStreaming
         {
-            .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand)
+            .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand, .streamingScheduler())
             .meshStreaming.activity = .activity
         }
 
@@ -2086,11 +1943,15 @@ internal impl Renderer
             let pending = .frameProfiler.beginJob("traced pending proxies")
             try .rayStructures.publishProxies(.device, ref .rayScene)
             .frameProfiler.endJob(pending)
+            if .rayStructures.pendingProxies
+            {
+                return
+            }
         }
 
         let last     = .meshStreaming and not .meshStreaming.proxiesComing()
         let updating = .frameProfiler.beginJob("traced scene update")
-        let changed  = try .rayScene.update(.device, last)
+        let changed  = try .rayScene.update(.device, last, .streamScheduler != null)
         .frameProfiler.endJob(updating)
         if not changed or not .rayStructures.isBuilt()
         {
@@ -2137,35 +1998,39 @@ internal impl Renderer
     {
         for index in streaming.active.items
         {
-            let streamed = ref streaming.meshes[index]
-            if not streamed.levels.count or streamed.resident >= streamed.target
-            {
-                continue
-            }
-
-            let gpu = ref .primitives[streamed.primitive]
-            if gpu.levelCount != streamed.levels.count
-            {
-                continue
-            }
-
-            for level in streamed.resident until streamed.target
-            {
-                .releaseLevel(ref .meshLevels[gpu.levelFirst + level])
-                if level < streamed.needed
-                {
-                    streaming.released += 1
-                }
-                else
-                {
-                    streaming.evicted += 1
-                }
-            }
-
-            gpu.levelResident = streamed.target
-            gpu.indexCount    = .meshLevels[gpu.levelFirst + streamed.target].indexCount
-            streamed.resident = streamed.target
+            .dropMeshLevelsOf(streaming, ref streaming.meshes[index])
         }
+    }
+
+    mtd dropMeshLevelsOf(streaming: *MeshStreaming, streamed: *StreamedMesh)
+    {
+        if not streamed.levels.count or streamed.resident >= streamed.target
+        {
+            return
+        }
+
+        let gpu = ref .primitives[streamed.primitive]
+        if gpu.levelCount != streamed.levels.count
+        {
+            return
+        }
+
+        for level in streamed.resident until streamed.target
+        {
+            .releaseLevel(ref .meshLevels[gpu.levelFirst + level])
+            if level < streamed.needed
+            {
+                streaming.released += 1
+            }
+            else
+            {
+                streaming.evicted += 1
+            }
+        }
+
+        gpu.levelResident = streamed.target
+        gpu.indexCount    = .meshLevels[gpu.levelFirst + streamed.target].indexCount
+        streamed.resident = streamed.target
     }
 
     // Releases the levels of primitive `primitive`; it draws nothing until a level arrives again,
@@ -2199,6 +2064,29 @@ internal impl Renderer
     // can reserve the transfer slot, then uses whatever room subsequent frames leave it.
     mtd uploadMeshGeometry(streaming: *MeshStreaming, delivery: MeshDelivery, level: u32, view: GeometryView, spent: *u64)->GeometryBuffers fail
     {
+        let mesh = ref streaming.meshes[delivery.mesh]
+        if mesh.uploadSequence
+        {
+            let device = expect cast(*VulkanDevice, .device)
+            if mesh.uploadRequest == delivery.request and mesh.uploadLevel == level
+            {
+                if not device.streamDone(mesh.uploadSequence)
+                {
+                    return {}
+                }
+
+                let buffers = mesh.uploadBuffers
+                mesh.uploadBuffers  = {}
+                mesh.uploadSequence = 0
+                mesh.uploadRequest  = {}
+                return buffers
+            }
+
+            mesh.uploadBuffers.release(.device)
+            mesh.uploadSequence = 0
+            mesh.uploadRequest  = {}
+        }
+
         let room = .meshUploadRoom(deref spent)
         if room < 4
         {
@@ -2207,37 +2095,61 @@ internal impl Renderer
 
         let transfer = ref streaming.transfer
         let bytes = view.byteCount()
-        if not transfer.matches(delivery.request, level)
-        {
-            if bytes <= room
-            {
-                // Buffer creation can fail after recording some of the data. Reserve the full
-                // size before trying, so such a failure cannot also admit excess uploads.
-                deref spent += bytes
-                let buffers = try .createGeometry(view)
-                streaming.bytes += bytes
-                return buffers
-            }
-
-            if bytes <= .meshUploadRoom(0) or transfer.request.isValid()
-            {
-                return {}
-            }
-
-            transfer.buffers = try .createGeometry(view, initialize: false)
-            transfer.device  = .device
-            transfer.request = delivery.request
-            transfer.level   = level
-        }
-
-        try transfer.write(view, room, spent, ref streaming.bytes)
-        if transfer.progress != transfer.buffers.bytes
+        let partial = transfer.matches(delivery.request, level) or bytes > room
+        if partial and not transfer.matches(delivery.request, level) and (bytes <= .meshUploadRoom(0) or transfer.request.isValid())
         {
             return {}
         }
 
-        let buffers = transfer.buffers
-        deref transfer = {}
+        var vulkan: maybe *VulkanDevice
+        if .device is VulkanDevice as device where device.captureTransfers
+        {
+            if not device.canQueueStreamTransfer()
+            {
+                return {}
+            }
+
+            vulkan = device
+            try device.keepStreamRead(ref streaming.loader, delivery.request)
+        }
+
+        var buffers: GeometryBuffers
+        if not partial
+        {
+            deref spent += bytes
+            buffers = try .createGeometry(view)
+            streaming.bytes += bytes
+        }
+        else
+        {
+            if not transfer.matches(delivery.request, level)
+            {
+                transfer.buffers = try .createGeometry(view, initialize: false)
+                transfer.device  = .device
+                transfer.request = delivery.request
+                transfer.level   = level
+            }
+
+            try transfer.write(view, room, spent, ref streaming.bytes)
+            if transfer.progress != transfer.buffers.bytes
+            {
+                return {}
+            }
+
+            buffers = transfer.buffers
+            deref transfer = {}
+        }
+
+        if vulkan
+        {
+            streaming.transferDevice = .device
+            mesh.uploadBuffers  = buffers
+            mesh.uploadRequest  = delivery.request
+            mesh.uploadLevel    = level
+            mesh.uploadSequence = vulkan.streamDraft!.sequence
+            return {}
+        }
+
         return buffers
     }
 
@@ -2255,6 +2167,16 @@ internal impl Renderer
         {
             let slot     = ref streamed.levels[delivery.level]
             let geometry = try geometryOf(streaming.loader.data(slot.request))
+            if streaming.planner and delivery.level < streamed.proxy
+            {
+                let resident = .meshResidentBytes()
+                if delivery.level < streamed.target or resident >= .meshMemoryBudget or
+                   geometry.view.byteCount() > .meshMemoryBudget - resident
+                {
+                    return
+                }
+            }
+
             let buffers  = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent)
             if buffers.vertices.isValid()
             {
@@ -2307,6 +2229,7 @@ internal impl Renderer
 
                 .releaseLevels(streamed.primitive)
                 streamed.proxy          = proxyLevelOf(levels.toSlice(), streamed.proxyBound)
+                streamed.levelRevision += 1
                 streamed.levels         = #move levels
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
@@ -2370,6 +2293,12 @@ internal impl Renderer
     mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)
     {
         let memoryBudget = trim ? 0_u64 : .meshMemoryBudget
+        if let planner = streaming.planner
+        {
+            .prepareMeshPlan(streaming, planner, memoryBudget)
+            return
+        }
+
         streaming.loader.batch(func|streaming, memoryBudget|()
         {
             streaming.delivered.clear()

@@ -16,7 +16,7 @@ impl RayVertexStorage
 {
     mtd const binding()->u32 => .pageShift != 0 ? .table.descriptor.index : .data.descriptor.index
 
-    mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64, kept = 0_u64, growing = false) fail
+    mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64, kept = 0_u64, growing = false, source = BufferHandle{}) fail
     {
         if elements.count <= .data.count
         {
@@ -78,12 +78,20 @@ impl RayVertexStorage
                 indices.add({cast #bit (f32, descriptor.index), 0, 0, 0})
             }
 
-            try replacement.table.write(device, indices.toSlice())
+            if device is VulkanDevice as vulkan where vulkan.captureTransfers
+            {
+                let bytes = Swag.makeSlice(cast([*] const u8, unwrap indices.buffer), indices.count * #sizeof(Vector4))
+                try replacement.table.replace(device, indices.count, try vulkan.keepStreamPayload(bytes))
+            }
+            else
+            {
+                try replacement.table.write(device, indices.toSlice())
+            }
         }
 
         if copyDevice
         {
-            try replacement.data.writeAfterCopy(copyDevice, .data.buffer, elements, kept)
+            try replacement.data.writeAfterCopy(copyDevice, source.isValid() ? source : .data.buffer, elements, kept)
         }
 
         .release(device)

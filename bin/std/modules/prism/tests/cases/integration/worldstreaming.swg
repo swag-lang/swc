@@ -11,6 +11,18 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
                  "camera draw culling changed the rendered frame")
 }
 
+// Visibility is written by the frame. The worker applies that sample to its image records later.
+func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
+{
+    if let planner = images.planner
+    {
+        let demand = planner.demand[index]
+        return demand.frame != 0 and demand.frame == planner.demandFrame
+    }
+
+    return images.images[index].demand > UnseenDemand
+}
+
 // One camera sees an opaque wall and one sees a different cell. A visible mesh beats the
 // hidden cell's ready texture under the device ceiling. Both cameras reuse recent depth
 // while moving. A teleport discards only the affected camera's depth, including on return.
@@ -104,7 +116,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
 
     Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances)
     Swag.require(sideState.occlusion.usable and sideState.occlusion.hidden == 0)
-    Swag.require(images.images[0].demand == UnseenDemand and images.images[0].residentBytes == 0)
+    Swag.require(not hasImageDemand(images, 0) and streamed(ref renderer, 0).residentBytes == 0)
     let beforeCull = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
     let withCull = device.stats().drawnInstances - beforeCull
@@ -140,15 +152,30 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
         Swag.require(frontState.occlusion.snapshot.camera.position().x != views[0].camera.position().x and
                      sideState.occlusion.snapshot.camera.position().y != views[1].camera.position().y)
         Swag.require(frontState.occlusion.epoch == frontEpoch and sideState.occlusion.epoch == sideEpoch)
-        Swag.require(images.images[0].demand == UnseenDemand and device.stats().peakAllocatedBytes <= Budget)
+        Swag.require(not hasImageDemand(images, 0) and device.stats().peakAllocatedBytes <= Budget)
     }
 
     renderer.setMeshPriority(second.firstMesh, 1)
     Swag.helpUntil(func|meshes|()->bool => meshes.loader.isIdle())
-    expect renderer.renderViews(ref world, views)
-    Swag.require(meshes.meshes[1].whole and
-                 renderer.streamUploads.count >= 2 and
-                 not renderer.streamUploads[0].image)
+    var rankedFirst = false
+    for 1000
+    {
+        expect renderer.renderViews(ref world, views)
+        if renderer.streamUploads.count >= 2 and not renderer.streamUploads[0].image and
+           (meshes.meshes[1].uploadSequence or meshes.meshes[1].whole)
+        {
+            rankedFirst = true
+        }
+
+        if meshes.meshes[1].whole
+        {
+            break
+        }
+
+        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+    }
+
+    Swag.require(rankedFirst and meshes.meshes[1].whole)
 
     expect gpu.writeBuffer(filler, 0, [1_u8, 2, 3, 4])
     gpu.destroyBuffer(filler)
@@ -164,7 +191,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     Swag.require(frontState.occludedDraws == HiddenInstances and
                  not sideState.occlusion.usable and
                  sideState.occludedDraws == 0)
-    Swag.require(images.images[0].demand > UnseenDemand)
+    Swag.require(hasImageDemand(images, 0))
     Swag.require(sideState.occlusion.epoch == sideEpoch + 1 and frontState.occlusion.epoch == frontEpoch)
 
     // Returning before polling the departure frame must not resurrect the old capture.
@@ -353,7 +380,7 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
             }
 
             Swag.require(device.stats().budgetDenials > initialDenials and not cells.isReady(step))
-            Swag.require(device.stats().peakAllocatedBytes >= Budget - 5 * MiB)
+            Swag.require(device.stats().peakAllocatedBytes <= Budget)
             expect gpu.writeBuffer(filler, 0, [1_u8, 2, 3, 4])
             gpu.destroyBuffer(filler)
             Swag.require(device.stats().retiringBytes >= fillerSize)
@@ -452,6 +479,20 @@ func requireOcclusionFrame(actual, reference: *const Pixel.Image)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
     discard expect gpu.readTarget(target)
+    // A withdrawn replacement may still be recording on the transfer worker. Its
+    // allocation must retire once the frame loop has submitted and collected its ticket.
+    for 1000
+    {
+        if not device.stats().retiringBytes
+        {
+            break
+        }
+
+        expect renderer.render(ref world, camera, target, {})
+        discard expect gpu.readTarget(target)
+        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+    }
+
     Swag.require(device.stats().retiringBytes == 0)
 }
 

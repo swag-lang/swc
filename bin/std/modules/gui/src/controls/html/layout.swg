@@ -1814,6 +1814,9 @@ impl HtmlLayout
             ink = .pool.boxShadows[style.boxShadow].inkBounds(target.rect)
         }
 
+        target.paintTransform = style.transform == HtmlNoNode ?
+                                Math.Transform2.Identity :
+                                htmlBoxTransform(.pool.text(style.transform), .pool.text(style.transformOrigin), target.rect)
         target.viewportFixed      = anchorFixed and style.position == .Fixed
         target.hasFixedDescendant = false
 
@@ -1830,7 +1833,8 @@ impl HtmlLayout
                 result.combine(childBounds)
                 if not placed.inkBounds.isEmpty()
                 {
-                    ink = ink.isEmpty() ? placed.inkBounds : Math.Rectangle.combined(ink, placed.inkBounds)
+                    let childInk = placed.paintTransform.isIdentity() ? placed.inkBounds : placed.paintTransform.transformBounds(placed.inkBounds)
+                    ink = ink.isEmpty() ? childInk : Math.Rectangle.combined(ink, childInk)
                 }
             }
         }
@@ -1848,7 +1852,8 @@ impl HtmlLayout
                     result.combine(childBounds)
                     if not placed.inkBounds.isEmpty()
                     {
-                        ink = ink.isEmpty() ? placed.inkBounds : Math.Rectangle.combined(ink, placed.inkBounds)
+                        let childInk = placed.paintTransform.isIdentity() ? placed.inkBounds : placed.paintTransform.transformBounds(placed.inkBounds)
+                        ink = ink.isEmpty() ? childInk : Math.Rectangle.combined(ink, childInk)
                     }
                 }
             }
@@ -1863,7 +1868,7 @@ impl HtmlLayout
         result.width       = Math.max(result.width, inlineRight - result.x)
         target.paintBounds = result
         target.inkBounds   = ink
-        return result
+        return target.paintTransform.isIdentity() ? result : target.paintTransform.transformBounds(result)
     }
 
     // Stacks the in-flow children of a block container, collapsing the margins between them.

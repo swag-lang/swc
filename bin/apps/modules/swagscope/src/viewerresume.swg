@@ -234,38 +234,60 @@ impl ViewerWindow
     // through. Only a file of the history keeps one: the home is the only place that offers it.
     mtd captureResume()
     {
-        if .thumbnailMode or .currentFile.isEmpty() or .activeChoiceIndex >= .instances.count
+        if .thumbnailMode or
+           .currentFile.isEmpty() or
+           .activeChoiceIndex >= .instances.count or
+           .activeChoiceIndex >= .choices.count
         {
             return
         }
 
-        if not .privacy.mayRemember(.currentFile)
+        let member = not .committedMember.isEmpty()
+        if not member and (not .privacy.mayRemember(.currentFile) or not .recent.contains(.currentFile))
         {
             return
         }
 
         let session = ref .instances[.activeChoiceIndex]
-        if not session.view or session.waitingForReading or not .recent.contains(.currentFile)
+        if not session.view or session.view != .currentView or session.waitingForReading
         {
             return
         }
 
         var point: ViewerResumePoint
-        let keep = point.measure(session)
-        .forgetResume(.currentFile)
+        let keep   = point.measure(session)
+        let file   = .logicalFile()
+        let points = member ? ref .memberResumePoints : ref .resumePoints
+        for saved, index in points where member ? saved.file == file : Path.equals(saved.file, file)
+        {
+            points.removeAtOrdered(index)
+            break
+        }
+
         if not keep
         {
             return
         }
 
-        point.file = .currentFile
+        point.file = file
         point.reading.capture(session, .choices[.activeChoiceIndex].key, "")
         point.reading.restoring = false
-        .resumePoints.insertAt(0, #move point)
-        while .resumePoints.count > ResumeCount
+        points.insertAt(0, #move point)
+        if points.count > ResumeCount
         {
-            .resumePoints.removeBack()
+            points.removeBack()
         }
+    }
+
+    // Archive positions stay within the cell and use the case-sensitive member path.
+    mtd memberResumePoint(path: string)->maybe *const ViewerResumePoint
+    {
+        for ref point in .memberResumePoints where point.file == path
+        {
+            return point
+        }
+
+        return null
     }
 
     // Returns where `fileName` was left, or null when there is nothing to take up again.

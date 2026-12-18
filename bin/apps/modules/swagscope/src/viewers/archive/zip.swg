@@ -19,6 +19,14 @@ enum LinkKind
     Symbolic
 }
 
+// Directory evidence needed when opening or testing one ZIP member.
+struct ZipFraming
+{
+    directoryOffset: u64
+    nameDigest:      Hash.Sha256.Digest
+    sizes64:         bool
+}
+
 // One browsable member of an archive.
 struct ZipEntry
 {
@@ -26,6 +34,7 @@ struct ZipEntry
     compressedSize:   u64     // Packed bytes when memberHasPackedSize reports true.
     uncompressedSize: u64     // Decoded member bytes.
     localOffset:      u64     // ZIP local header position in the immediate archive.
+    framing:          ZipFraming
     dataOffset:       u64     // Payload position in the decoded TAR stream for TAR entries.
     crc32:            u32     // Recorded checksum for ZIP and single-member standalone GZIP.
     method:           u16     // ZIP codec number. TAR and compressed streams use the format flags below.
@@ -62,6 +71,7 @@ struct Zip
     uncompressedSize: u64     // Sum over the file entries; directories do not count
     comment:          String
     debianVersion:    String     // Version found in a Debian package marker.
+    hasZipDirectory:  bool
 }
 
 private func sameAsciiName(left, right: string)->bool
@@ -248,6 +258,7 @@ impl Zip
 
         let nameBytes  = data[at + 46 until at + 46 + nameLength]
         let extraBytes = data[at + 46 + nameLength until at + 46 + nameLength + extraLength]
+        entry.framing.sizes64 = entry.uncompressedSize == Value32Overflow or entry.compressedSize == Value32Overflow
         try applyZip64Extra(extraBytes, ref entry.uncompressedSize, ref entry.compressedSize, ref entry.localOffset, ref diskNumber)
         if diskNumber
         {
@@ -261,6 +272,7 @@ impl Zip
             return result
         }
 
+        entry.framing.nameDigest = Hash.Sha256.compute(nameBytes)
         let creator  = data[at + 5]
         let external = try readU32(data, at + 38)
         let unixMode = external >> 16
@@ -431,11 +443,13 @@ impl Zip
                 result.uncompressedSize += read.entry.uncompressedSize
             }
 
+            read.entry.framing.directoryOffset = directory.offset
             result.entries.add(#move read.entry)
         }
 
         result.entries.sort(func(a, b) => Text.compareNames(a.path.toSlice(), b.path.toSlice(), {natural: false}))
         try checkArchiveVersion(version, catch file.version() orelse {})
+        result.hasZipDirectory = true
         return result
     }
 
@@ -602,6 +616,83 @@ impl Zip
             return result
         }
 
+        try validateZipEntry(entry)
+
+        var stream: File.FileStream
+        if checkVersion
+        {
+            stream = #move try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
+            try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
+        }
+        else
+        {
+            stream = #move try File.openReadLive(archiveFileName)
+        }
+
+        let dataOffset = try zipPayloadOffset(ref stream, entry)
+        let streamed   = entry.method == 8 and (entry.flags & FlagDescriptor) != 0
+        var plain:  #returntype
+        var packed: Array!{u8}
+        if streamed
+        {
+            plain.reserve(entry.uncompressedSize)
+            let write = func|plain = ref plain|(bytes: [..] const u8) fail
+            {
+                try Zip.checkArchiveCancellation()
+                plain.add(bytes)
+            }
+
+            try decodeZipDeflate(ref stream, entry, dataOffset, write)
+        }
+        else
+        {
+            packed.resize(entry.compressedSize)
+            if entry.compressedSize and not (try stream.readExactAt(dataOffset, packed.toSlice()))
+            {
+                fail Errors.InvalidFormatError{texts().err_PayloadTruncated}
+            }
+        }
+
+        if checkVersion
+        {
+            try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
+            stream.close()
+        }
+
+        if not streamed
+        {
+            if entry.method == 0
+            {
+                plain = #move packed
+            }
+            else
+            {
+                plain.reserve(entry.uncompressedSize)
+                var inflater: Compress.Inflate
+                try inflater.decompress(ref plain, packed.toSlice(), maxOutputSize: entry.uncompressedSize)
+            }
+        }
+
+        if plain.count != entry.uncompressedSize
+        {
+            fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+        }
+
+        if Hash.Crc32.compute(plain.toSlice()) != entry.crc32
+        {
+            fail Errors.InvalidFormatError{texts().err_Checksum}
+        }
+
+        if sourceRange
+        {
+            deref sourceRange = {offset: dataOffset, length: entry.compressedSize, known: true}
+        }
+
+        return plain
+    }
+
+    func validateZipEntry(entry: *const ZipEntry) fail
+    {
         if entry.flags & FlagEncrypted
         {
             fail Errors.UnsupportedFormatError{texts().err_Encrypted}
@@ -621,20 +712,13 @@ impl Zip
         {
             fail Errors.UnsupportedFormatError{Errors.mkString(Format.toString(texts().err_Method, entry.method))}
         }
+    }
 
-        var stream: File.FileStream
-        if checkVersion
-        {
-            stream = #move try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
-            try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
-        }
-        else
-        {
-            stream = #move try File.openReadLive(archiveFileName)
-        }
-
-        let fileSize = try stream.size()
-        if entry.localOffset > fileSize or 30 > fileSize - entry.localOffset
+    // Reconciles the local record with the listed entry before exposing its encoded byte range.
+    func zipPayloadOffset(stream: *File.FileStream, entry: *const ZipEntry)->u64 fail
+    {
+        let limit = Math.min(try stream.size(), entry.framing.directoryOffset)
+        if entry.localOffset > limit or 30 > limit - entry.localOffset
         {
             fail Errors.InvalidFormatError{texts().err_LocalOutside}
         }
@@ -650,61 +734,54 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_LocalSignature}
         }
 
+        if (try readU16(header, 6)) != entry.flags or (try readU16(header, 8)) != entry.method
+        {
+            fail Errors.InvalidFormatError{texts().err_LocalMethodFlags}
+        }
+
         let nameLength  = cast(u64, try readU16(header, 26))
         let extraLength = cast(u64, try readU16(header, 28))
+        let fieldsSize  = nameLength + extraLength
         let headerEnd   = entry.localOffset + 30
-        if nameLength > fileSize - headerEnd or extraLength > fileSize - headerEnd - nameLength
+        if fieldsSize > limit - headerEnd
         {
             fail Errors.InvalidFormatError{texts().err_LocalFields}
         }
 
-        let dataOffset = headerEnd + nameLength + extraLength
-        if dataOffset > fileSize or entry.compressedSize > fileSize - dataOffset
+        let dataOffset = headerEnd + fieldsSize
+        if entry.compressedSize > limit - dataOffset
         {
             fail Errors.InvalidFormatError{texts().err_PayloadOutside}
         }
 
-        var packed: Array!{u8}
-        packed.resize(entry.compressedSize)
-        if entry.compressedSize and not (try stream.readExactAt(dataOffset, packed.toSlice()))
+        var fields: Array!{u8}
+        fields.resize(fieldsSize)
+        if fieldsSize and not (try stream.readExactAt(headerEnd, fields.toSlice()))
         {
-            fail Errors.InvalidFormatError{texts().err_PayloadTruncated}
+            fail Errors.InvalidFormatError{texts().err_LocalFields}
         }
 
-        if checkVersion
+        // The digest covers the wire name. Display decoding and path cleanup are independent.
+        let digest = Hash.Sha256.compute(fields.toSlice()[until nameLength])
+        if Memory.compare(digest.buffer, entry.framing.nameDigest.buffer, #sizeof(Hash.Sha256.Digest))
         {
-            try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
-            stream.close()
+            fail Errors.InvalidFormatError{texts().err_LocalName}
         }
 
-        var plain: #returntype
-        if entry.method == 0
+        let descriptor = (entry.flags & FlagDescriptor) != 0
+        let localCrc   = try readU32(header, 14)
+        if not zipValueMatches(localCrc, entry.crc32, descriptor)
         {
-            plain = #move packed
-        }
-        else
-        {
-            plain.reserve(entry.uncompressedSize)
-            var inflater: Compress.Inflate
-            try inflater.decompress(ref plain, packed.toSlice(), maxOutputSize: entry.uncompressedSize)
+            fail Errors.InvalidFormatError{texts().err_LocalCrc}
         }
 
-        if plain.count != entry.uncompressedSize
+        let sizes64 = try validateLocalSizes(header, fields.toSlice()[nameLength to], entry, descriptor)
+        if descriptor
         {
-            fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+            try validateZipDescriptor(stream, entry, dataOffset + entry.compressedSize, limit, sizes64 or entry.framing.sizes64)
         }
 
-        if Hash.Crc32.compute(plain.toSlice()) != entry.crc32
-        {
-            fail Errors.InvalidFormatError{texts().err_Checksum}
-        }
-
-        if sourceRange
-        {
-            deref sourceRange = {offset: dataOffset, length: entry.compressedSize, known: true}
-        }
-
-        return plain
+        return dataOffset
     }
 
     private func loadDecodedTarEntry(decoded: [..] const u8, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
@@ -865,6 +942,7 @@ private impl Zip
     // Signatures of the records the reader walks.
     const LocalSignature        = 0x04034B50_u32
     const DirectorySignature    = 0x02014B50_u32
+    const DescriptorSignature   = 0x08074B50_u32
     const EndSignature          = 0x06054B50_u32
     const Zip64EndSignature     = 0x06064B50_u32
     const Zip64LocatorSignature = 0x07064B50_u32
@@ -887,8 +965,9 @@ private impl Zip
     const UnixSymbolicLink = 0xA000_u32
 
     // General-purpose flags of an entry.
-    const FlagEncrypted = 1_u16
-    const FlagUtf8      = 1_u16 << 11
+    const FlagEncrypted  = 1_u16
+    const FlagDescriptor = 1_u16 << 3
+    const FlagUtf8       = 1_u16 << 11
 
     // Recognizes ustar or the first header of a Version 7 TAR, which has no magic field.
     func isTarHeader(bytes: [..] const u8, fileSize: u64)->bool
@@ -1777,10 +1856,84 @@ private impl Zip
         return result
     }
 
-    // Replaces each directory field saturated at its 16- or 32-bit maximum with its ZIP64 extra-field value.
-    func applyZip64Extra(extra: [..] const u8, plain, packed, local, disk: *u64) fail
+    func zipValueMatches(local, central: u64, descriptor: bool)->bool => local == central or (descriptor and local == 0)
+
+    func validateLocalSizes(header, extra: [..] const u8, entry: *const ZipEntry, descriptor: bool)->bool fail
     {
-        var at = 0_u64
+        let packed  = cast(u64, try readU32(header, 18))
+        let plain   = cast(u64, try readU32(header, 22))
+        let wide    = try zip64Extra(extra)
+        let sizes64 = packed == Value32Overflow or plain == Value32Overflow or (descriptor and wide.count >= 16)
+        if (packed != Value32Overflow and not zipValueMatches(packed, entry.compressedSize, descriptor)) or
+           (plain != Value32Overflow and not zipValueMatches(plain, entry.uncompressedSize, descriptor))
+        {
+            fail Errors.InvalidFormatError{texts().err_LocalSizes}
+        }
+
+        if sizes64
+        {
+            if wide.count < 16
+            {
+                fail Errors.InvalidFormatError{texts().err_LocalZip64Sizes}
+            }
+
+            if not zipValueMatches(try readU64(wide, 0), entry.uncompressedSize, descriptor) or
+               not zipValueMatches(try readU64(wide, 8), entry.compressedSize, descriptor)
+            {
+                fail Errors.InvalidFormatError{texts().err_LocalSizes}
+            }
+        }
+
+        return sizes64
+    }
+
+    func validateZipDescriptor(stream: *File.FileStream, entry: *const ZipEntry, at, limit: u64, sizes64: bool) fail
+    {
+        var buffer: [24] u8
+        let size  = sizes64 ? 20_u64 : 12_u64
+        let bytes = buffer[until Math.min(limit - at, size + 4)]
+        if bytes.count < size or not (try stream.readExactAt(at, bytes))
+        {
+            fail Errors.InvalidFormatError{texts().err_DescriptorTruncated}
+        }
+
+        // The first word can be the unsigned descriptor's CRC, even when it equals the signature.
+        if try zipDescriptorMatches(bytes[until size], entry, sizes64)
+        {
+            return
+        }
+
+        if (try readU32(bytes, 0)) == DescriptorSignature
+        {
+            if bytes.count < size + 4
+            {
+                fail Errors.InvalidFormatError{texts().err_DescriptorTruncated}
+            }
+
+            if try zipDescriptorMatches(bytes[4 to], entry, sizes64)
+            {
+                return
+            }
+        }
+
+        fail Errors.InvalidFormatError{texts().err_DescriptorMismatch}
+    }
+
+    func zipDescriptorMatches(bytes: [..] const u8, entry: *const ZipEntry, sizes64: bool)->bool fail
+    {
+        if (try readU32(bytes, 0)) != entry.crc32
+        {
+            return false
+        }
+
+        let packed = sizes64 ? (try readU64(bytes, 4)) : cast(u64, try readU32(bytes, 4))
+        let plain  = sizes64 ? (try readU64(bytes, 12)) : cast(u64, try readU32(bytes, 8))
+        return packed == entry.compressedSize and plain == entry.uncompressedSize
+    }
+
+    func zip64Extra(extra: [..] const u8)->[..] const u8 fail
+    {
+        var at: u64
         while at + 4 <= extra.count
         {
             let kind   = try readU16(extra, at)
@@ -1793,55 +1946,61 @@ private impl Zip
 
             if kind == 1
             {
-                var valueAt = at
-                let end     = at + length
-                if deref plain == Value32Overflow
-                {
-                    if valueAt + 8 > end
-                    {
-                        fail Errors.InvalidFormatError{texts().err_Zip64Uncompressed}
-                    }
-
-                    deref plain = try readU64(extra, valueAt)
-                    valueAt     += 8
-                }
-
-                if deref packed == Value32Overflow
-                {
-                    if valueAt + 8 > end
-                    {
-                        fail Errors.InvalidFormatError{texts().err_Zip64Compressed}
-                    }
-
-                    deref packed = try readU64(extra, valueAt)
-                    valueAt      += 8
-                }
-
-                if deref local == Value32Overflow
-                {
-                    if valueAt + 8 > end
-                    {
-                        fail Errors.InvalidFormatError{texts().err_Zip64Offset}
-                    }
-
-                    deref local = try readU64(extra, valueAt)
-                    valueAt     += 8
-                }
-
-                if deref disk == Value16Overflow
-                {
-                    if valueAt + 4 > end
-                    {
-                        fail Errors.InvalidFormatError{texts().err_Zip64Disk}
-                    }
-
-                    deref disk = cast(u64, try readU32(extra, valueAt))
-                }
-
-                return
+                return extra[at until at + length]
             }
 
             at += length
+        }
+
+        return extra[until 0]
+    }
+
+    // Replaces each saturated directory field with its required ZIP64 extra-field value.
+    func applyZip64Extra(extra: [..] const u8, plain, packed, local, disk: *u64) fail
+    {
+        let wide = try zip64Extra(extra)
+        var at: u64
+        if deref plain == Value32Overflow
+        {
+            if wide.count - at < 8
+            {
+                fail Errors.InvalidFormatError{texts().err_Zip64Uncompressed}
+            }
+
+            deref plain = try readU64(wide, at)
+            at += 8
+        }
+
+        if deref packed == Value32Overflow
+        {
+            if wide.count - at < 8
+            {
+                fail Errors.InvalidFormatError{texts().err_Zip64Compressed}
+            }
+
+            deref packed = try readU64(wide, at)
+            at += 8
+        }
+
+        if deref local == Value32Overflow
+        {
+            if wide.count - at < 8
+            {
+                fail Errors.InvalidFormatError{texts().err_Zip64Offset}
+            }
+
+            deref local = try readU64(wide, at)
+            at += 8
+        }
+
+        if deref disk == Value16Overflow
+        {
+            if wide.count - at < 4
+            {
+                fail Errors.InvalidFormatError{texts().err_Zip64Disk}
+            }
+
+            deref disk = try readU32(wide, at)
         }
     }
 

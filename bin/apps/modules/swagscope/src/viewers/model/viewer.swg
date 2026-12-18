@@ -339,6 +339,35 @@ func solarTimeText(minute: s32)->String => Format.toString("%:%{02}", minute / 6
 
 private const RenderQualities: [?] Prism.RenderQuality = [.Low, .Medium, .High, .UltraHigh]
 
+// How the render-mode menu shows the model: lit, at the quality of its choice, or one picture of it
+// alone with no lighting but its own. The modes that strip the lighting keep the resolution of the
+// quality level, which is a choice of its own.
+enum ShowMode: u8
+{
+    Lit
+    Neutral
+    Wireframe
+    AmbientOcclusion
+}
+
+// One entry of the render-mode menu, and of `scope.model.setRenderMode --mode`.
+struct RenderModeChoice
+{
+    name:    string     // Value of `--mode`.
+    quality: Prism.RenderQuality     // Quality level of a lit model; ignored for the other modes.
+    mode:    ShowMode
+}
+
+// The quality levels first, then the pictures that are not the lit model: one choice, one check.
+const RenderModes: [?] RenderModeChoice = [
+    {"low",       .Low,       .Lit},
+    {"medium",    .Medium,    .Lit},
+    {"high",      .High,      .Lit},
+    {"ultra",     .UltraHigh, .Lit},
+    {"neutral",   .Low,       .Neutral},
+    {"wireframe", .Low,       .Wireframe},
+    {"ao",        .Low,       .AmbientOcclusion}]
+
 private func lightingLabel(mode: LightingMode)->string
 {
     let strings = texts()
@@ -429,6 +458,19 @@ private func renderViewId(view: Prism.ScreenSpaceDebugView)->WndId
     return ""
 }
 
+// Returns how the render-mode menu names `choice`.
+func renderModeChoiceLabel(choice: RenderModeChoice)->string
+{
+    let strings = texts()
+    switch choice.mode
+    {
+    case .Lit:              return qualityLabel(choice.quality)
+    case .Neutral:          return strings.ui_NeutralLighting
+    case .Wireframe:        return strings.ui_Wireframe
+    case .AmbientOcclusion: return strings.ui_AmbientOcclusion
+    }
+}
+
 private func renderViewLabel(view: Prism.ScreenSpaceDebugView, neutral = false)->string
 {
     let strings = texts()
@@ -485,14 +527,29 @@ private func qualityLabel(quality: Prism.RenderQuality)->string
     }
 }
 
+// Returns what Prism shows of the model when `displayView` is the buffer shown: the occlusion
+// alone, the surfaces alone for the neutral lighting and for the wireframe, or the lit model.
+func renderMode(settings: *const ViewerSettings, displayView: Prism.ScreenSpaceDebugView)->Prism.RenderMode
+{
+    if displayView == .AmbientOcclusion
+    {
+        return .AmbientOcclusion
+    }
+
+    return displayView == .None and (settings.neutralLighting or settings.wireframeVisible) ? .Neutral : .Lit
+}
+
 // Returns how the render thread lights and exposes the frames.
 //
 // `base` holds the settings the reader chose in the renderer options; the viewer's own controls
 // override the light, the exposure, the background and the diagnostics.
 func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings, hasSceneLights: bool, displayView: Prism.ScreenSpaceDebugView, customSky = false, sunlight = 0_f32)->Prism.RenderSettings
 {
+    // The model shows one picture at a time: the occlusion alone, the surfaces alone, or the lit
+    // model. The mode strips the lighting; the quality of the options keeps its resolution.
     var result = base
-    result.neutralLighting       = displayView == .None and settings.neutralLighting
+    result.neutralLighting       = false
+    result = result.inMode(renderMode(settings, displayView))
     result.screenSpace.debugView = displayView
     switch displayView
     {
@@ -548,7 +605,8 @@ struct ModelView
 
     late
     {
-        info: *Wnd
+        info:          *Wnd
+        modeButton:    *IconButton
         optionsButton: *IconButton
     }
 
@@ -680,10 +738,11 @@ impl ModelView
             }
 
             let gap = .themeMetrics().action_Gap
-            .info       = host.createInfoGroup(3 * Viewer.ReadingCellSize + 2 * gap)
+            .info       = host.createInfoGroup(4 * Viewer.ReadingCellSize + 3 * gap)
             .info.owner = result
             .createReadingCommand(ModelCommands.Recenter)
             .createReadingCommand(ModelCommands.Grid)
+            .modeButton    = .createReadingCommand(ModelCommands.RenderModes)
             .optionsButton = .createReadingCommand(ModelCommands.Options)
         }
 
@@ -1346,17 +1405,7 @@ impl ModelView
     }
 
     #[Swag.Discardable]
-    mtd createReadingCommand(id: WndId)->*IconButton
-    {
-        let size        = Viewer.ReadingCellSize
-        with let button = IconButton.create(.info, {}, {0, 0, size, size}, id, flags: .IconOnly | .CenterContent)
-        {
-            .dockStyle = .Left
-            .maxSize.y = size
-        }
-
-        return button
-    }
+    mtd createReadingCommand(id: WndId)->*IconButton => Viewer.createReadingCommandButton(.info, id)
 
     mtd resetCamera()
     {
@@ -1533,6 +1582,99 @@ impl ModelView
         {
             .addSwitchRow(page, each)
         }
+    }
+
+    // Returns what the model shows: the lit model, the surfaces alone for the neutral lighting or
+    // the wireframe, or the occlusion alone. Another buffer of the renderer shows as the lit model.
+    mtd showMode()->ShowMode
+    {
+        let view = .renderView()
+        if view == .AmbientOcclusion
+        {
+            return .AmbientOcclusion
+        }
+
+        if view != .None
+        {
+            return .Lit
+        }
+
+        if .settings.wireframeVisible
+        {
+            return .Wireframe
+        }
+
+        return .settings.neutralLighting ? .Neutral : .Lit
+    }
+
+    // Reports whether `choice` is what the model shows now. A lit model checks the quality level
+    // alone while no other buffer of the renderer replaces its picture.
+    mtd isShown(choice: RenderModeChoice)->bool
+    {
+        if .showMode() != choice.mode
+        {
+            return false
+        }
+
+        return choice.mode != .Lit or (.renderView() == .None and choice.quality == .prism.quality)
+    }
+
+    // Returns how the render-mode button names what the model shows.
+    mtd renderModeLabel()->string
+    {
+        for choice in RenderModes where .isShown(choice)
+        {
+            return renderModeChoiceLabel(choice)
+        }
+
+        return texts().ui_Shaded
+    }
+
+    // Shows the model as `choice` says, from the next frame on: a quality level for the lit
+    // model, or one picture of it alone. The other diagnostics of the renderer go with the choice,
+    // since the model shows one picture at a time. Each view has its own mode.
+    mtd setRenderMode(choice: RenderModeChoice) fail
+    {
+        if choice.mode == .AmbientOcclusion and not .canShowRenderView(.AmbientOcclusion)
+        {
+            fail Swag.SystemError{"The current graphics device does not offer that picture"}
+        }
+
+        if choice.mode == .Lit
+        {
+            .prism.select(choice.quality)
+        }
+
+        .automationLighting        = ""
+        .settings.renderDebugView  = .None
+        .settings.displayView      = choice.mode == .AmbientOcclusion ? .AmbientOcclusion : .None
+        .settings.neutralLighting  = choice.mode == .Neutral
+        .settings.wireframeVisible = choice.mode == .Wireframe
+        .views.show(.settings)
+        .gridChanged()
+    }
+
+    // Offers the quality levels, then the pictures that show the model with no lighting but their
+    // own, with what the model shows checked. Each entry is the named command
+    // `scope.model.setRenderMode`, as the lens and automation run it.
+    mtd showRenderModeMenu()
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        var lit  = true
+        for choice in RenderModes
+        {
+            if lit and choice.mode != .Lit
+            {
+                menu.addSeparator()
+                lit = false
+            }
+
+            let unavailable = choice.mode == .AmbientOcclusion and not .canShowRenderView(.AmbientOcclusion)
+            let argument    = Format.toString("--mode=%", choice.name)
+            menu.addItem(renderModeChoiceLabel(choice), ModelCommands.RenderMode, disabled: unavailable, checked: .isShown(choice)).setArguments([argument.toString()])
+        }
+
+        discard menu.doModal(.modeButton, autoDestroy: true)
     }
 
     mtd setRenderView(view: Prism.ScreenSpaceDebugView, neutral = false)

@@ -293,9 +293,9 @@ private func getMcpCamera(_: string)->String fail
     {
         let document = workspace.activeDocument()
         var state    = ModelState{path: document.currentFile, status: "no_model", rect: screenRect(workspace.surface!.position)}
-        if not document.pendingFile.isEmpty()
+        if document.hasFileRequest()
         {
-            state.path   = document.pendingFile
+            state.path   = document.desiredFile()
             state.status = "loading"
         }
         else if document.currentView is Viewers.Model.ModelView as model

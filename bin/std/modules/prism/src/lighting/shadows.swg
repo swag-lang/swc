@@ -81,6 +81,7 @@ struct VirtualShadowSettings
         enabled:       bool           // Whether directional lights shadow through virtual shadow maps where the device can.
         poolSize:      u32 = 4096     // Side of the pool of physical pages in texels, a multiple of 128 up to 8192.
         pagesPerFrame: u32 = 256      // Most pages drawn in one frame, up to 256; the others wait for the next frames.
+        fullPagesPerFrame: u32 = 64   // Of them, most pages drawn with every caster of their level, the coarsest first; a page that only moving casters changed costs far less and is not counted.
         levelBias:     f32            // Added to the level of a pixel: one doubles the texels of every pixel, minus one halves them.
     }
 }
@@ -378,7 +379,6 @@ internal struct ShadowMaps
     views:            Array!{ShadowView}     // Views of the frame, then views kept for their storage.
     viewCount:        u64
     retainedViews:    u64     // Valid prefix of the previous layout, zero after the casters change.
-    mipBias:          f32     // Texture bias used to draw masked casters in that layout.
     requests:         Array!{ShadowRequest}
     cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.

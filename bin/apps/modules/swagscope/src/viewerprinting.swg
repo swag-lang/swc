@@ -121,7 +121,7 @@ impl ViewerWindow
                 return
             }
 
-            PrintDlg.printPages(owner, ref pages, name, path)
+            PrintDlg.printPages(owner, ref pages, name, path, useSourcePaper: pages.hasAuthoredPageSetup())
             return
         }
 

@@ -16,10 +16,9 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   (`bentConnector2` to `bentConnector5` with `adj1` to `adj3`, flips and rotation) draw from their
   preset polyline. Impress 24.2 routes `bentConnector3` identically but reroutes the other
   presets with its own algorithm when they are not glued, so Scope follows the preset path.
-  Their strokes and arrowheads are polygons because `HtmlView` has no CSS `transform`: a rotated
-  or flipped shape still paints its box upright and unmirrored, so rotated shapes and the text
-  orientation after `flipV` are decided only in the generated HTML until the engine or the
-  viewer bakes them into geometry.
+  Filled shapes paint their flips and rotation, including within groups. Their text stays
+  selectable and follows the authored turn. As in Impress, a horizontal flip keeps letters
+  unmirrored and a vertical flip turns them upside down.
   Preset dashes on straight and elbow connectors draw as a repeating pattern along the polyline
   (`connector-dashes.pptx`); dashed outlines on other shapes still use the approximate CSS border.
   Curved connectors (`curvedConnector*`), curves, named guides, stroked and
@@ -30,16 +29,15 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
 - Recheck cluster-analysis slide 10 with vertical flips applied to the polygon of its unlabeled
   triangle markers and slide 7's banner with wrapping disabled by the saved `wrap="none"` setting.
-  Chap2-data slide 53's "Distance Matrix" title wraps and is covered by the table in Impress;
-  a `flipV` shape's text stays upright in the golden where Impress turns it.
+  Chap2-data slide 53's "Distance Matrix" title wraps and is covered by the table in Impress.
   `geometry.pptx` needs a master list, layout list and content types to load in Impress (a trimmed
   copy matched Scope).
-- Next: compare the fitted Revature slide's grouped artwork against Impress. Bake remaining
-  rotated and flipped filled shapes into polygons and cover curved connectors and other presets.
-  Preserve authored bounds and a readable fallback for unsupported shapes.
+- Next: compare the fitted Revature slide's grouped artwork against Impress. Cover curved
+  connectors and other presets, and preserve the shape and text when unequal group scales
+  would skew an already rotated child.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
-- Related: app.scope.pptx.008
+- Related: app.scope.pptx.008, std.gui.html.013
 
 ### app.scope.pptx.004 — Finish inherited PPTX typography and text effects
 
@@ -126,17 +124,20 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   variants keep readable text and are named.
 - Related: app.scope.pptx.008
 
-### app.scope.pptx.010 — Render combo charts, per-point labels and workbook-backed data
+### app.scope.pptx.010 — Extend combination charts and workbook-backed data
 
 - Evidence: cached clustered columns and a line with a secondary value axis share category slots and use
   their own authored ranges, units and number formats (`chart-secondary-axis.pptx`). The test holds out-of-range
   values in the reading view while clipping the drawn marks. Other mixed families, stacked columns with a line,
   combos on one value axis, radar, stock, bubble, surface, 3D and of-pie charts, multi-series doughnuts and
-  non-positive pie values stay simplified. Impress ignores the authored title run size and shrinks data labels.
-- Next: add per-point data labels (`c:dLbl`), rotated axis titles, trendlines and error bars, and series that
-  exist only in the embedded workbook. Qualify additional combination families with authored slide fixtures.
-- Done when: supported group combinations and per-point labels render with bounded parsing, while unsupported
-  chart forms retain readable values and are reported as simplified.
+  non-positive pie values stay simplified. `chart-point-labels.pptx` exercises rich text, format,
+  placement and deletion overrides against the two-axis chart's defaults. A focused test also
+  covers cached linked label text. Freely positioned text and leader lines still lack display
+  support. Impress ignores the authored title run size and shrinks data labels.
+- Next: add rotated axis titles, trendlines and error bars, and series that exist only in the
+  embedded workbook. Qualify additional combination families with authored slide fixtures.
+- Done when: the additional chart forms render within the input limits, and unsupported variants
+  keep readable values and are reported as simplified.
 - Related: app.scope.pptx.008
 
 ### app.scope.pptx.011 — Preserve authored slide identities, sections and hidden slides

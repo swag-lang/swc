@@ -21,6 +21,8 @@ struct ViewerChoiceLoad
     fileName:         String
     result:           ViewerClassifiedFile
     includeNeighbors: bool
+    reuseFolder:      bool
+    request:          u64
 }
 
 impl ViewerChoiceLoad
@@ -28,7 +30,7 @@ impl ViewerChoiceLoad
     // Classifies `fileName` on the worker task: its absolute path, existence, viewer choices, size
     // and metadata, and the sorted files of its folder. `owner` receives a [[Gui.TaskEvent]] when
     // the classification ends.
-    mtd start(index: *ViewerPluginRegistry, fileName: string, owner: maybe *Wnd = null, includeNeighbors = true)
+    mtd start(index: *ViewerPluginRegistry, fileName: string, owner: maybe *Wnd = null, includeNeighbors = true, reuseFolder = false, request = 0_u64)
     {
         Swag.assert(not .started)
 
@@ -38,6 +40,8 @@ impl ViewerChoiceLoad
         .index            = index
         .fileName         = fileName
         .includeNeighbors = includeNeighbors
+        .reuseFolder      = reuseFolder
+        .request          = request
 
         let operation = me
         .submit(func|operation|()
@@ -49,6 +53,11 @@ impl ViewerChoiceLoad
             if pathError != null
             {
                 absolute = operation.fileName
+            }
+
+            if operation.task.isCancelled()
+            {
+                return
             }
 
             operation.result.absoluteFileName = #move absolute
@@ -82,7 +91,7 @@ impl ViewerChoiceLoad
             }
 
             // A thumbnail needs only its document; rescanning the folder for every tile is quadratic.
-            if not operation.includeNeighbors
+            if not operation.includeNeighbors or operation.reuseFolder or operation.task.isCancelled()
             {
                 return
             }

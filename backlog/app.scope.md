@@ -251,97 +251,21 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   filter result offers both ways out.
 - Related: app.scope.024, app.scope.028
 
-### app.scope.039 — Step through files from every reader
+### app.scope.039 — Finish file stepping across reader scenes
 
-- Evidence: `ViewerWindow` exposes `scope.previousFile` and `scope.nextFile` in the lens.
-  `navigate` normally walks its cached siblings and wraps at either end. A linked Explorer
-  walks visible file rows, uses the pending file as its cursor, and reveals the selected row.
-  The ordinary folder route uses the displayed file as its cursor. The image reader has its own
-  image-only buttons and arrow keys. Its footer derives a rank from the window's sibling list,
-  which can include files those buttons skip. Other readers have their own page, slide, sheet,
-  scroll or playback keys. The window already queues an open and can retain the outgoing view
-  until the replacement is presentable.
-- Next: resolve a single file sequence for each active document cell, use it for command
-  availability and the reading line, then make queued file steps supersede earlier requests in
-  that cell. Use the interaction and acceptance cases below.
-- Done when: the pointer, keyboard, lens and MCP use the same order and availability in a mixed
-  directory, including while opening a slow file. There are focused cases for the sequence and
-  request lifecycle and a native journey covering the visible behavior.
-- Related: app.scope.004, app.scope.028, app.scope.033, app.scope.viewers.003,
-  app.scope.viewers.004, app.scope.viewers.021
-
-#### What has to change
-
-| Surface | Change |
-| --- | --- |
-| Document window | Resolve exactly one file sequence and cursor per active document cell. Expose the logical destination, the ordinal, the count and whether each direction has a neighbor. Use the pending destination as the cursor during repeated steps. |
-| Explorer and links | Share the visible-file projection between a linked content cell and an Explorer that opens a reader in place. Keep the order, filter and row identity when a reader replaces its Explorer. Retain the scope of recursive results and the logical archive-member identity. |
-| Reading line and commands | Give every document reader the same file-step affordance and command state. Distinguish its ordinal from format-specific page, frame, slide and sheet counts. Derive the image sequence indicator from the image sequence when the image-only controls display one. |
-| File-open lifecycle | Keep the latest requested destination per cell, cancel superseded work where supported and discard its completion everywhere. Commit the file, its viewer and reading state together when it can be shown. |
-
-#### Which files the commands walk
-
-| How the file was opened | Sequence |
-| --- | --- |
-| From a linked Explorer | The visible file rows in the linked Explorer's sort and filter order. The file opens into the same content cell and the Explorer reveals its row without taking focus. |
-| From an Explorer that becomes the reader | The ordered file rows of the listing the reader left. Closing the reader returns to that listing at the last displayed member. Open archive members with the original Explorer route and keep their identity inside the archive, even when opening creates a temporary file. |
-| Directly from disk, including Open and drag and drop | The existing folder order. The current same-kind preference filters this sequence when enabled. Enumerate off the UI thread and reuse the folder list while it is current. |
-
-Directories are excluded. Home, a vacant cell, an active comparison and a sequence with fewer
-than two files have both directions disabled. The first and last file stop at the respective
-end. This changes the current wraparound of the general file commands. The separate image
-stepping and media continuation policies retain their own behavior and commands.
-
-Use the linked Explorer's latest published order for each new step. If a changed filter removes
-the cursor, disable both directions until the displayed file is visible again or the reader
-chooses a new starting file in the Explorer. Apply later sorts and filters to subsequent steps.
-An open request retains its logical target if its row moves. If the file disappears between
-enumeration and opening, show the missing-file outcome for that target and keep the sequence
-position from which the reader can proceed. Refresh the list before the next independent browse.
-
-#### Where the reader sees it
-
-Place one compact group in the active cell's existing reading line, near the file name. A group
-such as `‹  3 / 12  ›` means file 3 of 12. The accessible names are **Previous File** and **Next
-File**, and the count is described as “File 3 of 12”. The French buttons are **Fichier
-précédent** and **Fichier suivant**. Tooltips include the current binding. On narrow cells,
-the ordinal yields before either button. At an endpoint the unavailable button is disabled.
-The group follows the reading line's usual visibility in fullscreen and during playback.
-
-Proposed defaults are `F8` for next and `Shift F8` for previous, following the direction of the
-`F7` difference shortcut. Verify native Windows and Linux routing before fixing the defaults.
-Reuse `scope.previousFile` and `scope.nextFile` from the pointer, shortcut, lens and MCP. These
-routes use the same active cell and availability rules. Keep keyboard focus in the content cell
-after a step. An active text entry, modal dialog or lens gets its existing key handling. Plain
-arrows remain available to the viewer. `Ctrl Page Up` and `Ctrl Page Down` step inside a
-document, `Alt` with an arrow retains its history or pane action, and `Ctrl Tab` switches scenes.
-
-#### Opening, cancellation and history
-
-Reuse the queued file open and staged viewer swap. Each cell owns an increasing request identity
-and its latest desired file. On `Next`, `Next`, `Previous` during a slow open, compute every step
-from the last requested member so the result is the file one step from the starting member.
-Signal cancellation on the outgoing request and use the request identity to reject late
-classification, rendering, errors and callbacks from a retired view. Changing the active cell
-does not move or publish the request in another cell. Closing a scene retires its requests.
-
-Keep the outgoing content and file name paired while the loading indicator names the pending
-file. Commit the new name, count, viewer and Explorer selection as one visible transition.
-Only a committed document changes the recent-file entry and resume position. Returning to a
-committed file restores its saved position. When the latest request fails, present the normal
-localized reason on that file and keep previous and next available for any valid neighbors.
-
-#### Verification
-
-1. Check the same paths and enabled state from buttons, the registered shortcut, lens and MCP.
-   Cover a mixed folder, only one file, same-kind filtering, both endpoints, recursive results,
-   archive members, a linked filter change and two independent cells.
-2. Run a native journey through PDF, DOCX, XLSX, PPTX, image and video. Walk in both directions,
-   verify the linked selection and the return to the in-place Explorer, and exercise page,
-   slide, sheet, image and seek keys in their readers. Check Tab focus, accessible button names,
-   fullscreen controls and the narrow reading line.
-3. Delay and fail an open, issue repeated steps, then close or switch cells while a request is
-   active. Assert the final file, the displayed error when applicable, and the absence of
-   stale views, stale errors and skipped files in recents. Measure cold and warm time from
-   command to first presentable content by format before considering prefetch.
-
+- Evidence: a reader cell uses one sequence and a separate requested cursor. Linux journeys
+  exercise the mixed readers, linked Explorer filtering and keyboard focus, and superseded
+  requests across cells. A filtered archive journey opens its members in order and returns to
+  the last member. The missing-file and loading-progress states have focused regressions.
+  The descendant-result test supplies rows directly because Explorer has no recursive search.
+- Next: verify the native Windows shortcut routing with a reader, the lens, a focused text
+  field and fullscreen, then review the reader and loading goldens on that host. Qualify the
+  file-step commands over the MCP transport. Measure controlled cold and warm time from the
+  command to first presentable content by format.
+  Rerun the file-order and return-to-listing cases against real recursive results after
+  app.scope.024. Preserve the source listing when a tab suspends a reader opened in its
+  Explorer cell, including an archive member's logical path.
+- Done when: both native hosts show the same order, availability and focus across input
+  routes, the reader resumes with its source listing, and first-presentation timings are
+  reproducible by format.
+- Related: app.scope.024, app.scope.033

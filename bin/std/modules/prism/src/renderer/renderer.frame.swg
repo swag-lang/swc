@@ -303,8 +303,8 @@ internal impl Renderer
                               .settings.volumetricFog.enabled and
                               .device.features().volumeTextures
 
-        // Casters with opacity sample their textures at the frame's texture bias. Streaming
-        // can also replace caster geometry or texture levels independently of the world's pose.
+        // Streaming can replace caster geometry or texture levels independently of the world's
+        // pose. The shadow views draw their masked casters without the frame's texture bias.
         let streamingImages = .imageStreaming and .imageStreaming.active.items.count != 0
         prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
@@ -312,19 +312,10 @@ internal impl Renderer
                                    not .activeView.isValid() and
                                    not streamingImages and
                                    not prepared.streamingMeshes
-        if not prepared.retainShadows or prepared.mipBias != .shadows.mipBias
+        if not prepared.retainShadows
         {
             .shadows.retainedViews = 0
         }
-
-        // The pages of the virtual shadow maps follow the world's changes, but not the texture
-        // bias their masked casters were drawn with.
-        if prepared.mipBias != .shadows.mipBias
-        {
-            .shadows.virtual.invalidateDrawn()
-        }
-
-        .shadows.mipBias = prepared.mipBias
     }
 
     // Prepares the environment, the probe volume and the screen-space view of a view whose

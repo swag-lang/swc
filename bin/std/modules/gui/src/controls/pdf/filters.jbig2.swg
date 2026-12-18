@@ -7,8 +7,8 @@ private struct Jbig2Segment
 {
     number, page: u32
     kind:         u8
-    hasReference: bool
-    reference:    u32
+    referenceCount: u8
+    references:     [4] u32
     bytes:        [..] const u8
 }
 
@@ -22,9 +22,9 @@ private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
     let number         = try input.readBigEndian!{u32}()
     let flags          = input.readU8()
     let referenceCount = input.readU8() >> 5
-    if referenceCount > 1
+    if referenceCount > 4
     {
-        fail UnsupportedFormatError{"JBIG2 segments with multiple references are unsupported"}
+        fail UnsupportedFormatError{"JBIG2 segment reference count exceeds the supported short header"}
     }
 
     let longPage       = (flags & 0x40) != 0
@@ -34,9 +34,10 @@ private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
         fail InvalidFormatError{"JBIG2 segment references, page or length are truncated"}
     }
 
-    var reference: u32
-    if referenceCount
+    var references: [4] u32
+    for index in referenceCount
     {
+        var reference: u32
         for referenceBytes
         {
             reference = (reference << 8) | input.readU8()
@@ -46,6 +47,8 @@ private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
         {
             fail InvalidFormatError{"JBIG2 segment reference does not point backward"}
         }
+
+        references[index] = reference
     }
 
     let page   = longPage ? (try input.readBigEndian!{u32}()) : cast(u32, input.readU8())
@@ -62,7 +65,7 @@ private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
     }
 
     input.advance(length)
-    return {number, page, flags & 0x3F, referenceCount != 0, reference, remaining[until length]}
+    return {number, page, flags & 0x3F, referenceCount, references, remaining[until length]}
 }
 
 private func combineJbig2Byte(target, source, op: u8)->u8
@@ -285,6 +288,11 @@ private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dict
 
 internal const Jbig2GlobalsByteLimit = 64_u64 * 1024 * 1024
 
+private func decodeJbig2CollectiveMmr(bytes: [..] const u8, width, height: u32)->Array!{u8} fail
+{
+    return try decodeMmrRows(bytes, width, height)
+}
+
 private func decodeGlobalDictionaries(data: [..] const u8, pixelBudget: *u64)->HashTable!{u32, Array!{Jbig2.SymbolBitmap}} fail
 {
     const MaxDictionaries = 65_536
@@ -304,17 +312,66 @@ private func decodeGlobalDictionaries(data: [..] const u8, pixelBudget: *u64)->H
             fail InvalidFormatError{"JBIG2 globals must have ordered page-zero segment numbers"}
         }
 
-        if segment.kind != 0 or segment.hasReference
+        if segment.kind != 0 or segment.referenceCount
         {
             fail UnsupportedFormatError{"JBIG2 globals support self-contained symbol dictionaries"}
         }
 
-        var symbols = #move try Jbig2.decodeSymbolDictionary(segment.bytes, pixelBudget)
+        var symbols = #move try Jbig2.decodeSymbolDictionary(segment.bytes, pixelBudget, ref decodeJbig2CollectiveMmr)
         result.add(segment.number, #move symbols)
         previous = segment.number
     }
 
     return #move result
+}
+
+private func decodeJbig2TextRegion(segment: *const Jbig2Segment, bytes: [..] const u8, width, height: u32, dictionaries: *HashTable!{u32, Array!{Jbig2.SymbolBitmap}}, pixelBudget: *u64)->Array!{u8} fail
+{
+    if bytes.count < 2
+    {
+        fail InvalidFormatError{"JBIG2 text region flags are truncated"}
+    }
+
+    let huffman = bytes[1] & 1
+    if not segment.referenceCount or (not huffman and segment.referenceCount != 1)
+    {
+        fail UnsupportedFormatError{"JBIG2 text region has an unsupported number of symbol dictionaries"}
+    }
+
+    if not huffman
+    {
+        let dictionary = dictionaries.tryFind(segment.references[0])
+        if not dictionary
+        {
+            fail InvalidFormatError{"JBIG2 text region refers to a missing symbol dictionary"}
+        }
+
+        return try Jbig2.decodeArithmeticTextRegion(bytes, width, height, dictionary.value.toSlice(), pixelBudget)
+    }
+
+    // References order the symbol IDs. Borrow each stored bitmap, including globals, so
+    // composing a region does not copy or overcount its dictionaries.
+    var symbols: Array!{*const Jbig2.SymbolBitmap}
+    for refNumber in segment.references[until segment.referenceCount]
+    {
+        let dictionary = dictionaries.tryFind(refNumber)
+        if not dictionary
+        {
+            fail InvalidFormatError{"JBIG2 text region refers to a missing symbol dictionary"}
+        }
+
+        if dictionary.value.count > 65_536 - symbols.count
+        {
+            fail UnsupportedFormatError{"JBIG2 text region exceeds the symbol limit"}
+        }
+
+        for ref symbol in dictionary.value
+        {
+            symbols.add(symbol)
+        }
+    }
+
+    return try Jbig2.decodeHuffmanTextRegion(bytes, width, height, symbols.toSlice(), pixelBudget)
 }
 
 internal func decodeJbig2Bitmap(data: [..] const u8, width, height: s64, globals: [..] const u8 = [])->Array!{u8} fail
@@ -356,7 +413,7 @@ internal func decodeJbig2Bitmap(data: [..] const u8, width, height: s64, globals
         previousNumber = segment.number
         let textRegion     = segment.kind == 6 or segment.kind == 7
         let halftoneRegion = segment.kind == 22 or segment.kind == 23
-        if segment.hasReference and not (textRegion or halftoneRegion)
+        if segment.referenceCount and not (textRegion or halftoneRegion)
         {
             fail UnsupportedFormatError{"JBIG2 references are supported only in text and halftone regions"}
         }
@@ -391,7 +448,7 @@ internal func decodeJbig2Bitmap(data: [..] const u8, width, height: s64, globals
                 fail InvalidFormatError{"JBIG2 symbol dictionary has no valid page"}
             }
 
-            var symbols = #move try Jbig2.decodeSymbolDictionary(segment.bytes, ref remainingPixels)
+            var symbols = #move try Jbig2.decodeSymbolDictionary(segment.bytes, ref remainingPixels, ref decodeJbig2CollectiveMmr)
             dictionaries.add(segment.number, #move symbols)
 
         case 16:     // Local pattern dictionary.
@@ -445,27 +502,16 @@ internal func decodeJbig2Bitmap(data: [..] const u8, width, height: s64, globals
             var region: Array!{u8}
             if textRegion
             {
-                if not segment.hasReference
-                {
-                    fail UnsupportedFormatError{"JBIG2 arithmetic text regions need one symbol dictionary"}
-                }
-
-                let dictionary = dictionaries.tryFind(segment.reference)
-                if not dictionary
-                {
-                    fail InvalidFormatError{"JBIG2 text region refers to a missing symbol dictionary"}
-                }
-
-                region = #move try Jbig2.decodeArithmeticTextRegion(body.remainingBytes(), regionWidth, regionHeight, dictionary.value.toSlice(), ref remainingPixels)
+                region = #move try decodeJbig2TextRegion(ref segment, body.remainingBytes(), regionWidth, regionHeight, ref dictionaries, ref remainingPixels)
             }
             else if halftoneRegion
             {
-                if not segment.hasReference
+                if segment.referenceCount != 1
                 {
                     fail UnsupportedFormatError{"JBIG2 halftone regions need one local pattern dictionary"}
                 }
 
-                let dictionary = patterns.tryFind(segment.reference)
+                let dictionary = patterns.tryFind(segment.references[0])
                 if not dictionary
                 {
                     fail InvalidFormatError{"JBIG2 halftone region refers to a missing pattern dictionary"}

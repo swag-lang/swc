@@ -1197,7 +1197,13 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.showSearch()
     window.searchBox.setText(Query)
     completeViewerSearch(ref host, window)
-    Swag.require(window.searchMatches.count == 3 and window.searchMatch == offsets[0])
+    Swag.require(window.searchMatches.count == 3 and window.searchMatch == offsets[0],
+                 Format.toString("Markdown search found % matches, selected offset %, expected %, active file %, desired file %",
+                                 window.searchMatches.count,
+                                 window.searchMatch,
+                                 offsets[0],
+                                 window.currentFile,
+                                 window.desiredFile()))
 
     for 2_048 where not window.searchOverlay.isLocallyVisible()
     {
@@ -2135,6 +2141,8 @@ var selectionRetireCalls: u32
     completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic2.jpg")
     window.navigate(1)
+    Swag.require(not window.hasFileRequest() and Path.fileName(window.currentFile) == "pic2.jpg")
+    window.navigate(-1)
     completeQueuedViewerFile(ref host, window)
     Swag.require(Path.fileName(window.currentFile) == "pic1.png")
 

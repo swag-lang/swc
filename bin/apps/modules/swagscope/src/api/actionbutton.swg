@@ -63,6 +63,25 @@ func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags
     return result
 }
 
+// Creates the cell of a command on the line of readings: the same quiet cell of [[ReadingCellSize]] as
+// [[createReadingButton]], whose glyph, name and tooltip come from the command `id` once it is
+// described, so that the cell carries no margin and no shape of its own.
+func createReadingCommandButton(parent: *Wnd, id: WndId)->*IconButton
+{
+    with let result = IconButton.create(parent,
+                                        {},
+                                        Math.Rectangle{0, 0, ReadingCellSize, ReadingCellSize},
+                                        id,
+                                        flags: .IconOnly | .CenterContent)
+    {
+        .dockStyle = .Left
+        .maxSize.y = ReadingCellSize
+        .setForm(.Rectangle)
+    }
+
+    return result
+}
+
 // Creates the menu part of a split command on the line of readings: the glyph and the arrow that says
 // it opens variants.
 func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton

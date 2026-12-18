@@ -135,6 +135,7 @@ impl ViewerWindow
         // end of that viewer must not bring up another file in a window the workspace is
         // discarding: the queued file would load into a document that is about to be destroyed.
         if .awaitingRetirement or
+           .hasFileRequest() or
            not .pendingEmpty.isEmpty() or
            (.workspace?.isRetiring(me) orelse false)
         {
@@ -162,8 +163,11 @@ impl ViewerWindow
     // starts the count, so the order of the two does not matter.
     mtd showStill(view: *Wnd)
     {
-        .stillView = view
-        .armSlide()
+        if .acceptsViewerReport(view)
+        {
+            .stillView = view
+            .armSlide()
+        }
     }
 
     // Counts the slideshow pace down for a still picture while a folder mode is on, and stops

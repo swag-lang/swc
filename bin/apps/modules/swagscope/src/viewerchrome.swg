@@ -182,15 +182,16 @@ struct ViewerReadingLine
 {
     using wnd: Wnd
 
-    late details: *Label
-    caption:      maybe *ViewerFileCaption
+    late details:   *Label
+    caption:        maybe *ViewerFileCaption
+    late fileSteps: *ViewerFileSteps
 }
 
 impl IWnd for ViewerReadingLine
 {
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
-        if .details != null
+        if .details != null and .fileSteps != null
         {
             .computeLayout()
         }
@@ -230,6 +231,7 @@ impl ViewerReadingLine
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
+        result.fileSteps = ViewerFileSteps.create(result)
         return result
     }
 
@@ -239,6 +241,7 @@ impl ViewerReadingLine
         var result: #returntype
         for child in .children where child != cast(*Wnd, .details) and
                                      child != cast(maybe *Wnd, .caption) and
+                                     child != cast(*Wnd, .fileSteps) and
                                      child.isLocallyVisible()
         {
             result.add(child)
@@ -303,7 +306,10 @@ impl ViewerReadingLine
 
         // A cell's name is what tells it from its neighbours, so it keeps its whole width and a
         // reading that no longer fits beside it is dropped rather than cut to a few letters.
-        let reserved = named ? .caption!.widthFor(right - client.x) : 0.0
+        let stepping = .fileSteps.isLocallyVisible()
+        let buttons  = stepping ? Viewer.ReadingCellSize * 2 : 0.0
+        let nameRoom = Math.max(0, right - client.x - buttons - (stepping ? spacing : 0.0))
+        let reserved = (named ? .caption!.widthFor(nameRoom) + (stepping ? spacing : 0.0) : 0.0) + buttons
         for i in reversed(viewers.count)
         {
             // The room a viewer reserved is its preferred size, never the width the last pass gave
@@ -330,15 +336,28 @@ impl ViewerReadingLine
         var left = client.x
         if named
         {
-            let width = .caption!.widthFor(right - left)
+            let width = .caption!.widthFor(right - left - buttons - (stepping ? spacing : 0.0))
             .caption.place(left, client.vertCenter(), width)
             left += width + spacing
 
             // A few clipped letters beside the name are less useful than its full tooltip.
-            if right - left < 80
+            if not stepping and right - left < 80
             {
                 left = right
             }
+        }
+
+        if stepping
+        {
+            let width = .fileSteps.widthFor(right - left)
+            let start = Math.max(client.x, Math.min(left, right - width))
+            .fileSteps.place(start, client.vertCenter(), width)
+            left = start + width + spacing
+        }
+
+        if named and right - left < 80
+        {
+            left = right
         }
 
         .details.setPosition(Math.Rectangle{left, client.y, Math.max(right - left, 0), client.height}, computeLayout: false)
@@ -393,6 +412,7 @@ struct ViewerLoadingOverlay
         detail:  *Label
     }
 
+    file:     String
     fadeAni:  AnimationHandle
     progress: Viewer.LoadingProgress
 }
@@ -487,11 +507,13 @@ impl ViewerLoadingOverlay
             .card                    = FloatingPanel.create(result)
             .spinner                 = Spinner.create(result.card, {0, 0, SpinnerSize, SpinnerSize})
             .spinner.backgroundStyle = .Transparent
-            .label                   = Label.create(result.card, appStrings().ui_Loading, flags: .WordWrap)
-            .label.setTextAlignment(.Center, .Center)
+            .label                   = Label.create(result.card, appStrings().ui_Loading, flags: .Ellipsis)
+            .label.setTextAlignment(.Center, .OpticalCenter)
+            .label.style.addStyleSheetColors("label_DisabledText $text")
             .detail = Label.create(result.card, "", flags: .SecondaryText | .WordWrap)
             .detail.style.setFont(parent.theme().createDefaultFont(parent.themeMetrics().hintLine_FontSize), .Regular)
             .detail.setTextAlignment(.Center, .Center)
+            .detail.style.addStyleSheetColors("label_DisabledText $softText")
             .detail.hide()
             .hide()
         }
@@ -502,34 +524,44 @@ impl ViewerLoadingOverlay
     // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
     mtd cover(rect: Math.Rectangle)
     {
-        let metrics      = .themeMetrics()
-        let padding      = metrics.miniBar_Padding
-        let labelX       = padding * 2 + SpinnerSize
-        let labelSpace   = Math.clamp(rect.width - labelX - padding, 1, 512)
-        let labelDim     = .label.itf.measureContent({labelSpace, 0})
-        let labelWidth   = Math.min(labelDim.x, labelSpace)
-        let rowWidth     = labelX + labelWidth + padding
-        let rowHeight    = Math.max(SpinnerSize, labelDim.y)
-        let hasDetail    = .detail.isLocallyVisible()
-        let detailGap    = hasDetail ? metrics.toast_DetailGap : 0
-        let detailInset  = detailGap * 2
-        let detailSpace  = Math.clamp(rect.width - detailInset * 2, 1, 512)
-        let detailDim    = hasDetail ? .detail.itf.measureContent({detailSpace, 0}) : Math.Point{}
-        let detailWidth  = Math.min(detailDim.x + padding * 2, detailSpace)
-        let width        = Math.max(rowWidth, detailWidth + detailInset * 2)
-        let detailHeight = hasDetail ? .detail.itf.measureContent({width - detailInset * 2, 0}).y : 0
-        let height       = padding * 2 + rowHeight + detailGap * 2 + detailHeight
-        let rowX         = (width - rowWidth) * 0.5
+        let metrics     = .themeMetrics()
+        let padding     = metrics.miniBar_Padding
+        let gap         = metrics.toast_DetailGap
+        let scale       = .deviceScale()
+        let maxBody     = Math.max(1, Math.min(512, Math.floor((rect.width - 4 * padding) * scale) / scale))
+        let titleLead   = SpinnerSize + padding
+        let titleSize   = .label.itf.measureContent({})
+        let titleWide   = Math.ceil(titleSize.x * scale + 1) / scale
+        let rowWidth    = Math.min(maxBody, titleLead + titleWide)
+        let hasDetail   = .detail.isLocallyVisible()
+        let detailInset = Math.max(padding, gap * 2)
+        let detailExtra = (detailInset - padding) * 2
+        let detailRoom  = Math.max(1, maxBody - detailExtra)
+        let detailFit   = hasDetail ? .detail.itf.measureContent({detailRoom, 0}) : Math.Point{}
+        let detailWide  = hasDetail ? Math.ceil(detailFit.x * scale + 1) / scale + detailExtra : 0
+        let bodyWidth   = Math.min(maxBody, Math.max(rowWidth, detailWide))
+
+        // Word wrapping depends on the width the label actually receives. Measure again at that
+        // width and round the height out to a physical pixel before placing the two lines.
+        let detailWidth  = Math.max(1, bodyWidth - detailExtra)
+        let detailSize   = hasDetail ? .detail.itf.measureContent({detailWidth, 0}) : Math.Point{}
+        let titleHeight  = Math.ceil(titleSize.y * scale) / scale
+        let detailHeight = Math.ceil(detailSize.y * scale) / scale
+        let rowHeight    = Math.max(SpinnerSize, titleHeight)
+        let detailTop    = padding + rowHeight + gap
+        let width        = bodyWidth + 2 * padding
+        let height       = hasDetail ? detailTop + detailHeight + Math.max(padding, gap) : rowHeight + 2 * padding
+        let rowX         = padding + (bodyWidth - rowWidth) * 0.5
         let x            = (rect.width - width) * 0.5
         let y            = (rect.height - height) * 0.5
 
         .setPosition(rect, computeLayout: false)
         .card.setPosition({x, y, width, height}, computeLayout: false)
-        .spinner.setPosition({rowX + padding, padding + (rowHeight - SpinnerSize) * 0.5, SpinnerSize, SpinnerSize}, computeLayout: false)
-        .label.setPosition({rowX + labelX, padding + (rowHeight - labelDim.y) * 0.5, labelWidth, labelDim.y}, computeLayout: false)
+        .spinner.setPosition({rowX, padding + (rowHeight - SpinnerSize) * 0.5, SpinnerSize, SpinnerSize}, computeLayout: false)
+        .label.setPosition({rowX + titleLead, padding, Math.max(1, rowWidth - titleLead), rowHeight}, computeLayout: false)
         if hasDetail
         {
-            .detail.setPosition({detailInset, padding + rowHeight + detailGap, width - detailInset * 2, detailHeight}, computeLayout: false)
+            .detail.setPosition({detailInset, detailTop, detailWidth, detailHeight}, computeLayout: false)
         }
     }
 
@@ -604,9 +636,25 @@ impl ViewerLoadingOverlay
         }
     }
 
+    mtd setFile(path: string)
+    {
+        let name = Path.fileName(path) orelse path
+        if .file != name
+        {
+            .file = name
+            .updateTitle()
+        }
+    }
+
+    private mtd updateTitle()
+    {
+        let texts = appStrings()
+        .label.setText(.file.isEmpty() ? String.from(texts.ui_Loading) : Format.toString(texts.ui_LoadingFile, .file))
+    }
+
     mtd retranslate()
     {
-        .label.setText(appStrings().ui_Loading)
+        .updateTitle()
         .updateDetail()
         if .isLocallyVisible()
         {

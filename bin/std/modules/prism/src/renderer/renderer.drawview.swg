@@ -76,6 +76,16 @@ internal struct ViewDraw
     overlap:          TransmissionRegion        // The region where blended draws overlap panes.
 }
 
+// Returns the frame record a shadow view starts from: the camera's, without its texture bias. The
+// bias follows the render scale of the camera, which the texels of a shadow view do not, and a
+// change of it would otherwise make every page of the virtual shadow maps stale.
+internal func shadowTemplate(frame: FrameRecord)->FrameRecord
+{
+    var result = frame
+    result.viewport.w = 0
+    return result
+}
+
 internal impl Renderer
 {
     // Gathers what the view draws with: the camera, the sizes, the passes the frame needs and the traced, shadow and glass work it prepares.
@@ -215,7 +225,7 @@ internal impl Renderer
         // frame.
         if .shadows.virtual.marking and not d.neutral
         {
-            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, d.frame)
+            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, shadowTemplate(d.frame))
         }
 
         .shadows.virtual.marking = false
@@ -329,7 +339,7 @@ internal impl Renderer
         for index in d.shadowViews where not .shadows.views[index].retained and not .shadows.views[index].paged
         {
             let view        = ref .shadows.views[index]
-            var shadowFrame = d.frame
+            var shadowFrame = shadowTemplate(d.frame)
             shadowFrame.viewProjection = view.viewProjection
             shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, paged: view.paged, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
                                         clusters: .shadowClustersOf(index), cut: .gpuCulling.captured()})
@@ -495,7 +505,7 @@ internal impl Renderer
                             continue
                         }
 
-                        var lightFrame = d.frame
+                        var lightFrame = shadowTemplate(d.frame)
                         lightFrame.viewProjection        = view.viewProjection
                         lightFrame.inverseViewProjection = view.viewProjection.inverted()
 

@@ -28,11 +28,11 @@ resources
   visibility tile masks buffer 576 bytes Storage, transient
   visibility tile lists buffer 1152 bytes Storage, transient
   visibility tile draws buffer 32 bytes Storage | Indirect, transient
-  virtual shadow state buffer 3232320 bytes Storage | CopySource, imported
+  virtual shadow state buffer 3232832 bytes Storage | CopySource, imported
   virtual shadow marks buffer 65536 bytes Storage | CopyDest, imported
   virtual shadow late marks buffer 65536 bytes Storage, imported
   virtual shadow records buffer 524288 bytes Storage | CopySource, imported
-  virtual shadow readback buffer 576 bytes CopyDest, imported
+  virtual shadow readback buffer 1088 bytes CopyDest, imported
   linear depth texture 96x96 R32Float storage, history
   linear depth#2 texture 96x96 R32Float storage, history previous
   lit scene texture 96x96 Rgba16Float mips renderable, history
@@ -232,7 +232,7 @@ passes
     P24: 1 draws, 1 triangles
   pass 25 "virtual shadow marks" Compute, queue Graphics
     uses scene color:DepthRead, virtual shadow state:StorageWrite, virtual shadow marks:StorageWrite
-    dispatches 4 (groups 419), indirect dispatches 0
+    dispatches 4 (groups 421), indirect dispatches 0
     push constants 4, bytes 192, sizes 32,96
     P25: 2 dispatches
     P26: 1 dispatches

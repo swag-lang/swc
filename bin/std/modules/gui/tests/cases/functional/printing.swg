@@ -2,6 +2,37 @@
 
 using Core, Core.Math, Pixel, Gui.Print
 
+struct SourcePaper
+{
+    size: Point
+}
+
+impl IPageSource for SourcePaper
+{
+    mtd impl pageCount()->u64 => 1
+    mtd impl pageSize(_: u64)->Point fail => .size
+    mtd impl renderPage(_: u64, _: f32, _: Rectangle)->Image fail => {}
+}
+
+#test
+{
+    var source = SourcePaper{size: {792, 612}}
+    var document = Document{kind: .Pages, pages: ref source}
+    let standard = PrintDlg.initialPageSetup(ref document)
+    Swag.require(standard.paper == .A4 and not standard.landscape and standard.margin == 36)
+
+    document.useSourcePaper = true
+    let landscape = PrintDlg.initialPageSetup(ref document)
+    Swag.require(landscape.paper == .Letter and landscape.landscape and landscape.margin == 0)
+    source.size = {612, 1008}
+    let legal = PrintDlg.initialPageSetup(ref document)
+    Swag.require(legal.paper == .Legal and not legal.landscape and legal.margin == 0)
+
+    source.size = {800, 600}
+    let fallback = PrintDlg.initialPageSetup(ref document)
+    Swag.require(fallback.paper == standard.paper and fallback.landscape == standard.landscape and fallback.margin == standard.margin)
+}
+
 #test
 {
     let size  = paperSize(.Letter)

@@ -259,30 +259,40 @@ impl ChartPlot
     }
 
     // Text of one data label: its enabled parts joined by the separator.
-    func labelText(model: *const ChartModel, labels: *const ChartLabels, series: u64, index: u64, total: f64)->String
+    func labelText(model: *const ChartModel, labels: *const ChartLabelStyle, series: u64, index: u64, total: f64)->String
     {
+        if labels.enabled & .Hidden
+        {
+            return {}
+        }
+
+        if labels.fields & .Text
+        {
+            return labels.text
+        }
+
         let item      = ref model.series[series]
         let separator = labels.separator.isEmpty() ? ", " : labels.separator.toString()
         var result: String
-        if labels.category and index < model.categories.count
+        if (labels.enabled & .Category) and index < model.categories.count
         {
             result += model.categories[index]
         }
 
-        if labels.series
+        if labels.enabled & .Series
         {
             result += result.isEmpty() ? "" : separator
             result += item.title
         }
 
-        if labels.value
+        if labels.enabled & .Value
         {
             result += result.isEmpty() ? "" : separator
             let code = labels.format.isEmpty() ? item.format.toString() : labels.format.toString()
             result += ChartPlot.format(code, item.numbers[index])
         }
 
-        if labels.percent and total > 0
+        if (labels.enabled & .Percent) and total > 0
         {
             result += result.isEmpty() ? "" : separator
             let code = Utf8.contains(labels.format.toString(), "%") ? labels.format.toString() : "0%"
@@ -292,23 +302,27 @@ impl ChartPlot
         return result
     }
 
-    // The labels that apply to a series, or null when they are off.
-    func labelsOf(model: *const ChartModel, series: u64)->maybe *const ChartLabels
+    // Point settings override defaults. A series point wins over the same point in its group.
+    func labelAt(model: *const ChartModel, seriesIndex, pointIndex: u64)->ChartLabelStyle
     {
-        let item   = ref model.series[series]
-        let group  = model.hasSecondaryLine() and item.family == .Line ? ref model.lineLabels : ref model.labels
-        let labels = item.labels.present ? ref item.labels : group
-        if not labels.present or
-           labels.hidden or
-           not (labels.value or labels.percent or labels.category or labels.series)
+        let item   = ref model.series[seriesIndex]
+        var result = model.hasSecondaryLine() and item.family == .Line ? model.lineLabels : model.labels
+        result.overlay(ref item.labels.defaults)
+        let groupPoints = ref model.groupLabelPoints[item.groupIndex]
+        if let point = groupPoints.tryFind(pointIndex)
         {
-            return null
+            result.overlay(ref point.value)
         }
 
-        return labels
+        if let point = item.labels.points.tryFind(pointIndex)
+        {
+            result.overlay(ref point.value)
+        }
+
+        return result
     }
 
-    func labelInk(model: *const ChartModel, labels: *const ChartLabels)->u32
+    func labelInk(model: *const ChartModel, labels: *const ChartLabelStyle)->u32
     {
         return labels.ink ? labels.ink : model.baseInk ? model.baseInk : 0xFF000000_u32
     }
@@ -1086,10 +1100,18 @@ impl ChartPlot
     // "t", "b", "l" or "r"; (x, y) is the mark's anchor point and `forward` the direction away from the base.
     func paintLabel(canvas: *ChartCanvas, text: string, size: f64, x, y: f64, position: string, vertical: bool, positive: bool, ink: u32)
     {
-        let boxWidth  = ChartCanvas.textWidth(text, size) + 6
-        let boxHeight = size * 1.3
-        var left      = x - boxWidth * 0.5
-        var top       = y - boxHeight * 0.5
+        let lines = Tokenize.splitLines(text)
+        var width = 0.0_f64
+        for line in lines
+        {
+            width = Math.max(width, ChartCanvas.textWidth(line, size))
+        }
+
+        let boxWidth   = width + 6
+        let lineHeight = size * 1.3
+        let boxHeight  = lineHeight * cast(f64, lines.count)
+        var left       = x - boxWidth * 0.5
+        var top        = y - boxHeight * 0.5
         if vertical
         {
             if position == "outEnd" or position == "t"
@@ -1121,7 +1143,10 @@ impl ChartPlot
             }
         }
 
-        canvas.text(left, top, boxWidth, boxHeight, text, size, ink)
+        for line, index in lines
+        {
+            canvas.text(left, top + cast(f64, index) * lineHeight, boxWidth, lineHeight, line, size, ink)
+        }
     }
 
     func paintBars(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme, plot: *ChartPlot, reversed: bool)
@@ -1210,28 +1235,23 @@ impl ChartPlot
                     canvas.path(Format.toString("M %{f2} %{f2} h %{f2} v %{f2} h %{f2} Z", x, y, w, h, -w), 0, item.line, Math.max(item.lineWidth, 1))
                 }
 
-                if let labels = ChartPlot.labelsOf(model, cast(u64, seriesIndex))
+                let labels = ChartPlot.labelAt(model, cast(u64, seriesIndex), cast(u64, index))
+                let text   = ChartPlot.labelText(model, ref labels, cast(u64, seriesIndex), cast(u64, index), 0)
+                if text.isEmpty()
                 {
-                    let text = ChartPlot.labelText(model, labels, cast(u64, seriesIndex), cast(u64, index), 0)
-                    if not text.isEmpty()
-                    {
-                        var position = labels.position.toString()
-                        if position.count == 0
-                        {
-                            position = stacked ? "ctr" : "outEnd"
-                        }
+                    continue
+                }
 
-                        let size = ChartPlot.pixels(labels.size, baseSize)
-                        let tip  = number >= 0 ? (plot.horizontal ? x + w : y) : (plot.horizontal ? x : y + h)
-                        if plot.horizontal
-                        {
-                            ChartPlot.paintLabel(canvas, text.toString(), size, position == "ctr" ? x + w * 0.5 : tip, y + h * 0.5, position, false, number >= 0, ChartPlot.labelInk(model, labels))
-                        }
-                        else
-                        {
-                            ChartPlot.paintLabel(canvas, text.toString(), size, x + w * 0.5, position == "ctr" ? y + h * 0.5 : tip, position, true, number >= 0, ChartPlot.labelInk(model, labels))
-                        }
-                    }
+                let position = labels.position.isEmpty() ? (stacked ? "ctr" : "outEnd") : labels.position.toString()
+                let size     = ChartPlot.pixels(labels.size, baseSize)
+                let tip      = number >= 0 ? (plot.horizontal ? x + w : y) : (plot.horizontal ? x : y + h)
+                if plot.horizontal
+                {
+                    ChartPlot.paintLabel(canvas, text.toString(), size, position == "ctr" ? x + w * 0.5 : tip, y + h * 0.5, position, false, number >= 0, ChartPlot.labelInk(model, ref labels))
+                }
+                else
+                {
+                    ChartPlot.paintLabel(canvas, text.toString(), size, x + w * 0.5, position == "ctr" ? y + h * 0.5 : tip, position, true, number >= 0, ChartPlot.labelInk(model, ref labels))
                 }
             }
         }
@@ -1314,27 +1334,19 @@ impl ChartPlot
                 }
             }
 
-            if let labels = ChartPlot.labelsOf(model, cast(u64, seriesIndex))
+            for index in 0 until xs.count
             {
-                let size     = ChartPlot.pixels(labels.size, baseSize)
-                var position = labels.position.toString()
-                if position.count == 0
+                let labels = ChartPlot.labelAt(model, cast(u64, seriesIndex), index)
+                let text   = ChartPlot.labelText(model, ref labels, cast(u64, seriesIndex), index, 0)
+                if text.isEmpty()
                 {
-                    position = "t"
+                    continue
                 }
 
-                for index in 0 until xs.count
-                {
-                    let text = ChartPlot.labelText(model, labels, cast(u64, seriesIndex), cast(u64, index), 0)
-                    if position == "r" or position == "l"
-                    {
-                        ChartPlot.paintLabel(canvas, text.toString(), size, xs[index], ys[index], position, false, position == "r", ChartPlot.labelInk(model, labels))
-                    }
-                    else
-                    {
-                        ChartPlot.paintLabel(canvas, text.toString(), size, xs[index], ys[index], position, true, position != "b", ChartPlot.labelInk(model, labels))
-                    }
-                }
+                let size     = ChartPlot.pixels(labels.size, baseSize)
+                let position = labels.position.isEmpty() ? "t" : labels.position.toString()
+                let vertical = position != "r" and position != "l"
+                ChartPlot.paintLabel(canvas, text.toString(), size, xs[index], ys[index], position, vertical, true, ChartPlot.labelInk(model, ref labels))
             }
         }
     }
@@ -1482,29 +1494,26 @@ impl ChartPlot
                             0)
             }
 
-            if let labels = ChartPlot.labelsOf(model, 0)
+            let labels = ChartPlot.labelAt(model, 0, cast(u64, index))
+            let text   = ChartPlot.labelText(model, ref labels, 0, cast(u64, index), total)
+            if not text.isEmpty()
             {
-                let text = ChartPlot.labelText(model, labels, 0, cast(u64, index), total)
-                if not text.isEmpty()
+                let middle   = angle + sweep * 0.5
+                var place    = doughnut ? (radius + inner) * 0.5 : radius * 0.85
+                let position = labels.position.toString()
+                if position == "ctr"
                 {
-                    let middle   = angle + sweep * 0.5
-                    var place    = doughnut ? (radius + inner) * 0.5 : radius * 0.85
-                    let position = labels.position.toString()
-                    if position == "ctr"
-                    {
-                        place = doughnut ? (radius + inner) * 0.5 : radius * 0.5
-                    }
-                    else if position == "outEnd"
-                    {
-                        place = radius * 1.12
-                    }
-
-                    let size = ChartPlot.pixels(labels.size, baseSize)
-                    let x    = centerX + Math.sin(middle) * place
-                    let y    = centerY - Math.cos(middle) * place
-                    let box  = ChartCanvas.textWidth(text.toString(), size) + 6
-                    canvas.text(x - box * 0.5, y - size * 0.65, box, size * 1.3, text.toString(), size, ChartPlot.labelInk(model, labels))
+                    place = doughnut ? (radius + inner) * 0.5 : radius * 0.5
                 }
+                else if position == "outEnd"
+                {
+                    place = radius * 1.12
+                }
+
+                let size = ChartPlot.pixels(labels.size, baseSize)
+                let x    = centerX + Math.sin(middle) * place
+                let y    = centerY - Math.cos(middle) * place
+                ChartPlot.paintLabel(canvas, text.toString(), size, x, y, "ctr", true, true, ChartPlot.labelInk(model, ref labels))
             }
 
             angle = end

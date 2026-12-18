@@ -310,7 +310,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(not transformed.simplified and
                  transformed.shapes[0].rotation == 90 and
                  transformed.shapes[0].flipHorizontal)
-    Swag.require(Utf8.contains(transformed.canvasHtml(960, 720), "rotate(90.00deg) scaleX(-1)"))
+    Swag.require(Utf8.contains(transformed.canvasHtml(960, 720), "rotate(90.0000deg) scaleX(-1)"))
     let oversizedRotation = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm rot="21600001"/></p:spPr></p:sp>""", ref theme)
     Swag.require(oversizedRotation.unsupported)
     let bottomAligned = expect Pptx.SlidePage.parse("""<p:sld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:bodyPr anchor="b"/><a:lstStyle/><a:p><a:r><a:t>Bottom</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>""", ref theme)
@@ -416,8 +416,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         </p:spPr></p:sp></p:spTree></p:sld>
         """, ref theme)
     let canvas = page.canvasHtml(960, 720)
-    Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 0,100% 0,50% 100%);"))
-    Swag.require(not Utf8.contains(canvas, "scaleY(-1)"))
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(50% 0,100% 100%,0 100%);"))
+    Swag.require(Utf8.contains(canvas, "transform:scaleY(-1)"))
 }
 
 // Unsupported slide structures retain their reading text and are explicitly marked simplified.

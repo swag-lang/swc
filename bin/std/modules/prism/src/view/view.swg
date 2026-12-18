@@ -94,6 +94,7 @@ struct View
     frameSerial:      u64
     framePending:     bool
     drawnMeshRegions: u32
+    resolution:       ViewResolution          // Sizes of the completed frame.
     worldHandoffs:    u64                     // Hand-offs applied up to the completed frame.
     failure:          String                  // Why the device or the last frame failed.
     stats:            FrameStats              // Last frame the renderer measured.
@@ -515,7 +516,8 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         return {requestedFrame: .serial, completedFrame: .frameSerial, startupFailed: .startupFailed,
-                failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs}
+                failure: .failure, drawnMeshRegions: .drawnMeshRegions, worldHandoffs: .worldHandoffs,
+                resolution: .resolution}
     }
 
     // Reads resource preparation counters without clearing [[Prism.View.takeActivity]].

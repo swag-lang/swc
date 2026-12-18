@@ -419,6 +419,7 @@ struct ScreenSpaceLighting
     gatherTracing:           ScreenTracing
     gatherPipeline:          PipelineHandle
     gatherPlacementPipeline: PipelineHandle
+    gatherRefreshPipeline:   PipelineHandle
     gatherFilterPipeline:    PipelineHandle
     surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:            Descriptor
@@ -447,6 +448,9 @@ impl ScreenSpaceLighting
     private const GatherProbeSource    = #include("shaders/gatherprobe.glsl")
     private const GatherFilterSource   = #include("shaders/gatherfilter.comp")
     private const GatherSource         = #include("shaders/finalgather.comp")
+
+    // Cells of the gather a frame may refresh, as `gathersurface.glsl` counts them.
+    private const GatherClaims = 32768
     private const VerifySource         = #include("shaders/probeverify.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
     private const ShadowTraceSource    = #include("shaders/tracedshadow.comp")
@@ -543,12 +547,17 @@ impl ScreenSpaceLighting
     }
 
     // Both passes compare the distance atlas with rays through the same scene as the volume.
-    private func gatherSource(diagnostics: bool, placement: bool = false)->String
+    private func gatherSource(diagnostics: bool, placement: bool = false, refresh: bool = false)->String
     {
         var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n#define TRACE_THIN_GLASS\n#define TRACE_GLASS_SHELLS\n")
         if not diagnostics
         {
             result += "#define TRACE_PROBE_HISTORY\n"
+        }
+
+        if refresh
+        {
+            result += "#define GATHER_REFRESH\n"
         }
 
         result += cast(string, RayScene.ShaderSource)
@@ -708,10 +717,17 @@ impl ScreenSpaceLighting
                     .gatherFilterPipeline = try compute(device, filterText)
                 }
 
-                // The table holds 131072 uvec4 entries, as `gathersurface.glsl` counts them, all free at first.
+                if not .gatherRefreshPipeline.id
+                {
+                    let text = gatherSource(false, false, true)
+                    .gatherRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                }
+
+                // The table holds 131072 uvec4 entries, all free at first, then the counts of the
+                // claims and two entries for each of 32768 claims, as `gathersurface.glsl` counts them.
                 if not .surfaceCache.isValid()
                 {
-                    const CacheBytes = 131072 * 16_u64
+                    const CacheBytes = (131072 + 1 + 2 * GatherClaims) * 16_u64
                     var zeros: Array!{u8}
                     zeros.resize(CacheBytes)
                     .surfaceCache = try device.createBuffer({size: CacheBytes, usage: .Storage}, zeros.toSlice())
@@ -840,6 +856,7 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .gtaoPipeline)
         releaseOptional(device, ref .gatherPipeline)
         releaseOptional(device, ref .gatherPlacementPipeline)
+        releaseOptional(device, ref .gatherRefreshPipeline)
         releaseOptional(device, ref .gatherFilterPipeline)
         releaseOptional(device, ref .verifyPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
@@ -1569,7 +1586,8 @@ private impl ScreenSpaceLighting
         dispatch.constants[Extra / 4 + 1] = .surfaceEntry.index
         dispatch.constants[Extra / 4 + 2] = .surfaceFrame
         dispatch.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
-        graph.write(pass, graph.importBuffer("gather surface cache", .surfaceCache))
+        let cells = graph.importBuffer("gather surface cache", .surfaceCache)
+        graph.write(pass, cells)
 
         dispatch.bind(History + 4, atlas.current, .Storage)
         graph.write(pass, atlas.current)
@@ -1582,6 +1600,26 @@ private impl ScreenSpaceLighting
         dispatch.bind(#offsetof(TraceConstants.passParams), proposals, .Texture)
         graph.read(pass, proposals)
         .dispatches.add(dispatch)
+
+        // The cells the rays claimed are refreshed together, one claim a lane: a ray that lit a
+        // cell on its way held back the other rays of its thread.
+        let refreshPass = graph.addPass("gather cell refresh", .Compute)
+        if .gatherTracing.top.isValid()
+        {
+            graph.read(refreshPass, .gatherTracing.top)
+        }
+
+        graph.read(refreshPass, .probes.resources.irradiance)
+        graph.read(refreshPass, .probes.resources.visibility)
+        graph.read(refreshPass, .probes.resources.data)
+        graph.write(refreshPass, cells)
+        var refresh = ScreenDispatch.of(.gatherRefreshPipeline, constants, width, height)
+        refresh.constants[Extra / 4 + 1] = .surfaceEntry.index
+        refresh.constants[Extra / 4 + 2] = .surfaceFrame
+        refresh.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
+        refresh.groupsX = GatherClaims / 64
+        refresh.groupsY = 1
+        .dispatches.add(refresh)
 
         // All tiles must have published their sectors before adjacent
         // probes can be filtered. The atlas itself stays temporally filtered.

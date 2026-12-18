@@ -6008,18 +6008,35 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.039).
 - Next: the cells flicker themselves: one emissive sample and one bounce a frame. Give each cell a
   reservoir of light samples (item 7 of std.prism.130) before more passes read them.
-- Next: take the refresh of a cell out of the ray loop. The lanes of a thread run in step: when one
-  refreshes its cell (shadow rays, a bounce, up to three links in `gatherIncident`), the others
-  wait. With a share r of rays that refresh and n lanes, 1 - (1 - r)^n of the ray steps pay for
-  it: 56 % at r = 5 % and 16 lanes. This fits the pass time left unchanged by the cache. First
-  step in `finalgather.comp` alone: a ray that finds its cell due claims it and returns the kept
-  light, as the other rays on that cell do; the lane refreshes its one claimed cell after its
-  packets. Second step: append the claims to a buffer and refresh them in their own indirect
-  dispatch, whose size is the budget. A sheet turned over by `gatherDiffuse` must carry its side
-  in the claim. Count r first, by a switch read at run time: forcing `due` false at build time
-  leaves every cell empty and every ray on `gatherUncached`.
-- Next: count the hits that find no entry after `GatherCellTries` (4): each shades in full on
-  every ray of every frame. Raise the tries to 8 if they are more than a few per cent.
+- Evidence: where the 2.0 to 2.8 ms of the gather went, by builds that leave a part out (Cove
+  and UplinkSilver, lowest of six alternated runs): no ray 0.07 ms; the rays, their hit surface
+  and the key of its cell 0.4; with the refresh of the cells inline 2.0 and 2.8. In a settled
+  view 7 to 13 % of the rays met a cell due for its refresh, under 0.1 % an empty cell or no
+  entry: the tries of the table (4) are not a cost. The lanes of a thread run in step, so most
+  ray steps waited for the few lanes that lit a cell.
+- Evidence: a ray now only claims the refresh of a due cell (`gatherClaim`), and the pass
+  `gather cell refresh` does the claims together, one a lane, up to 32768 a frame
+  (`GATHER_REFRESH` in `finalgather.comp`; the claims follow the table in its buffer). Gather and
+  refresh together, at rest: Cove 2.03 to 1.51 ms, BounceLamp 2.30 to 1.66, UplinkSilver 2.79
+  to 2.22, Porch 2.20 to 1.93. During a fast turn: Cove 2.55 to 2.11, Porch 3.17 to 2.68, but
+  UplinkSilver 3.19 to 3.60: every ray that meets a new cell lights it in full
+  (`gatherUncached`) until the pass has refreshed it, and no longer reads what the first ray
+  wrote in the same frame.
+- Evidence: the settled light does not change, but the rooms used to settle over hundreds of
+  frames: Cove read 29.1 codes on average after 120 frames and 30.2 after 400, Periscope 40.6
+  then 41.5. A cell of fewer than four frames does not hold its light yet, and the cells that
+  read it followed it a bounce at a time. A refresh path now goes on through the surface of
+  such a cell when it cannot refresh it, and leaves the cell alone: Cove reads 30.2 after 31
+  frames, BounceLamp its settled level after 63. Error after 120 frames: Cove 3.70 to 3.14;
+  ArcadeGlow 7.49 to 7.79 and Periscope 6.57 to 7.54 only reach sooner the level they had after
+  400 frames (7.83 and 7.46), which the six bounces of the reference do not hold. A cold start
+  settles in two thirds of the frames (error 16 frames after it 6.0 to 4.8 over four rooms).
+- Next: a budget of 16384 claims saves 0.15 to 0.2 ms more at rest (Porch claims about 22000 a
+  frame) by refreshing each cell less often: measure the noise and the response to a light
+  before lowering it.
+- Next: make an empty cell cheap to read in motion: the cell of twice the size at the same
+  place, which the view had before it came closer, instead of `gatherUncached` with its shadow
+  rays.
 - Evidence: a new cell was made to start from the light of the probes, counted for 4 or 8 frames.
   The error after a fast turn does not move (1.68 and 1.71 against 1.70 at the stop over 6 rooms),
   nor the cold start: new cells are not what lasts after a turn.

@@ -1,17 +1,23 @@
 // Keeps the diffuse light that reaches the surfaces the gather's rays meet, in cells of the world that
-// last from frame to frame. The first ray that meets a cell in a frame refreshes it: it lights the
-// surface again and follows one more ray, up to `GatherCellChain` times, which adds the light of the
-// cell it meets. The cells so exchange every further bounce, in recesses that the probes are too
-// far apart to see. The other rays only read the cell, without any shadow ray.
+// last from frame to frame. The first ray that meets a cell in a frame claims its refresh, which a
+// pass of its own does once the rays are traced: it lights the surface again and follows one more
+// ray, up to `GatherCellChain` times, which adds the light of the cell it meets. The cells so
+// exchange every further bounce, in recesses that the probes are too far apart to see. The rays
+// only read the cells, without any shadow ray: a ray that lit a cell on its way would hold back
+// every other ray of its thread.
 //
 // An entry holds the key of its cell; the frame of its last refresh over its count of frames, the low
 // eight bits; its mean light, packed in one word so that no thread reads half of it; and the stamps
 // of the lighting and of the placements it was computed for.
+//
+// The claims follow the table: an entry that counts those of the even frames and those of the odd
+// ones, then two entries a claim, the surface a ray met on the cell.
 PRISM_BUFFER(GatherSurfaceCache) { uvec4 entries[]; } PRISM_BUFFER_INSTANCE(gatherSurfaceCaches);
 
 #define gatherCell(index) prismBuffer(gatherSurfaceCaches, passExtra.y).entries[index]
 
 const uint  GatherCells        = 131072u;     // Entries of the table, a power of two.
+const uint  GatherClaims       = 32768u;      // Cells a frame may refresh.
 const uint  GatherCellTries    = 4u;          // Entries a key may take.
 const uint  GatherCellStale    = 64u;         // Frames without a refresh after which a cell holds nothing.
 const float GatherCellFrames   = 24.0;        // Most frames a cell averages.
@@ -49,6 +55,61 @@ vec3 gatherScatter(inout TraceSurface s, inout TraceRandom random)
 
     float specular = (0.085 - 0.068 * s.roughness) * s.specular;
     return mix(s.baseColor * 0.956 + specular, s.baseColor, s.metallic) * (1.0 - gatherPolish(s));
+}
+
+// Octahedral coordinates of a unit vector in one word, and back.
+uint gatherPackDirection(vec3 n)
+{
+    vec2 p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    if (n.z < 0.0)
+        p = (1.0 - abs(p.yx)) * vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    return packSnorm2x16(p);
+}
+
+vec3 gatherUnpackDirection(uint packed)
+{
+    vec2  p = unpackSnorm2x16(packed);
+    vec3  n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+    float t = max(-n.z, 0.0);
+    n.xy   += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+    return normalize(n);
+}
+
+// Claims the refresh of the cell at `cell`, whose entry read `entry` with `count` frames, for a ray
+// that met surface `s` on it. One ray a frame wins a cell; a frame with more claims than
+// `GatherClaims` leaves the others to the next.
+void gatherClaim(uint cell, uvec4 entry, float count, TraceSurface s)
+{
+    uint now = (passExtra.z & 0xffffffu) << 8u;
+    if (atomicCompSwap(gatherCell(cell).y, entry.y, now | uint(count)) != entry.y)
+        return;
+    uint claim = (passExtra.z & 1u) == 0u ? atomicAdd(gatherCell(GatherCells).x, 1u) : atomicAdd(gatherCell(GatherCells).y, 1u);
+    if (claim >= GatherClaims)
+        return;
+    uint at = GatherCells + 1u + claim * 2u;
+    gatherCell(at)      = uvec4(floatBitsToUint(s.position), cell);
+    gatherCell(at + 1u) = uvec4(gatherPackDirection(s.normal), gatherPackDirection(s.geometric), passExtra.z, entry.x);
+}
+
+// Returns the claims of this frame.
+uint gatherClaimCount()
+{
+    uvec4 counts = gatherCell(GatherCells);
+    return min((passExtra.z & 1u) == 0u ? counts.x : counts.y, GatherClaims);
+}
+
+// Reads claim `claim` of this frame: its cell and the surface to light. False when the cell has
+// changed hands since.
+bool gatherClaimed(uint claim, out uint cell, out TraceSurface s)
+{
+    uint  at     = GatherCells + 1u + claim * 2u;
+    uvec4 first  = gatherCell(at);
+    uvec4 second = gatherCell(at + 1u);
+    cell        = first.w;
+    s.position  = uintBitsToFloat(first.xyz);
+    s.normal    = gatherUnpackDirection(second.x);
+    s.geometric = gatherUnpackDirection(second.y);
+    return second.z == passExtra.z && cell < GatherCells && gatherCell(cell).x == second.w;
 }
 
 uint gatherStamps()

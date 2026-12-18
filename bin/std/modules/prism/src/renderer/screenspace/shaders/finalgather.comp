@@ -1,6 +1,11 @@
-// Trace the prepared receivers. Each lane publishes one angular sector.
+// Trace the prepared receivers. Each lane publishes one angular sector. With `GATHER_REFRESH`, the
+// pass that follows: it refreshes the cells the rays claimed, one claim a lane.
+#ifdef GATHER_REFRESH
+layout(local_size_x = 64) in;
+#else
 layout(local_size_x = 32) in;
 shared float ranges[32];
+#endif
 
 struct GatherRay
 {
@@ -65,8 +70,25 @@ vec3 gatherUncached(TraceSurface s, inout TraceRandom random)
     return incident + gatherDirect(s, random);
 }
 
-// Light that reaches a hit, from its cell. The first ray of a frame to meet the cell refreshes it.
+// Light that reaches a hit, from its cell. The first ray of a frame to meet the cell claims its
+// refresh.
 vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
+{
+    uint cell = gatherCellFind(gatherCellKey(s, random), true);
+    if (cell == TraceNone)
+        return gatherUncached(s, random);
+
+    uvec4 entry = gatherCell(cell);
+    float count;
+    vec3  light = gatherCellLight(entry, count);
+    if (gatherCellAge(entry.y) != 0u)
+        gatherClaim(cell, entry, count, s);
+    return count == 0.0 ? gatherUncached(s, random) : light;
+}
+
+// Refreshes the cell at `claimed`, which a ray claimed where it met surface `s`: lights it again and
+// follows one more ray, which brings the light of the cell it meets and may refresh that one too.
+void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
 {
     uint cells[GatherCellChain];
     vec4 kept[GatherCellChain];           // Light and count of frames of each cell before this one.
@@ -79,25 +101,43 @@ vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
     vec3  light;
     while (true)
     {
-        uint cell = gatherCellFind(gatherCellKey(s, random), true);
-        if (cell == TraceNone)
+        uint cell = claimed;
+        if (links != 0u)
         {
-            light = gatherUncached(s, random);
-            break;
+            cell = gatherCellFind(gatherCellKey(s, random), true);
+            if (cell == TraceNone)
+            {
+                light = gatherUncached(s, random);
+                break;
+            }
         }
 
         uvec4 entry = gatherCell(cell);
         uint  age   = gatherCellAge(entry.y);
         float count;
         light = gatherCellLight(entry, count);
-        bool due = links < GatherCellChain && age != 0u && (links == 0u || count < GatherCellFew || age >= GatherCellRest);
-        if (!due || atomicCompSwap(gatherCell(cell).y, entry.y, now | uint(count)) != entry.y)
+        bool passing = false;
+        if (links != 0u)
         {
-            if (count == 0.0)
-                light = gatherUncached(s, random);
-            break;
+            bool more = links < GatherCellChain;
+            bool due  = more && age != 0u && (count < GatherCellFew || age >= GatherCellRest);
+            if (!due || atomicCompSwap(gatherCell(cell).y, entry.y, now | uint(count)) != entry.y)
+            {
+                // A young cell does not hold its light yet: the cells that read it would
+                // settle only after it, a bounce at a time, over hundreds of frames. The path
+                // goes on through its surface and leaves the cell to its own refresh.
+                passing = more && count < GatherCellFew;
+                if (!passing)
+                {
+                    if (count == 0.0)
+                        light = gatherUncached(s, random);
+                    break;
+                }
+            }
         }
 
+        if (passing)
+            cell = TraceNone;
         if ((entry.w ^ stamps) >> 16u != 0u)
             count = min(count, GatherCellRelit);
         else if (entry.w != stamps)
@@ -159,14 +199,43 @@ vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
         links--;
         uint  cell  = cells[links];
         float count = kept[links].w;
+        if (cell == TraceNone)
+        {
+            light = incident[links] + reflectance[links] * light;
+            continue;
+        }
+
         light = mix(kept[links].rgb, incident[links] + reflectance[links] * light, 2.0 / (count + 2.0));
         gatherCell(cell).z = tracePackLight(light, traceNext(random));
         gatherCell(cell).w = stamps;
         gatherCell(cell).y = now | uint(min(count + 1.0, GatherCellFrames - 1.0));
     }
-
-    return light;
 }
+
+#ifdef GATHER_REFRESH
+void main()
+{
+    screenProbeVolume = passTables.w;
+    screenProbeData = passParams.z;
+    uint claim = gl_GlobalInvocationID.x;
+
+    // The rays of the next frame count their claims on the other side.
+    if (claim == 0u)
+    {
+        if ((passExtra.z & 1u) == 0u)
+            gatherCell(GatherCells).y = 0u;
+        else
+            gatherCell(GatherCells).x = 0u;
+    }
+
+    uint cell;
+    TraceSurface s;
+    if (claim >= gatherClaimCount() || !gatherClaimed(claim, cell, s))
+        return;
+    TraceRandom random = traceRandom(uvec2(claim & 255u, claim >> 8u), passExtra.z, 5u);
+    gatherRefresh(cell, s, random);
+}
+#else
 
 // Light the surface at a hit scatters, without its emission where the receiver pass adds it.
 vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream)
@@ -334,3 +403,4 @@ void main()
         imageStore(IMAGE_RGBA32F(probeHistory.y), atlasCell(ivec2(gl_WorkGroupID.xy), slot) + ivec2(0, 3 + int(index)), hits);
     }
 }
+#endif

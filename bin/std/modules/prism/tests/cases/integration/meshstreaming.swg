@@ -192,6 +192,7 @@ func quantizeAsPages(scene: *Prism.Scene)
             }
 
             renderer.setMeshLevelError(0)
+            renderer.setMeshShadowLevelError(0)
             drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
             requireSameFrame(drawFrames(gpu, ref renderer, ref deferred, near, target, 2), expected)
         }

@@ -354,7 +354,8 @@ impl Renderer
                                                bucketCount: cast(u32, buckets),
                                                frustum: cast(u32, frustum),
                                                phase: InstanceCullConstants.ShadowViews,
-                                               viewCount: viewCount}
+                                               viewCount: viewCount,
+                                               cells: me.gpuCulling.cellCulling ? table.cellBuffer.descriptor.index : GpuCulling.NoCells}
             if seeding
             {
                 .constants.seedBase     = cut.cut.constants.seedBase

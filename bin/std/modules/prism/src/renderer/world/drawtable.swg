@@ -6,9 +6,13 @@ using Core, Core.Math
 // ([[DrawRecord]]), and what keeps it in step with the world's change log.
 //
 // The table also mirrors what the instance culling pass reads ([[GpuCulling]]): the box, mesh
-// and flags of each slot ([[CullRecord]]), the local box of each primitive and the primitives of
-// each mesh, and counts, for each mesh, the live slots that place it, so that the pass's lists
-// can be sized without walking the slots.
+// and flags of each slot ([[CullRecord]]), the box of each cell of `CellSlots` consecutive slots,
+// which holds the boxes of its live undeformed slots (std.prism.135), the local box of each
+// primitive and the primitives of each mesh, and counts, for each mesh, the live slots that place
+// it, so that the pass's lists can be sized without walking the slots. The pass tests a cell
+// before its slots: a cell out of view or hidden leaves its slots out without reading them, so a
+// world whose slots follow its space, as most worlds built or loaded in order do, costs the pass
+// little more than its visible part. A cell whose slot changes takes its box again.
 //
 // A renderer keeps two: the preparation of a frame writes one while the passes of the frame
 // before read the other, and frames drawn one after the other keep writing the same one.
@@ -26,6 +30,9 @@ struct DrawTable
     cullBuffer:     ElementArray           // Each instance's `CullRecord`.
     cullRecords:    Array!{CullRecord}     // Staging of `cullBuffer`, as last uploaded.
     cullDirty:      DirtyRecords           // Records of `cullRecords` to write to `cullBuffer`.
+    cellBuffer:     ElementArray           // Each cell's box, as a `CullRecord` of no mesh.
+    cellRecords:    Array!{CullRecord}     // Staging of `cellBuffer`, as last uploaded.
+    cellDirty:      DirtyRecords           // Records of `cellRecords` to write to `cellBuffer`.
     meshCounts:     Array!{u32}            // Live slots that place each mesh undeformed, at `mesh * 2`, plus one when mirrored.
     primitiveBoxes: ElementArray           // Local box of each primitive, center then half extents.
     meshPrimitives: ElementArray           // First primitive of each mesh, then the primitive count, as words.
@@ -41,6 +48,9 @@ private struct DrawTableRange
 
 impl DrawTable
 {
+    // Slots of a cell of the instance culling pass: those of one workgroup ([[GpuCulling.GroupSize]]).
+    const CellSlots = 64_u64
+
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
     //
@@ -81,8 +91,11 @@ impl DrawTable
         if culling
         {
             const PerCull = #sizeof(CullRecord) / #sizeof(Vector4)
+            .refreshCells()
             let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
+            let cells = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cellRecords.storage())), .cellRecords.count * PerCull)
             try .cullDirty.write(device, ref .cullBuffer, culls, PerCull)
+            try .cellDirty.write(device, ref .cellBuffer, cells, PerCull)
             if .catalogStale
             {
                 try .writeCatalog(device, world)
@@ -116,6 +129,9 @@ impl DrawTable
     private mtd releaseCulling(device: IDevice)
     {
         .cullBuffer.release(device)
+        .cellBuffer.release(device)
+        .cellRecords.clear()
+        .cellDirty.markAll()
         .primitiveBoxes.release(device)
         .meshPrimitives.release(device)
         .cullDirty.markAll()
@@ -178,6 +194,74 @@ impl DrawTable
         .countSlot(record, 1)
         .cullRecords[slot] = record
         .cullDirty.mark(slot)
+    }
+
+    // Takes again the box of each cell that holds a culling record about to be written, or of
+    // every cell when they are all written or the cells changed in number.
+    private mtd refreshCells()
+    {
+        let count = (.cullRecords.count + CellSlots - 1) / CellSlots
+        if .cullDirty.whole or .cellRecords.count != count
+        {
+            .cellRecords.resize(count)
+            for cell in count
+            {
+                .cellRecords[cell] = .cellOf(cell)
+            }
+
+            .cellDirty.markAll()
+            return
+        }
+
+        // A run of changed slots in one cell takes its box once.
+        var last = Swag.U64.Max
+        for slot in .cullDirty.indices
+        {
+            let cell = cast(u64, slot) / CellSlots
+            if cell == last
+            {
+                continue
+            }
+
+            last = cell
+            let record = .cellOf(cell)
+            if not Memory.bytesEqual(ref .cellRecords[cell], ref record)
+            {
+                .cellRecords[cell] = record
+                .cellDirty.mark(cell)
+            }
+        }
+    }
+
+    // Returns the box of cell `cell`, which holds the boxes of its live undeformed slots, widened
+    // for the rounding of its center and half extents; an empty box without any.
+    private mtd const cellOf(cell: u64)->CullRecord
+    {
+        var low   = Vector3{Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}
+        var high  = Vector3{-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}
+        var found = false
+        for slot in cell * CellSlots until Math.min((cell + 1) * CellSlots, .cullRecords.count)
+        {
+            let record = .cullRecords[slot]
+            if record.mesh == NoMesh or record.flags & CullRecord.Deformed or record.extent.x < 0
+            {
+                continue
+            }
+
+            low   = Vector3.min(low, record.center - record.extent)
+            high  = Vector3.max(high, record.center + record.extent)
+            found = true
+        }
+
+        if not found
+        {
+            return {mesh: NoMesh, extent: {-1, -1, -1}}
+        }
+
+        let center = (low + high) * 0.5
+        let extent = (high - low) * 0.5
+        let margin = Vector3.max(low.absolute(), high.absolute()) * 1e-6 + extent * 1e-6
+        return {center, NoMesh, extent + margin, 0}
     }
 
     // Adds `step` to the count of the mesh `record` places, when it counts: a live, undeformed slot.

@@ -12,7 +12,7 @@ passes
   pass 0 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite, instance visibility:StorageRead
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 232, sizes 116
+    push constants 2, bytes 248, sizes 124
     P1: 1 dispatches
     P2: 1 dispatches
     barriers 4
@@ -48,7 +48,7 @@ passes
   pass 4 "instance occlusion" Compute, queue Graphics
     uses instance culling input:StorageRead, occlusion depth pyramid:Sampled, culled instances:StorageWrite, instance visibility:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
-    push constants 1, bytes 116, sizes 116
+    push constants 1, bytes 124, sizes 124
     P2: 1 dispatches
     barriers 5
       occlusion depth pyramid ShaderWrite->ShaderRead stages Compute->Compute

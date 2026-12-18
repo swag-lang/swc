@@ -67,12 +67,16 @@ func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const Render
 
 // What the last cut of a renderer drew, read back from its cut buffer: the draws of the first
 // lists, which end up holding every cluster drawn, those of the second lists, which the second
-// phase added, and the clusters the cut listed for the second phase to test.
+// phase added, and the clusters the cut listed for the second phase to test; then the groups its
+// traversal visited, those it left hidden and those the second phase descended again.
 struct CutDraws
 {
-    drawn:  u64
-    second: u64
-    tested: u64
+    drawn:   u64
+    second:  u64
+    tested:  u64
+    visited: u64
+    hidden:  u64
+    revived: u64
 }
 
 func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
@@ -95,7 +99,10 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let words = cast([*] const u32, bytes.buffer)
 
     var result: #returntype
-    result.tested = words[1]
+    result.tested  = words[1]
+    result.visited = words[GpuClusterCut.VisitedWord]
+    result.hidden  = words[GpuClusterCut.HiddenWord]
+    result.revived = words[GpuClusterCut.RevivedWord]
     for bucket in culling.buckets where bucket.level == NoLevel
     {
         result.drawn += words[bucket.count]
@@ -156,12 +163,14 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         world.extract(ref scene)
         let under = world.add(0, Matrix4x4.createTranslation({0, -0.3, 0}))
 
+        // The clusters alone are tested here; the test below hides groups.
         var plain     = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, variant)
         var occluding = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant)
-        let expected  = drawSettledClusters(gpu, ref plain, ref world, camera, target)
-        let all       = readCutDraws(gpu, ref plain)
-        let image     = drawSettledClusters(gpu, ref occluding, ref world, camera, target)
-        let kept      = readCutDraws(gpu, ref occluding)
+        occluding.viewState.gpuCulling.cut.groupOcclusion = false
+        let expected = drawSettledClusters(gpu, ref plain, ref world, camera, target)
+        let all      = readCutDraws(gpu, ref plain)
+        let image    = drawSettledClusters(gpu, ref occluding, ref world, camera, target)
+        let kept     = readCutDraws(gpu, ref occluding)
         Swag.require(occluding.viewState.gpuCulling.clusters and occluding.viewState.gpuCulling.occludes, label)
         Swag.require(occluding.visibilityFrame == variant.visibility, label)
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: occlusion changes the pixels of the hidden sheet's scene", label))
@@ -212,6 +221,116 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                        kept.tested,
                        uncovered.drawn,
                        movedAll.drawn,
+                       uncovered.second)
+    }
+}
+
+// The traversal of the cut tests the reach of its groups against the depth pyramid too, so that a
+// hidden hierarchy stops its descent (std.prism.135): under a wide sheet that hides it, the waves'
+// traversal visits only its root, against all of its refined groups when only its clusters are
+// tested, and the pixels are those of the cut without occlusion. Once the wide sheet moves away,
+// the groups the first phase left hidden show against the pyramid of the frame that uncovers
+// them, which descends them and draws their clusters in its second phase, with the same pixels
+// again. The camera's views of these waves are gated, in every path, between their clusters and
+// their classic level: a gate weighs the whole wanted cut, so a gated view tests the clusters
+// alone, and the waves are measured again with their camera views always drawing clusters.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("group occlusion: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 288, 0.025)
+    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
+    let away   = Matrix4x4.createTranslation({100, 0, 0})
+    let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
+
+    let variants: [4] Variant = [{false, false, false, false}, {true, false, false, false}, {false, false, true, false}, {false, false, true, true}]
+    let features = gpu.features()
+    for run in variants.count * 2
+    {
+        let variant = variants[run % variants.count]
+        let gated   = run < variants.count
+        if (variant.visibility and not features.primitiveIds) or
+           (variant.software and not (features.fragmentInt64Atomics and features.compute))
+        {
+            continue
+        }
+
+        let label    = Format.toString("screen space %, visibility buffer %, software raster %, camera gates %", variant.screenSpace, variant.visibility, variant.software, gated)
+        var plain    = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, variant)
+        var clusters = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant)
+        var groups   = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant)
+        clusters.viewState.gpuCulling.cut.groupOcclusion = false
+        plain.viewState.gpuCulling.cut.cameraGates       = gated
+        clusters.viewState.gpuCulling.cut.cameraGates    = gated
+        groups.viewState.gpuCulling.cut.cameraGates      = gated
+        plain.setMeshLevelError(0.25)
+        clusters.setMeshLevelError(0.25)
+        groups.setMeshLevelError(0.25)
+
+        // The groups the wide sheet visits alone, then with the waves under it.
+        var world: RenderWorld
+        world.extract(ref scene)
+        let waves = world.instancesOf(0)[0]
+        let wide  = world.add(0, cover)
+        world.setTransform(waves, away)
+        discard drawSettledClusters(gpu, ref groups, ref world, camera, target)
+        let alone = readCutDraws(gpu, ref groups)
+        world.setTransform(waves, Matrix4x4.createIdentity())
+
+        let expected = drawSettledClusters(gpu, ref plain, ref world, camera, target)
+        let tested   = drawSettledClusters(gpu, ref clusters, ref world, camera, target)
+        let full     = readCutDraws(gpu, ref clusters)
+        let image    = drawSettledClusters(gpu, ref groups, ref world, camera, target)
+        let kept     = readCutDraws(gpu, ref groups)
+        Swag.require(tested.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: the occlusion of clusters changes the pixels", label))
+        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: the occlusion of groups changes the pixels", label))
+        Swag.require(full.hidden == 0 and full.visited > alone.visited + 1, label)
+        let hides = not gated
+        if hides
+        {
+            Swag.require(kept.visited == alone.visited + 1, Format.toString("%: the hidden waves visit more than their root", label))
+            Swag.require(kept.hidden == 1 and kept.second == 0 and kept.drawn <= full.drawn, label)
+        }
+        else
+        {
+            Swag.require(kept.hidden == 0 and kept.visited == full.visited, Format.toString("%: a gated cut hides groups", label))
+        }
+
+        // The wide sheet moves away: the groups left hidden show.
+        world.setTransform(wide, away)
+        expect plain.render(ref world, camera, target, {0, 0, 0, 1})
+        let movedExpected = expect gpu.readTarget(target)
+        expect groups.render(ref world, camera, target, {0, 0, 0, 1})
+        let moved     = expect gpu.readTarget(target)
+        let uncovered = readCutDraws(gpu, ref groups)
+        Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters of the groups the move uncovers are missing", label))
+        if hides
+        {
+            Swag.require(uncovered.revived > 0 and uncovered.second > 0, Format.toString("%: the second phase descends none of the groups the move uncovers", label))
+        }
+
+        Console.printf("group occlusion: %: the hidden waves visit % groups with the groups tested, % with the clusters alone, % left hidden; % groups visited in all, against %; once uncovered, % groups descended again and % clusters drawn by the second phase\n",
+                       label,
+                       kept.visited - alone.visited,
+                       full.visited - alone.visited,
+                       kept.hidden,
+                       kept.visited,
+                       full.visited,
+                       uncovered.revived,
                        uncovered.second)
     }
 }

@@ -529,7 +529,7 @@ internal impl Renderer
         }
     }
 
-    // Imports the traced scene, then declares the probes, the glass reflections and the emissive lighting.
+    // Imports the traced scene, then declares the probes and the glass reflections.
     mtd declareViewTracing(d: *ViewDraw) fail
     {
         let passes               = unwrap d.passes
@@ -631,55 +631,6 @@ internal impl Renderer
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
                 transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
                 recorders.add(glassReflections)
-            }
-
-            // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
-            if d.emissive
-            {
-                let names: [EmissiveLighting.BufferCount] string = ["emissive surfaces", "emissive previous surfaces",
-                                                                    "emissive reservoirs", "emissive previous reservoirs",
-                                                                    "emissive light", "emissive past light", "emissive previous past light",
-                                                                    "emissive radiance"]
-                let lighting = ref me.emissiveLighting
-                let handles  = lighting.buffers()
-                var buffers: [EmissiveLighting.BufferCount] GraphResource
-                for i in EmissiveLighting.BufferCount
-                {
-                    buffers[i] = .importBuffer(names[i], handles[i])
-                }
-
-                let sampled = .addPass("emissive samples", .Compute)
-                .write(sampled, buffers[0])
-                .read(sampled, buffers[1])
-                .write(sampled, buffers[2])
-                .read(sampled, buffers[3])
-                if d.top.isValid()
-                {
-                    .read(sampled, d.top)
-                }
-
-                recorders.add(ref lighting.passes[0])
-
-                let shaded = .addPass("emissive shading", .Compute)
-                .read(shaded, buffers[0])
-                .read(shaded, buffers[2])
-                .write(shaded, buffers[4])
-                if d.top.isValid()
-                {
-                    .read(shaded, d.top)
-                }
-
-                recorders.add(ref lighting.passes[1])
-
-                let filtered = .addPass("emissive filter", .Compute)
-                .read(filtered, buffers[0])
-                .read(filtered, buffers[1])
-                .read(filtered, buffers[4])
-                .write(filtered, buffers[5])
-                .read(filtered, buffers[6])
-                .write(filtered, buffers[7])
-                recorders.add(ref lighting.passes[2])
-                d.emissiveRadiance = buffers[7]
             }
         }
     }
@@ -1023,6 +974,75 @@ internal impl Renderer
                 passes.virtualFilterCopies[layer].pool = pool
                 recorders.add(ref passes.virtualFilterCopies[layer])
             }
+        }
+    }
+
+    // Declares the emissive lighting: the light of the emissive triangles at the surface of each
+    // pixel. It follows the G-buffer, where its first pass reads the surfaces the frame drew.
+    mtd declareViewEmissiveLighting(d: *ViewDraw) fail
+    {
+        if not d.emissive
+        {
+            return
+        }
+
+        let passes    = unwrap d.passes
+        let recorders = ref passes.recorders
+        with let graph = ref .graph
+        {
+            let names: [EmissiveLighting.BufferCount] string = ["emissive surfaces", "emissive previous surfaces",
+                                                                "emissive reservoirs", "emissive previous reservoirs",
+                                                                "emissive light", "emissive past light", "emissive previous past light",
+                                                                "emissive radiance"]
+            let lighting = ref me.emissiveLighting
+            let handles  = lighting.buffers()
+            var buffers: [EmissiveLighting.BufferCount] GraphResource
+            for i in EmissiveLighting.BufferCount
+            {
+                buffers[i] = .importBuffer(names[i], handles[i])
+            }
+
+            let sampled = .addPass("emissive samples", .Compute)
+            .write(sampled, buffers[0])
+            .read(sampled, buffers[1])
+            .write(sampled, buffers[2])
+            .read(sampled, buffers[3])
+            if d.top.isValid()
+            {
+                .read(sampled, d.top)
+            }
+
+            // The reflectance of the G-buffer tells a dielectric from what a camera ray must find.
+            lighting.passes[0].gbuffer = {}
+            if d.gbuffer.isValid() and me.device.features().maxColorImages >= 3
+            {
+                .read(sampled, d.gbuffer)
+                .use(sampled, d.gbuffer, .DepthRead)
+                lighting.passes[0].gbuffer = d.gbuffer
+            }
+
+            recorders.add(ref lighting.passes[0])
+
+            let shaded = .addPass("emissive shading", .Compute)
+            .read(shaded, buffers[0])
+            .read(shaded, buffers[2])
+            .write(shaded, buffers[4])
+            if d.top.isValid()
+            {
+                .read(shaded, d.top)
+            }
+
+            recorders.add(ref lighting.passes[1])
+
+            let filtered = .addPass("emissive filter", .Compute)
+            .read(filtered, buffers[0])
+            .read(filtered, buffers[1])
+            .read(filtered, buffers[4])
+            .write(filtered, buffers[5])
+            .read(filtered, buffers[6])
+            .write(filtered, buffers[7])
+            recorders.add(ref lighting.passes[2])
+            d.emissiveRadiance = buffers[7]
         }
     }
 
@@ -1908,6 +1928,7 @@ internal impl Renderer
         try .declareViewTracing(ref d)
         try .declareViewVisibility(ref d)
         try .declareViewOpaqueDepth(ref d)
+        try .declareViewEmissiveLighting(ref d)
         try .declareViewScreenSpace(ref d)
         try .declareViewTracedReflections(ref d)
         try .declareViewForward(ref d)

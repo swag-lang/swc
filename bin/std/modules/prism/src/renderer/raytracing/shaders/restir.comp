@@ -237,6 +237,50 @@ bool visible(TraceSurface s, vec3 direction, float distance)
     return traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
 }
 
+// The surface the frame drew at `pixel`, from the three texels of its G-buffer, on the camera ray
+// from `origin` along `direction`. They tell all the lighting reads of a dielectric that is neither
+// unlit nor emissive, in a scene traced where it is drawn; returns false for the others, which
+// take a camera ray. `sky` tells a pixel that shows no surface.
+bool drawnSurface(ivec2 pixel, vec3 origin, vec3 direction, out TraceSurface s, out bool sky)
+{
+    sky = false;
+    if (passExtra.w == 0u)
+        return false;
+    float depth = texelFetch(prismTextures2D[nonuniformEXT(passExtra.x)], pixel, 0).x;
+    sky = depth >= 1.0;
+    if (sky || (traceFrame.counts.w & TraceFrameProxies) != 0u)
+        return false;
+
+    // Octahedral normal, roughness and metallic on two bits, then the diffuse albedo: zero in
+    // alpha for an unlit or emissive surface.
+    vec4 shape       = texelFetch(prismTextures2D[nonuniformEXT(passExtra.y)], pixel, 0);
+    vec4 reflectance = texelFetch(prismTextures2D[nonuniformEXT(passExtra.z)], pixel, 0);
+    if (shape.w != 0.0 || reflectance.a != 1.0)
+        return false;
+
+    // The stored depth is known to one step: take the point four steps nearer, so that the
+    // shadow rays leave from in front of the surface.
+    vec2 ndc   = (vec2(pixel) + 0.5) / vec2(passParams.xy) * 2.0 - 1.0;
+    vec4 world = traceFrame.inverseViewProjection * vec4(ndc, uintBitsToFloat(floatBitsToUint(depth) - 4u) * 2.0 - 1.0, 1.0);
+    vec2 f     = shape.xy * 2.0 - 1.0;
+    vec3 n     = vec3(f, 1.0 - abs(f.x) - abs(f.y));
+    float t    = clamp(-n.z, 0.0, 1.0);
+    n.xy      += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+
+    s.position  = world.xyz / world.w;
+    s.normal    = normalize(n);
+    s.geometric = s.normal;
+    s.baseColor = reflectance.rgb / 0.96;     // Its diffuse albedo under the 4 % a dielectric reflects.
+    s.specular  = 1.0;
+    s.roughness = shape.z;
+    s.metallic  = 0.0;
+    s.front     = true;
+    s.unlit     = false;
+    s.emission  = vec3(0.0);
+    s.material  = 0u;
+    return true;
+}
+
 // Reports whether a neighbor's surface is close enough to share its reservoir: on the same plane
 // within 1 % of the distance to the eye, and no farther than 10 % of it. A post and the wall
 // behind it do not see the same lights, and sharing between them darkens both.
@@ -400,14 +444,20 @@ void main()
     {
         vec3 origin, direction;
         traceCameraRay(vec2(pixel) + 0.5, origin, direction);
-        TraceHit hit = traceClosest(origin, direction, 1e30);
         TraceSurface s;
-        bool covered = hit.instance != TraceNone;
-        if (covered)
-            s = traceSurface(hit, direction);
-        else
+        bool sky;
+        bool covered = drawnSurface(ivec2(pixel), origin, direction, s, sky);
+        if (!covered && !sky)
+        {
+            TraceHit hit = traceClosest(origin, direction, 1e30);
+            covered = hit.instance != TraceNone;
+            if (covered)
+                s = traceSurface(hit, direction);
+            covered = covered && !s.unlit;
+        }
+
+        if (!covered)
             s.position = vec3(0.0);
-        covered = covered && !s.unlit;
         storeSurface(passTables.x, index, covered, s);
 
         Reservoir r = emptyReservoir();

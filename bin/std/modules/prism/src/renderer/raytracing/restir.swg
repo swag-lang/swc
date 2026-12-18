@@ -5,9 +5,9 @@ using Core, Core.Math
 // The direct light of the emissive triangles of the scene in the raster frame, by reservoir
 // resampling in compute over the [[RayScene]] of the renderer (`shaders/restir.comp`).
 //
-// Each frame, a first dispatch finds the surface of every pixel by a camera ray, draws light
-// candidates by power and reuses the reservoir the previous frame kept at the reprojected
-// pixel; a second dispatch reuses the reservoirs of neighbors and shades the chosen sample
+// Each frame, a first dispatch takes the surface of every pixel from the G-buffer, or by a camera
+// ray where the G-buffer does not tell it all, draws light candidates by power and reuses the
+// reservoir the previous frame kept at the reprojected pixel; a second dispatch reuses the reservoirs of neighbors and shades the chosen sample
 // through a shadow ray; a third averages the light over the past frames and the pixels around.
 // The forward pass adds the result to the surface it shades when the distances agree.
 //
@@ -207,7 +207,7 @@ impl EmissiveLighting
 struct EmissiveLightingConstants
 {
     trace: TraceConstants
-    extra: [4] u32     // Filtered light of the previous frame and of this one, then the light to filter.
+    extra: [4] u32     // Filtered light of the previous frame and of this one, then the light to filter. First dispatch: the G-buffer.
 }
 
 // Records one dispatch of the emissive lighting.
@@ -215,16 +215,24 @@ struct EmissiveLightingPass
 {
     pipeline:  PipelineHandle
     constants: EmissiveLightingConstants
+    gbuffer:   GraphResource     // G-buffer the first dispatch reads its surfaces from, if any.
     groupsX:   u32
     groupsY:   u32
 }
 
 impl IRenderPass for EmissiveLightingPass
 {
-    mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
+        var constants = .constants
+        if .gbuffer.isValid()
+        {
+            // Depth, shape and reflectance, then the mark that they are there.
+            constants.extra = [graph.depthDescriptor(.gbuffer).index, graph.colorDescriptor(.gbuffer, 0).index, graph.colorDescriptor(.gbuffer, 2).index, 1]
+        }
+
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(.constants)
+        commands.setPushConstants(constants)
         commands.dispatch(.groupsX, .groupsY)
     }
 }

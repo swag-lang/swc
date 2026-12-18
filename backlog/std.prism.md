@@ -5822,17 +5822,30 @@ Entries after std.prism.008 describe the modern engine that the first slice must
     thin shapes;
   - a neighbor counts only if the opposite pixel is in the image too, or the borders darken;
   - the radius follows the height of the image.
-- Next: read the receiver from the G-buffer and keep only the previous depth and normal. This also
-  gives skinned receivers their current pose. This needs:
-  - the pass declared after the G-buffer: `declareViewTracing` runs before `declareViewVisibility`;
-  - the inputs of `traceEvaluate` that the G-buffer lacks: base color of metals, specular factor and
-    geometric normal. It holds metallic on 2 bits, and the diffuse albedo only on devices with
-    three color outputs;
-  - `traceGuard` and the depth error in the offset of the shadow rays, as in
-    `tracedreflections.trace.comp`, since they now leave the drawn surface;
-  - the camera ray kept for frames without screen-space lighting, which have no G-buffer;
-  - the 2 % distance test of `forward.frag` kept at Medium, where one of the two samples can belong
-    to another surface than the one in the G-buffer.
+- Evidence: the first dispatch now takes the surface of a dielectric from the G-buffer
+  (`drawnSurface` in `restir.comp`), four steps of the stored depth nearer; a sky pixel casts no
+  ray. Metals, emissive and unlit surfaces, scenes with proxies and frames without a G-buffer of
+  three colors keep the camera ray. The three passes go from 4.32 to 3.86 ms in Cove and 4.12 to
+  3.75 in Ribbons (lowest of six alternated runs); error and noise of six rooms do not move, and
+  no shadow acne shows. An opaque surface behind a blended pane now gets the light: the camera
+  ray stopped on the pane.
+- Evidence: the three passes still take the most of the lighting in a strip room: samples 1.78,
+  shading 1.37, filter 1.24 ms in Cove, against 2.06 for the gather and 3.05 for the forward pass.
+- Evidence: keeping the evaluation of the sample a reservoir picks, instead of evaluating it
+  again before its shadow ray, is identical and saves nothing measurable (3.92 and 3.97 ms).
+- Next, each checked by reading the code and not yet timed:
+  - the metals: store their base color, or F0, where the G-buffer has room, and drop the camera
+    ray altogether. The later dispatches could then read the G-buffer too, and the record of a
+    surface shrink to the depth and normal the next frame compares;
+  - the reads of the previous surfaces (`loadReceiver`) take the first 16 bytes of a 32-byte
+    record, and the light record is written for the sampled half only: split the first and halve
+    the second, about 33 MB less to move a frame;
+  - a pixel the checkerboard does not sample runs the candidate path masked. Dispatch the two
+    halves apart; the half that draws nothing only merges its past reservoir;
+  - `traceTriangleNear` is true over most of Cove, whose strips are boxes 5 m long cut in 12
+    triangles: every evaluation pays the closed form. Bounding it by area is not free of bias,
+    since one shadow ray then stands for the whole triangle; time it with the test forced false
+    before anything else.
 - Next: give the light without the reflectance to the forward pass, which would multiply it by that
   of its own material. The textures would stay sharp and the filter would not read the surface
   material. `shadeSurface` must then return the reflectance.
@@ -5995,6 +6008,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.039).
 - Next: the cells flicker themselves: one emissive sample and one bounce a frame. Give each cell a
   reservoir of light samples (item 7 of std.prism.130) before more passes read them.
+- Next: take the refresh of a cell out of the ray loop. The lanes of a thread run in step: when one
+  refreshes its cell (shadow rays, a bounce, up to three links in `gatherIncident`), the others
+  wait. With a share r of rays that refresh and n lanes, 1 - (1 - r)^n of the ray steps pay for
+  it: 56 % at r = 5 % and 16 lanes. This fits the pass time left unchanged by the cache. First
+  step in `finalgather.comp` alone: a ray that finds its cell due claims it and returns the kept
+  light, as the other rays on that cell do; the lane refreshes its one claimed cell after its
+  packets. Second step: append the claims to a buffer and refresh them in their own indirect
+  dispatch, whose size is the budget. A sheet turned over by `gatherDiffuse` must carry its side
+  in the claim. Count r first, by a switch read at run time: forcing `due` false at build time
+  leaves every cell empty and every ray on `gatherUncached`.
+- Next: count the hits that find no entry after `GatherCellTries` (4): each shades in full on
+  every ray of every frame. Raise the tries to 8 if they are more than a few per cent.
 - Evidence: a new cell was made to start from the light of the probes, counted for 4 or 8 frames.
   The error after a fast turn does not move (1.68 and 1.71 against 1.70 at the stop over 6 rooms),
   nor the cold start: new cells are not what lasts after a turn.
@@ -6144,6 +6169,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: raise the duplication threshold to a variation of 3 to 5 %, merge the rays of a duplicate into
   its twin, and raise the weight of compatible neighbors in the same change. Duplicates do lower
   noise today, by about 1.4 times on those tiles.
+- Next: place no receiver on a pixel whose diffuse albedo is zero (full metal, unlit, black, full
+  transmission): the forward pass multiplies its gathered light by zero, yet its tile traces 32
+  to 96 rays. Bind the third color of the G-buffer to `gatherplace.comp` and test it beside the
+  depth. A metal covers 10 to 40 % of the Uplink, Relay and Arcade rooms. The debug view of the
+  indirect light will show holes there.
 - Next: record a histogram of the tile error on the benchmark rooms before choosing how many rays a
   quiet tile loses. Test a larger control variate: the present 0.6 acts like a fifth of the best
   coefficient. Correct the ray counts documented in `screenspacesettings.swg`.
@@ -6231,6 +6261,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: store the guide as depth plus the 10:10:10 bits of the G-buffer in Rg32Uint, lengths in
   Rg16F, and the screen depth pyramid in R32F. Dispatch only the cells the view covers in the
   pyramid.
+- Next, around the rays themselves, each checked by reading and not yet timed:
+  - the gather, the emissive lighting and the reflections test `traceFrame.topAddress` in every
+    `traceClosest` and `traceAny`, and compile the software walk with its two stacks of 40 words
+    beside the ray query. Compile it out of the pipelines of a frame that has a top level, as
+    `PROBE_TRACES` does; the report measured 6.6 to 7.1 % on the probe trace. The frames before
+    the first top level need the software variant ready, or that frame hitches;
+  - one `rayQueryEXT` at module scope instead of one per call of `traceHardware`, and the opaque
+    flag where no candidate is tested: a few lines each, gain unknown on this driver;
+  - `traceSurface` fetches the tangent and the emissive map before knowing a caller reads them:
+    the emissive lighting never reads the emission of its receiver;
+  - `finalgather.comp` keeps the hit distance of each sector in shared memory behind a barrier,
+    and in two more rows of the atlas. The alpha of each sector texel is a constant: store the
+    distance there. The graph goldens record the atlas size.
 - Done when: these passes cost 1 ms less in Porch and Cove at 960x720 with equal scores.
 - Related: std.prism.023, std.prism.044, std.prism.045
 

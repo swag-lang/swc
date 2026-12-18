@@ -89,40 +89,68 @@ struct TracedSpan
 
 // The proxy level of detail of a streamed primitive, waiting for the next update of a
 // [[RayScene]].
+//
+// Its hierarchy is built on the task pool as soon as it is staged, apart from the scene's
+// arrays: its nodes count from zero and its leaves from its first triangle, until
+// [[RayScene.insert]] moves them. The frame never builds a hierarchy.
 struct StagedProxy
 {
-    primitive: u32
-    error:     f32     // How far its surface may lie from the primitive's, in local units.
-    vertices:  Array!{TracedVertex}
+    primitive:  u32
+    error:      f32     // How far its surface may lie from the primitive's, in local units.
+    simplifyTo: f32     // When positive, the error in local units its whole geometry is simplified to first.
+    counted:    u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
+    vertices:   Array!{TracedVertex}
     indices:   Array!{u32}
+    nodes:     Array!{BvhNode}
+    order:     Array!{u32}
+    work:      Swag.Work
 }
 
-// The hierarchy of a staged proxy, built apart from the scene's arrays: its nodes count from
-// zero and its leaves from its first triangle, until [[RayScene.insert]] moves them.
-struct BuiltProxy
+impl StagedProxy
 {
-    nodes: Array!{BvhNode}
-    order: Array!{u32}
-}
+    // Proxies of fewer triangles are traced as they are.
+    const MinSimplified = 256_u64
 
-// Builds the hierarchy of the triangles of `proxy` into `built`.
-func buildProxy(proxy: *const StagedProxy, built: *BuiltProxy)
-{
-    let triangleCount = proxy.indices.count / 3
-    var boxes: Array!{Bounds}
-    boxes.reserve(triangleCount)
-    for t in triangleCount
+    // Simplifies the whole geometry of the proxy when it asks to, then builds the hierarchy of
+    // its triangles.
+    mtd build()
     {
-        var box: Bounds
-        for corner in 3
+        if .simplifyTo > 0 and .indices.count / 3 > MinSimplified
         {
-            box.add(proxy.vertices[proxy.indices[t * 3 + corner]].position)
+            var positions: Array!{Vector3}
+            positions.reserve(.vertices.count)
+            for vertex in .vertices
+            {
+                positions.add(vertex.position)
+            }
+
+            var simplifier = MeshSimplifier.create(positions.toSlice(), .indices.toSlice())
+            discard simplifier.reduce(0, .simplifyTo)
+            let kept = simplifier.triangles()
+            if kept.count and kept.count < .indices.count
+            {
+                .indices.clear()
+                .indices.add(kept)
+                .error = simplifier.error()
+            }
         }
 
-        boxes.add(box)
-    }
+        let triangleCount = .indices.count / 3
+        var boxes: Array!{Bounds}
+        boxes.reserve(triangleCount)
+        for t in triangleCount
+        {
+            var box: Bounds
+            for corner in 3
+            {
+                box.add(.vertices[.indices[t * 3 + corner]].position)
+            }
 
-    discard buildBvh(boxes.toSlice(), 0, ref built.nodes, ref built.order)
+            boxes.add(box)
+        }
+
+        discard buildBvh(boxes.toSlice(), 0, ref .nodes, ref .order)
+    }
 }
 
 // Counters of the traced scene of a [[Prism.Renderer]], for the streamed primitives that enter it
@@ -469,7 +497,7 @@ struct RayScene
     // Streamed primitives, which enter and leave through their proxy levels.
     errors:          Array!{f32}             // Error of the geometry each primitive is traced with, in local units; zero when exact.
     spans:           Array!{TracedSpan}      // Where each primitive's geometry lies in the arrays.
-    staged:          Array!{StagedProxy}     // Proxies waiting for the next update.
+    staged:          Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
     stagedTriangles: u64
     leaving:         Array!{u32}     // Primitives that leave at the next update.
     entered:         Array!{u32}     // Primitives the last update added, for the acceleration structures.
@@ -587,6 +615,10 @@ impl RayScene
     const BatchTriangles = 65536_u64
     const BatchFrames    = 8_u32
 
+    // An update moves at most this many triangles of built proxies into the arrays, a few
+    // milliseconds of copies; the rest wait for the next frames.
+    const InsertTriangles = 65536_u64
+
     // Reports whether `device` runs the traced passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
     {
@@ -633,7 +665,7 @@ impl RayScene
         .emission.clear()
         .errors.clear()
         .spans.clear()
-        .staged.clear()
+        .dropStaged()
         .leaving.clear()
         .entered.clear()
         .left.clear()
@@ -1060,7 +1092,10 @@ internal impl RayScene
     // Stages `geometry`, the proxy level of detail of streamed primitive `primitive` whose surface
     // lies within `error` local units of the primitive's, to enter at the next update in place of
     // what the primitive is traced with. The vertices and indices are copied.
-    mtd stage(primitive: u32, geometry: GeometryView, error: f32)
+    //
+    // With `simplifyTo` positive, the geometry is whole: it is first simplified, on the task
+    // pool, until its surface would move by more than `simplifyTo` local units.
+    mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0)
     {
         .unstage(primitive)
         if .spans[primitive].streamed
@@ -1068,7 +1103,11 @@ internal impl RayScene
             .leaving.add(primitive)
         }
 
-        var proxy = StagedProxy{primitive: primitive, error: error}
+        let proxy = Memory.new!{StagedProxy}()
+        proxy.primitive  = primitive
+        proxy.error      = error
+        proxy.counted    = geometry.indices.count / 3
+        proxy.simplifyTo = simplifyTo
         proxy.vertices.reserve(geometry.vertices.count)
         for vertex in geometry.vertices
         {
@@ -1077,7 +1116,18 @@ internal impl RayScene
 
         proxy.indices.add(geometry.indices)
         .stagedTriangles += geometry.indices.count / 3
-        .staged.add(#move proxy)
+        .staged.add(proxy)
+        proxy.work.submit(func|proxy|() { proxy.build() }, .Background)
+    }
+
+    // Waits until the hierarchy of every staged proxy is built, so that the next update takes
+    // them all.
+    mtd awaitStaged()
+    {
+        for proxy in .staged
+        {
+            proxy.work.wait()
+        }
     }
 
     // Takes streamed primitive `primitive` out of the traced scene at the next update, and
@@ -1091,10 +1141,11 @@ internal impl RayScene
         }
     }
 
-    // Adds the staged proxies and removes the departing primitives when the batch is due: once
-    // the staged proxies hold `BatchTriangles` triangles, once the oldest change waited
-    // `BatchFrames` calls, one per frame, or at once with `last`, when no other proxy is on its
-    // way. Writes what changed to the GPU, and returns whether the geometry changed; `entered` and
+    // Adds the staged proxies whose hierarchy is built and removes the departing primitives when
+    // the batch is due: once the built proxies hold `BatchTriangles` triangles, once the oldest
+    // change waited `BatchFrames` calls, one per frame, or at once with `last`, when no other
+    // proxy is on its way. An update moves at most `InsertTriangles` triangles; the proxies it
+    // leaves, and those still building, enter at the next ones. Writes what changed to the GPU, and returns whether the geometry changed; `entered` and
     // `left` then list the primitives added and removed.
     mtd update(device: IDevice, last: bool = false)->bool fail
     {
@@ -1114,11 +1165,26 @@ internal impl RayScene
             return false
         }
 
+        // Only the proxies whose hierarchy is built enter, oldest first, so that the arrays
+        // keep the order of arrival.
+        var ready          = 0_u64
+        var readyTriangles = 0_u64
+        while ready < .staged.count and not .staged[ready].work.isPending()
+        {
+            readyTriangles += .staged[ready].indices.count / 3
+            ready += 1
+        }
+
         .waited += 1
         if not last and
            .leaving.isEmpty() and
-           .stagedTriangles < BatchTriangles and
+           readyTriangles < BatchTriangles and
            .waited < BatchFrames
+        {
+            return false
+        }
+
+        if not ready and .leaving.isEmpty()
         {
             return false
         }
@@ -1133,26 +1199,25 @@ internal impl RayScene
             .remove(primitive)
         }
 
-        // The hierarchies of the proxies are built on the task pool, a CPU second for about a
-        // million triangles, then moved into the arrays in order.
-        var built: Array!{BuiltProxy}
-        built.resize(.staged.count)
-        let staged = .staged.toSlice()
-        let output = built.storage()
-        parallel for |staged, output| index in staged.count
+        // A frame moves at most `InsertTriangles` triangles into the arrays, and always one
+        // proxy; the others enter at the next updates.
+        var taken     = 0_u64
+        var triangles = 0_u64
+        var counted   = 0_u64
+        while taken < ready and (not taken or triangles < InsertTriangles)
         {
-            buildProxy(ref staged[index], ref output[index])
+            let proxy = .staged[taken]
+            triangles += proxy.indices.count / 3
+            counted   += proxy.counted
+            .insert(proxy)
+            Memory.delete(proxy)
+            taken += 1
         }
 
-        for proxy, index in .staged
-        {
-            .insert(proxy, ref built[index])
-        }
-
-        .staged.clear()
+        .staged.removeAtOrdered(0, taken)
         .leaving.clear()
-        .stagedTriangles = 0
-        .waited = 0
+        .stagedTriangles -= counted
+        .waited = taken < ready ? BatchFrames : 0
 
         // Departed proxies are dropped once they hold as many triangles as the live ones.
         let streamedTriangles = .triangles.count - .baseTriangles
@@ -1297,15 +1362,28 @@ private impl RayScene
     {
         for proxy, index in .staged where proxy.primitive == primitive
         {
-            .stagedTriangles -= proxy.indices.count / 3
+            .stagedTriangles -= proxy.counted
             .staged.removeAtOrdered(index)
+            Memory.delete(proxy)
             return
         }
     }
 
+    // Forgets every staged proxy, once its hierarchy is no longer being built.
+    mtd dropStaged()
+    {
+        for proxy in .staged
+        {
+            Memory.delete(proxy)
+        }
+
+        .staged.clear()
+        .stagedTriangles = 0
+    }
+
     // Appends the hierarchy, vertices and triangles of a staged proxy, and makes its primitive
     // trace them.
-    mtd insert(proxy: *const StagedProxy, built: *const BuiltProxy)
+    mtd insert(proxy: *const StagedProxy)
     {
         let firstVertex   = cast(u32, .vertices.count)
         let firstNode     = cast(u32, .blasNodes.count)
@@ -1314,9 +1392,8 @@ private impl RayScene
         .vertices.add(proxy.vertices.toSlice())
 
         // An inner node names its left child, a leaf its first triangle, both from zero.
-        let inner = built.nodes.count > 1
-        .blasNodes.reserve(.blasNodes.count + built.nodes.count)
-        for node in built.nodes
+        let inner = proxy.nodes.count > 1
+        for node in proxy.nodes
         {
             var moved: BvhNode = node
             moved.first += (node.count == 0 and inner) ? firstNode : firstTriangle
@@ -1324,7 +1401,7 @@ private impl RayScene
         }
 
         let root = firstNode
-        let order = ref built.order
+        let order = ref proxy.order
         for t in order
         {
             let i = cast(u64, t) * 3

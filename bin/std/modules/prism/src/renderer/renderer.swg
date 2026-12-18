@@ -168,13 +168,13 @@ struct Renderer
     interactiveAccelerationWarmup:       bool                    // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming       // Images streamed from their files, created by the first upload that has one.
-    imageUploadBudget:                   u64  = 64 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
+    imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     streamUploads:                       Array!{StreamingUpload}
     streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamDepth:                         PipelineHandle
-    meshUploadBudget:                    u64  = 64 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
+    meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
     imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold: set, or derived from `deviceMemory`.
     imageBudgetSet:                      bool     // Whether [[Prism.Renderer.setImageMemoryBudget]] chose `imageMemoryBudget`.
     meshLevels:                          Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.

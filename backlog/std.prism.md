@@ -6931,3 +6931,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the Bistro at Medium draws no shadow view at rest, and in motion its cascade cost
   falls by half with no visible lag of the near cascade.
 - Related: std.prism.022, std.prism.131
+
+### std.prism.143 — Take the rest of the streaming integration off the frame thread
+
+- Evidence: opening the Bistro exterior streams 337 MB of mesh levels and 1.35 million proxy
+  triangles into the traced scene. The proxy hierarchies are now built on the task pool, simplified
+  there when the geometry arrives whole, and enter under a budget of `RayScene.InsertTriangles` a
+  frame; the upload budgets are 16 MiB a frame. The frame thread still copies every delivered
+  level into its buffers (about 2 GB/s), converts each proxy's vertices when it is staged, and
+  appends the proxies to arrays of several hundred megabytes whose doubling costs 20 to 60 ms
+  once in a while (`rayscene.swg`, `writeGrowing`).
+- Next: write the delivered levels into mapped buffers from the loader's worker and leave the
+  frame only the handle swap; stage proxies by reference and convert them in their build task;
+  size the traced arrays from the proxy levels of the headers, or split them into fixed pages,
+  so that they never copy themselves whole; cook the proxy hierarchies with the levels.
+- Done when: no frame of the Bistro opening spends more than 5 ms of the frame thread on
+  streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
+- Related: std.prism.024, std.prism.141

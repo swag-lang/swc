@@ -2,6 +2,19 @@
 
 ui_Name              Archive
 ui_ColName           Nom
+ui_ColVerification Vérification
+cmd_TestArchive Tester l’archive
+cmd_CancelArchiveTest Annuler le test de l’archive
+ui_VerifyRunning Test de l’archive…
+ui_VerifyCancelled Test de l’archive annulé
+ui_VerifySummary % vérifiées · % non vérifiées
+ui_VerifySuccess Vérifiée
+ui_VerifyDamaged Endommagée
+ui_VerifyUnsupported Non prise en charge
+ui_VerifyUnreadable Illisible
+ui_VerifyLimit Ignorée
+ui_VerifyLimitDetail Le test de l’archive a atteint sa limite totale d’octets.
+err_VerifyPackedSize La longueur du flux Deflate ne correspond pas au répertoire ZIP
 ui_ColSize           Taille
 ui_Empty             Cette archive ne contient aucun fichier.
 ui_Select            Sélectionnez un fichier pour afficher son aperçu.
@@ -70,6 +83,13 @@ err_Encrypted          les entrées ZIP chiffrées ne sont pas prises en charge
 err_EntryTooLarge      l'entrée ZIP est trop volumineuse pour un aperçu
 err_PackedTooLarge     l'entrée ZIP compressée est trop volumineuse pour un aperçu
 err_Method             la méthode de compression ZIP % n'est pas prise en charge
+err_LocalMethodFlags La méthode de compression ou les indicateurs ZIP diffèrent du répertoire
+err_LocalName Le nom de fichier ZIP diffère de celui du répertoire
+err_LocalCrc La somme de contrôle de l’en-tête local ZIP diffère de celle du répertoire
+err_LocalSizes Les tailles de l’en-tête local ZIP diffèrent de celles du répertoire
+err_LocalZip64Sizes Les tailles sont absentes de l’en-tête local ZIP64
+err_DescriptorTruncated Le descripteur de données ZIP est manquant ou tronqué
+err_DescriptorMismatch La somme de contrôle ou les tailles du descripteur de données ZIP diffèrent de celles du répertoire
 err_LocalOutside       l'en-tête local ZIP se trouve hors du fichier
 err_LocalTruncated     l'en-tête local ZIP est tronqué
 err_LocalSignature     l'en-tête local ZIP porte une signature incorrecte

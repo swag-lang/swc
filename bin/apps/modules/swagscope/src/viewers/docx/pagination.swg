@@ -34,7 +34,38 @@ struct FootnotePagePlan
 {
     pages:     Array!{FootnotePage}
     parts:     Array!{FootnotePart}
+    heights:   Array!{f32}
+    rules:     [2] f32
     oversized: bool
+}
+
+// Pending lines retain their original source slices and the measures of the authored section.
+struct FootnoteContinuation
+{
+    notes:   Array!{PageFootnote}
+    parts:   Array!{FootnotePart}
+    heights: Array!{f32}
+    rules:   [2] f32
+    layout:  PageLayout
+    paper:   bool
+}
+
+impl FootnoteContinuation
+{
+    mtd const matches(layout: *const PageLayout, paper: bool)->bool
+    {
+        return .layout.width - .layout.marginLeft - .layout.marginRight == layout.width - layout.marginLeft - layout.marginRight and
+               .layout.height - .layout.marginTop - .layout.marginBottom == layout.height - layout.marginTop - layout.marginBottom and
+               .layout.linePitch == layout.linePitch and
+               .paper == paper
+    }
+
+    mtd const drain()->FootnotePagePlan
+    {
+        var plan = FootnotePagePlan{parts: .parts, heights: .heights, rules: .rules}
+        fillFootnotePages(ref plan, [], [], [], .parts.count, cast(f32, .layout.height - .layout.marginTop - .layout.marginBottom) / 15, false)
+        return plan
+    }
 }
 
 private struct FootnoteMarkupTag
@@ -294,10 +325,10 @@ func renderPageFootnotes(notes: [..] const PageFootnote, parts: [..] const Footn
     return result
 }
 
-func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const PageFootnote, layout: *const PageLayout, paper: bool, separator: string)->FootnotePagePlan
+func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const PageFootnote, layout: *const PageLayout, paper: bool, separator: string, carried: *const FootnoteContinuation, carryPastBreak: bool)->FootnotePagePlan
 {
     var result: #returntype
-    if not notes.count or layout.width <= 0 or layout.height <= 0 or not bodyEnds.count
+    if not notes.count or layout.width <= 0 or layout.height <= 0
     {
         return result
     }
@@ -307,7 +338,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
     if width <= 0 or
        height <= 0 or
        body.count > MaxMeasureBytes or
-       bodyEnds[bodyEnds.count - 1] != body.count
+       (bodyEnds.count ? bodyEnds[bodyEnds.count - 1] != body.count : body.count != 0)
     {
         return result
     }
@@ -332,17 +363,23 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
     noteLimits.resize(bodyEnds.count)
     let references = footnoteReferenceOffsets(body)
     var bodyIndex  = 0_u64
-    for ref note, noteIndex in notes
+    for noteIndex in carried.notes.count until notes.count
     {
+        let note      = ref notes[noteIndex]
         let reference = references.tryFind(note.id.toString())
         if not reference
         {
             return result
         }
 
-        while bodyEnds[bodyIndex] <= reference.value
+        while bodyIndex < bodyEnds.count and bodyEnds[bodyIndex] <= reference.value
         {
             bodyIndex += 1
+        }
+
+        if bodyIndex == bodyEnds.count
+        {
+            return result
         }
 
         var start = 0_u64
@@ -377,32 +414,61 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
         completeHeight += measured
     }
 
-    if completeHeight <= height
+    if carried.parts.isEmpty() and completeHeight <= height
     {
         return result
     }
 
-    let bodyHeights = measures[0 until bodyEnds.count]
-    let ruleHeight  = measures[bodyEnds.count]
-    let continuationHeight = measures[bodyEnds.count + 1]
-    let noteHeights        = splitMeasuredNoteParts(ref result.parts,
+    result.rules = [measures[bodyEnds.count], measures[bodyEnds.count + 1]]
+    let newHeights = splitMeasuredNoteParts(ref result.parts,
                                                     ref noteLimits,
                                                     notes,
                                                     measureStarts.toSlice(),
                                                     lines.toSlice(),
                                                     measures[firstNoteBlock to],
                                                     firstNoteBlock,
-                                                    height - Math.max(ruleHeight, continuationHeight))
-    bodyIndex = 0
+                                            height - Math.max(result.rules[0], result.rules[1]))
+    let carriedCount = carried.parts.count
+    if carriedCount + result.parts.count > MaxFootnoteBodyBlocks * 2
+    {
+        return result
+    }
+
+    if carriedCount
+    {
+        var combined = carried.parts
+        for ref part in result.parts
+        {
+            combined.add(#move deref part)
+        }
+
+        result.parts = #move combined
+    }
+
+    result.heights = carried.heights
+    for height in newHeights
+    {
+        result.heights.add(height)
+    }
+
+    fillFootnotePages(ref result, bodyEnds, measures[0 until bodyEnds.count], noteLimits.toSlice(), carriedCount, height, carryPastBreak)
+    return result
+}
+
+private func fillFootnotePages(plan: *FootnotePagePlan, bodyEnds: [..] const u64, bodyHeights: [..] const f32, noteLimits: [..] const u64, carriedCount: u64, height: f32, carryPastBreak: bool)
+{
+    let noteHeights = plan.heights.toSlice()
+    var bodyIndex   = 0_u64
     var noteIndex = 0_u64
-    var noteLimit = 0_u64
-    bodyStart = 0
-    while bodyIndex < bodyEnds.count or noteIndex < result.parts.count
+    var noteLimit   = carriedCount
+    var bodyStart   = 0_u64
+    while bodyIndex < bodyEnds.count or noteIndex < plan.parts.count
     {
         let firstBody = bodyIndex
         let firstNote = noteIndex
         var used      = 0.0_f32
-        let separatorHeight = noteIndex < result.parts.count and result.parts[noteIndex].start ? continuationHeight : ruleHeight
+        let continuation    = noteIndex < plan.parts.count and plan.parts[noteIndex].start != 0
+        let separatorHeight = plan.rules[continuation ? 1 : 0]
 
         // A continuation has priority, while still leaving room for the first two available
         // body blocks. Newly referenced notes queue in reading order behind that continuation.
@@ -415,6 +481,11 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
             }
 
             var noteHeight = separatorHeight
+            if bodyIndex < bodyEnds.count and noteHeight + noteHeights[noteIndex] + bodyReserve > height
+            {
+                bodyReserve = bodyHeights[bodyIndex]
+            }
+
             while noteIndex < noteLimit and noteHeight + noteHeights[noteIndex] + bodyReserve <= height
             {
                 noteHeight += noteHeights[noteIndex]
@@ -430,7 +501,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
         var needsFirstNote = false
         while bodyIndex < bodyEnds.count
         {
-            let nextLimit = Math.max(noteLimit, noteLimits[bodyIndex])
+            let nextLimit = Math.max(noteLimit, carriedCount + noteLimits[bodyIndex])
             let firstNew  = noteIndex == noteLimit and nextLimit > noteLimit
             var reserve   = firstNew or needsFirstNote ? noteHeights[noteIndex] : 0
             if (firstNew or needsFirstNote) and noteIndex == firstNote
@@ -463,15 +534,17 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
                 break
             }
 
-            result.oversized = result.oversized or next > height
+            plan.oversized = plan.oversized or next > height
             used      = next
             noteIndex += 1
         }
 
         let bodyEnd = bodyIndex > firstBody ? bodyEnds[bodyIndex - 1] : bodyStart
-        result.pages.add({bodyStart, bodyEnd, firstNote, noteIndex})
+        plan.pages.add({bodyStart, bodyEnd, firstNote, noteIndex})
         bodyStart        = bodyEnd
+        if carryPastBreak and bodyIndex == bodyEnds.count
+        {
+            break
     }
-
-    return result
+}
 }

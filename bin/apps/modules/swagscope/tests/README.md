@@ -336,7 +336,10 @@ group of an elbow and a straight connector. The content is fictional, has no ext
 covered by this repository's licence. LibreOffice 24.2 headless PDF export is the reference: it
 draws `bentConnector3` exactly as the preset path in every flip and turn, reroutes the other
 presets by its own algorithm, keeps text at its authored size inside a scaled group, leaves text
-unmirrored after `flipH` and turns it upside down after `flipV`.
+unmirrored after `flipH` and turns it upside down after `flipV`. LibreOfficeDev 26.8 repeats the
+same text and fill orientation on slides 2 and 3. Scope's functional test samples slide 2's
+rotated fill in the fitted raster and in a print tile. The HTML renderer tests also cover text
+selection after a turn.
 
 - SHA-256: `cab89a1164f60dce1fd2ca37035c84f322b848dc436a831e2e41d3a2ef7fb3d7`
 
@@ -405,6 +408,17 @@ without an embedded workbook or external assets. LibreOffice Impress PDF export 
 at their authored limits and prints both sets of tick labels.
 
 - SHA-256: `3f87174ec3c7b7c991981256585ea129399799cac14f574fb82bfca230b5cbb5`
+
+`pptx/chart-point-labels.pptx` is an original variant of the two-axis chart, with its final marks
+inside both scales and fixed ZIP timestamps. The Orders labels show the cached values in whole
+units. Margin defaults to a whole percent label above each mark. The North point replaces that
+label with two rich-text lines at its left, West deletes only the label, and South places a
+one-decimal percentage below its mark. East retains the default. LibreOfficeDev 26.8 renders
+the custom text to the left of North, masks the West label and formats South as `65.0%` below
+its point. It places East to the right of its point and adds category and series names to South
+and East. The XML sets East's default position to top and disables those name switches.
+
+- SHA-256: `73e54d0b7fcea7c562ce481e2d344e1c95d7c27c7433b178260efc30012a3c80`
 
 `pptx/table-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML tables.
 A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, one raw `p:graphicFrame` per
@@ -1158,6 +1172,13 @@ third-party content or inputs are used; all are covered by this repository's lic
 - SHA-256 `zip/zipcrypto-encrypted.zip`: `cf578f4b960d088dd4babb37496e3d8d760c9dc0300bf29329976aa980af28be`
 - SHA-256 `zip/zip-damaged-directory.zip`: `436f586a39a94449e282ffd3300923fe96b5093dfdfad27ed0099f8bc70899a3`
 - SHA-256 `zip/zip-preview-limit.zip`: `3b9a7a01471a92addc8282d24956639b115e7fa39ce292905afdacc75bee68d5`
+- License: same as this repository.
+
+`zip/zip-stream-layouts.zip` contains four fictional text files written by Python `zipfile` to a
+non-seekable output. It crosses stored and Deflate members with signed ZIP32 and ZIP64 data
+descriptors, using `force_zip64` for the two wide records. `unzip -t` verifies all four members.
+
+- SHA-256: `42cf0bfb64cad3212681466950b5ce9974f799fdadd493ebe2f934a084e9b7b0`
 - License: same as this repository.
 
 `ttc/arabic-partial.ttc` was assembled with FontTools 4.61.1 from the

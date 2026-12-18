@@ -6,8 +6,10 @@
 //
 // The state lives across frames, in words:
 //   VSM_ENTRIES  per light, level and page of the window modulo its size: zero, or one plus the
-//                physical page, with VSM_DRAWN once its depths are those of the page, and
-//                VSM_STATIC while the static pool holds the depths of its still casters;
+//                physical page, with VSM_DRAWN once its depths are those of the page,
+//                VSM_STATIC while the static pool holds the depths of its still casters, and
+//                VSM_REDRAW while a change made its drawn depths stale: the page keeps serving
+//                the frames, a little late, until a slot draws it again;
 //   VSM_PAGES    per physical page: one plus its light times 16 plus its level (zero when free),
 //                its page across and down, and the serial of the last frame that asked for it;
 //   VSM_COUNTERS the counters of the frame (Prism.VirtualShadowMaps.Counter), then per light and
@@ -82,9 +84,11 @@ void main()
 #endif
 
 // Frees the pages of a light that dropped them, of a level it no longer has or out of their
-// window, and makes stale the drawn pages of a light whose depths changed or that an invalidated
-// rectangle of their level holds, their static depths with them. A page that only a rectangle the
-// moving casters invalidated holds keeps its static depths, which its next drawing starts from.
+// window, and drops from the tables the drawn pages of a light whose depths changed. A drawn page
+// an invalidated rectangle of its level holds is to draw again, its static depths with it, but
+// keeps serving the frames until a slot draws it, so that its pixels never fall to a coarser level
+// and back. A page that only a rectangle the moving casters invalidated holds keeps its static
+// depths, which its next drawing starts from.
 #ifdef VIRTUAL_UPDATE
 layout(local_size_x = 64) in;
 void main()
@@ -115,30 +119,43 @@ void main()
     if ((held & (VSM_DRAWN | VSM_STATIC)) == 0u)
         return;
 
-    bool stale = (flags & VSM_STALE) != 0u;
-    uint group = vsmGroup(light, level);
-    uint first = vsmInput[group + 6u];
-    for (uint rect = 0u; rect < vsmInput[group + 7u] && !stale; rect++)
-        stale = vsmInside(page, vsmInput[5] + (first + rect) * 4u);
+    if ((flags & VSM_STALE) != 0u)
+    {
+        vsmState[entry] = held & ~(VSM_DRAWN | VSM_STATIC | VSM_REDRAW);
+        if ((held & VSM_DRAWN) != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_INVALIDATED)], 1u);
+        return;
+    }
+
+    bool touched = (flags & VSM_REDRAW_LIGHT) != 0u;
+    uint group   = vsmGroup(light, level);
+    uint first   = vsmInput[group + 6u];
+    for (uint rect = 0u; rect < vsmInput[group + 7u] && !touched; rect++)
+        touched = vsmInside(page, vsmInput[5] + (first + rect) * 4u);
 
     bool moved = false;
     first = vsmInput[group + 10u];
-    for (uint rect = 0u; rect < vsmInput[group + 11u] && !stale && !moved; rect++)
+    for (uint rect = 0u; rect < vsmInput[group + 11u] && !touched && !moved; rect++)
         moved = vsmInside(page, vsmInput[5] + (first + rect) * 4u);
 
-    uint cleared = stale ? VSM_DRAWN | VSM_STATIC : moved ? VSM_DRAWN : 0u;
-    if ((held & cleared) == 0u)
+    if (!touched && !moved)
         return;
 
-    vsmState[entry] = held & ~cleared;
+    uint next = touched ? held & ~VSM_STATIC : held;
     if ((held & VSM_DRAWN) != 0u)
+        next |= VSM_REDRAW;
+    if (next == held)
+        return;
+
+    vsmState[entry] = next;
+    if ((held & (VSM_DRAWN | VSM_REDRAW)) == VSM_DRAWN)
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_INVALIDATED)], 1u);
 }
 #endif
 
 // Takes the marks of the frame, and the late marks of the frame before, which it clears for the
-// passes of this frame: a drawn page is cached, a page with a physical page not drawn is listed
-// among the requests of its level, any other page among its misses. Each page asked for is used
+// passes of this frame: a drawn page is cached, a page with a physical page not drawn, or drawn
+// and to draw again, is listed among the requests of its level, any other page among its misses. Each page asked for is used
 // by the frame, so that no miss takes its room. A late mark asks for its page only where the
 // window of the frame before held it, the light kept its pages, and the state did not start over.
 #ifdef VIRTUAL_REQUEST
@@ -193,7 +210,7 @@ void main()
 
         uint physical = (entry & 0xFFFFu) - 1u;
         vsmState[VSM_PAGES + physical * 4u + 3u] = serial;
-        if ((entry & VSM_DRAWN) != 0u)
+        if ((entry & (VSM_DRAWN | VSM_REDRAW)) == VSM_DRAWN)
         {
             atomicAdd(vsmState[vsmCounter(VSM_COUNT_CACHED)], 1u);
             continue;
@@ -396,7 +413,7 @@ void main()
             vsmState[VSM_SLOTS + slot * 4u + 1u] = group | kind;
             vsmState[VSM_SLOTS + slot * 4u + 2u] = uint(page.x);
             vsmState[VSM_SLOTS + slot * 4u + 3u] = uint(page.y);
-            uint held = vsmState[entry] | VSM_DRAWN;
+            uint held = (vsmState[entry] | VSM_DRAWN) & ~VSM_REDRAW;
             if (kind == 0u)
                 held = layered ? held | VSM_STATIC : held & ~VSM_STATIC;
             vsmState[entry] = held;
@@ -651,7 +668,7 @@ void main()
     {
         uint group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~VSM_MOVING_SLOT;
         ivec2 page = ivec2(int(vsmState[VSM_SLOTS + slot * 4u + 2u]), int(vsmState[VSM_SLOTS + slot * 4u + 3u]));
-        vsmState[vsmEntry(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS, page)] &= ~(VSM_DRAWN | VSM_STATIC);
+        vsmState[vsmEntry(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS, page)] &= ~(VSM_DRAWN | VSM_STATIC | VSM_REDRAW);
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 0xFFFFFFFFu);
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_SHORT)], 1u);
     }

@@ -6,7 +6,8 @@ impl Renderer
 {
     // Starts building the pipelines of every fixed pass the device runs on its shared task pool,
     // whatever the settings of the frames select: the passes of the renderer, of its environment
-    // baker, screen-space lighting, upscaling, post-processing, probe updates and joint palettes.
+    // baker, screen-space lighting and its final gather, upscaling, post-processing, probe updates,
+    // joint palettes and virtual shadow pages.
     // Material permutations, the probe trace variant and scene-dependent transmission or
     // emissive passes wait for the scene that needs them.
     internal func preparePipelines(device: *VulkanDevice)
@@ -77,6 +78,8 @@ impl Renderer
         {
             TracedReflections.preparePipelines(device)
         }
+
+        VirtualShadowMaps.queuePipelines(device)
     }
 }
 

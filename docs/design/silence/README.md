@@ -721,9 +721,11 @@ the screen to its work.
 
 ![Reading](imgs/scope.read.png) ![Video](imgs/scope.video.png)
 
-- Reading: the document alone in a centred column. Markdown has no persistent footer, progress
-  thread or action strip. `Ctrl Space` opens the lens for file, view and reading actions; `I` opens file
-  and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
+- Reading: the document alone in a centred column, with file steps on its quiet reading line.
+  Previous File and Next File place the file ordinal between their glyphs; the ordinal yields
+  first in a narrow cell. The controls stop at the ends of the reader's sequence and follow the
+  reading line's visibility. `Ctrl Space` opens the lens for file, view and reading actions.
+  `I` opens file and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
 - Explorer: every cell carries its own header line and its own foot line; the window strip
@@ -820,6 +822,8 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
 (path as a breadcrumb, View button, one foot line), not a mock-up.
 
 ![A chain of three cells in Papier](imgs/scope.chain.paper.png)
+
+![A linked reader with file steps in Encre](../../../bin/apps/modules/swagscope/tests/goldens/file-steps.linked.encre.png)
 
 ![A vacant cell](imgs/scope.vacant.png)
 

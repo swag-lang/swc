@@ -77,6 +77,8 @@ ui_SearchResultContextRadius % caractères de chaque côté
 ui_SearchResultOverview Cliquez sur une barre pour afficher sa première occurrence.
 ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
+ui_FileOrdinal  Fichier % sur %
+ui_LoadingFile  Ouverture de %…
 ui_Loading      Chargement…
 ui_ComputingSha256 Calcul en cours…
 ui_SourceChangedForSha256 Le fichier a changé pendant le calcul. Rouvrez-le puis réessayez.
@@ -534,8 +536,8 @@ help_TextOptions  Ouvrir les options de la visionneuse de texte.
 help_FileOpenSibling  Ouvrir un autre fichier du même dossier.
 help_ViewerRevealOffset  Aller à une ligne du texte.
 help_Reload  Relire le fichier depuis le disque.
-help_PreviousFile  Afficher le fichier précédent du dossier.
-help_NextFile  Afficher le fichier suivant du dossier.
+help_PreviousFile  Ouvrir le fichier précédent dans la liste parcourue par le lecteur actif.
+help_NextFile  Ouvrir le fichier suivant dans la liste parcourue par le lecteur actif.
 help_InformationComputeSha256  Calculer l’empreinte SHA-256 du fichier.
 help_FileOpenDefault  Ouvrir le fichier avec l’application que le système lui associe.
 help_FileOpenWith  Choisir une autre application pour ouvrir le fichier.

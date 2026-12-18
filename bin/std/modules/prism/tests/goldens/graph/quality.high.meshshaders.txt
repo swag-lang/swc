@@ -57,7 +57,7 @@ passes
     P9: 1 dispatches
   pass 10 "virtual shadow marks" Compute, queue Graphics
     uses scene color:DepthRead, virtual shadow state:StorageWrite, virtual shadow marks:StorageWrite
-    dispatches 4 (groups 419), indirect dispatches 0
+    dispatches 4 (groups 421), indirect dispatches 0
     push constants 4, bytes 192, sizes 32,96
     P10: 2 dispatches
     P11: 1 dispatches

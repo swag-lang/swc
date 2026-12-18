@@ -621,6 +621,11 @@ impl ScreenSpaceLighting
             device.prepareComputePipeline({shaders: {glslCompute: text}})
         }
 
+        func gather(device: *VulkanDevice, text: string)
+        {
+            device.prepareComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+
         prepare(device, cast(string, HzbSource))
         prepare(device, cast(string, CutSource))
         for variant in FogVariants.count
@@ -643,6 +648,25 @@ impl ScreenSpaceLighting
         prepare(device, cast(string, TemporalSource), DiffuseTemporal)
         prepare(device, cast(string, ResolveSource), DiffuseResolve)
         prepare(device, cast(string, diffuseTraceBody()), DiffuseTrace)
+
+        // The adaptive final gather of `High` and `UltraHigh`: its placement, cell refresh, trace,
+        // filter and history. Its diagnostic variant compiles on demand.
+        if GlobalIllumination.supports(device.caps)
+        {
+            gather(device, cast(string, gatherSource(false, true)))
+            gather(device, cast(string, gatherSource(false, false, true)))
+            gather(device, cast(string, gatherSource(false)))
+            prepare(device, cast(string, gatherFilterBody()))
+            prepare(device, cast(string, TemporalSource), GatherTemporal)
+        }
+    }
+
+    // Returns the body of the pass that filters the gathered light, before its prelude.
+    private func gatherFilterBody()->String
+    {
+        var result = String.from(cast(string, GatherProbeSource))
+        result += cast(string, GatherFilterSource)
+        return result
     }
 
     // Compiles the common pipelines and creates the samplers and the view buffer, once.
@@ -713,9 +737,7 @@ impl ScreenSpaceLighting
 
                 if not .gatherFilterPipeline.id
                 {
-                    var filterText = String.from(cast(string, GatherProbeSource))
-                    filterText += cast(string, GatherFilterSource)
-                    .gatherFilterPipeline = try compute(device, filterText)
+                    .gatherFilterPipeline = try compute(device, cast(string, gatherFilterBody()))
                 }
 
                 if not .gatherRefreshPipeline.id

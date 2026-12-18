@@ -7,23 +7,26 @@ struct SceneTabItem
 {
     rect:  Math.Rectangle
     scene: u64 = Swag.U64.Max     // The scene the tab opens; `Swag.U64.Max` for the chip of the rest.
+    tabId: u64     // Stable across index changes. Zero denotes the overflow chip.
 }
 
 // The scenes of a workspace, set in the strip between the commands and the actions.
 //
-// The active scene is a raised chip with its name in label ink and its cross, the same chip a
-// window on its own names its file with. The others are bare names in faint ink; a cross shows
-// on the one under the pointer. Scenes that no longer fit go into a last chip, `+N`, or `k / n`
-// when only the active one is left, which lists them.
+// The active scene is a raised chip with an Arc outline, its name and its close glyph. Other
+// tabs use faint ink at rest and show their chip and close glyph under the pointer. A final
+// chip lists the tabs outside the strip as `+N`, or `k / n` when only the active tab fits.
 struct SceneTabs
 {
-    using wnd:      Wnd
-    late workspace: *ViewerWorkspace
-    items:          Array!{SceneTabItem}
-    hidden:         Array!{u64}
-    moreText:       String
-    hovered:        u64 = Swag.U64.Max
-    closeHot:       bool
+    using wnd:         Wnd
+    late workspace:    *ViewerWorkspace
+    late presentation: *SceneTabsPresentation
+    items:             Array!{SceneTabItem}
+    hidden:            Array!{u64}
+    moreText:          String
+    hovered:           u64 = Swag.U64.Max
+    closeHot:          bool
+    hoverPoint:        Math.Point
+    nextTabId:         u64 = 1
 }
 
 impl SceneTabs
@@ -44,6 +47,7 @@ impl SceneTabs
         result.backgroundStyle = .Transparent
         result.focusPolicy     = .Click
         result.wndFlags.add(.TopMost)
+        result.presentation = SceneTabsPresentation.create(result)
         result.hide()
         return result
     }
@@ -76,7 +80,7 @@ impl SceneTabs
     mtd glyphLayout(scene: u64)->SceneLayout => .workspace.scenes[scene]!.layout
 
     // Grids show their layout; a single view shows the file kind or its Explorer folder.
-    private mtd glyph(scene: u64)->Icon
+    mtd glyph(scene: u64)->Icon
     {
         let value = unwrap .workspace.scenes[scene]
         if value.layout != .Single
@@ -122,6 +126,23 @@ impl SceneTabs
         let room    = caption.captionContentRect()
         let count   = .workspace.scenes.count
         let addSize = Math.min(ViewerWorkspace.ViewTitleHeight, room.width)
+        defer
+        {
+            if .hovered < Swag.U64.Max
+            {
+                let point = .surfaceToLocal(.hoverPoint)
+                .updateHover(.hit(point), point)
+            }
+
+            .presentation.layoutChanged(room, count)
+        }
+
+        for scene in .workspace.scenes where scene!.tabId == 0
+        {
+            scene.tabId = .nextTabId
+            .nextTabId  += 1
+        }
+
         .items.clear()
         .hidden.clear()
         .show(.workspace.showsSceneTabs() and room.width > 0 and room.height > 0 and count > 0)
@@ -244,7 +265,7 @@ impl SceneTabs
         {
             if shown[i]
             {
-                .items.add({rect: {0, 0, widths[i], ViewerWorkspace.ViewTitleHeight}, scene: i})
+                .items.add({rect: {0, 0, widths[i], ViewerWorkspace.ViewTitleHeight}, scene: i, tabId: .workspace.scenes[i]!.tabId})
                 width += widths[i] + Gap
             }
             else
@@ -275,11 +296,6 @@ impl SceneTabs
         let top        = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
         .setPosition({Math.round(left), Math.round(top), width, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
         .workspace.newTabButton.setPosition({Math.round(left + width + Gap), Math.round(top), addSize, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
-        if .hovered >= .items.count
-        {
-            .hovered = Swag.U64.Max
-        }
-
         .invalidate()
     }
 
@@ -371,6 +387,19 @@ impl SceneTabs
         return .items[index].scene == .workspace.active or index == .hovered
     }
 
+    mtd updateHover(hovered: u64, point: Math.Point)
+    {
+        let closeHot = hovered < .items.count and
+                       .items[hovered].scene != Swag.U64.Max and
+                       .closeRect(.items[hovered].rect).contains(point)
+        if hovered != .hovered or closeHot != .closeHot
+        {
+            .hovered  = hovered
+            .closeHot = closeHot
+            .invalidate()
+        }
+    }
+
     mtd hit(position: Math.Point)->u64
     {
         for item, index in .items where item.rect.contains(position)
@@ -384,61 +413,6 @@ impl SceneTabs
 
 impl IWnd for SceneTabs
 {
-    mtd impl onPaint(evt: *PaintEvent)
-    {
-        let painter = evt.paintContext.painter
-        let font    = .font()
-        let colors  = .themeColors()
-        let corner  = .themeMetrics().corner_Chip
-        let scale   = .deviceScale()
-        painter.setAntialiased(true)
-        for item, index in .items
-        {
-            let rect    = item.rect
-            let more    = item.scene == Swag.U64.Max
-            let active  = not more and item.scene == .workspace.active
-            let hovered = index == .hovered
-            if active or hovered
-            {
-                painter.fillRoundRect(rect, corner, corner, colors.raised)
-            }
-
-            let ink   = active or hovered ? colors.text : colors.faintText
-            var x     = rect.x + Leading
-            var right = more ? rect.right() - Leading : .closeRect(rect).x - CloseGap
-            if .showsClose(index)
-            {
-                let close = .closeRect(rect)
-                if hovered and .closeHot
-                {
-                    painter.fillRoundRect(close, corner, corner, colors.pressed)
-                }
-
-                let icon = .theme().icon(.WndClose, .themeMetrics().chevron_Size)
-                icon.paint(painter, Math.round(close.horzCenter() - icon.sizeX * 0.5), Math.round(close.vertCenter() - icon.sizeY * 0.5), colors.softText)
-            }
-
-            if more
-            {
-                let chevron = .theme().icon(.ChevronDown, GlyphSize)
-                right -= GlyphSize
-                chevron.paint(painter, Math.round(right + GlyphGap), Math.round(rect.vertCenter() - chevron.sizeY * 0.5), ink)
-                painter.drawString(x, font.opticalLineTop(rect.vertCenter()), Painter.elideString(.moreText, font, right - x, scale), font, ink)
-                continue
-            }
-
-            if .hasGlyph(item.scene)
-            {
-                let glyph = .glyph(item.scene)
-                glyph.paint(painter, Math.round(x), Math.round(rect.vertCenter() - glyph.sizeY * 0.5), ink)
-                x += GlyphSize + GlyphGap
-            }
-
-            let text = Painter.elideString(.label(item.scene), font, Math.max(right - x, 0), scale)
-            painter.drawString(x, font.opticalLineTop(rect.vertCenter()), text, font, ink)
-        }
-    }
-
     mtd impl onDragDropEvent(evt: *DragDropEvent)
     {
         evt.accepted = .workspace.dropFiles(evt, onTabs: true)
@@ -454,16 +428,8 @@ impl IWnd for SceneTabs
             evt.accepted = index < .items.count
 
         case .Move, .Enter, .Leave:
-            let hovered  = evt.kind == .Leave ? Swag.U64.Max : index
-            let closeHot = hovered < .items.count and
-                           .showsClose(hovered) and
-                           .closeRect(.items[hovered].rect).contains(point)
-            if hovered != .hovered or closeHot != .closeHot
-            {
-                .hovered  = hovered
-                .closeHot = closeHot
-                .invalidate()
-            }
+            .hoverPoint = evt.surfacePos
+            .updateHover(evt.kind == .Leave ? Swag.U64.Max : index, point)
 
         case .Pressed where index < .items.count:
             let item = .items[index]
@@ -556,7 +522,7 @@ impl ViewerWorkspace
             {
                 let document = view.document
                 if not document or
-                   not document.pendingFile.isEmpty() or
+                   document.hasFileRequest() or
                    not document.pendingEmpty.isEmpty()
                 {
                     return

@@ -176,6 +176,8 @@ struct PdfParser
     // element can reuse the decoded group. The key includes the transform that remains after
     // extracting any integral translation, along with the coverage mode and backdrop.
     softMaskCache: HashTable!{SoftMaskKey, SoftMaskGroup}
+    maskedShadingPixels: u64
+    maskedShadingCount:  u32
 
     // Work spent compositing isolated forms on this page, including nested groups.
     isolatedGroupPixels: u64

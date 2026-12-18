@@ -40,12 +40,17 @@ public func printPdf(from: *Surface, fileName: string)
 //
 // `name` proposes the job and PDF file name. When `sourcePath` names the input document, PDF
 // export excludes that path. `pages` stays available until the modal call returns.
-public func printPages(from: *Surface, pages: Print.IPageSource, name: string, sourcePath: string = "")
+//
+// Set `useSourcePaper` for pages with their own margins. An A4, Letter, or Legal first page
+// sets the initial paper and orientation with zero extra margins. The dialog's controls remain
+// editable. An unavailable or unsupported first-page size keeps the standard print defaults.
+public func printPages(from: *Surface, pages: Print.IPageSource, name: string, sourcePath: string = "", useSourcePaper = false)
 {
     var document: Print.Document
-    document.kind  = .Pages
-    document.name  = name
-    document.pages = pages
+    document.kind           = .Pages
+    document.name           = name
+    document.pages          = pages
+    document.useSourcePaper = useSourcePaper
     show(from, ref document, sourcePath)
 }
 

@@ -12,6 +12,7 @@ private struct ViewFrameRecord
     sharedFrame:      SharedViewFrame
     failure:          String
     drawnMeshRegions: u32
+    resolution:       ViewResolution
     worldHandoffs:    u64
     stats:            FrameStats
     hasStats:         bool
@@ -134,6 +135,7 @@ internal impl ViewPublisher
         view.framePending     = true
         view.failure          = #move record.failure
         view.drawnMeshRegions = record.drawnMeshRegions
+        view.resolution       = record.resolution
         view.worldHandoffs    = record.worldHandoffs
         if record.hasStats
         {
@@ -223,6 +225,7 @@ internal impl ViewOutput
             .sharedFrame      = frame.sharedFrame
             .failure          = failure
             .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
+            .resolution       = resolutionOf(renderer, .request.width, .request.height)
             .worldHandoffs    = frame.worldHandoffs
             .hasStats         = profiler.hasFrameStats()
             if .hasStats
@@ -233,7 +236,7 @@ internal impl ViewOutput
 
         let memory = renderer.memoryReport()
         .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds())
-        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.failure.isEmpty())
+        .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
@@ -267,6 +270,14 @@ internal impl ViewOutput
         },
                            executor: ref view.deviceThread)
     }
+}
+
+// Returns the sizes of a frame into a target of `width` by `height` pixels: what the scene passes
+// render at with the render scale now, and the target's.
+private func resolutionOf(renderer: *Renderer, width, height: u32)->ViewResolution
+{
+    let size = renderer.renderSize(width, height)
+    return {renderWidth: size.width, renderHeight: size.height, outputWidth: width, outputHeight: height}
 }
 
 internal func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, animated: bool, rendered: *const RenderedViewFrame, pick: PickRequest)->ViewPick

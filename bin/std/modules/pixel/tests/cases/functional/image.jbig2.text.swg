@@ -23,7 +23,7 @@ using Core, Core.Errors
 
     let available = budget
     var error: Swag.Error
-    for unsupported in [0x0001_u16, 0x0002, 0x0200, 0x8000]
+    for unsupported in [0x0002_u16, 0x0200, 0x8000]
     {
         let flags = 0x0800_u16 | unsupported
         dictionary[0] = cast(u8, flags >> 8)
@@ -38,4 +38,25 @@ using Core, Core.Errors
         discard catch Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), ref budget) into error
         Swag.require(error.value() is UnsupportedFormatError and budget == available)
     }
+}
+
+// A raw collective bitmap respects the pixel budget, and a truncated export run fails.
+#test
+{
+    const Dictionary = "AAEAAAABAAAAAefL8ABwiIj4iIiIAEA="
+    let bytes = expect Base64.decode(Dictionary)
+    var budget = 35_u64
+    let symbols = expect Jbig2.decodeSymbolDictionary(bytes.toSlice(), ref budget)
+    Swag.require(symbols.count == 1 and budget == 0)
+    Swag.require(symbols[0].width == 5 and symbols[0].height == 7)
+    Swag.require(Slice.equals(symbols[0].samples.toSlice(), [0x70_u8, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88]))
+
+    var outcome: Swag.Error
+    budget = 34
+    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice(), ref budget) into outcome
+    Swag.require(outcome.value() is UnsupportedFormatError and budget == 34)
+
+    budget = 35
+    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice()[until bytes.count - 1], ref budget) into outcome
+    Swag.require(outcome.value() is InvalidFormatError and budget == 35)
 }

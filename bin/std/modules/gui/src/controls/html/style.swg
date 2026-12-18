@@ -460,6 +460,9 @@ struct HtmlComputedStyle
     clipPath:  u32 = HtmlNoNode
     maskImage: u32 = HtmlNoNode     // The `url()` of a mask, whose alpha shapes the background color.
     gradient:  u32 = HtmlNoNode     // The text of a `linear-gradient()` painted over the background color.
+
+    transform:       u32 = HtmlNoNode
+    transformOrigin: u32 = HtmlNoNode
 }
 
 impl HtmlEdges
@@ -615,6 +618,8 @@ enum HtmlProperty
     WebkitMask
     WebkitMaskImage
     ClipPath
+    Transform
+    TransformOrigin
     Visibility
     Font
     FontSize
@@ -764,6 +769,8 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "-webkit-mask":               return .WebkitMask
     case "-webkit-mask-image":         return .WebkitMaskImage
     case "clip-path":                  return .ClipPath
+    case "transform":                  return .Transform
+    case "transform-origin":           return .TransformOrigin
     case "visibility":                 return .Visibility
     case "font":                       return .Font
     case "font-size":                  return .FontSize
@@ -1859,6 +1866,18 @@ impl HtmlComputedStyle
 
         case .ClipPath:
             .clipPath = value == "none" ? HtmlNoNode : context.pool.addString(value)
+
+        case .Transform:
+            if value.count <= HtmlTransformValueLimit
+            {
+                .transform = value == "none" ? HtmlNoNode : context.pool.addString(value)
+            }
+
+        case .TransformOrigin:
+            if value.count <= HtmlTransformValueLimit
+            {
+                .transformOrigin = context.pool.addString(value)
+            }
 
         case .Visibility:
             switch value

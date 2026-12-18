@@ -140,6 +140,14 @@ impl Sheet
                     .rowCount   = Math.max(.rowCount, .autoFilter.last.row + 1)
                 }
             }
+            else if token.isElement("pageMargins")
+            {
+                .printSettings.paper.readMargins(ref token)
+            }
+            else if token.isElement("pageSetup")
+            {
+                .printSettings.paper.readSetup(ref token)
+            }
             else if token.isElement("dataValidation") and token.attribute("type") == "list"
             {
                 var validation = readValidationList(ref scan, ref token)

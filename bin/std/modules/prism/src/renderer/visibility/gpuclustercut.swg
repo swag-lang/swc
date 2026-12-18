@@ -2266,6 +2266,10 @@ impl Renderer
             let depth      = try .pipelineFor(gpu, .Depth, head.mirrored, false, paged: true)
             let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false, paged: true) : PipelineCache.Missing
             let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false, paged: true) : PipelineCache.Missing
+
+            // The resolve shades the clusters of a chunk, whose pages it decodes from its storage
+            // entry. It is asked for with the other passes, so that its permutation cooks with theirs.
+            let candidate = visibility != PipelineCache.Missing ? try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -2274,15 +2278,10 @@ impl Renderer
                 continue
             }
 
-            // The resolve shades the clusters of a chunk, whose pages it decodes from its storage entry.
             var resolve = PipelineCache.Missing
-            if visibility != PipelineCache.Missing
+            if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines)
             {
-                let candidate = try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false)
-                if try .materialPipelineReady(candidate, ref .pipelines)
-                {
-                    resolve = candidate
-                }
+                resolve = candidate
             }
 
             // With mesh shaders, every pass of the camera draws the bucket through the task and
@@ -2891,7 +2890,7 @@ impl Renderer
         if overflows or culling.overflowCasters or culling.overflowCameras or culling.overflowSeeds
         {
             culling.overflows += 1
-            .shadows.virtual.invalidateDrawn()
+            .shadows.virtual.redrawDrawn()
         }
     }
 

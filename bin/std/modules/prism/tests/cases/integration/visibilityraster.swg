@@ -206,6 +206,10 @@ func requireSameFrames(frames: RasterFrames, name: string, minimumCovered: u32, 
                            bin.clippedTriangles,
                            bin.clusterTriangles,
                            bin.wideTriangles)
+
+            // A chunk of a CPU draw or of an instance is the cluster of its raster: none of them
+            // is a streamed cluster for the mesh stages.
+            Swag.require(not bin.meshClusters)
         }
 
         Swag.require(hardware.covered >= minimumCovered)
@@ -371,30 +375,6 @@ func denseScene()->Prism.Scene
         Swag.require(frames.software[0].tailTriangles > frames.software[1].tailTriangles * 4)
         Swag.require(frames.software[1].tailTriangles * 20 < frames.hardwareTriangles)
     }
-}
-
-// Returns a checker of `side` by `side` texels whose cells of `cell` texels alternate an opaque
-// and a clear texel. Each level of detail averages blocks of whole texels, so that down to cells
-// of one texel its alpha crosses one half on the same lines in every level, and between two of
-// them: a masked pixel is covered the same whichever level of detail its lookup takes.
-func checkerAlpha(side, cell: u32)->Pixel.Image
-{
-    var result = Pixel.Image.create(side, side, .RGBA8)
-    let texels = cast([*] u8, result.pixels.storage())
-    for y in side
-    {
-        for x in side
-        {
-            let texel  = (y * side + x) * 4
-            let opaque = (x / cell + y / cell) % 2 == 0
-            texels[texel]     = 230
-            texels[texel + 1] = opaque ? 200 : 60
-            texels[texel + 2] = 110
-            texels[texel + 3] = opaque ? 255 : 0
-        }
-    }
-
-    return result
 }
 
 // Adds to `primitive` the card of corner `origin` and edges `u` and `v`, cut into `cells` by

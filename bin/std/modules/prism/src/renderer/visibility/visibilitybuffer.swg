@@ -23,9 +23,12 @@ struct VisibilityDraw
     capacity:    u32     // Of a bucket, the most instances or clusters a list of it holds.
     secondLive:  u32     // Of a bucket whose second list is rasterized in software, the word that counts that list,
     secondList:  u32     // and the word where the slots of its instances, or the arguments of its clusters' draws, start.
+    firstIndex:  u32     // First index of its triangles in `indices`: that of the level of detail it draws, zero for the buffers of its primitive.
+    meshTail:    u32     // Of a bucket of clusters rasterized in software whose large clusters the mesh stages draw, the word of the mesh tail where its list starts, past the first ([[VisibilityRaster]]); zero for none.
+    unused:      [2] u32
 }
 
-#assert(#sizeof(VisibilityDraw) == 4 * #sizeof(Vector4))
+#assert(#sizeof(VisibilityDraw) == 5 * #sizeof(Vector4))
 
 impl VisibilityDraw
 {
@@ -258,12 +261,26 @@ impl Renderer
                features.storageBuffers
     }
 
-    // Returns the storage entries of the buffers of `gpu`, making them when the buffers changed,
-    // or null when the device cannot make them.
-    mtd visibilityStorage(gpu: *GpuPrimitive)->maybe *const VisibilityStorage
+    // Returns the storage entries of the buffers a draw of `gpu` reads: those of the primitive,
+    // or those of its level of detail `level`, making them when the buffers changed; null when
+    // the device cannot make them or the level is a packed cluster page, which the resolve reads
+    // from its chunk of the page pool.
+    mtd visibilityStorage(gpu: *GpuPrimitive, level = NoLevel)->maybe *const VisibilityStorage
     {
-        let storage = ref gpu.visibility
-        return storage.follow(.device, gpu.vertices, gpu.indices, gpu.extras) ? storage : null
+        if level == NoLevel
+        {
+            let storage = ref gpu.visibility
+            return storage.follow(.device, gpu.vertices, gpu.indices, gpu.extras) ? storage : null
+        }
+
+        let entry = ref .meshLevels[level]
+        if entry.packed
+        {
+            return null
+        }
+
+        let storage = ref entry.visibility
+        return storage.follow(.device, entry.vertices, entry.indices, entry.extras) ? storage : null
     }
 
     // Writes what the resolve reads of each opaque draw of the frame, by position in `drawKeys`,
@@ -277,8 +294,9 @@ impl Renderer
         .visibilityGroups.clear()
         .visibilityRaster.beginFrame(.softwareRasterFor(ref .settings))
 
-        // Returns what the resolve `resolve` reads of a draw of `gpu`, in the permutations of the frame.
-        func resolved(renderer: *Renderer, gpu: *GpuPrimitive, resolve: u32)->VisibilityDraw
+        // Returns what the resolve `resolve` reads of a draw of `gpu`, of the buffers of its level
+        // of detail `level` when it draws one, in the permutations of the frame.
+        func resolved(renderer: *Renderer, gpu: *GpuPrimitive, level: u32, resolve: u32)->VisibilityDraw
         {
             var group = Slice.findLinear(renderer.visibilityGroups.toSlice(), resolve)
             if group == Swag.U64.Max
@@ -287,14 +305,25 @@ impl Renderer
                 renderer.visibilityGroups.add(resolve)
             }
 
-            let storage = gpu.visibility
-            var result  = VisibilityDraw{material: gpu.material,
-                                         vertices: storage.vertices.index,
-                                         indices: storage.indices.index,
-                                         extras: storage.extras.index,
-                                         extraStride: gpu.extraStride / cast(u32, #sizeof(f32)),
-                                         group: cast(u32, group + 1),
-                                         triangles: gpu.indexCount / 3}
+            var storage    = gpu.visibility
+            var indexCount = gpu.indexCount
+            var firstIndex = 0_u32
+            if level != NoLevel
+            {
+                let entry = ref renderer.meshLevels[level]
+                storage    = entry.visibility
+                indexCount = entry.indexCount
+                firstIndex = entry.firstIndex
+            }
+
+            var result = VisibilityDraw{material: gpu.material,
+                                        vertices: storage.vertices.index,
+                                        indices: storage.indices.index,
+                                        extras: storage.extras.index,
+                                        extraStride: gpu.extraStride / cast(u32, #sizeof(f32)),
+                                        group: cast(u32, group + 1),
+                                        triangles: indexCount / 3,
+                                        firstIndex: firstIndex}
 
             let shader = renderer.pipelines.key(resolve)
             if shader.has(ShaderKey.MirroredBit)
@@ -324,7 +353,7 @@ impl Renderer
             var chunks = 1_u32
             if state.resolve != PipelineCache.Missing
             {
-                draw          = resolved(me, ref .primitives[item.primitive], state.resolve)
+                draw          = resolved(me, ref .primitives[item.primitive], state.level, state.resolve)
                 draw.instance = item.instance
                 chunks        = (draw.triangles + VisibilityRaster.ChunkTriangles - 1) / VisibilityRaster.ChunkTriangles
             }
@@ -346,7 +375,7 @@ impl Renderer
             var draw: VisibilityDraw
             if bucket.resolve != PipelineCache.Missing
             {
-                draw = resolved(me, ref .primitives[bucket.primitive], bucket.resolve)
+                draw = resolved(me, ref .primitives[bucket.primitive], bucket.level, bucket.resolve)
                 if bucket.chunk != ClusterPagePool.NoChunk
                 {
                     draw.vertices    = .clusterPages.chunks[bucket.chunk].storage.index
@@ -362,26 +391,30 @@ impl Renderer
             draw.capacity   = bucket.capacity
 
             // The first list of a bucket the resolve shades is rasterized in software, its large
-            // triangles through the hardware tail, as the triangles of a CPU draw.
+            // triangles through the hardware tail, as the triangles of a CPU draw. A bucket of
+            // clusters or of a classic level counts its draws in a word of its own, one draw an
+            // entry; a bucket of instances counts them in the instances of its one draw.
             if .visibilityRaster.active and
                bucket.resolve != PipelineCache.Missing and
                VisibilityRaster.rasterizes(.pipelines.key(bucket.resolve))
             {
                 let clusters = bucket.chunk != ClusterPagePool.NoChunk
+                let classic  = bucket.level != NoLevel
                 if clusters
                 {
                     draw.triangles = cast(u32, MeshPageCook.ClusterTriangles)
                 }
 
                 // The visibility pass draws the second lists of occlusion in the forward path; the
-                // G-buffer draws them in the screen-space path.
-                let second = culling.occludes and not screenSpace
+                // G-buffer draws them in the screen-space path. A classic level draws in the
+                // first phase alone.
+                let second = culling.occludes and not screenSpace and not classic
                 let chunks = (draw.triangles + VisibilityRaster.ChunkTriangles - 1) / VisibilityRaster.ChunkTriangles
                 let first  = .visibilityRaster.addBucketChunks(bucket.capacity, chunks, clusters, second)
                 if first != Swag.U32.Max
                 {
                     draw.firstChunk = first
-                    draw.live       = clusters ? bucket.count : bucket.arguments + 1
+                    draw.live       = clusters or classic ? bucket.count : bucket.arguments + 1
                     draw.flags      |= VisibilityDraw.Software
                     bucket.software = true
                     if second
@@ -391,6 +424,14 @@ impl Renderer
                         draw.flags            |= VisibilityDraw.Second
                         bucket.secondSoftware = true
                     }
+
+                    // A cluster that the software rasterization sends to the hardware whole draws
+                    // through the mesh stages, when the bucket has them, rather than the tail of
+                    // the vertex stage.
+                    if clusters and bucket.meshVisibility != PipelineCache.Missing
+                    {
+                        draw.meshTail = .visibilityRaster.addMeshTail(bucket.capacity)
+                    }
                 }
             }
 
@@ -399,6 +440,7 @@ impl Renderer
                 draw.firstChunk = .visibilityRaster.nextChunk()
             }
 
+            .visibilityRaster.meshTails.add(draw.meshTail)
             .visibilityRecords.add(draw)
         }
 
@@ -429,7 +471,7 @@ impl Renderer
             blocks.add(0)
         }
 
-        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 4)
+        let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 5)
         try .visibilityDraws.write(.device, elements)
         try .visibilityBlocks.write(.device, Swag.makeSlice(cast([*] const Vector4, cast(*void, blocks.toSlice().buffer)), blocks.count / 4))
         try .visibilityRaster.write(.device, cast(u32, buckets.count))

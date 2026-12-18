@@ -9,17 +9,20 @@
 //   the same for the second lists, into the tail of the second phase.
 // - VISIBILITY_RASTER_DRAW: one group per chunk of 64 triangles of a draw the software
 //   rasterization classifies, one invocation per triangle; then, through the indirect dispatch,
-//   one group per chunk of an instance or cluster in the first lists of the software buckets, or
-//   in their second lists in the second phase. With VISIBILITY_RASTER_MASKED, the same for the
-//   chunks of the masked draws and buckets, whose pixels also pass their material's alpha test.
+//   one group per chunk of an instance, or per streamed cluster, in the first lists of the
+//   software buckets, or in their second lists in the second phase. A cluster's group classifies
+//   its chunks one after the other. With VISIBILITY_RASTER_MASKED, the same for the chunks of the
+//   masked draws and buckets, whose pixels also pass their material's alpha test.
 //   A triangle wholly past one plane of the view is dropped, as is a back face of a single-sided
 //   draw and a triangle that covers no pixel center. A triangle with a corner outside the view,
 //   past the near or far plane included, joins the hardware tail, which the visibility pass
-//   draws. The group then chooses one raster for the other triangles of its chunk, a cluster of
-//   the raster (std.prism.136): the hardware tail when the boxes of pixel centers of those
+//   draws. The group then chooses one raster for the other triangles of its chunk or cluster, a
+//   cluster of the raster: the hardware when the boxes of pixel centers of those
 //   triangles hold more than `smallPixels` pixels on average, else this pass, which takes for each
 //   covered pixel the minimum of its texel and the triangle's depth over its payload by a 64-bit
-//   atomic. A triangle wider than `SmallSpan` pixels still goes to the tail.
+//   atomic. A triangle wider than `SmallSpan` pixels still goes to the tail. A streamed cluster
+//   the hardware takes joins the list of its bucket in the mesh tail when the bucket has one, all
+//   its triangles drawn by the mesh stages; otherwise its triangles join the tail.
 // - VISIBILITY_RASTER_MERGE: one invocation per pixel brings the surface the visibility pass drew
 //   into the 64-bit buffer when it lies nearer than the rasterized one; an instance culled on the
 //   GPU as the payload VisibilityCulled, which sends the resolve to the visibility texture.
@@ -78,6 +81,7 @@ const uint VisibilityRasterComputePixels    = 3u;     // and the pixels they cov
 const uint VisibilityRasterClippedTriangles = 4u;     // Triangles of the tail that cross a plane of the view,
 const uint VisibilityRasterClusterTriangles = 5u;     // that belong to a chunk sent to the hardware,
 const uint VisibilityRasterWideTriangles    = 6u;     // and that are wider than `SmallSpan` in a chunk rasterized here.
+const uint VisibilityRasterMeshClusters     = 7u;     // Clusters sent to the hardware that the mesh stages draw.
 
 #if defined(VISIBILITY_RASTER_CLEAR)
 void main()
@@ -95,9 +99,10 @@ void main()
                 WORDS(push.counters)[word] = 0u;
         }
 
-        // The chunks of the instances and clusters the lists of each software bucket hold, at
+        // The groups of the instances and clusters the lists of each software bucket hold, at
         // most its capacity: a list counts the draws it was refused too. The opaque buckets and
-        // the masked ones take the groups of a dispatch each.
+        // the masked ones take the groups of a dispatch each. The list of the mesh tail of a
+        // bucket holds no cluster yet, and launches no task workgroup.
         uint  opaque = VisibilityTailHeader + push.tailCapacity;
         uint  masked = opaque + push.buckets + 1u;
         uvec2 total  = uvec2(0u);
@@ -109,11 +114,20 @@ void main()
             VisibilityDraw draw = prismBuffer(prismVisibilityDraws, push.draws).draws[push.culledIds + bucket];
             if ((draw.flags & flag) != 0u)
             {
-                uint chunks = min(WORDS(push.culled)[second ? draw.secondLive : draw.live], draw.capacity) * visibilityEntryChunks(draw);
+                uint groups = min(WORDS(push.culled)[second ? draw.secondLive : draw.live], draw.capacity) * visibilityEntryGroups(draw);
                 if ((draw.flags & VisibilityMasked) != 0u)
-                    total.y += chunks;
+                    total.y += groups;
                 else
-                    total.x += chunks;
+                    total.x += groups;
+            }
+
+            if (draw.meshTail != 0u)
+            {
+                uint list = visibilityMeshTailList(push.tailCapacity, push.buckets, draw);
+                WORDS(push.tail)[list]                           = 0u;
+                WORDS(push.tail)[list + 1u]                      = 1u;
+                WORDS(push.tail)[list + 2u]                      = 1u;
+                WORDS(push.tail)[list + VisibilityMeshTailCount] = 0u;
             }
         }
 
@@ -144,8 +158,10 @@ void main()
 
     // The visibility pass names the draw position plus one, above the face bit, then the
     // triangle. A draw the resolve does not shade takes its first chunk whatever its triangle:
-    // a run of clusters drawn as one range counts its triangles past those of the draw. An
-    // instance culled on the GPU has no chunk: the classification reads it from the visibility texture.
+    // a run of clusters drawn as one range counts its triangles past those of the draw. A run of
+    // levels the resolve shades counts them past those of its first draw too, and the draws of the
+    // run follow it: the triangle lies in the one whose triangles it reaches. An instance culled
+    // on the GPU has no chunk: the classification reads it from the visibility texture.
     uint position = (drawn.x >> 1) - 1u;
     uint payload  = VisibilityCulled;
     if (position < push.culledIds)
@@ -155,8 +171,16 @@ void main()
         uint           triangle = 0u;
         if (draw.group != 0u)
         {
-            chunk += drawn.y / VisibilityChunkTriangles;
-            triangle = drawn.y % VisibilityChunkTriangles;
+            uint drawnTriangle = drawn.y;
+            while (drawnTriangle >= draw.triangles && draw.triangles != 0u && position + 1u < push.culledIds)
+            {
+                drawnTriangle -= draw.triangles;
+                position += 1u;
+                draw = prismBuffer(prismVisibilityDraws, push.draws).draws[position];
+            }
+
+            chunk    = draw.firstChunk + drawnTriangle / VisibilityChunkTriangles;
+            triangle = drawnTriangle % VisibilityChunkTriangles;
         }
 
         payload = visibilityPayload(chunk, triangle, (drawn.x & 1u) != 0u);
@@ -272,6 +296,189 @@ void appendTail(uint chunk, uint triangle)
     WORDS(push.tail)[VisibilityTailHeader + entry] = chunk * VisibilityChunkTriangles + triangle;
 }
 
+// What the classification makes of one triangle: its kind, and for a triangle inside the view its
+// clip and snapped window corners, their depths, the box of its corners and of the pixel centers
+// it may cover, twice its signed area and the face it shows.
+struct RasterTriangle
+{
+    uint  kind;
+    vec4  clips[3];
+    ivec2 snapped[3];
+    float depths[3];
+    ivec2 low;
+    ivec2 high;
+    ivec2 first;
+    ivec2 last;
+    int   area;
+    bool  front;
+    uint  pixels;     // Pixel centers of its box, for the choice of the raster of its cluster.
+};
+
+// Classifies triangle `triangle` of `draw`, past its first index `firstIndex`, of the instance
+// `instance`, of `triangles` triangles: dropped, clipped by the hardware, or inside the view, its
+// corners snapped to window coordinates with the pixel centers at whole subpixel steps.
+RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uint triangle, uint triangles)
+{
+    RasterTriangle result;
+    result.kind   = TriangleDropped;
+    result.area   = 0;
+    result.front  = true;
+    result.pixels = 0u;
+    if (triangle >= triangles)
+        return result;
+
+    vec2 size           = vec2(float(push.width), float(push.height));
+    mat4 model          = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
+    mat4 viewProjection = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection;
+    for (uint i = 0u; i < 3u; ++i)
+    {
+        vec3 vertex = visibilityCornerPosition(draw, firstIndex, triangle * 3u + i);
+
+        // As forward.vert, whose invariant position keeps every product apart from its sum.
+        precise vec4 world = model * vec4(vertex, 1.0);
+        precise vec4 clip  = viewProjection * world;
+        result.clips[i] = clip;
+    }
+
+    uint outside0 = outside(result.clips[0]);
+    uint outside1 = outside(result.clips[1]);
+    uint outside2 = outside(result.clips[2]);
+    if ((outside0 & outside1 & outside2) != 0u)
+        return result;
+
+    if ((outside0 | outside1 | outside2) != 0u)
+    {
+        result.kind = TriangleClipped;
+        return result;
+    }
+
+    vec2 halfSize = size * 0.5;
+    for (uint i = 0u; i < 3u; ++i)
+    {
+        precise float inverse = 1.0 / result.clips[i].w;
+        precise vec2  ndc     = result.clips[i].xy * inverse;
+        precise vec2  window  = ndc * halfSize + halfSize;
+        precise float depth   = result.clips[i].z * inverse * 0.5 + 0.5;
+        result.snapped[i] = ivec2(roundEven((window - 0.5) * float(SubpixelOne)));
+        result.depths[i]  = depth;
+    }
+
+    result.low   = min(result.snapped[0], min(result.snapped[1], result.snapped[2]));
+    result.high  = max(result.snapped[0], max(result.snapped[1], result.snapped[2]));
+    result.first = max((result.low + (SubpixelOne - 1)) >> SubpixelBits, ivec2(0));
+    result.last  = min(result.high >> SubpixelBits, ivec2(push.width, push.height) - 1);
+
+    // Twice the signed area in window coordinates, positive for the winding that Vulkan's
+    // counter-clockwise front face keeps; a mirrored draw winds the other way.
+    result.area  = edgeAt(result.snapped[0], result.snapped[1], result.snapped[2]);
+    result.front = (draw.flags & VisibilityMirrored) != 0u ? result.area < 0 : result.area > 0;
+    if (!any(greaterThan(result.first, result.last)) &&
+        result.area != 0 &&
+        (result.front || (draw.flags & VisibilityDoubleSided) != 0u))
+    {
+        ivec2 span = result.last - result.first + 1;
+        result.kind   = TriangleInside;
+        result.pixels = uint(min(span.x * span.y, 1 << 20));
+    }
+
+    return result;
+}
+
+// Takes for each pixel center the triangle `t`, triangle `local` of chunk `chunk`, triangle
+// `triangle` of `draw` past its first index `firstIndex`, covers the minimum of its texel and the
+// triangle's depth over its payload, by a 64-bit atomic. A masked triangle covers the pixels
+// whose alpha passes the test of its material.
+void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint triangle, uint chunk, uint local)
+{
+    // Wind the triangle so that its area and its edge functions are positive inside.
+    ivec2 a    = t.snapped[0];
+    ivec2 b    = t.snapped[1];
+    ivec2 c    = t.snapped[2];
+    float za   = t.depths[0];
+    float zb   = t.depths[1];
+    float zc   = t.depths[2];
+    int   area = t.area;
+    if (area < 0)
+    {
+        b    = t.snapped[2];
+        c    = t.snapped[1];
+        zb   = t.depths[2];
+        zc   = t.depths[1];
+        area = -area;
+    }
+
+    int biasA = topLeft(b, c) ? 0 : -1;
+    int biasB = topLeft(c, a) ? 0 : -1;
+    int biasC = topLeft(a, b) ? 0 : -1;
+
+#ifdef VISIBILITY_RASTER_MASKED
+    // The first coordinates of the corners, in their order, and the level bias of the frame.
+    vec2 size = vec2(float(push.width), float(push.height));
+    vec2 coordinates[3];
+    for (uint i = 0u; i < 3u; ++i)
+        coordinates[i] = visibilityCornerTexCoord(draw, firstIndex, triangle * 3u + i);
+
+    float levelBias = prismBuffer(prismVisibilityFrames, push.frameRecord).viewport.w;
+#endif
+
+    uint  payload = visibilityPayload(chunk, local, t.front);
+    uint  drawn   = 0u;
+    float inverse = 1.0 / float(area);
+    for (int y = t.first.y; y <= t.last.y; ++y)
+    {
+        for (int x = t.first.x; x <= t.last.x; ++x)
+        {
+            ivec2 center = ivec2(x, y) << SubpixelBits;
+            int   wa     = edgeAt(b, c, center);
+            int   wb     = edgeAt(c, a, center);
+            int   wc     = edgeAt(a, b, center);
+            if (wa + biasA < 0 || wb + biasB < 0 || wc + biasC < 0)
+                continue;
+
+#ifdef VISIBILITY_RASTER_MASKED
+            // The coordinates of the pixel center, and their differences across its pixel quad
+            // from its first pixel, as the hardware's quad derivatives take them.
+            ivec2 quad   = ivec2(x, y) & ~1;
+            vec2  uv     = maskCoordinates(t.clips, coordinates, ivec2(x, y), size);
+            vec2  origin = maskCoordinates(t.clips, coordinates, quad, size);
+            vec2  right  = maskCoordinates(t.clips, coordinates, quad + ivec2(1, 0), size);
+            vec2  below  = maskCoordinates(t.clips, coordinates, quad + ivec2(0, 1), size);
+            if (!visibilityMaskCovers(push.materialTable, draw.material, uv, right - origin, below - origin, levelBias))
+                continue;
+#endif
+
+            float    depth = clamp(za + float(wb) * inverse * (zb - za) + float(wc) * inverse * (zc - za), 0.0, 1.0);
+            uint64_t value = (uint64_t(floatBitsToUint(depth)) << 32) | uint64_t(payload);
+            atomicMin(prismBuffer(prismVisibilityAtomics, push.texels).texels[uint(y) * push.width + uint(x)], value);
+            drawn += 1u;
+        }
+    }
+
+    count(VisibilityRasterComputeTriangles, 1u);
+    count(VisibilityRasterComputePixels, drawn);
+}
+
+// Appends cluster `index` of the bucket of clusters `draw` to the list of the mesh tail of the
+// bucket: its indexed arguments and its instance slot, as the cut wrote them in the first list,
+// whose place names it; a cluster of the second list takes its place there too. Every 32
+// clusters launch one more task workgroup.
+void appendMeshTail(VisibilityDraw draw, uint index)
+{
+    uint list     = visibilityMeshTailList(push.tailCapacity, push.buckets, draw);
+    uint place    = atomicAdd(WORDS(push.tail)[list + VisibilityMeshTailCount], 1u);
+    uint capacity = draw.capacity;
+    if (place >= capacity)
+        return;
+
+    if (place % VisibilityMeshTaskClusters == 0u)
+        atomicAdd(WORDS(push.tail)[list], 1u);
+
+    uint arguments = list + VisibilityMeshTailHeader + place * 5u;
+    for (uint word = 0u; word < 5u; ++word)
+        WORDS(push.tail)[arguments + word] = WORDS(push.culled)[draw.commands + index * 5u + word];
+    WORDS(push.tail)[list + VisibilityMeshTailHeader + capacity * 5u + place] = WORDS(push.culled)[draw.instance + index];
+}
+
 void main()
 {
     uint local = gl_LocalInvocationID.x;
@@ -283,13 +490,17 @@ void main()
 
     barrier();
 
-    // A chunk of a CPU draw from the work list, or of an instance or cluster of a bucket, whose
-    // draw record, first index and triangles come from the lists of the bucket.
+    // A chunk of a CPU draw from the work list, or the chunks of an instance or cluster of a
+    // bucket, whose draw record, first index and triangles come from the lists of the bucket. A
+    // streamed cluster is one cluster of the raster whatever its chunks: its
+    // group classifies its triangles chunk by chunk, `chunkCount` of them.
     uint           chunk;
     uint           triangle;
     uint           instance;
     uint           firstIndex = 0u;
     uint           triangles;
+    uint           index      = 0u;
+    uint           chunkCount = 1u;
     VisibilityDraw draw;
     if (push.bucketDispatch != 0u)
     {
@@ -312,14 +523,16 @@ void main()
         // The entry of the chunks of an instance of a second list follows the capacity of the
         // first; a cluster of a second list takes its place in the first list.
         draw = prismBuffer(prismVisibilityDraws, push.draws).draws[push.culledIds + low];
-        uint per      = visibilityEntryChunks(draw);
+        uint per      = visibilityEntryGroups(draw);
         uint relative = group - WORDS(push.tail)[starts + low];
-        uint index    = relative / per;
+        index = relative / per;
         if (push.bucketDispatch == 2u)
             index = draw.commands != 0u ? WORDS(push.culled)[draw.secondList + index * 5u + 4u] : draw.capacity + index;
 
-        chunk    = draw.firstChunk + index * per + relative % per;
-        triangle = (relative % per) * VisibilityChunkTriangles + local;
+        uint entryChunks = visibilityEntryChunks(draw);
+        chunkCount = draw.commands != 0u ? entryChunks : 1u;
+        chunk      = draw.firstChunk + index * entryChunks + relative % per;
+        triangle   = (relative % per) * VisibilityChunkTriangles;
         visibilityBucketEntry(draw, index, push.culled, instance, firstIndex, triangles);
     }
     else
@@ -328,180 +541,74 @@ void main()
         if (group >= push.workCount)
             return;
 
-        chunk     = WORDS(push.work)[group];
-        draw      = prismBuffer(prismVisibilityDraws, push.draws).draws[WORDS(push.chunks)[chunk]];
-        triangle  = (chunk - draw.firstChunk) * VisibilityChunkTriangles + local;
-        instance  = draw.instance;
-        triangles = draw.triangles;
+        chunk      = WORDS(push.work)[group];
+        draw       = prismBuffer(prismVisibilityDraws, push.draws).draws[WORDS(push.chunks)[chunk]];
+        triangle   = (chunk - draw.firstChunk) * VisibilityChunkTriangles;
+        instance   = draw.instance;
+        firstIndex = draw.firstIndex;
+        triangles  = draw.triangles;
     }
 
-    // Classify the triangle: dropped, clipped by the hardware, or inside the view, its corners
-    // snapped to window coordinates with the pixel centers at whole subpixel steps.
-    uint  kind = TriangleDropped;
-    vec2  size = vec2(float(push.width), float(push.height));
-    vec4  clips[3];
-    ivec2 snapped[3];
-    float depths[3];
-    ivec2 low;
-    ivec2 high;
-    ivec2 first;
-    ivec2 last;
-    int   area  = 0;
-    bool  front = true;
-    uint  pixels = 0u;
-    if (triangle < triangles)
+    // Measure the cluster: the triangles inside the view and the pixel centers of their boxes.
+    RasterTriangle head = classify(draw, instance, firstIndex, triangle + local, triangles);
+    for (uint part = 0u; part < chunkCount; ++part)
     {
-        mat4 model          = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
-        mat4 viewProjection = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection;
-        for (uint i = 0u; i < 3u; ++i)
+        RasterTriangle t = part == 0u ? head : classify(draw, instance, firstIndex, triangle + part * VisibilityChunkTriangles + local, triangles);
+        if (t.kind == TriangleInside)
         {
-            vec3 vertex = visibilityCornerPosition(draw, firstIndex, triangle * 3u + i);
-
-            // As forward.vert, whose invariant position keeps every product apart from its sum.
-            precise vec4 world = model * vec4(vertex, 1.0);
-            precise vec4 clip  = viewProjection * world;
-            clips[i] = clip;
-        }
-
-        uint outside0 = outside(clips[0]);
-        uint outside1 = outside(clips[1]);
-        uint outside2 = outside(clips[2]);
-        if ((outside0 & outside1 & outside2) != 0u)
-            kind = TriangleDropped;
-        else if ((outside0 | outside1 | outside2) != 0u)
-            kind = TriangleClipped;
-        else
-        {
-            vec2 halfSize = size * 0.5;
-            for (uint i = 0u; i < 3u; ++i)
-            {
-                precise float inverse = 1.0 / clips[i].w;
-                precise vec2  ndc     = clips[i].xy * inverse;
-                precise vec2  window  = ndc * halfSize + halfSize;
-                precise float depth   = clips[i].z * inverse * 0.5 + 0.5;
-                snapped[i] = ivec2(roundEven((window - 0.5) * float(SubpixelOne)));
-                depths[i]  = depth;
-            }
-
-            low   = min(snapped[0], min(snapped[1], snapped[2]));
-            high  = max(snapped[0], max(snapped[1], snapped[2]));
-            first = max((low + (SubpixelOne - 1)) >> SubpixelBits, ivec2(0));
-            last  = min(high >> SubpixelBits, ivec2(push.width, push.height) - 1);
-
-            // Twice the signed area in window coordinates, positive for the winding that Vulkan's
-            // counter-clockwise front face keeps; a mirrored draw winds the other way.
-            area  = edgeAt(snapped[0], snapped[1], snapped[2]);
-            front = (draw.flags & VisibilityMirrored) != 0u ? area < 0 : area > 0;
-            if (!any(greaterThan(first, last)) && area != 0 && (front || (draw.flags & VisibilityDoubleSided) != 0u))
-            {
-                ivec2 span = last - first + 1;
-                kind   = TriangleInside;
-                pixels = uint(min(span.x * span.y, 1 << 20));
-            }
+            atomicAdd(clusterTriangles, 1u);
+            atomicAdd(clusterPixels, t.pixels);
         }
     }
 
-    // The chunk is one cluster of the raster: the triangles inside the view go to the hardware
-    // together when their boxes hold more than `smallPixels` pixel centers on average, else they
-    // stay here.
-    if (kind == TriangleInside)
-    {
-        atomicAdd(clusterTriangles, 1u);
-        atomicAdd(clusterPixels, pixels);
-    }
-
+    // The cluster goes to one raster whole: to the hardware when the boxes of its triangles inside
+    // the view hold more than `smallPixels` pixel centers on average, their edges spanning more
+    // pixels than the compute pass draws well, else to this pass. A streamed cluster the
+    // hardware takes draws through the mesh stages when its bucket has them, clipped triangles
+    // included; otherwise its triangles join the tail of the vertex stage.
     barrier();
     bool hardware = uint64_t(clusterPixels) > uint64_t(clusterTriangles) * uint64_t(push.smallPixels);
+    bool meshed   = hardware && draw.meshTail != 0u && push.bucketDispatch != 0u;
     if (local == 0u && clusterTriangles != 0u)
+    {
         count(hardware ? VisibilityRasterHardwareClusters : VisibilityRasterComputeClusters, 1u);
-
-    if (kind == TriangleClipped)
-    {
-        appendTail(chunk, local);
-        count(VisibilityRasterClippedTriangles, 1u);
-        return;
-    }
-
-    if (kind != TriangleInside)
-        return;
-
-    if (hardware)
-    {
-        appendTail(chunk, local);
-        count(VisibilityRasterClusterTriangles, 1u);
-        return;
-    }
-
-    if (any(greaterThan(high - low, ivec2(SmallSpan * SubpixelOne))))
-    {
-        appendTail(chunk, local);
-        count(VisibilityRasterWideTriangles, 1u);
-        return;
-    }
-
-    // Wind the triangle so that its area and its edge functions are positive inside.
-    ivec2 a  = snapped[0];
-    ivec2 b  = snapped[1];
-    ivec2 c  = snapped[2];
-    float za = depths[0];
-    float zb = depths[1];
-    float zc = depths[2];
-    if (area < 0)
-    {
-        b  = snapped[2];
-        c  = snapped[1];
-        zb = depths[2];
-        zc = depths[1];
-        area = -area;
-    }
-
-    int biasA = topLeft(b, c) ? 0 : -1;
-    int biasB = topLeft(c, a) ? 0 : -1;
-    int biasC = topLeft(a, b) ? 0 : -1;
-
-#ifdef VISIBILITY_RASTER_MASKED
-    // The first coordinates of the corners, in their order, and the level bias of the frame.
-    vec2 coordinates[3];
-    for (uint i = 0u; i < 3u; ++i)
-        coordinates[i] = visibilityCornerTexCoord(draw, firstIndex, triangle * 3u + i);
-
-    float levelBias = prismBuffer(prismVisibilityFrames, push.frameRecord).viewport.w;
-#endif
-
-    uint  payload = visibilityPayload(chunk, local, front);
-    uint  drawn   = 0u;
-    float inverse = 1.0 / float(area);
-    for (int y = first.y; y <= last.y; ++y)
-    {
-        for (int x = first.x; x <= last.x; ++x)
+        if (meshed)
         {
-            ivec2 center = ivec2(x, y) << SubpixelBits;
-            int   wa      = edgeAt(b, c, center);
-            int   wb      = edgeAt(c, a, center);
-            int   wc      = edgeAt(a, b, center);
-            if (wa + biasA < 0 || wb + biasB < 0 || wc + biasC < 0)
-                continue;
-
-#ifdef VISIBILITY_RASTER_MASKED
-            // The coordinates of the pixel center, and their differences across its pixel quad
-            // from its first pixel, as the hardware's quad derivatives take them.
-            ivec2 quad    = ivec2(x, y) & ~1;
-            vec2  uv      = maskCoordinates(clips, coordinates, ivec2(x, y), size);
-            vec2  origin  = maskCoordinates(clips, coordinates, quad, size);
-            vec2  right   = maskCoordinates(clips, coordinates, quad + ivec2(1, 0), size);
-            vec2  below   = maskCoordinates(clips, coordinates, quad + ivec2(0, 1), size);
-            if (!visibilityMaskCovers(push.materialTable, draw.material, uv, right - origin, below - origin, levelBias))
-                continue;
-#endif
-
-            float    depth = clamp(za + float(wb) * inverse * (zb - za) + float(wc) * inverse * (zc - za), 0.0, 1.0);
-            uint64_t value = (uint64_t(floatBitsToUint(depth)) << 32) | uint64_t(payload);
-            atomicMin(prismBuffer(prismVisibilityAtomics, push.texels).texels[uint(y) * push.width + uint(x)], value);
-            drawn += 1u;
+            count(VisibilityRasterMeshClusters, 1u);
+            appendMeshTail(draw, index);
         }
     }
 
-    count(VisibilityRasterComputeTriangles, 1u);
-    count(VisibilityRasterComputePixels, drawn);
+    if (meshed && clusterTriangles != 0u)
+        return;
+
+    for (uint part = 0u; part < chunkCount; ++part)
+    {
+        uint           at = triangle + part * VisibilityChunkTriangles + local;
+        RasterTriangle t  = part == 0u ? head : classify(draw, instance, firstIndex, at, triangles);
+        if (t.kind == TriangleClipped)
+        {
+            appendTail(chunk + part, local);
+            count(VisibilityRasterClippedTriangles, 1u);
+        }
+        else if (t.kind != TriangleInside)
+        {
+            continue;
+        }
+        else if (hardware)
+        {
+            appendTail(chunk + part, local);
+            count(VisibilityRasterClusterTriangles, 1u);
+        }
+        else if (any(greaterThan(t.high - t.low, ivec2(SmallSpan * SubpixelOne))))
+        {
+            appendTail(chunk + part, local);
+            count(VisibilityRasterWideTriangles, 1u);
+        }
+        else
+        {
+            rasterize(t, draw, firstIndex, at, chunk + part, local);
+        }
+    }
 }
 #endif

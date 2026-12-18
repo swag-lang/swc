@@ -41,10 +41,10 @@ internal impl Renderer
         for index in shadowViews
         {
             let view = ref .shadows.views[index]
-            view.keySlots    = fill(slots, items, view.keys.toSlice(), used)
-            used             += view.keys.count
-            view.filterSlots = fill(slots, items, view.filterKeys.toSlice(), used)
-            used             += view.filterKeys.count
+            view.keySlots     = fill(slots, items, view.keys.toSlice(), used)
+            used              += view.keys.count
+            view.filterSlots  = fill(slots, items, view.filterKeys.toSlice(), used)
+            used              += view.filterKeys.count
             view.dynamicSlots = fill(slots, items, view.dynamicKeys.toSlice(), used)
             used              += view.dynamicKeys.count
         }
@@ -202,21 +202,25 @@ internal impl Renderer
             }
 
             // The resolve shades the draws whose triangles it can fetch: the buffers of an
-            // undeformed primitive, drawn whole. The others keep their forward shading.
+            // undeformed primitive or of one of its classic levels of detail, out of a crossfade.
+            // The others, the packed cluster pages of the CPU's cut among them, keep their forward
+            // shading.
             if visibility != PipelineCache.Missing and
                not deformed and
-               level == NoLevel and
                not fading and
                cellFade == 0 and
-               .visibilityStorage(gpu)
+               .visibilityStorage(gpu, level)
             {
                 let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
                 if try .materialPipelineReady(resolve, ref .pipelines)
                 {
-                    // A masked draw whose alpha the software rasterization cannot read stays on the hardware.
+                    // A masked draw whose alpha the software rasterization cannot read stays on the
+                    // hardware, as does a level the mesh stages draw with the clusters around it.
                     let state = .drawPipelines.backPtr()
                     state.resolve  = resolve
-                    state.software = softwareRaster and VisibilityRaster.rasterizes(.pipelines.key(resolve))
+                    state.software = softwareRaster and
+                                     VisibilityRaster.rasterizes(.pipelines.key(resolve)) and
+                                     state.meshVisibility == PipelineCache.Missing
                 }
             }
 

@@ -196,6 +196,105 @@ func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangle
     return files.write("waves.gltf", json.toSlice())
 }
 
+// Returns a checker of `side` by `side` texels whose cells of `cell` texels alternate an opaque
+// and a clear texel. Each level of detail averages blocks of whole texels, so that down to cells
+// of one texel its alpha crosses one half on the same lines in every level, and between two of
+// them: a masked pixel is covered the same whichever level of detail its lookup takes.
+func checkerAlpha(side, cell: u32)->Pixel.Image
+{
+    var result = Pixel.Image.create(side, side, .RGBA8)
+    let texels = cast([*] u8, result.pixels.storage())
+    for y in side
+    {
+        for x in side
+        {
+            let texel  = (y * side + x) * 4
+            let opaque = (x / cell + y / cell) % 2 == 0
+            texels[texel]     = 230
+            texels[texel + 1] = opaque ? 200 : 60
+            texels[texel + 2] = 110
+            texels[texel + 3] = opaque ? 255 : 0
+        }
+    }
+
+    return result
+}
+
+// Writes a glTF document of the square of `writeWavesDocument`, `cells` by `cells` squares rippled
+// by waves of `height` units, whose first coordinates span the checker of `checkerAlpha` once,
+// with one double-sided material that masks its alpha at one half,
+// filtered through linear texels and mipmaps when `filtered` is set and through the nearest
+// texel otherwise, in one buffer file and one image file; returns its path.
+func writeMaskedWavesDocument(files: *DocumentFiles, cells: u32, height: f32, filtered: bool)->String
+{
+    const Frequency = 6_f32
+    let side = cells + 1
+    var positions:   Array!{f32}
+    var normals:     Array!{f32}
+    var coordinates: Array!{f32}
+    for row in side
+    {
+        for column in side
+        {
+            let x = cast(f32, column) * 2 / cells - 1
+            let z = cast(f32, row) * 2 / cells - 1
+            let y = height * Math.sin(Frequency * x) * Math.sin(Frequency * z)
+
+            // The normal of y = f(x, z) is (-df/dx, 1, -df/dz), normalized.
+            let dx     = height * Frequency * Math.cos(Frequency * x) * Math.sin(Frequency * z)
+            let dz     = height * Frequency * Math.sin(Frequency * x) * Math.cos(Frequency * z)
+            let normal = Vector3{-dx, 1, -dz}.normalized()
+            positions.add([x, y, z])
+            normals.add([normal.x, normal.y, normal.z])
+            coordinates.add([(x + 1) * 0.5, (z + 1) * 0.5])
+        }
+    }
+
+    // Counter-clockwise seen from above.
+    var indices: Array!{u32}
+    for row in cells
+    {
+        for column in cells
+        {
+            let a = row * side + column
+            indices.add([a, a + side, a + 1, a + 1, a + side, a + side + 1])
+        }
+    }
+
+    let vertexBytes     = positions.count * #sizeof(f32)
+    let coordinateBytes = coordinates.count * #sizeof(f32)
+    let indexBytes      = indices.count * #sizeof(u32)
+    var bytes: Array!{u8}
+    bytes.add(bytesOf(positions.toSlice()))
+    bytes.add(bytesOf(normals.toSlice()))
+    bytes.add(bytesOf(coordinates.toSlice()))
+    bytes.add(Swag.makeSlice(cast([*] const u8, indices.storage()), indexBytes))
+    discard files.write("maskedwaves.bin", bytes.toSlice())
+
+    let image = Path.combine(files.directory, "maskedwaves.png")
+    expect checkerAlpha(128, 16).save(image.toString())
+    files.names.add("maskedwaves.png")
+
+    // Nearest is 9728, linear 9729 and linear between linear mipmaps 9987.
+    let magFilter = filtered ? 9729 : 9728
+    let minFilter = filtered ? 9987 : 9728
+    let count     = side * side
+    var json      = String.from("{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [{\"nodes\": [0]}], \"nodes\": [{\"mesh\": 0}], ")
+    json += "\"meshes\": [{\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1, \"TEXCOORD_0\": 2}, \"indices\": 3, \"material\": 0}]}], "
+    json += "\"materials\": [{\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 0}, \"metallicFactor\": 0, \"roughnessFactor\": 0.7}, \"alphaMode\": \"MASK\", \"alphaCutoff\": 0.5, \"doubleSided\": true}], "
+    json += Format.toString("\"samplers\": [{\"magFilter\": %, \"minFilter\": %}], \"textures\": [{\"source\": 0, \"sampler\": 0}], \"images\": [{\"uri\": \"maskedwaves.png\"}], ", magFilter, minFilter)
+    json += Format.toString("\"accessors\": [{\"bufferView\": 0, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [-1, %, -1], \"max\": [1, %, 1]}, ", count, -height, height)
+    json += Format.toString("{\"bufferView\": 1, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", count)
+    json += Format.toString("{\"bufferView\": 2, \"componentType\": 5126, \"count\": %, \"type\": \"VEC2\"}, ", count)
+    json += Format.toString("{\"bufferView\": 3, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}], ", indices.count)
+    json += Format.toString("\"bufferViews\": [{\"buffer\": 0, \"byteOffset\": 0, \"byteLength\": %}, ", vertexBytes)
+    json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", vertexBytes, vertexBytes)
+    json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}, ", vertexBytes * 2, coordinateBytes)
+    json += Format.toString("{\"buffer\": 0, \"byteOffset\": %, \"byteLength\": %}], ", vertexBytes * 2 + coordinateBytes, indexBytes)
+    json += Format.toString("\"buffers\": [{\"byteLength\": %, \"uri\": \"maskedwaves.bin\"}]}", bytes.count)
+    return files.write("maskedwaves.gltf", json.toSlice())
+}
+
 // Distance between the centers of two spheres of `writeSpheresDocument`.
 const SphereSpacing = 10_f32
 

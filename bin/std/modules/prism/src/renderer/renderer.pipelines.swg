@@ -284,7 +284,7 @@ internal impl Renderer
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
-        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment},
+        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
                                      fallback: {neutral.vertex, neutral.fragment},
                                      attributes: attributes[0 until attributeCount],
                                      cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,

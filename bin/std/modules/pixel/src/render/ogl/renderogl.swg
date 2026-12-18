@@ -2297,6 +2297,10 @@ impl RenderOgl
             fail RenderResourceError{"OpenGL could not return the Vulkan image"}
         }
 
+        // The producer may wait for the signal as soon as the image is returned, and Vulkan
+        // must not wait for a binary semaphore whose signal is not submitted yet: a signal
+        // left in the command buffer of OpenGL makes that submission fail.
+        glFlush()
         imported.value.held = false
     }
 

@@ -102,7 +102,7 @@ impl VisibilityTiles
     // Returns the pipeline of `text`, a source [[VisibilityTiles.source]] returned.
     func desc(text: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: text}, pushConstantBytes: cast(u32, #sizeof(VisibilityTileConstants))}
+        return {shaders: {glslCompute: text, name: "visibilityclassify.comp"}, pushConstantBytes: cast(u32, #sizeof(VisibilityTileConstants))}
     }
 
     // Starts building the pipelines on the shared task pool of `device`, when it can draw through

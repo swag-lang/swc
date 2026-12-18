@@ -442,14 +442,14 @@ impl VisibilityRaster
     // Returns the compute pipeline of `text`, a source [[VisibilityRaster.computeSource]] returned.
     func computeDesc(text: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: text}, pushConstantBytes: cast(u32, #sizeof(VisibilityRasterConstants))}
+        return {shaders: {glslCompute: text, name: "visibilityraster.comp"}, pushConstantBytes: cast(u32, #sizeof(VisibilityRasterConstants))}
     }
 
     // Returns the pipeline of the tail, which draws both faces, as its fragments decide, into the
     // visibility texture, from the stages `vertex` and `fragment` of the tail.
     func tailDesc(vertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {vertex, fragment},
+        return {shaders: {vertex, fragment, name: "visibilitytail"},
                 cullMode: .None,
                 attachments: {color: VisibilityPass.Format, samples: 1},
                 pushConstantBytes: cast(u32, #sizeof(VisibilityTailConstants))}
@@ -458,7 +458,7 @@ impl VisibilityRaster
     // Returns the pipeline that writes the depth of the 64-bit buffer, from its fragment stage.
     func depthDesc(fragment: string)->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenSource), fragment},
+        return {shaders: {cast(string, FullScreenSource), fragment, name: "visibilitydepth.frag"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,

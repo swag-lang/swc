@@ -44,7 +44,8 @@ func requireEntryPoint(address: maybe *const void, name: string)->*const void fa
     return address
 }
 
-// Fails with a [[Vulkan.ResultError]] when `result` is an error code.
+// Fails with a [[Vulkan.ResultError]] when `result` is an error code. Its message names
+// `operation` and the code, such as `vkQueueSubmit2 returned VkResult.VK_ERROR_DEVICE_LOST`.
 //
 // Success codes, including `VK_INCOMPLETE`, `VK_NOT_READY`, `VK_TIMEOUT` and
 // `VK_SUBOPTIMAL_KHR`, pass. Inspect the result directly where they matter.
@@ -52,7 +53,7 @@ func check(result: VkResult, operation: string = "Vulkan command") fail
 {
     if cast(s32, result) < 0
     {
-        fail ResultError{operation, result: result}
+        fail ResultError{Errors.mkString(Format.toString("% returned %", operation, result)), result: result}
     }
 }
 

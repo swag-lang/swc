@@ -15,7 +15,7 @@ internal impl Renderer
         for index in shadowViews
         {
             let view = ref .shadows.views[index]
-            count += view.keys.count + view.filterKeys.count
+            count += view.keys.count + view.filterKeys.count + view.dynamicKeys.count
         }
 
         let slots = try .drawSlots.begin(.device, slot, count)
@@ -45,6 +45,8 @@ internal impl Renderer
             used             += view.keys.count
             view.filterSlots = fill(slots, items, view.filterKeys.toSlice(), used)
             used             += view.filterKeys.count
+            view.dynamicSlots = fill(slots, items, view.dynamicKeys.toSlice(), used)
+            used              += view.dynamicKeys.count
         }
 
         try .drawSlots.flush(.device, slot, count)

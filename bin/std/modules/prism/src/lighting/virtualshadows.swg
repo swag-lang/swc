@@ -77,6 +77,8 @@ struct VirtualLight
     previous:  [VirtualShadowMaps.MaxLevels] VirtualRect       // The same for the frame before, empty after an event.
     pending:   [VirtualShadowMaps.MaxLevels] u32               // Per level, pages the newest completed frame left waiting for a slot.
     asked:     [VirtualShadowMaps.MaxLevels] u32               // Per level, pages the newest completed frame had to draw, drawn or left waiting.
+    moved:     [VirtualShadowMaps.MaxLevels] u32               // Of them, per level, those whose static depths the static pool held,
+    held:      [VirtualShadowMaps.MaxLevels] u32               // and those of them it left waiting for a slot.
 }
 
 struct VirtualLightInput
@@ -112,20 +114,26 @@ struct VirtualGeometry
 // The pages of one level of one light that the world's changes made stale since the last frame.
 struct VirtualInvalidation
 {
-    light: u32
-    level: u32
-    rect:  VirtualRect
+    light:  u32
+    level:  u32
+    rect:   VirtualRect
+    moving: bool     // Whether only moving casters touched them: the pages keep their static depths.
 }
 
 // The page slots of a frame that draw pages of one level of one light, and the shadow view whose
 // casters they draw: the casters of every page of the level the depth of the frame may ask for.
+//
+// While the pages keep the depths of their still casters apart ([[VirtualShadowMaps.layered]]),
+// the group also has moving slots, which draw the moving casters alone over those depths.
 struct VirtualSlotGroup
 {
-    light: u32
-    level: u32
-    first: u32     // First slot.
-    count: u32
-    view:  u64     // Shadow view of its casters ([[ShadowMaps.addPageViews]]).
+    light:       u32
+    level:       u32
+    first:       u32     // First full slot.
+    count:       u32
+    view:        u64     // Shadow view of its casters ([[ShadowMaps.addPageViews]]).
+    movingFirst: u32     // First moving slot.
+    movingCount: u32
 }
 
 // What one frame slot of the renderer keeps for the virtual shadow maps: the input of its frame,
@@ -204,6 +212,8 @@ struct VirtualShadowMaps
     pool:          TextureHandle
     poolEntry:     Descriptor
     poolSize:      u32
+    staticPool:    TextureHandle     // The depths of the still casters of each page, laid out as the pool, while `layered`.
+    staticEntry:   Descriptor
     pages:         u32     // Physical pages of the pool.
     lights:        [MaxLights] VirtualLight
     serial:        u64
@@ -229,6 +239,8 @@ struct VirtualShadowMaps
     // The world as the last update saw it.
     cursor:   ChangeCursor
     boxes:    Array!{WorldBox}
+    moving:   Array!{bool}     // Per instance slot, whether its casters were drawn apart from the still ones.
+    layered:  bool             // Whether the pages keep the depths of their still casters apart: the world has moving instances.
     changes:  Array!{u32}
     geometry: Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamed: Array!{u32}     // Instances whose streamed geometry changed since then.
@@ -289,6 +301,8 @@ impl VirtualShadowMaps
     const NoSlot       = Swag.U32.Max
     const NoGroup      = Swag.U32.Max
     const Drawn        = 0x10000_u32
+    const Static       = 0x20000_u32     // Of an entry: the static pool holds the depths of the page's still casters.
+    const MovingSlot   = 0x100_u32       // Of the group of a slot: it draws the moving casters alone, over the static depths of its page.
     const RecordTexels = 9_u32              // Texels of a light's record before its level windows.
     const SoftTexels   = PageBorder - 2     // Widest soft filter within the border of a page.
     const WideLevels   = 3_u32              // Most coarser levels a wide penumbra is filtered from.
@@ -310,7 +324,7 @@ impl VirtualShadowMaps
     const ListCapacity  = PoolCapacity
     const Groups        = MaxLights * MaxLevels
     const GroupCounters = 16_u32
-    const CounterWords  = GroupCounters + Groups * 4
+    const CounterWords  = GroupCounters + Groups * 8
     const Entries       = 0_u32
     const Pages         = Entries + MaxLights * MaxLevels * LevelPages
     const Counters      = Pages + PoolCapacity * 4
@@ -321,13 +335,13 @@ impl VirtualShadowMaps
     const StateWords    = Slots + MaxSlots * 4
 
     // The input of a frame, in words.
-    const HeaderWords      = 8_u32
-    const LightWords       = 708_u32
-    const LevelGroupWords  = 8_u32
+    const HeaderWords      = 9_u32
+    const LightWords       = 772_u32
+    const LevelGroupWords  = 12_u32
     const GroupWord        = 36_u32      // Of a light, the slot group of each level.
-    const MatrixWord       = 164_u32     // Of a light, the transform of a centered page of each level.
-    const EarlierWord      = 420_u32     // Of a light, the window of each level at the update before.
-    const InverseWord      = 452_u32     // Of a light, the inverse of the transform of a centered page of each level.
+    const MatrixWord       = 228_u32     // Of a light, the transform of a centered page of each level.
+    const EarlierWord      = 484_u32     // Of a light, the window of each level at the update before.
+    const InverseWord      = 516_u32     // Of a light, the inverse of the transform of a centered page of each level.
     const MaxInvalidations = 4096_u64
 
     const MarkSource = #include("shaders/virtualmark.comp")
@@ -395,9 +409,11 @@ impl VirtualShadowMaps
                                   Slots,
                                   ListCapacity,
                                   MaxSlots)
-        result += Format.toString("#define VSM_RECORD_WORDS %u\n#define VSM_DRAWN %u\n#define VSM_HEADER_WORDS %u\n#define VSM_LIGHT_WORDS %u\n#define VSM_RESET %u\n#define VSM_STALE %u\n",
+        result += Format.toString("#define VSM_RECORD_WORDS %u\n#define VSM_DRAWN %u\n#define VSM_STATIC %u\n#define VSM_MOVING_SLOT %u\n#define VSM_HEADER_WORDS %u\n#define VSM_LIGHT_WORDS %u\n#define VSM_RESET %u\n#define VSM_STALE %u\n",
                                   RecordWords,
                                   Drawn,
+                                  Static,
+                                  MovingSlot,
                                   HeaderWords,
                                   LightWords,
                                   ResetLight,
@@ -496,7 +512,7 @@ impl VirtualShadowMaps
                                                        depthCompare: .Always,
                                                        colorWrite: false,
                                                        attachments: {noColor: true, samples: 1},
-                                                       pushConstantBytes: 16})
+                                                       pushConstantBytes: 32})
         }
 
         if not .filterCopy.isValid()
@@ -508,7 +524,7 @@ impl VirtualShadowMaps
                                                      depthCompare: .Always,
                                                      depthWrite: false,
                                                      attachments: {color: .Rgba16Float, samples: 1},
-                                                     pushConstantBytes: 16})
+                                                     pushConstantBytes: 32})
         }
 
         if not .state.isValid()
@@ -611,8 +627,12 @@ impl VirtualShadowMaps
     {
         device.destroyDescriptor(.poolEntry)
         device.destroyTexture(.pool)
-        .pool      = {}
-        .poolEntry = {}
+        device.destroyDescriptor(.staticEntry)
+        device.destroyTexture(.staticPool)
+        .pool        = {}
+        .poolEntry   = {}
+        .staticPool  = {}
+        .staticEntry = {}
         .poolSize  = 0
         .resetPool(0)
     }
@@ -677,9 +697,11 @@ impl VirtualShadowMaps
         {
             for level in MaxLevels
             {
-                let group = GroupCounters + (cast(u32, slot) * MaxLevels + level) * 4
+                let group = GroupCounters + (cast(u32, slot) * MaxLevels + level) * 8
                 light.asked[level]   = words[group + 1]
                 light.pending[level] = words[group + 3]
+                light.moved[level]   = words[group + 6]
+                light.held[level]    = words[group + 5]
             }
         }
     }
@@ -724,6 +746,7 @@ impl VirtualShadowMaps
         }
 
         try .prepareStaging(device)
+        try .prepareStatic(device)
         try .prepareFilterStaging(device)
         var first = template
         first.emissiveLighting[2] = 0
@@ -760,8 +783,27 @@ impl VirtualShadowMaps
         return {stage: stage, markPipeline: .markPipeline, pagePipelines: .pagePipelines, copyPipeline: filters ? .filterCopy : .copyPipeline, clear: frame.clear,
                 state: .stateEntry.index, input: frame.inputEntry.index, marks: .marksEntry.index, lateEntry: .lateEntry.index, records: .recordsEntry.index,
                 lightData: lightData, staging: filters ? .stagingFilter[layer].index : .stagingEntry.index, pages: .pages, columns: .poolSize / PageTexels,
-                slots: frame.stats.slots, slotTable: frame.tableEntry.index, slotDraws: .slotDrawsEntry.index}
+                slots: frame.stats.slots, slotTable: frame.tableEntry.index, slotDraws: .slotDrawsEntry.index,
+                staticEntry: .staticEntry.index, stagingRows: .stagingRows}
     }
+
+    // Creates the static pool once the pages keep their still casters apart. It lives with the pool:
+    // an entry keeps `Static` only while the frames that drew it saved its static depths there.
+    private mtd prepareStatic(device: IDevice) fail
+    {
+        if not .layered or .staticPool.isValid() or not .pool.isValid()
+        {
+            return
+        }
+
+        .staticPool  = try device.createTexture({width: .poolSize, height: .poolSize, format: .Depth32Float, mipmaps: false, renderable: true}, [])
+        .staticEntry = try device.createTextureDescriptor(.staticPool)
+    }
+
+    // Reports whether the page slots of the current frame keep the still casters of their pages
+    // apart: the full slots save their static depths, the moving slots start from them, and every
+    // slot then draws the moving casters.
+    mtd const keepsStatic()->bool => .layered and .staticPool.isValid()
 
     // Creates the staging tiles the page slots of the current frame draw into, again when they need
     // more rows.
@@ -1170,6 +1212,8 @@ private impl VirtualShadowMaps
         light.previous = [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]
         light.pending  = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         light.asked    = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        light.moved    = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        light.held     = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     }
 
     // Invalidates the drawn pages the boxes of the instances `world` changed since the last
@@ -1180,11 +1224,20 @@ private impl VirtualShadowMaps
         .changes.clear()
         let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
         .cursor = world.changeCursor()
+        .layered = false
+        for moving in world.moving where moving
+        {
+            .layered = true
+            break
+        }
+
         if not known
         {
             .staleAll = true
             .boxes.clear()
             .boxes.add(world.boxes.toSlice())
+            .moving.clear()
+            .moving.add(world.moving.toSlice())
             return
         }
 
@@ -1192,24 +1245,32 @@ private impl VirtualShadowMaps
         {
             let count = .boxes.count
             .boxes.resize(world.boxes.count)
+            .moving.resize(world.boxes.count)
             for slot in count until .boxes.count
             {
-                .boxes[slot] = {{}, {-1, -1, -1}}
+                .boxes[slot]  = {{}, {-1, -1, -1}}
+                .moving[slot] = false
             }
         }
 
+        // An instance that keeps moving touches the moving casters of its pages alone. One that
+        // starts or stops moving, or leaves, changes their still casters.
         for slot in .changes
         {
-            .invalidateBox(.boxes[slot])
+            let moving = world.isMoving(slot)
+            let alone  = moving and .moving[slot]
+            .invalidateBox(.boxes[slot], alone)
             let box = slot < world.boxes.count ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
-            .invalidateBox(box)
-            .boxes[slot] = box
+            .invalidateBox(box, alone)
+            .boxes[slot]  = box
+            .moving[slot] = moving
         }
     }
 
     // Lists the pages whose tiles, border included, the light-space footprint of `box` overlaps,
-    // for every level of every light: the GPU makes those it drew stale.
-    mtd invalidateBox(box: WorldBox)
+    // for every level of every light: the GPU makes those it drew stale, and with them their static
+    // depths unless `moving`, when only moving casters touched them.
+    mtd invalidateBox(box: WorldBox, moving = false)
     {
         if box.isEmpty()
         {
@@ -1229,7 +1290,7 @@ private impl VirtualShadowMaps
                 let held = rect.intersection(windowRect(light.windows[level]))
                 if not held.isEmpty()
                 {
-                    .invalidations.add({cast(u32, slot), level, held})
+                    .invalidations.add({cast(u32, slot), level, held, moving and .keepsStatic()})
                 }
             }
         }
@@ -1246,12 +1307,19 @@ private impl VirtualShadowMaps
     // it or not, and the bounds are far above what the depth asks for, so but for free pages a
     // level takes no more of them than it had to draw in the newest completed frame, and at least
     // `GuessedSlots`: a page left out waits for the counters of its frame to name it.
+    //
+    // While the pages keep their still casters apart, a level also gets moving slots, sized the
+    // same way from the pages only moving casters invalidated and from those whose static depths
+    // the newest completed frame found: a moving slot draws a few casters, a full one every caster
+    // of the level. The full slots go first, then the moving ones.
     mtd planSlots(camera: VirtualCamera, limit: u32)
     {
         .groups.clear()
         .slots = 0
         var known:   [MaxLights] [MaxLevels] u32
         var guessed: [MaxLights] [MaxLevels] u32
+        var kept:    [MaxLights] [MaxLevels] u32     // The same for the moving slots.
+        var hoped:   [MaxLights] [MaxLevels] u32
         for ref light, slot in .lights
         {
             for level in MaxLevels
@@ -1279,7 +1347,7 @@ private impl VirtualShadowMaps
                     if not stale
                     {
                         guess = widen ? 0 : all - region.intersection(light.previous[level]).count()
-                        for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level
+                        for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level and not invalidation.moving
                         {
                             guess += invalidation.rect.intersection(drawn).count()
                         }
@@ -1288,25 +1356,59 @@ private impl VirtualShadowMaps
                     guess = Math.min(guess, Math.max(light.asked[level], GuessedSlots))
                 }
 
+                // The pages of the moving casters, which keep their static depths.
+                var hope = 0_u32
+                var keep = 0_u32
+                if .keepsStatic() and not freed and not stale
+                {
+                    keep = light.held[level]
+                    for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level and invalidation.moving
+                    {
+                        hope += invalidation.rect.intersection(drawn).count()
+                    }
+
+                    hope = Math.min(hope, Math.max(light.moved[level], GuessedSlots))
+                }
+
                 known[slot][level]    = Math.min(sure, all)
                 guessed[slot][level]  = Math.min(guess, all - known[slot][level])
+                kept[slot][level]     = Math.min(keep, all)
+                hoped[slot][level]    = Math.min(hope, all - kept[slot][level])
                 light.regions[level]  = drawn
                 light.previous[level] = region
             }
         }
 
         var grants: [MaxLights] [MaxLevels] u32
+        var moving: [MaxLights] [MaxLevels] u32
         var remaining = limit
-        for round in 2
+        for round in 4
         {
             for step in MaxLevels
             {
                 let level = MaxLevels - 1 - step
                 for slot in MaxLights
                 {
-                    let grant = Math.min(round == 0 ? known[slot][level] : guessed[slot][level], remaining)
-                    grants[slot][level] += grant
-                    remaining           -= grant
+                    var wanted: u32
+                    switch round
+                    {
+                    case 0:  wanted = known[slot][level]
+                    case 1:  wanted = kept[slot][level]
+                    case 2:  wanted = guessed[slot][level]
+                    default: wanted = hoped[slot][level]
+                    }
+
+                    let grant = Math.min(wanted, remaining)
+                    if round & 1
+                    {
+                        moving[slot][level] += grant
+                    }
+                    else
+                    {
+                        grants[slot][level] += grant
+                    }
+
+                    remaining -= grant
                 }
             }
         }
@@ -1314,11 +1416,17 @@ private impl VirtualShadowMaps
         for step in MaxLevels
         {
             let level = MaxLevels - 1 - step
-            for slot in MaxLights where grants[slot][level]
+            for slot in MaxLights where grants[slot][level] or moving[slot][level]
             {
-                .groups.add({slot, level, .slots, grants[slot][level], Swag.U64.Max})
+                .groups.add({slot, level, .slots, grants[slot][level], Swag.U64.Max, 0, moving[slot][level]})
                 .slots += grants[slot][level]
             }
+        }
+
+        for ref group in .groups
+        {
+            group.movingFirst = .slots
+            .slots += group.movingCount
         }
     }
 
@@ -1329,7 +1437,7 @@ private impl VirtualShadowMaps
     {
         // The invalidated rectangles, grouped by light and level.
         let invalidations = .invalidations.toSlice()
-        .invalidations.sort(func(a, b: VirtualInvalidation)->s32 => cast(s32, a.light * MaxLevels + a.level) - cast(s32, b.light * MaxLevels + b.level))
+        .invalidations.sort(func(a, b: VirtualInvalidation)->s32 => cast(s32, (a.light * MaxLevels + a.level) * 2 + (a.moving ? 1 : 0)) - cast(s32, (b.light * MaxLevels + b.level) * 2 + (b.moving ? 1 : 0)))
         let rects = HeaderWords + MaxLights * LightWords
         .input.clear()
         .input.resize(cast(u64, rects) + invalidations.count * 4)
@@ -1341,6 +1449,7 @@ private impl VirtualShadowMaps
         words[3] = .slots
         words[4] = cast(u32, .input.count)
         words[5] = rects
+        words[8] = .keepsStatic() ? 1 : 0
         for invalidation, index in invalidations
         {
             let at = cast(u64, rects) + index * 4
@@ -1373,12 +1482,13 @@ private impl VirtualShadowMaps
                 words[group + 5] = cast #bit (u32, region.y1)
                 for invalidation, index in invalidations where invalidation.light == slot and invalidation.level == level
                 {
-                    if words[group + 7] == 0
+                    let at = group + (invalidation.moving ? 10 : 6)
+                    if words[at + 1] == 0
                     {
-                        words[group + 6] = cast(u32, index)
+                        words[at] = cast(u32, index)
                     }
 
-                    words[group + 7] += 1
+                    words[at + 1] += 1
                 }
 
                 // A page of the level centered on the light's axis; the GPU moves it to its page.
@@ -1406,6 +1516,8 @@ private impl VirtualShadowMaps
             let at = cast(u64, HeaderWords + group.light * LightWords + GroupWord + group.level * LevelGroupWords)
             words[at]     = group.first
             words[at + 1] = group.count
+            words[at + 8] = group.movingFirst
+            words[at + 9] = group.movingCount
         }
     }
 }
@@ -1586,6 +1698,8 @@ enum VirtualPageStage
 {
     Mark            // Starts the frame's state, then marks the pages the depth samples.
     Allocate        // Gives the marked pages their physical pages and the page slots, then writes the page tables.
+    SaveStatic      // Copies the still casters the full slots drew into the staging tiles to the static pool.
+    LoadStatic      // Starts the staging tile of each moving slot from the static depths of its page.
     Copy            // Copies the slots drawn into the staging tiles to their physical pages.
     CopyFilters     // Copies the tints the slots drew into the staging filters to the filter pool of their physical pages.
     Readback        // Copies the counters of the frame for the CPU.
@@ -1624,7 +1738,10 @@ struct VirtualPagePass
     marksBuffer:           GraphResource
     recordsBuffer:         GraphResource     // The frame records of the slots.
     readback:              GraphResource
-    pool:                  GraphResource     // The depth pool, or the filter pool a copy of the filters writes.
+    pool:                  GraphResource     // The depth pool, the static pool the save writes, or the filter pool a copy of the filters writes.
+    stagingTexture:        GraphResource     // The staging tiles the load of the static depths writes.
+    staticEntry:           u32               // Texture table entry of the static pool.
+    stagingRows:           u32               // Rows of tiles of the staging texture.
 }
 
 impl IRenderPass for VirtualPagePass
@@ -1646,18 +1763,39 @@ impl IRenderPass for VirtualPagePass
         case .Allocate:
             .recordAllocation(commands, graph.buffer(.stateBuffer), graph.buffer(.recordsBuffer))
 
-        case .Copy:
+        case .SaveStatic:
+            let size = .columns * VirtualShadowMaps.PageTexels
             commands.beginDepthPass({graph.texture(.pool)}, {}, keep: true)
             commands.setPipeline(.copyPipeline)
-            let copy: [4] u32 = [.state, .staging, .columns, VirtualShadowMaps.StagingColumns]
+            let copy: [8] u32 = [.state, .staging, .columns, VirtualShadowMaps.StagingColumns, CopyFull, size, size, 0]
+            commands.setPushConstants(copy)
+            commands.draw(.slots * 6)
+            commands.endPass()
+
+        case .LoadStatic:
+            commands.beginDepthPass({graph.texture(.stagingTexture)}, {}, keep: true)
+            commands.setPipeline(.copyPipeline)
+            let copy: [8] u32 = [.state, .staticEntry, .columns, VirtualShadowMaps.StagingColumns, CopyMoving,
+                                 VirtualShadowMaps.StagingColumns * VirtualShadowMaps.PageTexels, .stagingRows * VirtualShadowMaps.PageTexels, 0]
+            commands.setPushConstants(copy)
+            commands.draw(.slots * 6)
+            commands.endPass()
+
+        case .Copy:
+            let size = .columns * VirtualShadowMaps.PageTexels
+            commands.beginDepthPass({graph.texture(.pool)}, {}, keep: true)
+            commands.setPipeline(.copyPipeline)
+            let copy: [8] u32 = [.state, .staging, .columns, VirtualShadowMaps.StagingColumns, CopyAll, size, size, 0]
             commands.setPushConstants(copy)
             commands.draw(.slots * 6)
             commands.endPass()
 
         case .CopyFilters:
+            // A moving slot keeps the tints of its page: its light-filtering casters are still.
+            let size = .columns * VirtualShadowMaps.FilterTexels
             commands.resumePass(graph.target(.pool))
             commands.setPipeline(.copyPipeline)
-            let copy: [4] u32 = [.state, .staging, .columns, VirtualShadowMaps.StagingColumns]
+            let copy: [8] u32 = [.state, .staging, .columns, VirtualShadowMaps.StagingColumns, CopyFull, size, size, 0]
             commands.setPushConstants(copy)
             commands.draw(.slots * 6)
             commands.endPass()
@@ -1670,6 +1808,11 @@ impl IRenderPass for VirtualPagePass
 
 impl VirtualPagePass
 {
+    // The slots and the way of a copy (shaders/virtualcopy.glsl).
+    const CopyAll    = 0_u32     // Every slot, staging to pool.
+    const CopyFull   = 1_u32     // The full slots, staging to pool.
+    const CopyMoving = 2_u32     // The moving slots, pool to staging.
+
     // Records a dispatch of `groups` workgroups of mode `mode` of shaders/virtualpages.comp.
     mtd const dispatchPages(commands: *CommandList, mode: u32, groups: u32, buffers: [4] u32, params: [4] u32 = [0, 0, 0, 0])
     {

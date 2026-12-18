@@ -1859,7 +1859,8 @@ internal impl Renderer
     // Returns the texels of shadow view `view` one local unit of primitive `primitive` drawn by
     // instance `instance` covers at the point of its box nearest the light, and the largest
     // scale of the instance's transform. The size of a texel depends on the light and the caster,
-    // not on the camera, so the level a caster draws does not change as the camera turns.
+    // and on the camera only through how near it comes to the view's receivers
+    // ([[ShadowView.texelLimit]]), so the level a caster draws does not change as the camera turns.
     mtd const shadowMeasure(world: *const RenderWorld, view: *const ShadowView, instance, primitive: u32)->{texels: f32, worldScale: f32}
     {
         var result: #returntype
@@ -1883,7 +1884,8 @@ internal impl Renderer
         return result
     }
 
-    // Returns the texels of shadow view `view` a world unit covers where the clip w is one, and the
+    // Returns the texels of shadow view `view` a world unit covers where the clip w is one, at most
+    // those the screen resolves at its receivers ([[ShadowView.texelLimit]]), and the
     // clip w of a world point `p` as `dot(p, depth.xyz) + depth.w`: one for an orthographic view.
     func shadowTexels(view: *const ShadowView)->{pixels: f32, depth: Vector4}
     {
@@ -1891,7 +1893,13 @@ internal impl Renderer
         let m      = view.viewProjection.m
         let alongX = Vector3{m[0, 0], m[1, 0], m[2, 0]}.length()
         let alongY = Vector3{m[0, 1], m[1, 1], m[2, 1]}.length()
-        return {0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY), {m[0, 3], m[1, 3], m[2, 3], m[3, 3]}}
+        var pixels = 0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY)
+        if view.texelLimit > 0
+        {
+            pixels = Math.min(pixels, view.texelLimit)
+        }
+
+        return {pixels, {m[0, 3], m[1, 3], m[2, 3], m[3, 3]}}
     }
 
     // Records that a draw or a caster of the frame drew level `level` of primitive `primitive`.

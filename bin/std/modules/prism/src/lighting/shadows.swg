@@ -236,6 +236,7 @@ internal struct ShadowView
     paged:          bool                 // The view draws a page of a virtual shadow map, into the pool of [[VirtualShadowMaps]].
     group:          u32 = VirtualShadowMaps.NoGroup     // For a paged view, its group of page slots ([[VirtualShadowMaps.groups]]).
     key:            u64                  // What the view draws, steadier than its index ([[ShadowView.pageKey]]); never zero.
+    texelLimit:     f32                  // Texels a world unit needs at most, the pixels the screen gives a unit at the nearest receiver the view can shadow; zero for no limit.
     items:          Array!{DrawItem}     // Casters kept by culling, kept between frames.
     filterTarget:   TargetHandle         // RGB absorption and its depth at the nearest thin caster.
     filterEntry:    Descriptor
@@ -750,6 +751,7 @@ private impl ShadowMaps
             .paged          = false
             .group          = VirtualShadowMaps.NoGroup
             .key            = me.viewCount + 1
+            .texelLimit     = 0
         }
 
         .viewCount += 1
@@ -907,6 +909,20 @@ private impl ShadowMaps
         }
     }
 
+    // Returns the texels a world unit of a cascade needs at most: no receiver the cascade shadows
+    // is nearer the eye than its light-space box, the window `radius` around `low.xy` from depth
+    // `low.z` to `high.z`, nor than `nearest`, where the previous cascades hand it their receivers.
+    // A finer texel than the pixels the screen gives a unit there shows nothing a caster's level
+    // could change, however tightly the cascade fits a small scene.
+    func cascadeTexelLimit(grid: *const LightGrid, eye, low, high: Vector3, radius, nearest: f32)->f32
+    {
+        let dx       = Math.max(Math.abs(eye.x - low.x) - radius, 0)
+        let dy       = Math.max(Math.abs(eye.y - low.y) - radius, 0)
+        let dz       = Math.max(Math.max(low.z - eye.z, eye.z - high.z), 0)
+        let distance = Math.max(Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), nearest), grid.view.nearPlane)
+        return cast(f32, grid.view.height) / (2 * distance * Math.max(grid.tanY, 1e-6))
+    }
+
     // Plans the cascades of the directional light `light`, `slot` among the directional lights.
     mtd planCascades(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, slot, light: u32, cameraEye: Vector3, cascades: u32, near, far, slope: f32)
     {
@@ -958,6 +974,7 @@ private impl ShadowMaps
             let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, -scene.max.z - margin, -scene.min.z + margin)
             let blendStart = Math.lerp(split, start, 0.125)
             .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), coversScene or last ? 0 : guard)
+            .views[.viewCount - 1].texelLimit = cascadeTexelLimit(grid, eye, {-offset.x, -offset.y, scene.min.z - margin}, {-offset.x, -offset.y, scene.max.z + margin}, radius, coveredNear)
             grid.header.cascadeSplits[slot * 4 + cascade] = coversScene ? far : split
             count += 1
 

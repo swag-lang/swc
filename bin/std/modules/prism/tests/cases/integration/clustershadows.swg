@@ -604,12 +604,12 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
     var onGpu = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, virtual: true)
     onGpu.viewState.gpuCulling.startCasters = 0
 
-    // The first frame read back that seeded casters found room for none of them.
+    // The first frame read back where seeded casters found no room for their clusters.
     var short, classic = 0_u32
     for 64
     {
         expect onGpu.render(ref waves.world, waves.camera, target, {0, 0, 0, 1})
-        if onGpu.viewState.gpuCulling.classicCasters
+        if onGpu.viewState.gpuCulling.overflowCasters
         {
             short   = onGpu.viewState.gpuCulling.overflowCasters
             classic = onGpu.viewState.gpuCulling.classicCasters
@@ -617,9 +617,9 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
         }
     }
 
-    // A caster whose clusters cost more than its classic level draws that level without lacking room:
-    // the casters short of room are among those drawn at their classic level, and how many others there
-    // are depends on what the streaming made resident by the frame read back.
+    // A caster whose clusters cost more than its classic level draws that level without lacking room,
+    // and how many do depends on what the streaming made resident by the frame read back: the
+    // casters short of room are among those drawn at their classic level.
     Swag.require(short > 0 and short <= classic, "the casters short of room do not all draw their classic level")
     Swag.require(onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
 

@@ -7,10 +7,12 @@ struct ModelCommands {}
 
 impl ModelCommands
 {
-    const Options  = "scope.model.options"
-    const Reset    = "scope.model.resetOptions"
-    const Recenter = "scope.model.resetCamera"
-    const Grid     = "scope.model.grid"
+    const Options     = "scope.model.options"
+    const RenderModes = "scope.model.renderModes"       // Opens the menu of the render modes.
+    const RenderMode  = "scope.model.setRenderMode"     // Shows the quality level or the picture `--mode` names.
+    const Reset       = "scope.model.resetOptions"
+    const Recenter    = "scope.model.resetCamera"
+    const Grid        = "scope.model.grid"
 
     const MoveCamera   = Prism.ViewCommands.MoveCamera.name
     const SetCamera    = Prism.ViewCommands.Camera.name
@@ -23,7 +25,7 @@ impl ModelCommands
     const TextureSky   = "scope.model.environment.texture"
     const DisableSky   = "scope.model.environment.off"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic]
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -43,7 +45,10 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .Reset, .Recenter, .FrameTimings, .LoadSky, .ResetSky, .ForgetSkies: return true
+        case .Options, .RenderModes, .Reset, .Recenter,
+             .FrameTimings, .LoadSky, .ResetSky, .ForgetSkies:
+            return true
+
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
         }
     }
@@ -97,6 +102,11 @@ impl IActionUI for ModelCommands
                     evt.updatedFields |= .Reason
                 }
 
+            case .RenderMode:
+                evt.name         = "Set Render Mode"
+                evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
+                evt.argumentHelp = "Use --mode with low, medium, high, ultra, neutral, wireframe, or ao."
+
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
                 evt.help         = "Select a diagnostic for the rendered model."
@@ -126,6 +136,11 @@ impl IActionUI for ModelCommands
             case .Options:
                 evt.name = appStrings().cmd_Options
                 glyph    = .Settings
+
+            case .RenderModes:
+                evt.name    = strings.cmd_RenderMode
+                evt.toolTip = Format.toString("%: %", evt.name, view.renderModeLabel())
+                glyph       = .Eye
 
             case .Reset:
                 evt.name = strings.cmd_ResetModelOptions
@@ -166,7 +181,9 @@ impl IActionUI for ModelCommands
         case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
         case .Reset, .LoadSky, .ResetSky, .ForgetSkies: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .RenderMode:   catch view.setRenderModeCommand(cxt.arguments) { return false }
         case .Options:      view.showOptions()
+        case .RenderModes:  view.showRenderModeMenu()
         case .Recenter:     view.resetCamera()
         }
 

@@ -5611,6 +5611,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `queueClusterCut` path remains for deformed instances, primitives whose root is not yet in the
   pool and frames that do not cull instances on the GPU (picking, the visibility buffer's identifier
   limit).
+- Evidence: fixed in 16376698b0. A frame that occludes declares `GpuClusterCut.visibility` to its
+  graph, and `reserveVisibility` returned without creating the buffer when no view kept a word,
+  as in the first frames of a streamed scene drawn with the fallback shaders. The graph imported
+  a null handle and the frame failed with "the buffer handle names no buffer of this device":
+  Swag Scope showed its error page for every file over 32 MB (Bistro exterior, Crytek Sponza).
+  The cut and the instance culling now create the buffer whenever there is none. No test opens a
+  streamed scene with `shaderFallbacks`; the work-area `gibench -streamed true -fallbacks true`
+  does.
 - Next: frames drawn through the visibility buffer give the camera no gate (`cameraGateOf`): their
   seeded instances always draw clusters, with seeds and values sized for every instance slot,
   because the visibility pass, the resolve and the software rasterization do not read the classic
@@ -5717,9 +5725,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `virtualshadows.pages.swg` checks on the CPU device that each slot keeps exactly the casters
   whose boxes reach its page's tile, and none in a slot without a page, and that the fog's far end
   bounds the regions `lateReach` widens.
-- Next: The CPU still sizes the slots from the frustum, not the marks (136 slots recorded for 26
-  pages; the 110 empty ones now cost one zero-instance indirect draw per caster key and bucket
-  and a workgroup of the culling, no geometry): sizing them from the GPU's request count needs a
+- Evidence: `planSlots` now serves first the pages a level is known to draw, from the counters of
+  the newest completed frame (`VirtualLight.pending`, the pages left waiting, and
+  `VirtualLight.asked`, word 1 of the group counters, the pages the level had to draw, used when
+  every page is stale), the coarsest level first. The slots left go to the pages it only bounds
+  (the gain of the region, the rectangles of moved instances), capped per level by `asked` and at
+  least `GuessedSlots` (2); only free pages (`ResetLight`, a cleared state) still take the whole
+  region. Before, the animated Bistro exterior recorded 256 slots for 11 to 24 drawn pages and
+  left 265 to 420 of 373 to 431 asked pages waiting every frame; it now records 223 slots for 208
+  drawn pages and none waiting. A page left out of the guess waits for the readback, two or
+  three frames. See std.prism.131 for what a slot costs.
+- Next: An empty slot still costs its draws (std.prism.131), and the guess is late by the readback
+  when the demand of a level jumps: sizing the slots from the GPU's request count needs a
   draw count the GPU writes (`drawIndexedIndirectCount` over slots), since the count of the frame
   is known only after its allocation. The culled-item arrays of each page view are still sized
   like any shadow view's, an entry for every live slot of each bucket's mesh in every view
@@ -6453,6 +6470,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   stop and 1.0 to 2.2 after 16 frames; without the anti-aliasing 1.7 to 3.9 and 0.7 to 1.5. On
   flat surfaces 0.8 to 1.7 then 0.45 to 0.9, with or without it. The anti-aliasing carries about
   half of the edge error, and the gather all of the flat one, in the same 40-pixel patches.
+- Evidence: tried and not kept, a wider filter between tiles after motion (neighbour tiles at full
+  weight while the recent motion `state.w` is high): the mean error at a stop went from 1.91 to
+  1.76 codes, the pixels over 8 codes from 2.64 to 2.12 %, and the error on flat surfaces stayed
+  at 1.70 against 1.66. A first trigger on the pixel history length never engaged, since that
+  length stays at its maximum in motion.
+- Next: the work-area driver also loads a scene as the viewer does (`-streamed true` for deferred
+  mesh buffers and images, `-fallbacks true` for the fallback shaders, `-animate true` to play
+  the first clip a sixtieth of a second a frame) and prints `View.virtualShadowStats` and
+  `View.cookStats`; `prismbench` has none of the three. `tools/scopemcp.py`, `scopestats.py` and
+  `scopeshot.py` drive `swagscope.exe --mcp` (open a file, run `prism.view.frameStats`,
+  `prism.view.virtualShadows`, `prism.animation.set`, grab the window): the only way found to
+  measure a scene as the application draws it.
 - Next: the work area holds the measures to move into `prismbench`: `drift.py` (still frames 50
   and 250 apart after 600 frames), `turnsplit.py` (edges and flat surfaces at a stop), `step.py`
   (the step of std.prism.119), `rawstat.py` (64 consecutive frames without history).
@@ -6520,3 +6549,144 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the diffuse indirect light takes at most 4 ms at 960x720 on the Arc, and each item above is
   in Prism or rejected with its measure.
 - Related: std.prism.036
+
+### std.prism.131 — Make the cost of the virtual shadow pages follow what moves
+
+- Evidence: `amazon-lumberyard-bistro-exterior.glb` (986 MB, 1296 instances, 2.8 M triangles) ran
+  at 4.5 frames a second in Swag Scope (1280x800, Arc, High): 256 `virtual shadow page` passes for
+  107 to 128 ms of GPU and 48 ms of CPU a frame, with 11 pages drawn and 420 of 431 waiting, so
+  its shadows came from coarse levels. With the clip paused the frame takes 70 ms of GPU and
+  3.8 ms of CPU and every page is cached. The clip (`Take 001`, 154.75 s, played by the viewer)
+  moves 13 mesh nodes, string lights and lanterns, and one camera.
+- Evidence: fixed in 510091b04a. `AnimationInstance.write` places every item of its rig and
+  `RenderWorld.place` logged each as changed: 1296 changes a frame, past `MaxInvalidations`, so
+  `staleAll` every frame. `RenderWorld.placeItem` now leaves an instance already at its transform.
+  The readers of the change log (draw table, previous transforms, ray scene, culling) get 13
+  slots instead of 1296. The slot planner is described in std.prism.100.
+- Evidence: what remains, measured headless at 960x720 with the clip playing (work-area
+  `gibench -streamed true -animate true`): the 13 instances invalidate 211 of the 373 asked pages
+  every frame, 208 are drawn, and the page passes take 163 ms, 0.78 ms a page.
+  - Without the cluster buckets of the slots (`recordShadowClusterDraws` skipped for page slots),
+    the same 223 slots take 14.8 ms, 0.066 ms a slot: 91 % of a page is its cluster buckets.
+  - A slot issues one `drawMeshTasksIndirectCount` or `drawIndexedIndirectCount` per bucket of its
+    level's view, 746 on average here (`viewDraws` 191040 for 256 slots). An empty slot, whose
+    counts the GPU zeroes, still takes 0.38 to 0.45 ms: about 0.5 us a command on this GPU.
+  - A slot with a page runs the task stage over every cluster of the level's view, which culls
+    them against the page (`clusterVisible` in `forward.task`), then draws those of the page.
+  - A moved instance makes stale every page under its world box turned to light space, at every
+    level, and a stale page draws all its static casters again. The string lights are long and
+    diagonal, so their boxes cover most of the street.
+- Evidence: tried and not kept, a level left out until the points of a rigid instance travelled
+  half a texel of it (path bound from the eight corners of its local box, 112 bytes an instance):
+  211 invalidated pages became 169, since the lights move more than that at the levels asked for.
+  The patch is in the work area, `runs/bistro/planner-and-motion-threshold.patch`. It would pay for
+  slow or small motion; measure it on such a scene before taking it.
+- Next, in order of gain:
+  1. Draw every slot of a level in one pass. The pages of a level differ by a translation in
+     light space, and the task stage already culls per page: launch `groupCountY` workgroups per
+     bucket, one row a slot, read the slot's record from the row, carry the slot in the task
+     payload, and have the mesh stage place its triangles in the slot's tile of the staging
+     texture with four clip distances. One command a bucket and a level instead of one a bucket and
+     a slot: about 9000 commands for 12 levels instead of 191000. The classic and paged buckets
+     keep a viewport per slot inside the same pass. Needs `shaderClipDistance`, one clear of the
+     staging tiles before the passes, and a test that a triangle never leaves its tile.
+  2. Bound the pages drawn again in a frame by a time budget, and keep sampling a stale page
+     until its turn, oldest first, so that static shadows stay sharp and only the shadow of what
+     moves updates late. Today a stale page leaves the page table and its pixels fall to a
+     coarser level. `pagesPerFrame` is 256 at High, 200 ms on the Arc.
+  3. Keep the static casters of a page apart from the moving ones (a second depth pool, or the
+     moving casters through the cascades), so that a moved instance draws itself only.
+  4. Invalidate by the footprint of the oriented box, tested per page, not by its bounding
+     rectangle.
+- Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
+  960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
+  budget of item 2.
+- Related: std.prism.098, std.prism.100
+
+### std.prism.132 — Fix the defects a reading audit found in the indirect light
+
+- Evidence: five readers went through the shaders of the gather, its history, the probes and the
+  emissive lighting, and a second reader checked each finding against the code. All 24 were
+  confirmed by reading. None was run, measured or fixed, so the effects below are predictions.
+- Leads, gather placement and trace:
+  - `raytrace.glsl:1324`, `traceTriangleLight`: with the three heights at or under zero no edge is
+    visited and `normalize(vec3(0))` gives NaN; `traceMeshIrradiance` adds it (`sum += weight`,
+    line 1384). An emitter face in the plane of a gather hit then blackens a cell for many
+    frames. `restir.comp:554` guards the same integral, the gather does not. Return zero when
+    the triangle is under the horizon and skip a weight that is not finite and positive. May
+    explain "Cove is brighter without the emissive pass" (std.prism.114).
+  - `gatherprobe.glsl:13` and `:44`, `temporal.comp:182`: the plane distances of `planeSupport`,
+    `probeSupport` and `gatherNeighborhood` use the normal-mapped G-buffer normal
+    (`forward.frag:244`). On a mapped or smooth-shaded wall, points of the same plane reject each
+    other from a tilt of 9 to 15 degrees: no sector history, no neighbour tile, and pixels given
+    to the probes times the occlusion. Publish a geometric normal from the depth with each
+    receiver and use it for the distances only.
+  - `gatherprobe.glsl:47`: the radial weight of `probeSupport` is in world footprints while the
+    receivers are spaced in pixels; at 75 degrees of incidence the old sectors keep 15 % in
+    place of 50 %, and the vertical neighbours of `gatherfilter` weigh nothing. Measure the
+    offset across the view ray.
+  - `gatherplace.comp:127` and `:182`: a tile that keeps one receiver duplicates it, and the copy
+    never matches its own sector history: half the rays of such tiles leave the history.
+  - `gathersurface.glsl:84`: a cell is stamped as refreshed before its claim is granted; past
+    `GatherClaims` (32768) the refused cells are skipped by the refresh and never go stale.
+    Whether a frame overflows was not checked.
+  - `gathertrace.glsl:61` and `:71`: a screen-traced hit leaves `diffuseTransmission` unset
+    (software path and frames without a top level).
+- Leads, history (`temporal.comp`):
+  - `:122` and `:400`: the gather and occlusion histories are read with the linear sampler at the
+    jitter-shifted position every frame, with a depth test only: a recursive blur of 5 to 7
+    pixels over 200 frames that crosses creases.
+  - `:415`: in a still view a silhouette pixel loses its history once per jitter cycle (support
+    of 0.25 or more), and the reset spreads into the surface.
+  - `:503`: the share of the kernel on the surface divides the history length, so creases,
+    silhouettes and thin parts never reach the long history.
+- Leads, probes:
+  - `probes.glsl:589`: the lookup goes black at full coverage when the probes that keep weight
+    hold under 10 to 20 % of the cell. A candidate for the dark stains.
+  - `probes.glsl:536`: the Chebyshev weight switches within less than the noise of the stored
+    mean distance.
+  - `probetrace.comp:158`: with the emissive pass on, each probe hit lights itself with one
+    unbounded area sample.
+  - `probeupdate.comp:188`: after a lighting edit the old light leaves the probes as 0.3/n.
+- Leads, emissive reservoirs:
+  - `restir.comp:543`: the spatial reuse counts empty, shadowed neighbour reservoirs in M: a
+    dark, noisy fringe on the lit side of each shadow.
+  - `restir.comp:412`: the luminance bound of the filter erases the history when the taps of the
+    frame are dark, and is one deviation whatever the tap count.
+  - `restir.comp:336`: in a still view the filter and the temporal reuse read the history of the
+    same pixel only, so the jitter restarts the history of edge pixels.
+  - `restir.swg:55`: the shadow rays of the emissive pass stop at clear panes while the gather
+    drops the emission it finds behind them.
+  - `raytrace.glsl:1127`: a shading normal that faces away from the eye zeroes the whole emitter
+    light, diffuse included.
+- Next: start with the NaN guard and the geometric normal for the plane distances, which touch
+  the most pixels, and measure each on the 44 rooms with `drift.py` and the stop error
+  (std.prism.128) before keeping it.
+- Done when: each lead is fixed with its measure or rejected with it.
+- Related: std.prism.114, std.prism.119, std.prism.128
+
+### std.prism.133 — Explain the look of the Bistro exterior
+
+- Evidence: the scene draws flat in Swag Scope (procedural sky, noon): no shadow of the sun on
+  the street, bright lines along the foot of the walls and the kerbs. The shadow pages are not the
+  cause: with the clip paused every asked page is cached (432 of 432) and the look is the same.
+- Lead: the file comes from `FBX2glTF v0.9.7`. Its directional light (`directionalLight1`, node
+  2, color 0.73 0.58 0.38, intensity 150) has a rotation of 28.8 degrees about X, so along the
+  local -Z of glTF it travels upward, (0, 0.48, -0.88). The node sits at (0, 18.45, 10.14), and
+  the direction from there to the origin, (0, -0.876, -0.482), is exactly its local -Y: the
+  exporter seems to keep the FBX orientation of lights. Headless without a sky the walls are lit
+  from below and light passes under them, which gives the bright lines. Not checked against the
+  exporter's source or another importer; no report of it was found.
+- Lead: `SolarSkySettings` replaces the first directional light and takes its bearing for noon.
+  Whether the sun of the sky inherits anything else from that light, and why the street shows no
+  sun at noon, was not looked at.
+- Lead: the `direct` and `unshadowed` diagnostics of Swag Scope show a dark cloud-like image on
+  this scene, not its surfaces.
+- Evidence: at rest in Swag Scope (1280x800, High, Arc) the frame takes 84 to 87 ms of GPU:
+  forward 13.7, emissive samples 12.8, adaptive final gather 11.4, virtual shadow marks 9.4,
+  traced reflection trace 6.3, lit scene copy 6.0, traced reflections 4.4, g-buffer 4.1.
+- Next: decide the rule for lights from this exporter once the convention is confirmed, then
+  look at the sun of the sky and the two diagnostics.
+- Done when: the street shows the sun and its shadows as the reference pictures of the scene do,
+  or each lead is explained.
+- Related: std.prism.131

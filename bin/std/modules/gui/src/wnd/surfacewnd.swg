@@ -60,6 +60,11 @@ impl IWnd for SurfaceWnd
     mtd impl onThemeEvent(evt: *ThemeEvent)
     {
         .applyChromeTheme(me, evt)
+        #static if #os == Swag.TargetOs.Windows
+        {
+            .surface?.updateBorderResizeColor()
+        }
+
         .invalidate()
         .sendResizeEvent()
     }

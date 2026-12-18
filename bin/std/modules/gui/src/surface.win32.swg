@@ -87,42 +87,71 @@ internal struct NativeSurface
 internal struct BorderResize
 {
     strips:   [4] HWND
+    brush:    HBRUSH
+    color:    COLORREF
     hit:      WPARAM
     pointer:  POINT
     original: Math.Rectangle
     preview:  Math.Rectangle
 }
 
+#[Swag.CallingConvention(.C)]
+private func resizeOutlineProc(window: HWND, message: UINT, wParam: WPARAM, lParam: LPARAM)->LRESULT
+{
+    switch message
+    {
+    case WM_CREATE:
+        let creation = cast(*const CREATESTRUCTW, cast #bit (u64, lParam))
+        SetWindowLongPtrW(window, GWLP_USERDATA, cast #bit (LONG_PTR, cast(u64, creation.lpCreateParams)))
+        return 0
+
+    case WM_ERASEBKGND:
+        return 1
+
+    case WM_PAINT:
+        let outline = cast(maybe *BorderResize, cast #bit (u64, GetWindowLongPtrW(window, GWLP_USERDATA)))
+        var paint: PAINTSTRUCT
+        let dc      = BeginPaint(window, ref paint)
+        if outline and outline.brush
+        {
+            discard FillRect(dc, ref paint.rcPaint, outline.brush)
+        }
+
+        discard EndPaint(window, ref paint)
+        return 0
+    }
+
+    return DefWindowProcW(window, message, wParam, lParam)
+}
+
 private impl BorderResize
 {
-    mtd create(owner: HWND)->bool
+    mtd create(owner: HWND, color: Pixel.Color)->bool
     {
         global var registered: bool
         let className = Utf16.toZeroTerminated("Swag.Gui.ResizeOutline")
         let instance  = GetModuleHandleW(null)
         if not registered
         {
-            let brush = catch CreateSolidBrush(RGB(Voltage.r, Voltage.g, Voltage.b)) orelse null
-            if not brush
-            {
-                return false
-            }
-
             with var wc: WNDCLASSW
             {
                 .hInstance     = instance
-                .lpfnWndProc   = cast(*const void, ref DefWindowProcW)
-                .hbrBackground = brush
+                .lpfnWndProc   = cast(*const void, ref resizeOutlineProc)
                 .lpszClassName = className.buffer
             }
 
             catch RegisterClassW(wc)
             {
-                catch DeleteObject(cast(HGDIOBJ, brush))
                 return false
             }
 
             registered = true
+        }
+
+        .setColor(color)
+        if not .brush
+        {
+            return false
         }
 
         for ref strip in .strips
@@ -138,7 +167,7 @@ private impl BorderResize
                                           owner,
                                           null,
                                           instance,
-                                          null)
+                                          me)
             if not deref strip
             {
                 .close()
@@ -149,12 +178,44 @@ private impl BorderResize
         return true
     }
 
+    mtd setColor(color: Pixel.Color)
+    {
+        let rgb = RGB(color.r, color.g, color.b)
+        if .brush and .color == rgb
+        {
+            return
+        }
+
+        let replacement = catch CreateSolidBrush(rgb)
+        {
+            return
+        }
+
+        if .brush
+        {
+            catch DeleteObject(cast(HGDIOBJ, .brush))
+        }
+
+        .brush = replacement
+        .color = rgb
+        for strip in .strips where strip
+        {
+            discard InvalidateRect(strip, null, FALSE)
+        }
+    }
+
     mtd close()
     {
         for ref strip in .strips where deref strip
         {
             catch DestroyWindow(deref strip)
             deref strip = null
+        }
+
+        if .brush
+        {
+            catch DeleteObject(cast(HGDIOBJ, .brush))
+            .brush = null
         }
 
         .hit = 0
@@ -241,7 +302,8 @@ private impl Surface
         }
 
         var bounds: RECT
-        if not GetWindowRect(.hWnd, ref bounds) or not .borderResize.create(.hWnd)
+        if not GetWindowRect(.hWnd, ref bounds) or
+           not .borderResize.create(.hWnd, .wnd.themeColors().signature)
         {
             return
         }
@@ -279,6 +341,14 @@ private impl Surface
 
         let stroke = Math.max(1, cast(s32, Math.round(.wnd.themeMetrics().wnd_BorderSize * .dpiScale)))
         .borderResize.show(bounds, stroke)
+    }
+
+    internal mtd updateBorderResizeColor()
+    {
+        if .borderResize.hit
+        {
+            .borderResize.setColor(.wnd.themeColors().signature)
+        }
     }
 
     mtd updateBorderResize(clientPointer: POINT)

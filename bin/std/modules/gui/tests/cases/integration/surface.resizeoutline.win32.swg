@@ -8,12 +8,23 @@ func mousePosition(x, y: s32)->LPARAM
     return cast(LPARAM, Math.make32(cast #bit (u16, cast(s16, y)), cast #bit (u16, cast(s16, x))))
 }
 
+func requireOutlineColor(surface: *Surface, x, y: s32)
+{
+    discard DwmFlush()
+    let accent       = surface.wnd.themeColors().signature
+    let dc           = GetDC(null)
+    let previewColor = GetPixel(dc, x, y)
+    discard ReleaseDC(null, dc)
+    Swag.require(previewColor == RGB(accent.r, accent.g, accent.b))
+}
+
 // The native size, render context and view stay unchanged until the captured drag ends.
 #[Swag.TestTag("integration.host.windows")]
 #test
 {
     var app: Application
     let surface = expect app.createSurface(140, 140, 400, 280, .StandardWindow | .NoShadow)
+    app.setAppearance(.Dark)
     surface.show()
     app.runFrame()
     let window = surface.win32Handle()
@@ -42,11 +53,13 @@ func mousePosition(x, y: s32)->LPARAM
         Swag.require(outline.right == initial.right + advance)
     }
 
-    discard DwmFlush()
-    let dc = GetDC(null)
-    let previewColor = GetPixel(dc, initial.right + 74, initial.top + height / 2)
-    discard ReleaseDC(null, dc)
-    Swag.require(previewColor == RGB(Voltage.r, Voltage.g, Voltage.b))
+    requireOutlineColor(surface, initial.right + 74, initial.top + height / 2)
+    let darkAccent = surface.wnd.themeColors().signature
+    app.setAppearance(.Light)
+    app.runFrame()
+    Swag.require(surface.wnd.themeColors().signature != darkAccent)
+    Swag.require(surface.isSizing and surface.rc.width == width and surface.rc.height == height)
+    requireOutlineColor(surface, initial.right + 74, initial.top + height / 2)
 
     discard SendMessageW(window, WM_LBUTTONUP, 0, mousePosition(width - 2 + 75, height + 27))
     Swag.require(not surface.isSizing and GetCapture() != window)

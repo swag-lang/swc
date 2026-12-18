@@ -97,6 +97,34 @@ struct StagedProxy
     indices:   Array!{u32}
 }
 
+// The hierarchy of a staged proxy, built apart from the scene's arrays: its nodes count from
+// zero and its leaves from its first triangle, until [[RayScene.insert]] moves them.
+struct BuiltProxy
+{
+    nodes: Array!{BvhNode}
+    order: Array!{u32}
+}
+
+// Builds the hierarchy of the triangles of `proxy` into `built`.
+func buildProxy(proxy: *const StagedProxy, built: *BuiltProxy)
+{
+    let triangleCount = proxy.indices.count / 3
+    var boxes: Array!{Bounds}
+    boxes.reserve(triangleCount)
+    for t in triangleCount
+    {
+        var box: Bounds
+        for corner in 3
+        {
+            box.add(proxy.vertices[proxy.indices[t * 3 + corner]].position)
+        }
+
+        boxes.add(box)
+    }
+
+    discard buildBvh(boxes.toSlice(), 0, ref built.nodes, ref built.order)
+}
+
 // Counters of the traced scene of a [[Prism.Renderer]], for the streamed primitives that enter it
 // through a proxy level of detail.
 struct TracedSceneStats
@@ -1105,9 +1133,20 @@ internal impl RayScene
             .remove(primitive)
         }
 
-        for proxy in .staged
+        // The hierarchies of the proxies are built on the task pool, a CPU second for about a
+        // million triangles, then moved into the arrays in order.
+        var built: Array!{BuiltProxy}
+        built.resize(.staged.count)
+        let staged = .staged.toSlice()
+        let output = built.storage()
+        parallel for |staged, output| index in staged.count
         {
-            .insert(proxy)
+            buildProxy(ref staged[index], ref output[index])
+        }
+
+        for proxy, index in .staged
+        {
+            .insert(proxy, ref built[index])
         }
 
         .staged.clear()
@@ -1266,7 +1305,7 @@ private impl RayScene
 
     // Appends the hierarchy, vertices and triangles of a staged proxy, and makes its primitive
     // trace them.
-    mtd insert(proxy: *const StagedProxy)
+    mtd insert(proxy: *const StagedProxy, built: *const BuiltProxy)
     {
         let firstVertex   = cast(u32, .vertices.count)
         let firstNode     = cast(u32, .blasNodes.count)
@@ -1274,21 +1313,18 @@ private impl RayScene
         let triangleCount = proxy.indices.count / 3
         .vertices.add(proxy.vertices.toSlice())
 
-        var boxes: Array!{Bounds}
-        var order: Array!{u32}
-        boxes.reserve(triangleCount)
-        for t in triangleCount
+        // An inner node names its left child, a leaf its first triangle, both from zero.
+        let inner = built.nodes.count > 1
+        .blasNodes.reserve(.blasNodes.count + built.nodes.count)
+        for node in built.nodes
         {
-            var box: Bounds
-            for corner in 3
-            {
-                box.add(proxy.vertices[proxy.indices[t * 3 + corner]].position)
-            }
-
-            boxes.add(box)
+            var moved: BvhNode = node
+            moved.first += (node.count == 0 and inner) ? firstNode : firstTriangle
+            .blasNodes.add(moved)
         }
 
-        let root = buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
+        let root = firstNode
+        let order = ref built.order
         for t in order
         {
             let i = cast(u64, t) * 3

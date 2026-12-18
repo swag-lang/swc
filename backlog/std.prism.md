@@ -6811,16 +6811,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.139 — Pick a render scale for a weak GPU
 
-- Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope renders the
+- Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope rendered the
   Bistro exterior at its full 1280x800 on the integrated Arc, about 85 to 95 ms a frame at rest.
-  No quality level turns the dynamic resolution on, and nothing picks a level from the kind of
-  GPU: the device only prefers a discrete one. About 70 ms of that frame scales with the pixels
-  (forward, final gather, emissive samples, traced reflections, histories, anti-aliasing).
-- Next: classify the device (integrated, shared memory, `deviceLocal` heap size) and give a weak
-  one a render scale of about 0.67 through the temporal upscaler, with the dynamic resolution
-  aiming at a frame budget, then measure the Bistro at rest and in motion.
+  About 70 ms of that frame scales with the pixels (forward, final gather, emissive samples, traced
+  reflections, histories, anti-aliasing).
+- Evidence: every level but `Reference` now turns dynamic resolution on (`setQuality`). The
+  controller follows the GPU time of the frame, or its critical path when the frame is not timed
+  (`FrameMeasure.of`), not the interval between presents. It ignores its first 4 frames, so a
+  test of a few frames keeps its size. `Reference`, the render benchmark (`applyQuality` in
+  `prismbench.swg`) and `probecourtyard.swg`, which renders 124 frames at High, keep a fixed size.
+  A device that holds `targetMs` (16.6 ms) stays at the largest size.
+- Next: measure the Bistro exterior at High on the Arc, at rest and in motion, with the scale the
+  controller settles on. It should stop at the preset's `minScale` (0.67).
+- Next: a crossed step changes the render size, and the histories at that size start over
+  (`RenderGraph.isHistoryValid`): the final gather, the emissive lighting, the reflections and the
+  fog converge again from one frame. Reproject them across a change of scale, or keep the
+  histories at the largest render size, and measure the noise after a step.
+- Next: let the host give its own `targetMs`. A viewer such as Swag Scope may aim at 33 ms where a
+  game aims at 16.6. Classify the device (integrated, shared memory, `deviceLocal` heap size) only
+  to start a weak one at its `minScale`, so the first frames do not wait for the controller.
 - Done when: the Bistro exterior at High on the Arc renders below its window size by default and
-  holds a stated frame budget, and a discrete GPU keeps its native resolution.
+  holds a stated frame budget, a discrete GPU keeps its native resolution, and a step of the scale
+  leaves no visible burst of noise.
 - Related: std.prism.034, std.prism.082
 
 ### std.prism.140 — Skip the emissive lighting where emitters do not matter

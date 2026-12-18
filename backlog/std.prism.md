@@ -4830,6 +4830,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Both passes now declare the feedback buffer to the render graph. The three Vulkan tests in
   `clusterocclusion.swg` passed with synchronization validation enabled. The Bistro still lost the
   device after the fix, with no further feedback-buffer hazard reported.
+- Evidence: a diagnostic build submitting and waiting for each pass separately first received
+  device loss when submitting `lit scene copy`. The error occurred at submission, before that pass
+  could be waited on. Disabling both screen-space lighting and volumetric fog removed that pass
+  from the frame profile and still reproduced `LiveKernelEvent 141` after 14.5 seconds. The
+  Windows Release Vulkan test `visibilityraster.swg:487` also reproduced
+  `VK_ERROR_DEVICE_LOST` on its generated masked cards, with no synchronization warning. A rerun
+  with per-draw logging passed all five tests. Whether the two reproductions have the same cause
+  remains open.
+- Evidence: a diagnostic build forced `PRISM_NO_SHADOW_MAPS` only in the visibility resolve
+  permutation, leaving the shadow passes active. The corrected Bistro rendered 891 frames over
+  110 seconds without device loss. Frames still sometimes exceeded one second on the GPU. This
+  narrows the search to the resolve's shadow sampling or the change in GPU scheduling its cost
+  entails. The diagnostic build is not a rendering fix.
 - Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
   `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
   `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world

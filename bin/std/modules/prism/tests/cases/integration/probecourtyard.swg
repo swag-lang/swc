@@ -168,6 +168,7 @@ using Core, Core.Math
     with ref renderer.settings
     {
         .setQuality(.High)
+        .resolution.dynamic   = false     // The image must not depend on the frame time of the device.
         .samples = 1
         .autoExposure.enabled = false
         .screenSpace.enabled  = false

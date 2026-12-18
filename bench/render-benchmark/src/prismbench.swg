@@ -98,7 +98,9 @@ struct Options
     compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
 }
 
-// Applies a preset after the individual options that affect quality.
+// Applies a preset after the individual options that affect quality. The benchmark renders at the
+// preset's largest size: dynamic resolution, which the presets turn on, would make its images and
+// times depend on the frame time of the machine.
 func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
 {
     switch quality
@@ -110,6 +112,8 @@ func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
     case .UltraHigh: settings.setQuality(.UltraHigh)
     case .Reference: settings.setQuality(.Reference)
     }
+
+    settings.resolution.dynamic = false
 }
 
 // Returns the cook cache settings of the renderer: they borrow the strings of `options`.

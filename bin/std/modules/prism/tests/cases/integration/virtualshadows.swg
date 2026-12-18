@@ -141,7 +141,8 @@ func renderVirtualFrame(renderer: *Prism.Renderer, world: *Prism.RenderWorld, ca
 }
 
 // Renders frames of `world` through `camera` until the pages of the virtual shadow maps of
-// `renderer` serve a frame that draws none and leaves none waiting, at most `limit`, and returns
+// `renderer` serve a frame that draws none and leaves none waiting, nor any page of a coarse level
+// waiting for its turn, at most `limit`, and returns
 // the frames it took. The pages the transparent surfaces mark come a frame late; the fog marks its
 // pages before the allocation, so they come with the first frame.
 func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle, limit: u32)->u32
@@ -149,7 +150,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     for frame in limit
     {
         let stats = renderVirtualFrame(renderer, world, camera, target)
-        if stats.primed != 0 and stats.drawn == 0 and stats.waiting == 0
+        if stats.primed != 0 and stats.drawn == 0 and stats.waiting == 0 and stats.deferred == 0
         {
             return cast(u32, frame + 1)
         }
@@ -300,10 +301,21 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     Swag.require(frames < 8 and virtual.virtualShadowStats().drawn == 0, "the frames after the move keep drawing pages")
 }
 
-// A box that keeps moving draws alone over the static depths of its pages: past its first move,
-// which redraws its pages whole, each move takes moving slots, which start from the depths of the
-// still casters the static pool kept. The settled image is the one a fresh renderer draws of the
-// box at its last place.
+// Places the low box of [[virtualShadowScene]], stretched into a long bar, turned about the
+// vertical at step `step`, as a swinging string of lights turns.
+func swungBar(step: u32)->Matrix4x4
+{
+    let center   = Vector3{1.75, 0.3, 0.75}
+    let rotation = Matrix4x4.createTRS({}, Quaternion.fromAxisAngle({0, 1, 0}, 0.4 + 0.3 * cast(f32, step)), {1, 1, 1})
+    let toCenter = Matrix4x4.createTranslation({-center.x, -center.y, -center.z})
+    let stretch  = toCenter.multiplied(Matrix4x4.createScale({8, 1, 0.4}))
+    return stretch.multiplied(rotation).multiplied(Matrix4x4.createTranslation({center.x - 2, center.y, center.z - 1}))
+}
+
+// A long bar that keeps swinging draws alone over the static depths of its pages: past its first
+// move, which redraws its pages whole, each move takes moving slots, which start from the depths
+// of the still casters the static pool kept, and only the pages along the bar, not those of its
+// world box. The settled image is the one a fresh renderer draws of the bar at its last place.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -329,7 +341,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     var movingSlots = 0_u32
     for step in 4
     {
-        world.setTransform(box, Matrix4x4.createTranslation({0.1 * cast(f32, step + 1), 0, 0}))
+        world.setTransform(box, swungBar(cast(u32, step)))
         let moved = renderVirtualFrame(ref virtual, ref world, camera, target)
         Swag.require(moved.movingInstances == 1, "the moved box is not the one moving instance")
         if step > 0
@@ -338,20 +350,21 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
         }
     }
 
-    Console.printf("virtual shadows: a box moved 4 times took % moving slots after its first move\n", movingSlots)
-    Swag.require(movingSlots > 0, "a box that keeps moving redraws its pages whole")
-    discard settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+    Console.printf("virtual shadows: a bar swung 4 times took % moving slots after its first move\n", movingSlots)
+    Swag.require(movingSlots > 0, "a bar that keeps moving redraws its pages whole")
+    discard settleVirtualShadows(ref virtual, ref world, camera, target, 12)
+    Swag.require(virtual.virtualShadowStats().deferred == 0, "the coarse levels keep their moving casters waiting")
     let image = expect gpu.readTarget(target)
 
     var fresh: Prism.RenderWorld
     fresh.extract(ref scene)
-    fresh.setTransform(fresh.instanceOf(2), Matrix4x4.createTranslation({0.4, 0, 0}))
+    fresh.setTransform(fresh.instanceOf(2), swungBar(3))
     var reference = virtualShadowRenderer(gpu, ref scene, true)
     discard settleVirtualShadows(ref reference, ref fresh, camera, target, 8)
     let expected = expect gpu.readTarget(target)
     let differs  = differingPixels(image, expected, 2)
-    Console.printf("virtual shadows: the moved box differs from a fresh render by % pixels\n", differs)
-    Swag.require(differs == 0, "the pages of a moving box shadow otherwise than a fresh render of its place")
+    Console.printf("virtual shadows: the swung bar differs from a fresh render by % pixels\n", differs)
+    Swag.require(differs == 0, "the pages of a moving bar shadow otherwise than a fresh render of its place")
 }
 
 // A pool too small for the pages a frame asks for keeps those it holds: each frame asks for every

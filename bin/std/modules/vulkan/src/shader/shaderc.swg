@@ -21,6 +21,7 @@ const shaderc_env_version_vulkan_1_3         = 0x00403000_u32
 const shaderc_spirv_version_1_6              = 0x00010600_u32
 const shaderc_compilation_status_success     = 0_s32
 const shaderc_optimization_level_zero        = 0_s32
+const shaderc_optimization_level_size        = 1_s32
 const shaderc_optimization_level_performance = 2_s32
 
 #[Swag.CallingConvention(.C)]
@@ -41,6 +42,8 @@ alias shaderc_compile_options_set_target_env_fn         = func(*void, s32, u32)
 alias shaderc_compile_options_set_target_spirv_fn       = func(*void, u32)
 #[Swag.CallingConvention(.C)]
 alias shaderc_compile_options_set_optimization_level_fn = func(*void, s32)
+#[Swag.CallingConvention(.C)]
+alias shaderc_compile_options_set_generate_debug_info_fn = func(*void)
 #[Swag.CallingConvention(.C)]
 alias shaderc_compile_options_set_bool_fn               = func(*void, bool)
 #[Swag.CallingConvention(.C)]

@@ -40,7 +40,10 @@ using Core, Core.Math
     memory.meshEvicted = 4
     state.updateWarnings(ref hud, memory, 1100)
     state.updateReadings(ref hud, ref stats, memory, size, true)
-    Swag.require(hud.warningCount() == 2 and hud.lineCount(.TopRight) == 3)
+
+    // The two warnings replace the readings of the device memory and of the geometry: the panel
+    // reads the images and the resolution.
+    Swag.require(hud.warningCount() == 2 and hud.lineCount(.TopRight) == 2)
 
     let overlays: [1] IRenderOverlay = [drawn]
     var image = expect rig.twice(ref world, camera, 840, 400, overlays)

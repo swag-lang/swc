@@ -566,6 +566,9 @@ impl RecordingDevice
                 .use(command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
 
+            case .SetRegion:
+                Swag.require(pass.isValid(), "a region is set outside a pass")
+
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
                 .use(command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")

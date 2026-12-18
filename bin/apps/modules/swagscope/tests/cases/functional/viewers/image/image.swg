@@ -706,7 +706,7 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false, 400, 600)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false, 464, 600)
     let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     let center = view.imageView.surfaceRect().center()
     Swag.require(view.imageView.pixelAt(view.imageView.surfaceToLocal(center)).inside)
@@ -716,8 +716,8 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     let details  = readings.details.surfaceRect()
     let zoom     = view.zoomLabel.surfaceRect()
     Swag.require(view.probeLabel.preferredSize.x > 0 and not view.probeLabel.isLocallyVisible())
-    Swag.require(details.width >= Math.ceil(readings.details.itf.measureContent({}).x) or
-                 details.width + view.probeLabel.preferredSize.x > readings.clientRect().width)
+    Swag.require(details.width >= Math.ceil(readings.details.itf.measureContent({}).x),
+                 Format.toString("image summary needs % pixels, has %", readings.details.itf.measureContent({}).x, details.width))
 
     host.moveMouse(center)
     host.finishAnimations()

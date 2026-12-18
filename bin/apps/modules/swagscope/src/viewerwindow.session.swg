@@ -1247,10 +1247,14 @@ impl ViewerWindow
 
         if .reloading and
            .choices[index].key == .readingState.viewer and
-           next.failureReason.isEmpty() and
-           (.readingState.hasSavedScroll() or (next.view is Viewers.PdfDocument.Panel and .readingState.page != 0))
+           next.failureReason.isEmpty()
         {
-            next.holdReadingPresentation()
+            let file = .openingRequest ? .openingFile.absoluteFileName : .currentFile
+            .readingState.prepareResume(next.view, file)
+            if .readingState.hasSavedScroll() or (next.view is Viewers.PdfDocument.Panel and .readingState.page != 0)
+            {
+                next.holdReadingPresentation()
+            }
         }
 
         let stage = .outgoingView != null or .explorerTransition
@@ -1388,10 +1392,11 @@ impl ViewerWindow
         }
 
         let chosen = .fileViewer(file)
+        let observed = .openingRequest ? ref .openingFile.observed : ref .fileWatch.current
         if not chosen.count and
            .reloading and
-           .fileWatch.current.hasVersion and
-           .readingState.matchesHexVersion(.fileWatch.current.version)
+           observed.hasVersion and
+           .readingState.matchesHexVersion(observed.version)
         {
             return "hex"
         }
@@ -1516,7 +1521,7 @@ impl ViewerWindow
 
         if .activeChoiceIndex < .choices.count and .choices[.activeChoiceIndex].key == .readingState.viewer
         {
-            .readingState.applySettings(ref .instances[.activeChoiceIndex], .currentFile)
+            .readingState.applySettings(ref .instances[.activeChoiceIndex])
             .readingState.restoreSearch(me)
         }
 

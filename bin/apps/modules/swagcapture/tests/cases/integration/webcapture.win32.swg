@@ -376,8 +376,10 @@ private func webCaptureQuality()->VideoQuality
                  "the browser's reference tone must be absent before editor playback")
     timeline.playButton.sigPressed.call(timeline.playButton)
     defer timeline.stop()
-    Swag.require(Audio.activeDriverKind() == .XAudio2 and timeline.audioVoices[0] != null,
-                 "editor must use the real native audio device")
+    journey.waitFor("editor started native audio playback", func|timeline|()->bool
+    {
+        return Audio.activeDriverKind() == .XAudio2 and timeline.audioVoices[0] != null
+    })
     let voice  = unwrap timeline.audioVoices[0]
     let frames = unwrap opened.frames
     var replayTone: WebCaptureTone

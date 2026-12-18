@@ -74,10 +74,10 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)
     let overlay = window.loadingOverlay
-    Swag.require(overlay.isLocallyVisible() and overlay.progress.percent == -1)
-    Swag.require(overlay.label.text() == appStrings().ui_ReadingImagePreview)
+    Swag.require(overlay.isLocallyVisible() and overlay.progress.phase == .ReadingImagePreview and overlay.progress.percent == -1)
+    Swag.require(overlay.detail.isLocallyVisible() and overlay.detail.text() == "Reading image preview")
     expect window.appearanceButton.setAppearanceLanguage("fr", notify: true)
-    Swag.require(overlay.label.text() == "Lecture de l’aperçu de l’image…", overlay.label.text())
+    Swag.require(overlay.detail.text() == "Lecture de l’aperçu de l’image", overlay.detail.text())
     expect window.appearanceButton.setAppearanceLanguage(ReferenceLanguage, notify: true)
 
     postPicturePreview(ref host, view, 4)

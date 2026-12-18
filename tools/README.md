@@ -535,7 +535,7 @@ continue with the other modules. Use `--test-file <substring>` to focus these pa
 The default groups need a compatible graphical session. Use `--test-tag integration.<name>` to
 select explicit groups in place of the defaults. The compiler applies the case guards at build time.
 Specialized integrations may also need fixtures, compile-time `--tag` options, privileges or hardware.
-Use their documented launchers for GPU reset, capture fixtures and privileged Vault scenarios.
+Use the documented launchers for capture fixtures and privileged Vault scenarios.
 
 ### Focused application and rendering coverage
 
@@ -650,22 +650,12 @@ The audit checks the one-file manifest and the normal and delay-loaded PE import
 the Windows libraries and API sets. Run the shipped executable separately on a
 clean offline Windows profile, opening the viewer fixtures without placing them beside it.
 
-Tests tagged `integration.renderer.reset` make their own OpenGL context stall until the system
-resets the graphics device, then check that the renderer and a native window recover exactly. The
-reset is real: run one at a time, on purpose, and expect displays driven through a USB graphics
-adapter to go dark for a few seconds while the driver recovers.
-
-```powershell
-python tools/tool.py std dm test pixel --test-file devicereset.ogl.swg --test-tag integration.renderer.reset --run-timeout 120
-python tools/tool.py std dm test gui --test-file devicereset.win32.swg --test-tag integration.renderer.reset --run-timeout 120
-```
-
 | Launcher | Purpose |
 | --- | --- |
 | `python tools/tool.py unittests [dm] [suite] [options...]` | C++, lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
 | `python tools/tool.py build [dm] [options...]` | Build the standard library, examples, applications, and reference |
 | `python tools/tool.py tests [dm] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
-| `python tools/tool.py vault [dm]` | Build, launch, and restore the Swag Vault integration |
+| `python tools/tool.py vault [dm]` | Build and run the Swag Vault integration in temporary storage |
 
 The former backlog, third-party-notice, and native-import audits are retired. The compiler
 workspace suite still runs its standalone inputs, but no longer performs the repository's custom

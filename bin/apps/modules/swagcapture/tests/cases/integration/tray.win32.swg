@@ -75,6 +75,15 @@ using Core, Gui, Pixel
     // icon before either gesture, since a hidden icon reports the chevron's bounds.
     let revealIcon = func|app = journey.app, surface|()
     {
+        // The overflow can still own the icon's rectangle while closing after Escape.
+        // Let that transition finish before using the rectangle to reveal the icon again.
+        var transition: Time.Stopwatch
+        transition.start()
+        while transition.elapsedMilliseconds() < 500
+        {
+            app.runFrame()
+        }
+
         if not Gui.Testing.isTrayIconInOverflow(surface)
         {
             Gui.Testing.clickTrayIcon(app, surface, .Left)

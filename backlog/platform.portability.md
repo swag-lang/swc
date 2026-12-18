@@ -434,8 +434,8 @@ products.
   not a porting plan.
 - Next: validate complete application workflows and physical desktop/GPU behavior, finish dynamic
   connection-loss/module-unload stress. Create the shared EGL context with
-  `EGL_EXT_create_context_robustness` and implement its `replaceLostContext`, then run the
-  `integration.renderer.reset` tests on a physical GPU. Native Wayland, IME composition and
+  `EGL_EXT_create_context_robustness` and implement its `replaceLostContext`, then validate context
+  replacement with simulated device loss. Native Wayland, IME composition and
   accessibility remain distinct capabilities. The X11 GUI uses explicit
   compositor-backed presentation; retain pixel-level tests when changing visual/alpha selection.
 - Done when: a non-trivial GUI sample opens, lays out, paints, resizes, and closes on the

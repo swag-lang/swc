@@ -8,7 +8,7 @@ using Core, Gui, Pixel, Video
 #test
 {
     var workspace: LongVideoWorkspace
-    workspace.setup(Path.combine(testSourceRoot(), "fixtures", "scc/video-twohours.scc"))
+    workspace.setup(Path.combine(testSourceRoot(), "fixtures"))
     let main      = workspace.main
     let capture   = workspace.capture
     let frames    = unwrap capture.frames
@@ -88,7 +88,7 @@ using Core, Gui, Pixel, Video
 #test
 {
     var workspace: LongVideoWorkspace
-    workspace.setup(Path.combine(testSourceRoot(), "fixtures", "scc/video-twohours.scc"))
+    workspace.setup(Path.combine(testSourceRoot(), "fixtures"))
     let main    = workspace.main
     let capture = workspace.capture
     workspace.showFrame(215_910)

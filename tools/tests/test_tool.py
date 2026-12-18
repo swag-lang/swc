@@ -144,17 +144,21 @@ class ToolTests(unittest.TestCase):
         stage, = self.stages
         self.assertEqual(stage.command[1], 'smoke')
 
-    def test_vault_restores_release_build_after_integration_failure(self):
+    def test_vault_builds_the_integration_sources_in_temporary_storage(self):
         compiler = self.root / 'bin/swc.exe'
         with patch.object(tool, 'execute', return_value=0) as execute, \
              patch.object(tool, 'package_vault') as package, \
-             patch.object(tool.subprocess, 'call', return_value=7):
+             patch.object(tool.subprocess, 'call', return_value=7) as run:
             self.assertEqual(tool.run_vault_integration(compiler, self.root / 'bin', [], {}), 7)
-        first, restore = [call.args[0][0].command for call in execute.call_args_list]
-        self.assertIn('vault.integration', first)
-        self.assertNotIn('vault.integration', restore)
-        self.assertEqual(tool.option_value(restore, ('-bc',), None), 'release')
-        self.assertEqual(package.call_count, 2)
+        execute.assert_called_once()
+        stage, = execute.call_args.args[0]
+        self.assertIn('vault.integration', stage.command)
+        self.assertEqual(tool.option_value(stage.command, ('--directory',), None), 'tests/cases/integration')
+        self.assertEqual(tool.option_value(stage.command, ('-bc',), None), 'release')
+        output = Path(tool.option_value(stage.command, ('--out-dir',), ''))
+        self.assertEqual(package.call_args.kwargs['output'], output)
+        self.assertEqual(run.call_args.kwargs['cwd'], output)
+        self.assertFalse(output.parent.exists())
 
     def test_functional_pass_uses_same_suites_on_both_hosts(self):
         for workspace, tag in (('std', 'golden'), ('std', 'stress'), ('apps', 'golden'), ('reference', 'stress')):
@@ -212,7 +216,7 @@ class ToolTests(unittest.TestCase):
     def test_integrations_default_and_explicit_tags_are_host_specific(self):
         fixtures = (
             ('std', 'pixel', 'parity.swg', 'integration.renderer.opengl'),
-            ('std', 'pixel', 'reset.swg', 'integration.renderer.reset'),
+            ('std', 'pixel', 'fonts.swg', 'integration.fonts'),
             ('std', 'gui', 'host.win32.swg', 'integration.host.windows'),
             ('std', 'gui', 'host.linux.swg', 'integration.host.linux'),
             ('apps', 'scope', 'journey.swg', 'integration.application.journey'),
@@ -236,9 +240,9 @@ class ToolTests(unittest.TestCase):
             self.assertEqual('apps-vault' in tags, windows)
             self.assertTrue(self.keep_going)
 
-        self.invoke(['tests', 'integrations', '--test-tag=integration.renderer.reset', '--run-timeout', '30'])
+        self.invoke(['tests', 'integrations', '--test-tag=integration.fonts', '--run-timeout', '30'])
         self.assertEqual([stage.name for stage in self.stages], ['std-pixel'])
-        self.assertEqual(list(tool.option_values(self.stages[0].command, ('--test-tag',))), ['integration.renderer.reset'])
+        self.assertEqual(list(tool.option_values(self.stages[0].command, ('--test-tag',))), ['integration.fonts'])
         self.assertEqual(tool.option_value(self.stages[0].command, ('--run-timeout',), ''), '30')
         with self.assertRaisesRegex(ValueError, 'no integration tests declare'):
             self.invoke(['tests', 'integrations', '--test-tag', 'integration.host.windows'])
@@ -252,7 +256,7 @@ class ToolTests(unittest.TestCase):
             compiler.unlink()
         with redirect_stdout(output):
             self.assertEqual(self.invoke(['tests', 'integrations', '--list']), 0)
-        self.assertIn('integration.renderer.reset [explicit]: std/pixel', output.getvalue())
+        self.assertIn('integration.fonts [explicit]: std/pixel', output.getvalue())
         self.assertIn('integration.desktop.input [default]: apps/scope', output.getvalue())
         self.assertNotIn('integration.host.windows', output.getvalue())
 

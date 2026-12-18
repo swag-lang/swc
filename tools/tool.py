@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 SOURCE_SUITES = ('lexer', 'parser', 'sema', 'jit', 'safety', 'sanity', 'native')
@@ -393,13 +394,14 @@ def script_stages(compiler, bin_root, options):
                                              '--num-cores', '0', *options]) for script in scripts]
 
 
-def package_vault(bin_root, module, options, *, before_run=False):
+def package_vault(bin_root, module, options, *, before_run=False, output=None):
     if module and module != 'swagvault':
         return
     cfg = option_value(options, ('-bc', '--build-cfg'), 'devmode')
     if '--debug' in options:
         cfg += '-debug'
-    output = bin_root / 'apps/.output/swagvault/executable' / cfg / 'x86_64'
+    if output is None:
+        output = bin_root / 'apps/.output/swagvault/executable' / cfg / 'x86_64'
     if not before_run and not (output / 'swagvault.exe').is_file():
         return
     output.mkdir(parents=True, exist_ok=True)
@@ -414,26 +416,23 @@ def run_vault_integration(compiler, bin_root, options, environment):
     if options:
         raise ValueError('vault accepts only the compiler selection dm')
     build_options = ['-bc', 'release']
-    integration = module_stage(compiler, bin_root, 'apps', 'build', 'swagvault',
-                               [*build_options, '--tag', 'vault.integration'])
-    result = execute([integration], environment)
-    if result:
-        return result
-
-    directory = bin_root / 'apps/.output/swagvault/executable/release/x86_64'
-    report = directory / 'integration-result.txt'
-    try:
-        package_vault(bin_root, 'swagvault', build_options, before_run=True)
-        report.unlink(missing_ok=True)
+    module = bin_root / 'apps/modules/swagvault'
+    with tempfile.TemporaryDirectory(prefix='swagvault-integration-') as scratch:
+        directory = Path(scratch) / 'output'
+        work = Path(scratch) / 'work'
+        integration = Stage('vault-integration', [str(compiler), 'build', '--module', str(module),
+                                                  '--directory', 'tests/cases/integration',
+                                                  '--out-dir', str(directory), '--work-dir', str(work),
+                                                  *build_options, '--tag', 'vault.integration'])
+        result = execute([integration], environment)
+        if result:
+            return result
+        package_vault(bin_root, 'swagvault', build_options, before_run=True, output=directory)
         result = subprocess.call([str(directory / 'swagvault.exe')], cwd=directory, env=environment)
+        report = directory / 'integration-result.txt'
         if report.is_file():
             print(report.read_text(encoding='utf-8'), end='')
-    finally:
-        restore = module_stage(compiler, bin_root, 'apps', 'build', 'swagvault', build_options)
-        restored = execute([restore], environment)
-        if not restored:
-            package_vault(bin_root, 'swagvault', build_options)
-    return result or restored
+        return result
 
 
 def execute(stages, environment, *, keep_going=False):

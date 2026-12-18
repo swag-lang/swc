@@ -60,7 +60,8 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
                  near(page.shapes[4].bounds.x, 152.72, 0.1) and
                  near(page.shapes[4].bounds.y, 480.58, 0.1))
     Swag.require(near(page.shapes[5].rotation, -90, 0.01) and Utf8.contains(page.shapes[5].plainText, "Quarter"))
-    Swag.require(Utf8.contains(page.canvasHtml(deck.width, deck.height), "rotate(-30.00deg)"))
+    let rotation = Format.toString("rotate(%{f4}deg)", page.shapes[3].rotation)
+    Swag.require(Utf8.contains(page.canvasHtml(deck.width, deck.height), rotation.toString()))
 }
 
 // Linear, axial, radial and ellipsoid gradients and double hatches follow Impress's color order.

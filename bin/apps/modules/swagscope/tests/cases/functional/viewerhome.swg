@@ -388,9 +388,9 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(window.pendingFile == file)
     completeViewerWindowClassification(ref host, window)
     Swag.require(not home.isLocallyVisible())
+    completeQueuedViewerFile(ref host, window)
     Path.normalize(ref file)
     Swag.require(window.currentFile == file)
-    completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Picture.Panel)
 }
 
@@ -470,9 +470,9 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     window.queueFile(file.toString(), offerForgetMissing: true)
     Swag.require(window.home.isLocallyVisible())
     completeViewerWindowClassification(ref host, window)
-    Swag.require(not window.home.isLocallyVisible() and not window.currentFile.isEmpty())
+    Swag.require(not window.home.isLocallyVisible())
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.currentView is Markdown.View)
+    Swag.require(not window.currentFile.isEmpty() and window.currentView is Markdown.View)
     discard host.renderSettled(ref host.surfaceWnd)
 }
 

@@ -22,6 +22,7 @@ func commandHelp(id: string)->string
     case "vault.unmountOnSuspend": return appStrings().ui_UnmountOnSuspendHelp
     case "vault.unmountOnIdle":    return appStrings().help_UnmountOnIdle
     case "vault.shortcuts":        return appStrings().help_Shortcuts
+    case "vault.installWinFsp":    return appStrings().help_InstallWinFsp
     }
 
     return ""

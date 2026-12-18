@@ -244,6 +244,7 @@ help_UnmountAll  Démonter tous les coffres montés.
 help_Quit  Démonter tous les coffres et quitter Swag Vault.
 help_UnmountOnIdle  Démonter les lecteurs protégés inutilisés après une période d’inactivité.
 help_Shortcuts  Ouvrir l’éditeur des raccourcis clavier.
+help_InstallWinFsp  Installer le pilote Windows qui rend les coffres accessibles comme lecteurs.
 help_OpenFile  Ouvrir un conteneur avec la procédure d’accès habituelle de Swag Vault.
 help_SelectVault  Sélectionner un conteneur connu dans la fenêtre de Swag Vault.
 args_OpenFile  Le chemin absolu d’un conteneur. Sans argument, Swag Vault ouvre le sélecteur de fichier.

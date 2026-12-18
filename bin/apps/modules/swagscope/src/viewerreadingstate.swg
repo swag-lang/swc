@@ -366,26 +366,13 @@ impl ViewerReadingState
         window.restartSearch(keepPosition: true)
     }
 
-    // Applies the recorded reading scale to the reloaded `session`, then arms [[ViewerReadingState.restore]].
-    mtd applySettings(session: *ViewerSession, fileName: string = "")
+    // Gives archive readers their saved position before they choose the first page to load.
+    mtd prepareResume(viewer: *Wnd, fileName: string)
     {
         discard .validateEpubIdentity(fileName)
 
-        switch unwrap session.view
+        switch viewer
         {
-        case Viewers.PlainText.Panel as view:
-            view.setZoom(.zoom, remember: false)
-            if view.wrapping != .wrapping
-            {
-                view.toggleWrap()
-            }
-
-        case Viewers.Code.Panel as view:
-            view.setZoom(.zoom, remember: false)
-
-        case Viewers.Html.Panel as view:
-            view.setZoom(.zoom, remember: false)
-
         case Viewers.Comic.Panel as view:
             view.prepareResume(.page, .comicRightToLeft, .fileIdentity)
 
@@ -403,6 +390,26 @@ impl ViewerReadingState
                                precise ? .epubTextOffset : Swag.U64.Max,
                                precise ? .epubLineFraction : 0,
                                precise and .epubAtStart)
+        }
+    }
+
+    // Applies the recorded reading scale to the reloaded `session`, then arms [[ViewerReadingState.restore]].
+    mtd applySettings(session: *ViewerSession)
+    {
+        switch unwrap session.view
+        {
+        case Viewers.PlainText.Panel as view:
+            view.setZoom(.zoom, remember: false)
+            if view.wrapping != .wrapping
+            {
+                view.toggleWrap()
+            }
+
+        case Viewers.Code.Panel as view:
+            view.setZoom(.zoom, remember: false)
+
+        case Viewers.Html.Panel as view:
+            view.setZoom(.zoom, remember: false)
         }
 
         if .viewer == "markdown" and session.info

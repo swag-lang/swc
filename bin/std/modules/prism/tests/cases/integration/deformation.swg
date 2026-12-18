@@ -159,7 +159,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     Swag.require(result.difference <= 2)
 }
 
-// An generated skinned scene renders differently at two times of its clip, and every frame of it
+// A generated skinned scene renders differently at two times of its clip, and every frame of it
 // keeps pixels covered: culling never drops it.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -179,9 +179,12 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     instance.players.add(Prism.AnimationPlayer{clip: 0})
 
     var camera: Prism.OrbitCamera
-    camera.yaw   = Angle.fromDegrees(90)
-    camera.pitch = Angle.fromDegrees(10)
-    camera.fit(scene.bounds())
+    // The animation poses the joints around the offset cube. The source mesh bounds are at the origin.
+    camera.target      = CubeOffset
+    camera.distance    = 5
+    camera.sceneRadius = 2
+    camera.yaw         = Angle.fromDegrees(90)
+    camera.pitch       = Angle.fromDegrees(10)
 
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
@@ -197,6 +200,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
 
     let result = compare(images[0], images[1])
     Swag.require(result.covered > 100)
+    Swag.require(compare(images[1], images[0]).covered > 100)
     Swag.require(result.difference > 40)
 }
 

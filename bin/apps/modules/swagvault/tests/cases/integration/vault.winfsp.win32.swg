@@ -815,6 +815,8 @@ namespace Integration
         let timer = window.automaticMountTimer
         verify(timer != null, "opening a vault must schedule automatic mounting")
         host.fireTimer(timer)
+        verify(window.operation.kind == .CheckEmptyAccess, "opening a vault must check empty access")
+        window.finishOperation()
         verify(window.operation.kind == .Mount, "opening an unprotected vault must start mounting automatically")
         host.clickModalButtonWhenShown(Dialog.BtnOk)
         window.finishOperation()

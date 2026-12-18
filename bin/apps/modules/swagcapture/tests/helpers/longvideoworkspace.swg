@@ -13,11 +13,12 @@ struct LongVideoWorkspace
 
 impl LongVideoWorkspace
 {
-    mtd setup(fixture: String)
+    mtd setup(fixtures: string)
     {
         .journey.setup()
         .document = Path.combine(.root, "twohours.scc")
-        expect Capture.duplicateFiles(.document, fixture)
+        expect File.duplicate(.document, Path.combine(fixtures, "scc/video-twohours.scc"))
+        expect File.duplicate(Capture.mediaPathOf(.document, .Video), Path.combine(fixtures, "mp4/video-twohours.mp4"))
         g_Library.fill()
         .openLibrary(1)
         let main = .main

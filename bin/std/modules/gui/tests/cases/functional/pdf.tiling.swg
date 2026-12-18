@@ -41,8 +41,8 @@ using Core, Pixel, Pdf
     Swag.require(Slice.equals(image.pixels.toSlice(), again.pixels.toSlice()))
 }
 
-// A fill that would need more tiles than the budget allows, and an empty cell, paint nothing. A
-// step of zero reads as the cell's own size.
+// A fill over the tile budget paints once in the average cell color. An empty cell paints
+// nothing, and a step of zero reads as the cell's own size.
 #test
 {
     const Base      = "/Type /Pattern /PatternType 1 /TilingType 1 /Resources << >>"
@@ -53,12 +53,15 @@ using Core, Pixel, Pdf
         """
     const Resources = "/Pattern << /Many 5 0 R /Empty 6 0 R /Wide 7 0 R >>"
     var extra: Array!{u8}
-    addStreamObject(ref extra, 5, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1").toString(), cast([..] const u8, "0 g 0 0 1 1 re f"))
+    addStreamObject(ref extra, 5, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1").toString(), cast([..] const u8, "1 0 0 rg 0 0 1 1 re f"))
     addStreamObject(ref extra, 6, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(), cast([..] const u8, ""))
     addStreamObject(ref extra, 7, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 0 /YStep 10").toString(), cast([..] const u8, "0 g 0 0 10 10 re f"))
     let input    = singlePagePdf(Resources, cast([..] const u8, Content), extra.toSlice(), "[0 0 100 80]")
     let document = #move expect Document.decode(input.toSlice())
-    Swag.require(document.pages[0].items.count == 80)
+    let items    = document.pages[0].items
+    Swag.require(items.count == 81)
+    Swag.require(items[0].fillColor.argb == Argb.Red)
+    Swag.require(items[1].fillColor.argb == Argb.Black)
 }
 
 // A multicolored cell with four fills, a stroked uncolored cell, an overlapping cell and a cell

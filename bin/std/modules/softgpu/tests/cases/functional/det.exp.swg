@@ -626,10 +626,17 @@ const PowVectors: [?] u32 = [
         requireNear("pow(x,2)", squared, x * x, 1, x)
         requireNear("pow(x,.5)", Det.pow(x, 0.5), Det.sqrt(x), 1, x)
 
-        // The logarithm rounds to 24 bits, which costs up to |log x| / 2 ulp after the exponential.
         let moderate = Det.ldexp(0.5 + 0.5 * lcg.nextRange(1.0) * 0.999, cast(s32, lcg.next() % 12) - 12)
         requireNear("exp(log(x))", Det.exp(Det.log(moderate)), moderate, 8, moderate)
-        requireNear("exp2(log2(x))", Det.exp2(Det.log2(moderate)), moderate, 10, moderate)
+        // Half a step of rounding in log2 corresponds to a multiplicative bound on the result.
+        let exponent  = Det.log2(moderate)
+        let magnitude = -exponent
+        let next      = Det.f32FromBits(Det.bitsOf(magnitude) + 1)
+        let factor    = Det.exp2F64(cast(f64, next - magnitude) * 0.5)
+        let lower     = cast(f32, cast(f64, moderate) / factor)
+        let upper     = cast(f32, cast(f64, moderate) * factor)
+        let restored  = Det.exp2(exponent)
+        Swag.require(restored >= lower and restored <= upper)
         requireNear("1/sqrt", Det.inverseSqrt(x), 1.0 / Det.sqrt(x), 2, x)
     }
 }

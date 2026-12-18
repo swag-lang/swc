@@ -121,7 +121,8 @@ reopening, and visibility from an independent ordinary process. It can request W
 Ordinary application tests reject the elevation path and do not mount a drive.
 
 The harness removes its sandbox and writes `integration-result.txt` beside the integration
-executable. The tool prints that report and rebuilds the ordinary application before returning.
+executable. The tool builds the harness in a temporary directory, prints its report, and removes
+the directory when it exits.
 Use a normal terminal for this command; the helper owns the elevation request.
 
 The `vault.integration` executable also accepts `--integration-access-benchmark` to create,

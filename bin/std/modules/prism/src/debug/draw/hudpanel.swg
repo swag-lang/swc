@@ -264,9 +264,9 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let bandPadX      = padX * 1.25
     let bandPadY      = padY * 1.1
     let bandHeight    = bandText + bandPadY * 2
-    let width         = Math.min(placement.width, style.logWidth * 0.78)
     let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
-    if width < bandPadX * 2 + bandText + style.gap * 1.5 + ellipsisWidth or placement.height < bandHeight
+    let bandChrome    = bandPadX * 2 + bandText + style.gap * 1.5
+    if placement.height < bandHeight
     {
         return
     }
@@ -275,6 +275,20 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let inset      = lines.count == 0 ? 0.0_f32 : style.gap
     let bandSlots  = cast(u64, Math.floor((placement.height - inset * 2 + style.gap) / (bandHeight + style.gap)))
     let bands      = Math.min(warnings.count, bandSlots)
+    // Let visible warnings use the full log width when their values need it.
+    var wanted     = style.logWidth * 0.78
+    for warning in warnings[0 until bands]
+    {
+        let text = measureText(warning.text, {size: bandSize, padding: 0, face: .Bold}).x
+        wanted = Math.max(wanted, Math.ceil(text + bandChrome + inset * 2))
+    }
+
+    let width = Math.min(placement.width, Math.min(style.logWidth, wanted))
+    if width < bandChrome + ellipsisWidth
+    {
+        return
+    }
+
     let bandsBlock = bands != 0 ? cast(f32, bands) * (bandHeight + style.gap) - style.gap + inset * 2 : 0.0_f32
     let heading    = content.heading.toString()
     let headHeight = heading.count ? textHeight + style.gap * 1.5 : 0.0_f32

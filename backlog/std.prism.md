@@ -5989,6 +5989,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   0.039).
 - Next: the cells flicker themselves: one emissive sample and one bounce a frame. Give each cell a
   reservoir of light samples (item 7 of std.prism.130) before more passes read them.
+- Evidence: a new cell was made to start from the light of the probes, counted for 4 or 8 frames.
+  The error after a fast turn does not move (1.68 and 1.71 against 1.70 at the stop over 6 rooms),
+  nor the cold start: new cells are not what lasts after a turn.
 - Next: a light switched off still shows for up to 24 frames in cells no stamp reaches: measure it.
 - The optional `radiancecache.glsl` is not a base for this: it stores outgoing light, returns it as
   incident light, and has no side in its key, so both faces of a thin wall share an entry. It
@@ -6290,6 +6293,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   5.0 % against 1.8 % beyond 3 codes in ArcadeGlow, 4.5 % against 2.2 % in Ribbons, where the wall
   between the strips is mottled by the emissive light. In Sponza both are near 5 % and lie on
   edges.
+- Evidence: after a turn of 60 degrees in 40 frames, the image at the stop differs from the settled
+  one by 1.0 to 2.5 codes, and still by 0.5 to 1.3 after 16 frames. The gathered light and the
+  ambient occlusion carry it, along silhouettes: 5.8 codes on edges against 1.2 and 0.1 on flat
+  surfaces in Porch. The gathered light shows a dark line on one side of each column and a bright
+  one on the other, and patches 40 pixels wide on the floor that entered the view.
+- Next: find why a history rejected along a silhouette takes more than 16 frames to settle, in
+  `temporal.comp` for the gather and the occlusion, before any change of the rays.
 - Evidence: Sponza of the PrismLumen protocol runs in the same benchmark: error 5.66 against Cycles
   (Lumen 18.0), deviation 0.06 and p99 0.5. Its right curtain is the one large difference:
   green 18 codes against 1.1 in Cycles and 0.3 in Lumen. Without the light scattered from behind

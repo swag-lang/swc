@@ -23,11 +23,15 @@ struct ClusterPageHead
 #assert(#sizeof(ClusterPageHead) == 64)
 
 // The grid every cluster page of a primitive quantizes to: positions are whole multiples of
-// `2^positionExponent` local units, texture coordinates of `2^texCoordExponent`.
+// `2^positionExponent` local units, texture coordinates of `2^texCoordExponent`, those of each
+// further coordinate set of its exponent in `setExponents`, and each channel of the colors of
+// its exponent in `colorExponents`. A value two pages hold decodes to the same float in both.
 struct ClusterGrid
 {
     positionExponent: s32
     texCoordExponent: s32
+    setExponents:     [3] s32     // Coordinate sets after the first.
+    colorExponents:   [4] s32     // Red, green, blue and alpha of the colors.
 }
 
 // The vertices, second stream and indices a cluster page decodes to, which own their arrays.
@@ -61,24 +65,60 @@ impl ClusterGrid
     const FinestPrecision   = 1.0 / 1048576.0     // Finest share the grid goes down to for a small error.
     const TexCoordExponent  = -16_s32             // A sixteenth of a texel of an 8192 texture, wherever the coordinates lie.
 
+    // Steps a channel of the colors takes across its range: a step of its grid is the smallest
+    // power of two above the range over this, so that a page holds a channel in at most 16 bits
+    // and decodes it within half a step, at most the range over 65535. Linear colors need about
+    // 12 bits across [0, 1] to keep the darkest steps of an 8-bit sRGB source apart (1/255 in
+    // sRGB is 3e-4 linear), which 8 bits would merge; 16 bits keep that precision for HDR colors
+    // whose range reaches 16.
+    const ColorSteps = 65535.0
+
     // Grid coordinates stay below this magnitude, so that their differences fit 31 bits.
     const MaxMagnitude = 1_u64 << 30
 
-    // Returns the grid of a primitive whose vertices are `vertices` and whose finest simplification
+    // Returns the grid of a primitive whose streams are `view` and whose finest simplification
     // error above zero is `finest`, zero for none. The step is a power of two at most the radius
     // of its box times `PositionPrecision`, and at most half `finest`, so that the quantization
     // never moves a vertex as far as the finest level of detail strays; never below the box's
     // radius times `FinestPrecision`, nor so small that a grid coordinate would leave 30 bits.
-    func of(vertices: [..] const Vertex, finest: f32)->ClusterGrid
+    // Every coordinate set has the step of the first, `2^TexCoordExponent`, and each channel of
+    // the colors the smallest power of two above its range over `ColorSteps`, both coarser only
+    // when a grid coordinate would leave 30 bits.
+    func of(view: GeometryView, finest: f32)->ClusterGrid
     {
         var box:      Bounds
         var largest:  f64
         var texCoord: f64
-        for vertex in vertices
+        for vertex in view.vertices
         {
             box.add(vertex.position)
             largest  = Math.max(largest, Math.max(Math.abs(cast(f64, vertex.position.x)), Math.max(Math.abs(cast(f64, vertex.position.y)), Math.abs(cast(f64, vertex.position.z)))))
             texCoord = Math.max(texCoord, Math.max(Math.abs(cast(f64, vertex.texCoord.x)), Math.abs(cast(f64, vertex.texCoord.y))))
+        }
+
+        // The largest magnitude of each further set, and the range and magnitude of each channel.
+        var sets:      [3] f64
+        var colorLow:  [4] f64 = [Swag.F64.Max, Swag.F64.Max, Swag.F64.Max, Swag.F64.Max]
+        var colorHigh: [4] f64 = [-Swag.F64.Max, -Swag.F64.Max, -Swag.F64.Max, -Swag.F64.Max]
+        var colors:    [4] f64
+        let floats = ClusterPage.extraFloatsOf(view.extraSets, view.hasColors)
+        for vertex in view.vertices.count
+        {
+            for index in floats
+            {
+                let value = cast(f64, view.extras[vertex * floats + index])
+                let field = ClusterPage.extraField(view.extraSets, index)
+                if field < ClusterPage.ColorField
+                {
+                    sets[field / 2] = Math.max(sets[field / 2], Math.abs(value))
+                    continue
+                }
+
+                let channel = field - ClusterPage.ColorField
+                colorLow[channel]  = Math.min(colorLow[channel], value)
+                colorHigh[channel] = Math.max(colorHigh[channel], value)
+                colors[channel]    = Math.max(colors[channel], Math.abs(value))
+            }
         }
 
         let radius    = cast(f64, box.radius())
@@ -92,7 +132,52 @@ impl ClusterGrid
         var result: #returntype
         result.positionExponent = exponentOf(precision)
         result.texCoordExponent = Math.max(TexCoordExponent, exponentOf(texCoord / cast(f64, MaxMagnitude)) + 1)
+        for set in 3
+        {
+            result.setExponents[set] = Math.max(TexCoordExponent, exponentOf(sets[set] / cast(f64, MaxMagnitude)) + 1)
+        }
+
+        for channel in 4
+        {
+            let range = Math.max(colorHigh[channel] - colorLow[channel], 0)
+            result.colorExponents[channel] = Math.max(exponentOf(range / ColorSteps) + 1, exponentOf(colors[channel] / cast(f64, MaxMagnitude)) + 1)
+        }
+
         return result
+    }
+
+    // Returns the exponent of the grid of field `field` of the second stream ([[ClusterPage.extraField]]).
+    mtd const extraExponent(field: u32)->s32
+    {
+        if field < ClusterPage.ColorField
+        {
+            return .setExponents[field / 2]
+        }
+
+        return .colorExponents[field - ClusterPage.ColorField]
+    }
+
+    // Returns the float a page decodes `value` to on a grid of step `2^exponent`: within half a
+    // step of it, as long as its grid coordinate is a float, below 2^24 steps.
+    func onGrid(value: f32, exponent: s32)->f32
+    {
+        let scale = cast(f64, ClusterPage.powerOfTwo(-exponent))
+        return cast(f32, snap(value * scale)) * ClusterPage.powerOfTwo(exponent)
+    }
+
+    // Returns the first texture coordinates a page decodes `texCoord` to.
+    mtd const texCoord(texCoord: Vector2)->Vector2 => {onGrid(texCoord.x, .texCoordExponent), onGrid(texCoord.y, .texCoordExponent)}
+
+    // Returns the coordinates of set `set`, after the first, a page decodes `texCoord` to.
+    mtd const extraTexCoord(set: u32, texCoord: Vector2)->Vector2 => {onGrid(texCoord.x, .setExponents[set]), onGrid(texCoord.y, .setExponents[set])}
+
+    // Returns the color a page decodes `color` to.
+    mtd const color(color: Vector4)->Vector4
+    {
+        return {onGrid(color.x, .colorExponents[0]),
+                onGrid(color.y, .colorExponents[1]),
+                onGrid(color.z, .colorExponents[2]),
+                onGrid(color.w, .colorExponents[3])}
     }
 
     // Returns the position a page decodes `position` to.
@@ -140,7 +225,26 @@ impl ClusterGrid
 // A position is `(positionMin + q) * 2^positionExponent`: the grid of the primitive
 // ([[ClusterGrid]]) is shared by its clusters, so a position two clusters hold, as every locked
 // position on the border of a group is, decodes to the same float in both, and the cuts stay
-// watertight. The second stream, further coordinate sets then a color, stays in floats.
+// watertight.
+//
+// The second stream, further coordinate sets then a color, is quantized on the same grid, in
+// `ExtraFields` fields: the two coordinates of each of the three further sets, then the four
+// channels of the color, a field the primitive lacks, or one constant over the page, taking no
+// bits. It starts with
+// `ExtraHeadWords` words:
+//
+// - the bits of the six coordinate fields, five bits each;
+// - the bits of the four color fields, five bits each, then from bit 20 the bits of one vertex;
+// - the exponents of the steps of the three sets, signed 8 bits each;
+// - the exponents of the steps of the four channels, signed 8 bits each;
+// - the smallest grid value of each field among its vertices;
+//
+// then its vertices, each a run of the bits of one vertex, the fields in order, each the grid
+// value less the smallest. A value is `(min + q) * 2^exponent`. Decoded, a coordinate of a
+// further set lies within half its step, `2^-17` but for coordinates beyond 2^14, of its source,
+// as the first set does; a channel of the color within half its step, which is at most the
+// range of the channel over the primitive divided by [[ClusterGrid.ColorSteps]], `1.5e-5` for
+// colors across [0, 1].
 namespace ClusterPage
 {
     // Flags of `ClusterPageHead.layout`, above the five bits of each position axis and of each
@@ -154,14 +258,48 @@ namespace ClusterPage
     const NormalBits  = 12_u32
     const TangentBits = 12_u32
 
+    // Fields of the second stream: six coordinates of further sets, then four color channels.
+    const ExtraFields    = 10_u32
+    const ColorField     = 6_u32
+    const ExtraHeadWords = 4_u32 + ExtraFields
+
     // Most vertices a page holds: a corner of the page pool addresses its vertex in 10 bits
     // ([[ClusterPagePool]]).
     const MaxVertices = 1024_u64
 
     const HeadWords = cast(u32, #sizeof(ClusterPageHead) / 4)
 
-    // Returns the floats of a vertex of the second stream of a page of layout `layout`.
-    func extraFloats(layout: u32)->u32 => ((layout >> ExtraSetShift) & 3) * 2 + ((layout & Colors) ? 4 : 0)
+    // Returns the floats a vertex of the second stream of a page of layout `layout` decodes to.
+    func extraFloats(layout: u32)->u32 => extraFloatsOf((layout >> ExtraSetShift) & 3, (layout & Colors) != 0)
+
+    // Returns the floats of a vertex of a second stream of `sets` further coordinate sets and
+    // with a color when `colors`.
+    func extraFloatsOf(sets: u32, colors: bool)->u32 => sets * 2 + (colors ? 4 : 0)
+
+    // Returns the field of float `index` of a vertex of a second stream of `sets` further sets.
+    func extraField(sets: u32, index: u32)->u32 => index < sets * 2 ? index : ColorField + index - sets * 2
+
+    // Returns the bits of field `field` of the second stream whose head starts at `head`.
+    func extraFieldBits(head: [..] const u32, field: u32)->u32
+    {
+        if field < ColorField
+        {
+            return (head[0] >> (field * 5)) & 31
+        }
+
+        return (head[1] >> ((field - ColorField) * 5)) & 31
+    }
+
+    // Returns the exponent of the step of field `field` of the second stream whose head starts at `head`.
+    func extraExponent(head: [..] const u32, field: u32)->s32
+    {
+        if field < ColorField
+        {
+            return signedByte(head[2] >> ((field / 2) * 8))
+        }
+
+        return signedByte(head[3] >> ((field - ColorField) * 8))
+    }
 
     // Returns the bits of field `field` of `layout`: the position axes 0 to 2, then the texture
     // coordinates 3 and 4.
@@ -193,6 +331,7 @@ namespace ClusterPage
         let triangles = view.indices.count / 3
         let stride    = view.vertices.count ? view.extras.count / view.vertices.count : 0
         Swag.assert(count <= MaxVertices and triangles <= Swag.U16.Max, "a cluster exceeds a page")
+        Swag.assert(stride == extraFloatsOf(head.extraSets, head.hasColors), "a second stream disagrees with its head")
 
         // The grid positions and coordinates of the vertices, and their smallest and largest.
         let positionScale = cast(f64, powerOfTwo(-grid.positionExponent))
@@ -296,12 +435,9 @@ namespace ClusterPage
 
         writer.flush()
         let extraStart = cast(u32, words.count)
-        for vertex in vertexOf
+        if stride
         {
-            for value in view.extras[vertex * stride until (vertex + 1) * stride]
-            {
-                words.add(cast #bit (u32, value))
-            }
+            encodeExtras(ref words, head.extraSets, view, vertexOf, grid)
         }
 
         let page = ClusterPageHead{counts: cast(u32, count) | (cast(u32, triangles) << 16),
@@ -317,6 +453,79 @@ namespace ClusterPage
                                    texelScales: head.texelScales}
         Memory.copy(words.storage(), ref page, #sizeof(ClusterPageHead))
         output.add(Swag.makeSlice(cast([*] const u8, words.storage()), words.count * 4))
+    }
+
+    // Appends to `words` the second stream of the local vertices `vertexOf` of `view`, of
+    // `sets` further coordinate sets, on `grid`: its head, then its vertices.
+    private func encodeExtras(words: *Array!{u32}, sets: u32, view: GeometryView, vertexOf: [..] const u32, grid: ClusterGrid)
+    {
+        // The grid values of the fields, and their smallest and largest.
+        let stride = cast(u64, extraFloatsOf(sets, view.hasColors))
+        var fields: Array!{s32}
+        fields.resize(vertexOf.count * ExtraFields)
+        var low:  [ExtraFields] s32
+        var high: [ExtraFields] s32
+        for field in ExtraFields
+        {
+            low[field]  = Swag.S32.Max
+            high[field] = Swag.S32.Min
+        }
+
+        for vertex, local in vertexOf
+        {
+            for index in stride
+            {
+                let field   = extraField(sets, cast(u32, index))
+                let scale   = cast(f64, powerOfTwo(-grid.extraExponent(field)))
+                let snapped = ClusterGrid.snap(view.extras[vertex * stride + index] * scale)
+                fields[local * ExtraFields + field] = snapped
+                low[field]  = Math.min(low[field], snapped)
+                high[field] = Math.max(high[field], snapped)
+            }
+        }
+
+        // The head: the bits, the exponents and the smallest value of each field present.
+        var head: [ExtraHeadWords] u32
+        var bits = 0_u32
+        for field in ExtraFields
+        {
+            if low[field] > high[field]
+            {
+                low[field] = 0
+                continue
+            }
+
+            let width = 32 - Math.leadingZeros(cast(u32, high[field] - low[field]))
+            head[field < ColorField ? 0 : 1] |= width << ((field % ColorField) * 5)
+            head[4 + field] = cast #bit (u32, low[field])
+            bits += width
+        }
+
+        head[1] |= bits << 20
+        for set in sets
+        {
+            head[2] |= (cast #bit (u32, grid.setExponents[set]) & 0xFF) << (set * 8)
+        }
+
+        if view.hasColors
+        {
+            for channel in 4
+            {
+                head[3] |= (cast #bit (u32, grid.colorExponents[channel]) & 0xFF) << (channel * 8)
+            }
+        }
+
+        words.add(head)
+        var writer = BitWriter{words: words}
+        for local in vertexOf.count
+        {
+            for field in ExtraFields
+            {
+                writer.put(cast(u32, fields[local * ExtraFields + field] - low[field]), extraFieldBits(head, field))
+            }
+        }
+
+        writer.flush()
     }
 
     // Returns the head of the page `data`, after checking that it is one [[encode]] writes, with
@@ -335,7 +544,6 @@ namespace ClusterPage
         let wide       = (result.layout & WideIndices) != 0
         let indexWords = (triangles * 3 * (wide ? 2 : 1) + 3) / 4
         let bits       = vertexBitsOf(result.layout)
-        let extras     = cast(u64, extraFloats(result.layout))
         let exponent   = signedByte(result.exponents)
         let texCoords  = signedByte(result.exponents >> 8)
         if count > MaxVertices or
@@ -344,7 +552,7 @@ namespace ClusterPage
            result.indexStart != HeadWords or
            result.vertexStart != HeadWords + indexWords or
            result.extraStart != result.vertexStart + (count * bits + 31) / 32 or
-           result.words != result.extraStart + count * extras or
+           result.words < result.extraStart or
            (result.vertexBits & 0xFFFF) != bits or
            (result.vertexBits >> 16) != (NormalBits | (TangentBits << 8)) or
            (result.exponents >> 16) != 0 or
@@ -366,6 +574,7 @@ namespace ClusterPage
         }
 
         let words = Swag.makeSlice(cast([*] const u32, data.buffer), data.count / 4)
+        try checkExtras(words, result)
         for corner in triangles * 3
         {
             if indexOf(words, result.layout, corner) >= count
@@ -375,6 +584,58 @@ namespace ClusterPage
         }
 
         return result
+    }
+
+    // Checks that the second stream of the page whose words are `words` and whose head is `page`
+    // is one [[encodeExtras]] writes, and that it ends the page.
+    private func checkExtras(words: [..] const u32, page: ClusterPageHead) fail
+    {
+        let sets   = (page.layout >> ExtraSetShift) & 3
+        let colors = (page.layout & Colors) != 0
+        if not extraFloatsOf(sets, colors)
+        {
+            if page.words != page.extraStart
+            {
+                fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
+            }
+
+            return
+        }
+
+        if cast(u64, page.extraStart) + ExtraHeadWords > page.words
+        {
+            fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
+        }
+
+        let head  = words[page.extraStart until page.extraStart + ExtraHeadWords]
+        let count = cast(u64, page.counts & 0xFFFF)
+        let bits  = head[1] >> 20
+        var sum   = 0_u32
+        for field in ExtraFields
+        {
+            let present  = field < ColorField ? field / 2 < sets : colors
+            let width    = extraFieldBits(head, field)
+            let exponent = extraExponent(head, field)
+            let base     = cast #bit (s32, head[4 + field])
+            if (not present and (width != 0 or exponent != 0 or base != 0)) or
+               width > 31 or
+               exponent < -126 or
+               exponent > 96 or
+               cast(s64, base) + (1_s64 << width) - 1 > Swag.S32.Max
+            {
+                fail Errors.InvalidFormatError{"a cluster page holds an invalid second stream"}
+            }
+
+            sum += width
+        }
+
+        let unused = (head[0] >> 30) | (head[2] >> 24)
+        if sum != bits or
+           unused != 0 or
+           page.words != page.extraStart + ExtraHeadWords + (count * bits + 31) / 32
+        {
+            fail Errors.InvalidFormatError{"a cluster page holds an invalid second stream"}
+        }
     }
 
     // Returns index `corner` of the page whose words are `words` and whose layout is `layout`.
@@ -410,9 +671,13 @@ namespace ClusterPage
             box.add(vertex.position)
         }
 
-        for value in words[page.extraStart until page.extraStart + count * extra]
+        if extra
         {
-            result.extras.add(cast #bit (f32, value))
+            result.extras.reserve(count * extra)
+            for local in count
+            {
+                extrasOf(ref result.extras, words, page, cast(u32, local))
+            }
         }
 
         result.head = StreamedGeometry{vertexCount: count,
@@ -450,6 +715,26 @@ namespace ClusterPage
         result.texCoord.x = cast(f32, page.texCoordMin[0] + cast(s32, reader.take(fieldBits(page.layout, 3)))) * texCoordStep
         result.texCoord.y = cast(f32, page.texCoordMin[1] + cast(s32, reader.take(fieldBits(page.layout, 4)))) * texCoordStep
         return result
+    }
+
+    // Appends to `output` the floats of vertex `local` of the second stream of the page whose
+    // words are `words` and whose head is `page`, as `clusterPageExtra` decodes them.
+    func extrasOf(output: *Array!{f32}, words: [..] const u32, page: ClusterPageHead, local: u32)
+    {
+        let head   = words[page.extraStart until page.extraStart + ExtraHeadWords]
+        let sets   = (page.layout >> ExtraSetShift) & 3
+        var reader = BitReader{words: words, bit: cast(u64, page.extraStart + ExtraHeadWords) * 32 + cast(u64, local) * (head[1] >> 20)}
+        var values: [ExtraFields] f32
+        for field in ExtraFields
+        {
+            let grid = cast #bit (s32, head[4 + field]) + cast(s32, reader.take(extraFieldBits(head, field)))
+            values[field] = cast(f32, grid) * powerOfTwo(extraExponent(head, field))
+        }
+
+        for index in extraFloats(page.layout)
+        {
+            output.add(values[extraField(sets, index)])
+        }
     }
 
     // Returns the octahedral coordinates, of `bits` each, of the direction nearest `direction`

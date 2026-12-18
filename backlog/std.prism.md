@@ -6832,17 +6832,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: every streamed cluster goes to one raster whole, and the pixels stay the same.
 - Related: std.prism.093, std.prism.134
 
-### std.prism.137 — Quantize every attribute of the cluster pages
-
-- Evidence: normals and tangents are octahedral on 12 bits and the first texture coordinate set
-  is quantized (`clusterpage.swg`, `clusterpage.glsl`), but further coordinate sets and vertex
-  colors stay 32-bit floats in the pages.
-- Next: quantize the further sets like the first, and colors to 8 or 16 bits a channel by their
-  range, with a test of the decoded error.
-- Done when: a page with two coordinate sets and colors is smaller by their share and decodes
-  within the stated error.
-- Related: std.prism.099
-
 ### std.prism.138 — Give the visibility buffer room for every visible triangle
 
 - Evidence: visibility identifiers hold 31 bits (`visibilitybuffer.swg`); a frame past that limit

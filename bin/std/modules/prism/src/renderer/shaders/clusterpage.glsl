@@ -32,6 +32,11 @@ const uint ClusterPageIndexStart  = 9u;
 const uint ClusterPageVertexStart = 10u;
 const uint ClusterPageExtraStart  = 11u;
 
+// Fields of the second stream (Prism.ClusterPage.ExtraFields): six coordinates of further sets,
+// then four color channels; its head, then its vertices from word `ClusterPageExtraHeadWords`.
+const uint ClusterPageColorField     = 6u;
+const uint ClusterPageExtraHeadWords = 14u;
+
 // One vertex of a page, as the first vertex stream holds it (Prism.Vertex).
 struct ClusterPageVertex
 {
@@ -169,18 +174,40 @@ vec3 clusterPageCornerPosition(uint entry, uint address, uint corner)
     return clusterPagePosition(entry, page, clusterPageIndex(entry, page, (address & ClusterPageCornerMask) + corner), offset);
 }
 
-// Returns the floats of one vertex of the second stream of the page.
-uint clusterPageExtraFloats(uint entry, uint page)
+// Returns the bits of field `field` of a second stream whose head starts with `coordinateBits`
+// and `colorBits`.
+uint clusterPageExtraBits(uint coordinateBits, uint colorBits, uint field)
 {
-    uint pageLayout = clusterPageWord(entry, page, ClusterPageLayout);
-    return ((pageLayout >> 29u) & 3u) * 2u + ((pageLayout & ClusterPageColors) != 0u ? 4u : 0u);
+    if (field < ClusterPageColorField)
+        return (coordinateBits >> (field * 5u)) & 31u;
+    return (colorBits >> ((field - ClusterPageColorField) * 5u)) & 31u;
 }
 
-// Returns float `index` of vertex `vertex` of the second stream of the page.
+// Returns float `index` of vertex `vertex` of the second stream of the page: a coordinate of a
+// further set or a channel of the color, `(min + q) * 2^exponent` on the grid of its field. Its
+// error bound is stated by Prism.ClusterPage.
 float clusterPageExtra(uint entry, uint page, uint vertex, uint index)
 {
-    uint first = page + clusterPageWord(entry, page, ClusterPageExtraStart);
-    return uintBitsToFloat(CLUSTER_PAGE_WORD(entry, first + vertex * clusterPageExtraFloats(entry, page) + index));
+    uint first          = page + clusterPageWord(entry, page, ClusterPageExtraStart);
+    uint sets           = (clusterPageWord(entry, page, ClusterPageLayout) >> 29u) & 3u;
+    uint field          = index < sets * 2u ? index : ClusterPageColorField + index - sets * 2u;
+    uint coordinateBits = CLUSTER_PAGE_WORD(entry, first);
+    uint colorBits      = CLUSTER_PAGE_WORD(entry, first + 1u);
+
+    // The run of the vertex, then the fields before this one.
+    uint offset = (first + ClusterPageExtraHeadWords) * 32u + vertex * (colorBits >> 20u);
+    for (uint before = 0u; before < field; ++before)
+        offset += clusterPageExtraBits(coordinateBits, colorBits, before);
+
+    int exponent;
+    if (field < ClusterPageColorField)
+        exponent = clusterPageExponent(CLUSTER_PAGE_WORD(entry, first + 2u), (field / 2u) * 8u);
+    else
+        exponent = clusterPageExponent(CLUSTER_PAGE_WORD(entry, first + 3u), (field - ClusterPageColorField) * 8u);
+
+    uint count = clusterPageExtraBits(coordinateBits, colorBits, field);
+    int  grid  = int(CLUSTER_PAGE_WORD(entry, first + 4u + field)) + int(clusterPageBits(entry, offset, count));
+    return float(grid) * clusterPagePower(exponent);
 }
 
 vec2 clusterPageExtra2(uint entry, uint page, uint vertex, uint index)

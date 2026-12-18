@@ -205,7 +205,9 @@ struct Sheet
     validationLists:       Array!{ValidationList}
     richCells:             Array!{RichCellReference}
     viewerRichText:        Array!{CellRichText}
-    referenceSheets:       Array!{u64}
+    referenceOnly:        bool
+    referenceRanges:      Array!{WorksheetVector}
+    referenceHiddenColumns: HashSet!{u32}
     cacheBytes:            u64
     cacheAccess:           u64
     defaultRowHeight:      f32  = 20

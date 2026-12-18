@@ -94,10 +94,10 @@ struct Texts
     err_TarLinkPayload:        string = "a TAR link declares a file payload"
     err_GzipHeader:            string = "GZIP header is invalid or truncated"
     err_GzipTooLarge:          string = "GZIP stream is too large to open safely"
-    err_GzipChecksum:          string = "GZIP checksum does not match its payload"
+    err_GzipMember:            string = "GZIP member % is invalid (%)"     // Placeholders: member number and validation detail.
     err_GzipEntryChanged:      string = "the GZIP entry changed after the listing was read"
     err_ArchiveChanged:        string = "the archive changed after the listing was read"
-    err_GzipSize:              string = "GZIP payload size does not match its trailer"
+    err_GzipSize:              string = "The decoded GZIP size differs from the archive listing"
     err_ZstdTarExpected:       string = "The decoded Zstandard stream has no supported TAR header"
     err_ZstdTarTooLarge:       string = "The Zstandard TAR stream exceeds the 64 MiB input limit"
     err_ForeignHeader:         string = "The archive header is damaged or inconsistent"

@@ -215,7 +215,7 @@ private func cachedBarName(name: string, names: [..] const DefinedName, sheets: 
 
         // A defined name can point at a locally stored cell, including a cached formula.
         let storedRange = catch worksheetVector(reference, sheets, index) orelse {}
-        if storedRange.rows == 1 and storedRange.cols == 1
+        if storedRange.rows == 1 and storedRange.cols == 1 and sheets[storedRange.sheet].referenceAvailable(storedRange)
         {
             if let cell = sheets[storedRange.sheet].cellAt(storedRange.first)
             {

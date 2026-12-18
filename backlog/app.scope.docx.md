@@ -23,23 +23,21 @@ lives in `app.scope.viewers.003`.
   with a specific notice for unsupported layout.
 - Related: app.scope.viewers.009
 
-### app.scope.docx.002 — Match line-level DOCX footnote continuations
+### app.scope.docx.002 — Carry DOCX footnotes across authored page breaks
 
 - Evidence: per-page notes follow authored breaks in paragraphs, lists and table rows and link
   back to their references. Within an authored page, Scope measures and reflows body paragraphs,
-  complete lists and tables, and splits long notes between paragraphs. It keeps adjacent notes
-  in order and preserves both the note anchor and its return links. In a Writer 26.8 probe with
-  35 default body paragraphs and footnotes
-  referenced in paragraphs 24 and 25, the first two paragraphs of the 46-paragraph note stay
-  with reference 1. Its continuation starts on page 2 and runs onto page 3 ahead of the short
-  note, even though reference 2 is on page 2. Without notes, body paragraphs 1–26 fit on page 1.
-  Scope divides the long note after paragraphs 1 and 30 on this same file, with the short
-  note still after its continuation and all body text on three pages rather than Writer's four.
-  Oversized individual paragraphs and authored continuation separator markup remain simplified.
-- Next: compare the probe in Word, then use measured text lines to split an oversized note
-  paragraph and carry a continuation across an authored break alongside the following body.
-- Done when: note and body page breaks follow the measured reference, including the authored
-  continuation separator, and unsupported note formatting retains a local notice.
+  complete lists and tables, and splits oversized note paragraphs at measured lines. It keeps
+  adjacent notes in order, preserves the note and return anchors, and renders text from the
+  authored continuation rule. On a probe with 220 words in one paragraph, Scope first breaks
+  after word 42 and finishes both notes on page 5. Writer 26.8 also first breaks after word 42,
+  finishes the notes on page 6, and already renders the body after the authored break on page 3.
+  Scope drains the pending notes before advancing across the authored break, so the same body
+  appears on page 6. Writer did not display the probe's literal continuation caption.
+- Next: compare that probe in Word and carry the pending notes across an authored break
+  alongside the following body. Measure page occupancy with the continuation rule in place.
+- Done when: continued notes can share pages with the body after an authored break, the
+  continuation rule takes its authored place, and the same anchors and reading order survive.
 - Related: app.scope.docx.001, app.scope.viewers.009
 
 ### app.scope.docx.003 — DOCX comments are detached from their text ranges

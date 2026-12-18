@@ -32,6 +32,26 @@ private func columnPixels(value, digitWidth: f32)->f32
     return Math.floor((value + Math.floor(128 / digitWidth) / 256) * digitWidth)
 }
 
+func worksheetColumnWidth(value: string, digitWidth: f32)->f32 fail
+{
+    return columnPixels(try dimension(value, 255), digitWidth)
+}
+
+func readWorksheetColumn(token: *const Package.Token, digitWidth, defaultWidth: f32)->{first: u64, end: u64, width: f32, hidden: bool, authored: bool} fail
+{
+    let first = catch StrConv.toU64(token.attribute("min") orelse "") orelse 0
+    let last  = catch StrConv.toU64(token.attribute("max") orelse "") orelse 0
+    if not first or last < first or last > WorksheetColumnCount
+    {
+        fail Errors.InvalidFormatError{texts().err_Invalid}
+    }
+
+    let authored = token.attribute("width")
+    let width    = authored ? try worksheetColumnWidth(authored, digitWidth) : defaultWidth
+    let hidden   = token.attribute("hidden")
+    return {first - 1, last, width, hidden == "1" or hidden == "true" or width == 0, authored != null}
+}
+
 impl Sheet
 {
     mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "", defaults: maybe *const SheetStyleDefaults = null, modelBudget = Swag.U64.Max) fail
@@ -101,7 +121,7 @@ impl Sheet
             {
                 if let width = token.attribute("defaultColWidth")
                 {
-                    defaultWidth  = columnPixels(try dimension(width, 255), digitWidth)
+                    defaultWidth  = try worksheetColumnWidth(width, digitWidth)
                     authoredWidth = true
                 }
 
@@ -234,32 +254,17 @@ impl Sheet
 
             if token.isElement("col")
             {
-                let first = catch StrConv.toU64(token.attribute("min") orelse "") orelse 0
-                let last  = catch StrConv.toU64(token.attribute("max") orelse "") orelse 0
-                if not first or last < first or last > WorksheetColumnCount
-                {
-                    fail Errors.InvalidFormatError{texts().err_Invalid}
-                }
-
-                var width = defaultWidth
-                if let authored = token.attribute("width")
-                {
-                    width = columnPixels(try dimension(authored, 255), digitWidth)
-                }
-
-                let hidden = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
-                var index  = first - 1
-                while index < .columns.count and index < last
+                let column = try readWorksheetColumn(ref token, digitWidth, defaultWidth)
+                for index in column.first until Math.min(column.end, .columns.count)
                 {
                     with ref .columns[index]
                     {
-                        .width    = width
-                        .hidden   = hidden or width == 0
-                        .authored = authoredWidth or token.attribute("width") != null
+                        .width    = column.width
+                        .hidden   = column.hidden
+                        .authored = authoredWidth or column.authored
                     }
 
-                    .hiddenRanges = .hiddenRanges or hidden or width == 0
-                    index         += 1
+                    .hiddenRanges = .hiddenRanges or column.hidden
                 }
             }
             else if token.isElement("row")

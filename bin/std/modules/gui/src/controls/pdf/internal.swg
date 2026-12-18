@@ -177,6 +177,11 @@ struct PdfParser
     // extracting any integral translation, along with the coverage mode and backdrop.
     softMaskCache: HashTable!{SoftMaskKey, SoftMaskGroup}
 
+    // Work spent compositing isolated forms on this page, including nested groups.
+    isolatedGroupPixels: u64
+    isolatedGroupCount:  u32
+    isolatedGroupMarks:  u64
+
     // A form's decoded content is independent of the resources and transform at each use.
     formContentCache: HashTable!{u32, Array!{u8}}
     formContentBytes: u64

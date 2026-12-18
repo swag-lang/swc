@@ -640,13 +640,22 @@ impl IRenderPass for ForwardPass
             occlusion.texture = graph.textureDescriptor(.pyramid).index
         }
 
+        // The pixels of the visibility buffer that no draw of the pass shades: the last item. No
+        // draw shades its pixels, so it records first, before the indirect draws whose count
+        // comes from the GPU: after such a draw that drew nothing, an indirect draw without a
+        // count drew nothing on lavapipe, which keeps the count buffer of the last draw.
+        let drawn      = draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
+        let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
+        if .visibility.isValid() and end > drawn + background
+        {
+            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles)
+        }
+
         recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws), occlusion)
         recordCulledDraws(renderer, culledItems(ref renderer.recordedDraws, items), .Opaque, commands, record)
 
         // The environment fills the samples no surface covers, at the far plane: the item after
         // the draws and the buckets.
-        let drawn      = draws + cast(u32, renderer.recordedDraws.culled.buckets.count)
-        let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
         if background and items.first <= drawn and end > drawn
         {
             var constants = renderer.recordedDraws.constants
@@ -654,12 +663,6 @@ impl IRenderPass for ForwardPass
             commands.setPipeline(renderer.backgroundPipeline)
             commands.setPushConstants(constants)
             commands.draw(3)
-        }
-
-        // The pixels of the visibility buffer that no draw above shaded: the last item.
-        if .visibility.isValid() and end > drawn + background
-        {
-            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles)
         }
 
         commands.endPass()

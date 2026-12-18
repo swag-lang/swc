@@ -660,6 +660,12 @@ internal impl Page
         .items.add(#move item)
     }
 
+    // Removes the items after a retained prefix, preserving the page's auxiliary resources.
+    mtd removeItemTail(count: u64)
+    {
+        .items.resize(count)
+    }
+
     // Normalizes the outline to page units once for each scale and orientation in use.
     // Its paint transform then only translates it to the glyph origin, so the painter
     // prepares all its placements at the same tolerance.

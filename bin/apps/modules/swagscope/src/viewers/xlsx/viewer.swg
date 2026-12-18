@@ -353,7 +353,7 @@ private impl Panel
         let failure = .sheetLoad.finishDiagnostic(ref result)
         if not cancelled and failure.kind == .None and .workbook.sourceVersion.sameVersion(result.sourceVersion)
         {
-            for state, position in result.loads where state == .Ready or (state == .Reference and .workbook.loads[position] != .Ready)
+            for state, position in result.loads where state == .Ready
             {
                 let previous = ref .workbook.sheets[position]
                 .workbook.cells -= previous.cells
@@ -406,12 +406,6 @@ private impl Panel
                     index != .sheet and index != recent and index != .pendingSheet and
                     (not .pivotLoad.started or index != .pivotLoadSheet)
             {
-                if (.sheet < .workbook.sheets.count and Slice.contains(.workbook.sheets[.sheet].referenceSheets.toSlice(), index)) or
-                   Slice.contains(.workbook.sheets[recent].referenceSheets.toSlice(), index)
-                {
-                    continue
-                }
-
                 if oldest == Swag.U64.Max or sheet.cacheAccess < .workbook.sheets[oldest].cacheAccess
                 {
                     oldest = index

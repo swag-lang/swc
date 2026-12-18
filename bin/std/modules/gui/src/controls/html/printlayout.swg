@@ -275,6 +275,69 @@ impl HtmlPrintLayout
     }
 }
 
+// A measured line beginning in a body block.
+public struct HtmlMeasuredLine
+{
+    public
+    {
+        block:  u64     // Index of the direct body div.
+        offset: u64     // UTF-8 byte offset in the supplied markup.
+        top:    f32     // CSS pixels from the top of the measured block.
+    }
+}
+
+private struct HtmlSourceCursor
+{
+    node = HtmlNoNode
+    raw:     u64
+    decoded: u64
+}
+
+private impl HtmlSourceCursor
+{
+    mtd resolve(document: *const HtmlDocument, item: *const HtmlInlineItem)->u64
+    {
+        let text = document.constNode(item.node)
+        if not (text.text.start & HtmlBuiltText)
+        {
+            return cast(u64, text.text.start) + item.sourceStart
+        }
+
+        if .node != item.node or item.sourceStart < .decoded
+        {
+            .node    = item.node
+            .raw     = text.sourceOffset
+            .decoded = 0
+        }
+
+        let source = document.source()
+        while .decoded < item.sourceStart and .raw < source.count and source[.raw] != '<'_u8
+        {
+            if source[.raw] == '&'_u8
+            {
+                let entity = htmlDecodeEntity(source, .raw)
+                if entity.eat
+                {
+                    var encoded: [4] u8
+                    .decoded += Utf8.encodeRune(encoded, entity.first)
+                    if entity.second
+                    {
+                        .decoded += Utf8.encodeRune(encoded, entity.second)
+                    }
+
+                    .raw += entity.eat
+                    continue
+                }
+            }
+
+            .raw     += 1
+            .decoded += 1
+        }
+
+        return .decoded == item.sourceStart ? .raw : Swag.U64.Max
+    }
+}
+
 public impl HtmlView
 {
     // Measures the height in CSS pixels of each direct div child of a document's body.
@@ -282,12 +345,16 @@ public impl HtmlView
     // The viewport uses CSS pixels. Measurements use the CPU document fonts without creating
     // a window or loading external resources. Missing layout boxes have height zero.
     // The source is bounded to 32 MiB. Invalid dimensions fail with [[Core.Errors.BadParameterError]].
-    func measureBodyBlocks(source: string, viewport: Math.Point)->Array!{f32} fail
+    // When `lineStarts` is supplied, appends the measured line boundaries after line one of
+    // each direct paragraph in the requested blocks. A line with no source text has no boundary.
+    func measureBodyBlocks(source: string, viewport: Math.Point, lineStarts: maybe *Array!{HtmlMeasuredLine} = null, firstLineBlock = 0_u64)->Array!{f32} fail
     {
         if not Math.isFinite(viewport.x) or
            not Math.isFinite(viewport.y) or
-           viewport.x <= 0 or viewport.x > 16_384 or
-           viewport.y <= 0 or viewport.y > 16_384
+           viewport.x <= 0 or
+           viewport.x > 16_384 or
+           viewport.y <= 0 or
+           viewport.y > 16_384
         {
             fail Errors.BadParameterError{}
         }
@@ -300,6 +367,41 @@ public impl HtmlView
             for child in plan.document.children(body) where plan.document.constNode(child).tag == .Div
             {
                 let box = plan.layout.nodeBox.tryFind(child)
+                if lineStarts and box and heights.count >= firstLineBlock
+                {
+                    var cursor: HtmlSourceCursor
+                    let top = plan.layout.boxes[box.value].rect.y
+                    for paragraph in plan.document.children(child) where plan.document.constNode(paragraph).tag == .P
+                    {
+                        let paragraphBox = plan.layout.nodeBox.tryFind(paragraph)
+                        if not paragraphBox
+                        {
+                            continue
+                        }
+
+                        let measured = ref plan.layout.boxes[paragraphBox.value]
+                        for line, index in measured.lines where index
+                        {
+                            for itemIndex in line.first until line.last
+                            {
+                                let item = ref measured.items[itemIndex]
+                                if item.kind != .Text or item.node == HtmlNoNode
+                                {
+                                    continue
+                                }
+
+                                let offset = cursor.resolve(ref plan.document, item)
+                                if offset != Swag.U64.Max
+                                {
+                                    lineStarts.add({heights.count, offset, line.top - top})
+                                }
+
+                                break
+                            }
+                        }
+                    }
+                }
+
                 heights.add(box ? plan.layout.boxes[box.value].rect.height : 0)
             }
         }

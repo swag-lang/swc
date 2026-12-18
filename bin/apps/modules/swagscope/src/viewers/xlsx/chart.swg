@@ -4,6 +4,7 @@
 using Core, Gui, Pixel
 
 private const MaxChartPoints = 4096_u32
+private const MaxLinkedChartText = 8 * 1024 * 1024_u64
 private const MaxChartSeries = 8
 private const ChartAccents   = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
 const ChartSeriesColors      = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
@@ -328,7 +329,7 @@ struct WorksheetChart
 private func chartRange(reference: string, sheets: [..] const Sheet, sheetIndex: u64)->WorksheetVector fail
 {
     let range = try worksheetVector(reference, sheets, sheetIndex)
-    if range.count() > MaxChartPoints
+    if range.count() > MaxChartPoints or not sheets[range.sheet].referenceAvailable(range)
     {
         fail Errors.InvalidFormatError{}
     }
@@ -870,6 +871,17 @@ impl WorksheetChart
         return Swag.makeString(storage, value.count)
     }
 
+    private mtd retainCellLabel(value: string, linked: bool)->string
+    {
+        if not linked
+        {
+            return value
+        }
+
+        // A linked worksheet may have been projected for this chart or may leave the sheet cache.
+        return .cachedText.count() + value.count <= MaxLinkedChartText ? .retainText(value) : ""
+    }
+
     private mtd appendSeries(references: *ChartReferences, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, asLine: bool)
     {
         var entry = WorksheetChartSeries{labels: references.labels, asLine: asLine, labelPlace: references.labelPlace, smooth: references.smooth}
@@ -946,7 +958,7 @@ impl WorksheetChart
             let cell = sheets[name.sheet].cellAt(name.first)
             if cell
             {
-                entry.name = cell.text
+                entry.name = .retainCellLabel(cell.text, name.sheet != sheetIndex)
             }
         }
 
@@ -990,7 +1002,7 @@ impl WorksheetChart
                     let cell = sheets[labels.sheet].cellAt(labels.address(index))
                     if cell
                     {
-                        text = cell.text
+                        text = .retainCellLabel(cell.text, labels.sheet != sheetIndex)
                     }
                 }
 

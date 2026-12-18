@@ -71,6 +71,7 @@ struct LoaderOptions
         maxDecodesInFlight: u32          // Decodes running at once; zero for one per processor.
         stagingBudget:      u64 = 256 * 1024 * 1024     // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
         manual:             bool         // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
+        decodePriority:     Swag.TaskPriority = .Background     // Priority of the decodes on the runtime pool: `Normal` for loads a frame waits to show, which must not queue behind other background work.
     }
 }
 
@@ -1156,7 +1157,7 @@ private impl Loader
         {
             let entry  = .takeDecode()
             let loader = me
-            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .Background)
+            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority)
         }
     }
 

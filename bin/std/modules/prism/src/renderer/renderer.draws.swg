@@ -211,10 +211,10 @@ internal impl Renderer
                 let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored, false)
                 if try .materialPipelineReady(resolve, ref .pipelines)
                 {
-                    // Masked coverage needs the material's alpha: it stays on the hardware.
+                    // A masked draw whose alpha the software rasterization cannot read stays on the hardware.
                     let state = .drawPipelines.backPtr()
                     state.resolve  = resolve
-                    state.software = softwareRaster and ShaderKey{.materials[material].key}.alphaMode() != .Mask
+                    state.software = softwareRaster and VisibilityRaster.rasterizes(.pipelines.key(resolve))
                 }
             }
 

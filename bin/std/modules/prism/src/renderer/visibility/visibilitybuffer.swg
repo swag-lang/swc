@@ -16,7 +16,7 @@ struct VisibilityDraw
     group:       u32     // Resolve permutation that shades it, from one; zero when the forward pass does.
     firstChunk:  u32     // First chunk of its triangles in a software-rasterized frame ([[VisibilityRaster]]); for a bucket, of the triangles of its first instance or cluster.
     triangles:   u32     // Triangles of its primitive, for a draw the resolve shades; for a bucket of clusters, the most of a cluster.
-    flags:       u32     // `Mirrored`, `DoubleSided` and `Software`.
+    flags:       u32     // `Mirrored`, `DoubleSided`, `Software`, `Second` and `Masked`.
     firstEntry:  u32     // Of a bucket, the first identifier of its instances or clusters past the CPU draws ([[VisibilityPass]]).
     commands:    u32     // Of a bucket of clusters, the word of the culled buffer where the indirect arguments of its draws start; zero otherwise.
     live:        u32     // Of a bucket, the word of the culled buffer that counts the instances or clusters of its first list.
@@ -29,10 +29,11 @@ struct VisibilityDraw
 
 impl VisibilityDraw
 {
-    const Mirrored    = 1_u32     // Front faces wind clockwise on screen.
-    const DoubleSided = 2_u32     // Back faces are drawn.
-    const Software    = 4_u32     // A bucket whose first list the software rasterization draws ([[VisibilityRaster]]),
-    const Second      = 8_u32     // and whose second list of occlusion it draws too.
+    const Mirrored    = 1_u32      // Front faces wind clockwise on screen.
+    const DoubleSided = 2_u32      // Back faces are drawn.
+    const Software    = 4_u32      // A bucket whose first list the software rasterization draws ([[VisibilityRaster]]),
+    const Second      = 8_u32      // and whose second list of occlusion it draws too.
+    const Masked      = 16_u32     // Its material tests its alpha against a cutoff.
 }
 
 // The push constants of one resolve of the visibility buffer: the forward constants, then where
@@ -175,7 +176,7 @@ impl IRenderPass for VisibilityPass
             // The tail of the second lists the software rasterization drew follows the buckets.
             if .tail.isValid() and items.first + items.count >= draws.culled.buckets.count
             {
-                recordVisibilityTail(.renderer, graph, commands, record, .tail)
+                recordVisibilityTail(.renderer, graph, commands, record, .tail, second: true)
             }
 
             commands.endPass()
@@ -193,7 +194,7 @@ impl IRenderPass for VisibilityPass
         let tail = .tail.isValid() ? 1_u32 : 0_u32
         if tail and items.first <= keys and end > keys
         {
-            recordVisibilityTail(.renderer, graph, commands, record, .tail)
+            recordVisibilityTail(.renderer, graph, commands, record, .tail, second: false)
         }
 
         let drawn   = keys + tail
@@ -306,6 +307,11 @@ impl Renderer
                 result.flags |= VisibilityDraw.DoubleSided
             }
 
+            if shader.alphaMode() == .Mask
+            {
+                result.flags |= VisibilityDraw.Masked
+            }
+
             return result
         }
 
@@ -325,7 +331,8 @@ impl Renderer
 
             if .visibilityRaster.active
             {
-                draw.firstChunk = .visibilityRaster.addChunks(cast(u32, position), chunks, draw.triangles, state.software)
+                let masked = (draw.flags & VisibilityDraw.Masked) != 0
+                draw.firstChunk = .visibilityRaster.addChunks(cast(u32, position), chunks, draw.triangles, state.software, masked)
             }
 
             .visibilityRecords.add(draw)
@@ -354,12 +361,11 @@ impl Renderer
             draw.firstEntry = bucket.entry
             draw.capacity   = bucket.capacity
 
-            // The first list of an opaque bucket the resolve shades is rasterized in software,
-            // its large triangles through the hardware tail, as the triangles of a CPU draw.
-            let gpu = ref .primitives[bucket.primitive]
+            // The first list of a bucket the resolve shades is rasterized in software, its large
+            // triangles through the hardware tail, as the triangles of a CPU draw.
             if .visibilityRaster.active and
                bucket.resolve != PipelineCache.Missing and
-               ShaderKey{.materials[gpu.material].key}.alphaMode() != .Mask
+               VisibilityRaster.rasterizes(.pipelines.key(bucket.resolve))
             {
                 let clusters = bucket.chunk != ClusterPagePool.NoChunk
                 if clusters

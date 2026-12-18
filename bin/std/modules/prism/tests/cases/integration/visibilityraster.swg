@@ -65,6 +65,7 @@ struct SoftwareFrame
     image:         Pixel.Image
     smallPixels:   u32
     tailTriangles: u64     // Triangles its visibility pass drew, when the device measures them.
+    counters:      Prism.VisibilityRasterCounters     // What its rasterization did with its chunks.
 }
 
 // The frames of one view in each mode.
@@ -94,6 +95,7 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
     renderer.settings.samples    = 1
     renderer.settings.gpuCulling = gpuCulling
     renderer.profiler().setPipelineStatistics(gpu.features().pipelineStatistics)
+    expect renderer.visibilityRaster.setCounting(gpu, true)
     expect renderer.upload(scene)
     var world: Prism.RenderWorld
     world.extract(scene)
@@ -138,9 +140,10 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
     for smallPixels in Thresholds
     {
         renderer.visibilityRaster.smallPixels = smallPixels
-        let path  = Format.toString("prism-raster-%-software-%.png", name, smallPixels)
-        let image = draw(gpu, ref renderer, ref world, camera, target, backgroundColor, .Software, path)
-        result.software.add(SoftwareFrame{image, smallPixels, visibilityTriangles(ref renderer)})
+        let path     = Format.toString("prism-raster-%-software-%.png", name, smallPixels)
+        let image    = draw(gpu, ref renderer, ref world, camera, target, backgroundColor, .Software, path)
+        let counters = expect renderer.visibilityRaster.readCounters(gpu)
+        result.software.add(SoftwareFrame{image, smallPixels, visibilityTriangles(ref renderer), counters})
 
         // The software frame keeps the visibility pass, draws no depth prepass and, when it has
         // draws to rasterize, shades from the 64-bit buffer.
@@ -167,8 +170,9 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
 }
 
 // Requires every software frame of `frames` to match the hardware visibility buffer pixel for
-// pixel over at least `minimumCovered` pixels, and prints the comparisons.
-func requireSameFrames(frames: RasterFrames, name: string, minimumCovered: u32)
+// pixel over at least `minimumCovered` pixels, but for a share `different` of them, and prints
+// the comparisons.
+func requireSameFrames(frames: RasterFrames, name: string, minimumCovered: u32, different: f64 = 0)
 {
     let forward = compareFrames(frames.hardware, frames.forward, frames.background)
     Console.printf("software raster %: hardware against forward % of % pixels different, mean %, largest %; % triangles in the hardware visibility pass\n",
@@ -188,8 +192,24 @@ func requireSameFrames(frames: RasterFrames, name: string, minimumCovered: u32)
                        hardware.covered,
                        hardware.largest,
                        frame.tailTriangles)
+        let bins: [2] Prism.VisibilityRasterBin = [frame.counters.opaque, frame.counters.masked]
+        for bin, kind in bins where bin.computeClusters or bin.hardwareClusters
+        {
+            Console.printf("software raster % below % pixels, % chunks: % in compute, % to the hardware; % triangles and % pixels in compute; % clipped, % of hardware chunks and % wide triangles in the tail\n",
+                           name,
+                           frame.smallPixels,
+                           kind ? "masked" : "opaque",
+                           bin.computeClusters,
+                           bin.hardwareClusters,
+                           bin.computeTriangles,
+                           bin.computePixels,
+                           bin.clippedTriangles,
+                           bin.clusterTriangles,
+                           bin.wideTriangles)
+        }
+
         Swag.require(hardware.covered >= minimumCovered)
-        Swag.require(hardware.different == 0)
+        Swag.require(cast(f64, hardware.different) <= different * hardware.covered)
     }
 }
 
@@ -290,7 +310,7 @@ func denseScene()->Prism.Scene
         if index < 4
         {
             camera.yaw   = Angle.fromDegrees(25)
-            camera.pitch = Angle.fromDegrees(-20)
+            camera.pitch = Angle.fromDegrees(20)
         }
 
         camera.fit(scene.bounds())
@@ -351,4 +371,241 @@ func denseScene()->Prism.Scene
         Swag.require(frames.software[0].tailTriangles > frames.software[1].tailTriangles * 4)
         Swag.require(frames.software[1].tailTriangles * 20 < frames.hardwareTriangles)
     }
+}
+
+// Returns a checker of `side` by `side` texels whose cells of `cell` texels alternate an opaque
+// and a clear texel. Each level of detail averages blocks of whole texels, so that down to cells
+// of one texel its alpha crosses one half on the same lines in every level, and between two of
+// them: a masked pixel is covered the same whichever level of detail its lookup takes.
+func checkerAlpha(side, cell: u32)->Pixel.Image
+{
+    var result = Pixel.Image.create(side, side, .RGBA8)
+    let texels = cast([*] u8, result.pixels.storage())
+    for y in side
+    {
+        for x in side
+        {
+            let texel  = (y * side + x) * 4
+            let opaque = (x / cell + y / cell) % 2 == 0
+            texels[texel]     = 230
+            texels[texel + 1] = opaque ? 200 : 60
+            texels[texel + 2] = 110
+            texels[texel + 3] = opaque ? 255 : 0
+        }
+    }
+
+    return result
+}
+
+// Adds to `primitive` the card of corner `origin` and edges `u` and `v`, cut into `cells` by
+// `cells` quads, whose first coordinates run from 0 to `extent` along both edges.
+func addCard(primitive: *Prism.Primitive, origin, u, v: Vector3, cells: u32, extent: f32)
+{
+    let first  = cast(u32, primitive.positions.count)
+    let normal = u.cross(v).normalized()
+    for row in 0 to cells
+    {
+        for column in 0 to cells
+        {
+            let s = cast(f32, column) / cast(f32, cells)
+            let t = cast(f32, row) / cast(f32, cells)
+            primitive.positions.add(origin + u * s + v * t)
+            primitive.normals.add(normal)
+            primitive.texCoordSets[0].add(Vector2{s * extent, t * extent})
+        }
+    }
+
+    for row in cells
+    {
+        for column in cells
+        {
+            let a = first + row * (cells + 1) + column
+            let b = a + cells + 1
+            let quad: [6] u32 = [a, a + 1, b + 1, a, b + 1, b]
+            primitive.indices.add(quad)
+        }
+    }
+}
+
+// Returns the foliage-like scene: 240 small cards of three double-sided masked materials that
+// read the alpha of a checker through `sampler`, leaning at random from near to far, with three
+// large cards in front, before an opaque wall. The small cards' triangles are rasterized in
+// compute, the large ones' in the hardware tail.
+func cardsScene(sampler: Prism.Sampler)->Prism.Scene
+{
+    var result: #returntype
+    result.images.add(checkerAlpha(128, 16))
+    result.samplers.add(sampler)
+    result.textures.add(Prism.Texture{image: 0, sampler: 0})
+    let tints: [3] Vector4 = [{1, 1, 1, 1}, {0.5, 0.9, 0.6, 1}, {0.9, 0.55, 0.5, 1}]
+    for tint in tints
+    {
+        var material = Prism.Material{baseColor: tint, metallic: 0, roughness: 0.7, alphaMode: .Mask, doubleSided: true}
+        material.setTexture(.BaseColor, Prism.TextureRef{texture: 0})
+        result.materials.add(material)
+    }
+
+    result.materials.add(Prism.Material{baseColor: {0.3, 0.35, 0.4, 1}, metallic: 0, roughness: 0.8})
+
+    var cards: Prism.Mesh
+    for material in 3
+    {
+        var primitive = primitiveOf(cast(u32, material))
+        primitive.texCoordSets.resize(1)
+        cards.primitives.add(#move primitive)
+    }
+
+    var noise: TestNoise
+    for card in 243
+    {
+        let large  = card >= 240
+        let size   = large ? 1.6 : noise.range(0.25, 0.5)
+        let yaw    = noise.range(-1.1, 1.1)
+        let lean   = noise.range(-0.4, 0.4)
+        let center = large ? Vector3{(cast(f32, card) - 241) * 1.7, -0.6, 1.6} : Vector3{noise.range(-3, 3), noise.range(-1.4, 1.4), noise.range(-5, 1)}
+        let u      = Vector3{Math.cos(yaw) * size, 0, Math.sin(yaw) * size}
+        let v      = Vector3{Math.sin(yaw) * lean * size, size, -Math.cos(yaw) * lean * size}
+        addCard(ref cards.primitives[card % 3], center - (u + v) * 0.5, u, v, 4, 0.25)
+    }
+
+    result.meshes.add(#move cards)
+    var wall = primitiveOf(3)
+    addQuad(ref wall, {-4, -2, -6}, {8, 0, 0}, {0, 4, 0})
+    var backdrop: Prism.Mesh
+    backdrop.primitives.add(#move wall)
+    result.meshes.add(#move backdrop)
+
+    result.nodes.add(Prism.Node{mesh: 0})
+    result.nodes.add(Prism.Node{mesh: 1})
+    result.roots.add([0, 1])
+    return result
+}
+
+// Masked cards draw the same pixels with their small triangles rasterized in compute, which
+// tests their material's alpha at each pixel center, as through the hardware, whose visibility
+// pass tests it in its fragments: the coverage of the checker, the nearest card where they
+// cross, and both faces. The large cards and those that cross the view's edge stay in the
+// hardware tail of the masked triangles; at the first threshold, every card does.
+//
+// The compute pass interpolates the coordinates of a pixel center as the resolve does, which may
+// differ from the hardware's interpolation in their last bits. Read through nearest texels, the
+// checker covers the same pixels. Filtered, its alpha crosses the cutoff over the width of a
+// filtering step, where a pixel center may fall on the other side in either path: on lavapipe
+// 18 to 20 of the 8,656 covered pixels differ, at most 0.25 percent, all on the checker's edges.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    let nearest = Prism.Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest}
+    let samplers:   [3] Prism.Sampler = [nearest, nearest, Prism.Sampler{}]
+    let names:      [3] string        = ["cards", "cards-culled", "cards-filtered"]
+    let tolerances: [3] f64           = [0, 0, 0.005]
+    for sampler, index in samplers
+    {
+        var scene = cardsScene(sampler)
+        var camera: Prism.OrbitCamera
+        camera.yaw   = Angle.fromDegrees(15)
+        camera.pitch = Angle.fromDegrees(-8)
+        camera.fit(scene.bounds())
+        camera.distance *= 0.4
+        let culled = index == 1
+        let frames = drawModes(gpu, ref scene, camera, names[index], 160, 120, gpuCulling: culled)
+        requireSameFrames(frames, names[index], 8000, tolerances[index])
+        Swag.require(frames.rasterPasses == 2)
+
+        // No masked pixel is rasterized in compute at the first threshold; at the default one,
+        // the small cards are, the large ones and those that clip are left to the tail.
+        let none  = frames.software[0].counters.masked
+        let usual = frames.software[1].counters.masked
+        let all   = frames.software[2].counters.masked
+        Swag.require(not none.computeClusters and not none.computePixels and none.hardwareClusters > 0)
+        Swag.require(usual.computeClusters > 0 and usual.computePixels > 5000)
+        Swag.require(usual.clusterTriangles > 0 and usual.clippedTriangles > 0)
+        Swag.require(all.computePixels > usual.computePixels and not all.hardwareClusters)
+        if culled
+        {
+            Swag.require(frames.buckets > 0 and frames.softwareBuckets == frames.buckets)
+        }
+    }
+}
+
+// Adds to `primitive` a ground of `columns` by `rows` cells of side `side` on the plane Y = 0,
+// from X = -columns * side / 2 and Z = 0 toward -Z, each triangle with its own corners and a
+// random color, far from its neighbours' so that a pixel given to another triangle shows.
+func addTiledGround(primitive: *Prism.Primitive, columns, rows: u32, side: f32)
+{
+    var noise: TestNoise
+    let left = -cast(f32, columns) * side * 0.5
+    for row in rows
+    {
+        for column in columns
+        {
+            let x = left + cast(f32, column) * side
+            let z = -cast(f32, row) * side
+            let a = Vector3{x, 0, z}
+            let b = Vector3{x + side, 0, z}
+            let c = Vector3{x, 0, z - side}
+            let d = Vector3{x + side, 0, z - side}
+            let corners: [6] Vector3 = [a, b, d, a, d, c]
+            for corner, index in corners
+            {
+                if index % 3 == 0
+                {
+                    let color = Vector4{noise.range(0.05, 1), noise.range(0.05, 1), noise.range(0.05, 1), 1}
+                    for 3
+                    {
+                        primitive.colors.add(color)
+                    }
+                }
+
+                primitive.indices.add(cast(u32, primitive.positions.count))
+                primitive.positions.add(corner)
+                primitive.normals.add(Vector3{0, 1, 0})
+            }
+        }
+    }
+}
+
+// A ground receding from under the camera to the horizon mixes near chunks of large triangles
+// and far chunks of small ones. Each chunk goes to one raster as a whole: the far ones to the
+// compute pass, the near ones to the hardware tail, which also takes the triangles that cross the
+// view's edge or the near plane. The pixels stay those of the hardware visibility buffer.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 0.6})
+    var ground = primitiveOf(0)
+    addTiledGround(ref ground, 24, 96, 0.5)
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move ground)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Prism.Node{mesh: 0, translation: {0, 0, 4}})
+    scene.roots.add(0)
+
+    var camera: Prism.OrbitCamera
+    camera.pitch = Angle.fromDegrees(20)
+    camera.fit(scene.bounds())
+    camera.distance *= 0.3
+    let frames = drawModes(gpu, ref scene, camera, "ground", 160, 120)
+    requireSameFrames(frames, "ground", 8000)
+
+    // At the default threshold the ground splits: chunks of both rasters, and the triangles that
+    // clip in the tail beside those of the hardware chunks. No triangle is too wide for the
+    // compute pass, whose chunks hold small triangles only.
+    let none  = frames.software[0].counters.opaque
+    let usual = frames.software[1].counters.opaque
+    let all   = frames.software[2].counters.opaque
+    Swag.require(not none.computeClusters and none.hardwareClusters > 0)
+    Swag.require(usual.computeClusters > 0 and usual.hardwareClusters > 0)
+    Swag.require(usual.clusterTriangles > 0 and usual.clippedTriangles > 0)
+    Swag.require(not usual.wideTriangles)
+    Swag.require(all.computeClusters == usual.computeClusters + usual.hardwareClusters and not all.hardwareClusters)
 }

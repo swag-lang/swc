@@ -6693,16 +6693,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.134 — Rasterize masked clusters in software
 
-- Evidence: masked primitives are cooked into clusters (`meshstreaming.swg`, only skinned, morphed
-  and transparent primitives stay unpaged), but the software raster leaves them out: "Masked draws
-  keep the hardware: their coverage needs their material's alpha" (`visibilityraster.swg`), so
-  every small triangle of foliage and fences goes through the hardware visibility pass.
-- Next: evaluate the alpha of a masked material inside the software raster, as Nanite's
-  programmable raster does: the raster samples the material's base color alpha at the pixel center
-  through its texture coordinates and keeps the pixel only past the cutoff. Bin the masked clusters
-  apart from the opaque ones so that the opaque raster pays nothing.
-- Done when: a masked cluster scene rasterizes its small triangles in compute with the same pixels
-  as the hardware visibility pass, and a counter shows them out of the hardware tail.
+- Evidence: the compute raster tests a masked material's alpha at each pixel center
+  (`visibilityraster.comp`, `VISIBILITY_RASTER_MASKED`) with a pipeline, chunks and hardware
+  tail of its own, so the opaque chunks pay nothing. The masked cards of `visibilityraster.swg`
+  rasterize 7,116 triangles and 6,705 pixels in compute and leave 119 to the
+  visibility pass instead of 7,778, with the same pixels through nearest texels, on the CPU's
+  draws and on the GPU's culled buckets alike; filtered, 18 to 20 of 8,656 pixels differ on the
+  checker's edges. A masked draw with vertex colors or a second coordinate set keeps the
+  hardware (`VisibilityRaster.rasterizes`).
+- Next: test a masked scene of streamed clusters: the cooked pages carry the coordinates the
+  raster reads (`clusterPageVertex`), but no test cooks a masked, textured mesh. Then close the
+  filtered difference by interpolating the coordinates as the hardware does, or record why not.
+- Done when: a masked scene of streamed clusters rasterizes its small triangles in compute with
+  the same pixels as the hardware visibility pass.
 - Related: std.prism.093, std.prism.098
 
 ### std.prism.135 — Cull instances and cluster groups hierarchically
@@ -6722,14 +6725,18 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.136 — Choose the hardware or software raster per cluster
 
-- Evidence: the software raster bins triangle by triangle: a triangle whose pixel box passes
-  `smallPixels` (32), or that crosses the view edge or the near plane, goes to the hardware tail
-  (`visibilityraster.comp`). Every triangle of a large cluster is classified on its own.
-- Next: decide per cluster from its projected size (edge length in pixels from its bounds and
-  error), sending clusters of small triangles to the compute raster whole and large ones to the
-  mesh stages, and keep the per-triangle tail only for the triangles that clip.
-- Done when: a scene mixing near and far clusters sends each cluster to one raster, a counter
-  shows the split, and the pixels equal today's.
+- Evidence: each chunk of 64 triangles now goes to one raster whole (`visibilityraster.comp`):
+  the hardware tail when the boxes of pixel centers of its triangles inside the view hold more
+  than `smallPixels` (32) on average, the compute pass otherwise; only the triangles that clip,
+  and those wider than the 64 pixels of the 32-bit edge functions, join the tail one by one.
+  Counters (`VisibilityRaster.setCounting`, `readCounters`) show the split: the receding ground
+  of `visibilityraster.swg` sends 47 chunks to compute and 2 to the hardware, 2,320 triangles
+  and 7,124 pixels in compute, 54 clipped triangles and 121 of the hardware chunks in the tail,
+  with the same pixels as the hardware visibility buffer.
+- Next: a streamed cluster of 192 triangles spans three chunks that choose apart; decide once
+  per cluster, from its bounds and error or its chunks' sums, and send its large clusters to the
+  mesh stages rather than the vertex-stage tail when `meshShaders` is on.
+- Done when: every streamed cluster goes to one raster whole, and the pixels stay the same.
 - Related: std.prism.093, std.prism.134
 
 ### std.prism.137 — Quantize every attribute of the cluster pages

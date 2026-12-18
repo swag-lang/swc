@@ -15,7 +15,7 @@ struct VisibilityDraw
     uint group;         // Resolve permutation that shades it, zero when the forward pass does.
     uint firstChunk;    // First chunk of its triangles in a software-rasterized frame; for a bucket, of the triangles of its first instance or cluster.
     uint triangles;     // Triangles of its primitive; for a bucket of clusters, the most of a cluster.
-    uint flags;         // VisibilityMirrored, VisibilityDoubleSided, VisibilitySoftware.
+    uint flags;         // VisibilityMirrored, VisibilityDoubleSided, VisibilitySoftware, VisibilitySecond, VisibilityMasked.
     uint firstEntry;    // Of a bucket, the first identifier of its instances or clusters past the CPU draws.
     uint commands;      // Of a bucket of clusters, the word of the culled buffer where the arguments of its draws start; zero otherwise.
     uint live;          // Of a bucket, the word of the culled buffer that counts its instances or clusters.
@@ -31,6 +31,7 @@ const uint VisibilityMirrored    = 1u;     // Front faces wind clockwise on scre
 const uint VisibilityDoubleSided = 2u;     // Back faces are drawn.
 const uint VisibilitySoftware    = 4u;     // A bucket whose first list the software rasterization draws,
 const uint VisibilitySecond      = 8u;     // and whose second list it draws too.
+const uint VisibilityMasked      = 16u;    // Its material tests its alpha against a cutoff.
 
 PRISM_BUFFER(VisibilityDraws) { VisibilityDraw draws[]; } PRISM_BUFFER_INSTANCE(prismVisibilityDraws);
 PRISM_BUFFER(VisibilityFloats) { float values[]; } PRISM_BUFFER_INSTANCE(prismVisibilityFloats);
@@ -55,6 +56,12 @@ const uint VisibilityVertexFloats = 12u;
 const uint VisibilityChunkTriangles = 64u;
 const uint VisibilityEmpty          = 0xFFFFFFFFu;
 const uint VisibilityCulled         = 0xFFFFFFFEu;
+
+// The hardware tail of a software-rasterized frame, in words: the arguments of the indirect draw
+// of its opaque triangles, then of its masked ones, then a triangle per entry of its capacity, the
+// opaque ones from the first entry up and the masked ones from the last entry down; then the
+// first group of each bucket in the dispatch of the opaque buckets, and in that of the masked ones.
+const uint VisibilityTailHeader = 8u;
 
 uint visibilityPayload(uint chunk, uint triangle, bool front)
 {
@@ -106,6 +113,120 @@ vec3 visibilityCornerPosition(VisibilityDraw draw, uint firstIndex, uint corner)
                 prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u],
                 prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 2u]);
 }
+
+// Returns the first texture coordinates of corner `corner` past the first index `firstIndex` of
+// draw `draw`, as visibilityCornerPosition finds the corner.
+vec2 visibilityCornerTexCoord(VisibilityDraw draw, uint firstIndex, uint corner)
+{
+    if (draw.commands != 0u)
+    {
+        uint page = firstIndex >> ClusterPageCornerBits;
+        uint vertex = clusterPageIndex(draw.vertices, page, (firstIndex & ClusterPageCornerMask) + corner);
+        return clusterPageVertex(draw.vertices, page, vertex).texCoord;
+    }
+
+    uint base = prismBuffer(prismVisibilityWords, draw.indices).values[firstIndex + corner] * VisibilityVertexFloats + 6u;
+    return vec2(prismBuffer(prismVisibilityFloats, draw.vertices).values[base],
+                prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u]);
+}
+
+// The barycentrics of a pixel in its triangle and their derivatives one pixel right and down.
+struct VisibilityBarycentrics
+{
+    vec3 lambda;
+    vec3 ddx;
+    vec3 ddy;
+};
+
+// Returns the perspective-correct barycentrics at `ndc` of the triangle of clip positions `c0`,
+// `c1` and `c2`, and their change over one pixel of a `size` view: the analytic derivatives of
+// Schied and Dachsbacher, "Deferred Attribute Interpolation for Memory-Efficient Deferred
+// Shading" (2015), as the visibility buffer of The Forge evaluates them.
+VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 ndc, vec2 size)
+{
+    vec3 invW = 1.0 / vec3(c0.w, c1.w, c2.w);
+    vec2 n0   = c0.xy * invW.x;
+    vec2 n1   = c1.xy * invW.y;
+    vec2 n2   = c2.xy * invW.z;
+
+    float invDet = 1.0 / determinant(mat2(n2 - n1, n0 - n1));
+    vec3  ddx    = vec3(n1.y - n2.y, n2.y - n0.y, n0.y - n1.y) * invDet * invW;
+    vec3  ddy    = vec3(n2.x - n1.x, n0.x - n2.x, n1.x - n0.x) * invDet * invW;
+    float ddxSum = dot(ddx, vec3(1.0));
+    float ddySum = dot(ddy, vec3(1.0));
+
+    vec2  delta      = ndc - n0;
+    float interpInvW = invW.x + delta.x * ddxSum + delta.y * ddySum;
+    float interpW    = 1.0 / interpInvW;
+
+    VisibilityBarycentrics result;
+    result.lambda.x = interpW * (invW.x + delta.x * ddx.x + delta.y * ddy.x);
+    result.lambda.y = interpW * (delta.x * ddx.y + delta.y * ddy.y);
+    result.lambda.z = interpW * (delta.x * ddx.z + delta.y * ddy.z);
+
+    // One pixel spans two units of normalized device coordinates over the size of the view.
+    vec2 pixel = 2.0 / size;
+    ddx    *= pixel.x;
+    ddy    *= pixel.y;
+    ddxSum *= pixel.x;
+    ddySum *= pixel.y;
+
+    float interpWx = 1.0 / (interpInvW + ddxSum);
+    float interpWy = 1.0 / (interpInvW + ddySum);
+    result.ddx = interpWx * (result.lambda * interpInvW + ddx) - result.lambda;
+    result.ddy = interpWy * (result.lambda * interpInvW + ddy) - result.lambda;
+    return result;
+}
+
+#ifdef VISIBILITY_MASK_SAMPLE
+// What the alpha test of a masked draw reads of its material record (material.glsl,
+// Prism.MaterialRecord): the base color, the cutoff, and the maps of the base color and opacity.
+struct VisibilityMaskMaterial
+{
+    vec4  baseColor;
+    vec4  emissive;
+    vec4  surface;
+    vec4  dielectric;     // Index of refraction, specular factor, alpha cutoff, transmission.
+    vec4  unused[8];
+    vec4  textures[40];   // Two rows per texture slot: transform rows, coordinate set in the first W.
+    uvec2 maps[20];       // Texture and sampler table entries of each texture slot.
+};
+
+PRISM_BUFFER(VisibilityMaskMaterials) { VisibilityMaskMaterial records[]; } PRISM_BUFFER_INSTANCE(prismVisibilityMaskMaterials);
+
+#define VISIBILITY_MASK_RECORD prismBuffer(prismVisibilityMaskMaterials, table).records[material]
+
+// Samples map `slot` of the record at the first coordinates `uv`, through the transform of the
+// slot, as material.glsl reads it: VISIBILITY_MASK_SAMPLE(map, uv, dx, dy, bias) takes the
+// transformed coordinates, their derivatives `dx` and `dy` one pixel right and down, and the
+// level bias of the frame.
+vec4 visibilityMaskMap(uint table, uint material, int slot, vec2 uv, vec2 dx, vec2 dy, float bias)
+{
+    vec4  row0 = VISIBILITY_MASK_RECORD.textures[slot * 2];
+    vec4  row1 = VISIBILITY_MASK_RECORD.textures[slot * 2 + 1];
+    uvec2 map  = VISIBILITY_MASK_RECORD.maps[slot];
+    vec2  at   = vec2(dot(row0.xy, uv) + row0.z, dot(row1.xy, uv) + row1.z);
+    vec2  atDx = vec2(dot(row0.xy, dx), dot(row1.xy, dx));
+    vec2  atDy = vec2(dot(row0.xy, dy), dot(row1.xy, dy));
+    return VISIBILITY_MASK_SAMPLE(prismTexture2D(none, map.x, map.y), at, atDx, atDy, bias);
+}
+
+// Reports whether material `material` of the material table `table`, masked, covers the surface
+// of the first coordinates `uv`: whether its base color alpha, times its opacity map, is not below
+// its cutoff, as the visibility pass tests it (forward.frag). The draws it rasterizes read one
+// coordinate set and no vertex color (Prism.VisibilityRaster).
+bool visibilityMaskCovers(uint table, uint material, vec2 uv, vec2 dx, vec2 dy, float bias)
+{
+    const int SlotBaseColor = 0;
+    const int SlotOpacity   = 19;
+    vec4 color = VISIBILITY_MASK_RECORD.baseColor;
+    if (VISIBILITY_MASK_RECORD.maps[SlotBaseColor].x != 0u)
+        color *= visibilityMaskMap(table, material, SlotBaseColor, uv, dx, dy, bias);
+    if (VISIBILITY_MASK_RECORD.maps[SlotOpacity].x != 0u)
+        color.a *= visibilityMaskMap(table, material, SlotOpacity, uv, dx, dy, bias).r;
+    return !(color.a < VISIBILITY_MASK_RECORD.dielectric.z);
+}
+#endif
 
 // Returns the identifier past the CPU draws of entry `index` of the chunks of bucket `draw`,
 // whose first lists hold `entries` entries (Prism.VisibilityPass).

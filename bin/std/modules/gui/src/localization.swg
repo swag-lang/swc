@@ -217,6 +217,8 @@ struct Strings
         pdf_RegionCopyHint:   string = "Drag to select part of a page"     // Instruction when PDF rectangle selection begins.
         pdf_RegionCopied:     string = "Region copied as an image"         // Confirms the selected PDF pixels reached the clipboard.
         pdf_RegionCopyFailed: string = "Could not copy the region"         // The PDF pixels could not be rendered or published.
+        pdf_OmissionUnsupported: string = "Not supported by this viewer"     // Tooltip for an omitted construct without a decoder.
+        pdf_OmissionDamaged:     string = "Damaged or unreadable"             // Tooltip for an omitted construct with damaged data.
 
         prop_Copy:             string = "Copy"                              // Copy the value of a property.
         prop_Paste:            string = "Paste"                             // Paste into a property.

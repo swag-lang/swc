@@ -7,6 +7,7 @@ struct SlideGroup
 {
     shapes:    Array!{SlideShape}
     supported: bool = true
+    placementSupported: bool = true
 }
 
 impl SlideGroup
@@ -75,7 +76,7 @@ impl SlideGroup
                     groupRotation = rotation == Swag.S64.Max ? 0 : cast(f32, rotation % 21_600_000) / 60_000
                     if rotation == Swag.S64.Max
                     {
-                        result.supported = false
+                        result.placementSupported = false
                     }
 
                     flippedHorizontal = token.attribute("flipH") == "1" or token.attribute("flipH") == "true"
@@ -145,6 +146,7 @@ impl SlideGroup
                                                           images,
                                                           pageWidth)
                         result.supported = result.supported and nested.supported
+                        result.placementSupported = result.placementSupported and nested.placementSupported
                         result.shapes.add(nested.shapes.toSlice())
                         if result.shapes.count > 2048
                         {
@@ -163,9 +165,9 @@ impl SlideGroup
                (token.kind == .End or token.empty)
             {
                 var shape = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, pageWidth)
-                result.supported = result.supported and not shape.unsupported
                 if not shape.hidden
                 {
+                    result.supported = result.supported and not shape.unsupported
                     result.shapes.add(shape)
                 }
 
@@ -185,32 +187,32 @@ impl SlideGroup
         }
 
         let uniform = Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001
-        result.supported = result.supported and
-                           hasOffset and
-                           hasExtent and
-                           hasChildOffset and
-                           hasChildExtent and
-                           groupBounds.width > 0 and
-                           groupBounds.height > 0 and
-                           childExtent.x > 0 and
-                           childExtent.y > 0 and
-                           scaleX >= 0.01 and
-                           scaleX <= 10_000 and
-                           scaleY >= 0.01 and
-                           scaleY <= 10_000 and
-                           not result.shapes.isEmpty()
-        if result.supported and not uniform
+        result.placementSupported = result.placementSupported and
+                                    hasOffset and
+                                    hasExtent and
+                                    hasChildOffset and
+                                    hasChildExtent and
+                                    groupBounds.width > 0 and
+                                    groupBounds.height > 0 and
+                                    childExtent.x > 0 and
+                                    childExtent.y > 0 and
+                                    scaleX >= 0.01 and
+                                    scaleX <= 10_000 and
+                                    scaleY >= 0.01 and
+                                    scaleY <= 10_000
+        if result.placementSupported and not uniform
         {
             // A rotated child or group would skew under unequal scales.
-            result.supported = not rotated
+            result.placementSupported = not rotated
             for shape in result.shapes where shape.rotation
             {
-                result.supported = false
+                result.placementSupported = false
             }
         }
 
-        if not result.supported
+        if not result.placementSupported
         {
+            result.supported = false
             return result
         }
 
@@ -224,7 +226,7 @@ impl SlideGroup
             if not shape.positioned
             {
                 result.supported = false
-                break
+                continue
             }
 
             let width  = shape.bounds.width * scaleX

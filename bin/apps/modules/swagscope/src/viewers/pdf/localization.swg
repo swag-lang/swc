@@ -10,6 +10,12 @@ struct Texts
     ui_Next:                   string = "Next Page"                                                                // Tooltip of the next-page button.
     ui_Fit:                    string = "Fit Page"                                                                 // Zoom menu action that fits a whole page.
     ui_FitWidth:               string = "Fit Width"                                                                // Zoom menu action that fits the page width.
+    help_Unlock:               string = "Ask for the password of the current protected PDF."                       // Purpose of the unlock command.
+    ui_UnlockPdf:              string = "Open Protected PDF"                                                       // Command that asks for the document password.
+    ui_Unlock:                 string = "Open"                                                                     // Confirmation for a protected document.
+    ui_Password:               string = "Password"                                                                 // Label of the masked credential field.
+    ui_PasswordRequired:       string = "This PDF needs a password."                                               // Document is locked until the reader authenticates.
+    ui_PasswordRejected:       string = "This PDF did not accept the password."                                    // Prompts for another password after a rejected attempt.
     ui_CopyText:               string = "Copy Selected Text"                                                       // Lens command copying the text selected on the pages.
     ui_SelectPage:             string = "Select the Page's Text"                                                   // Lens command selecting the whole text of the page in view.
     ui_ExportPage:             string = "Export Current Page…"                                                     // Save the page shown by the viewer at a chosen print resolution.

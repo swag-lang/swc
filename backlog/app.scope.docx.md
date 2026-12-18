@@ -11,23 +11,29 @@ lives in `app.scope.viewers.003`.
 
 - Evidence: Scope preserves changing section page boxes and linked first, even and default
   headers and footers. The ESIC Working Group 1 landscape appendix retains its unnumbered funding
-  footer, matching Writer. Simple row-boundary splits work after a break within the row. A
-  break at its start can leave it on the preceding page, and nested tables and repeated breaks in
-  a row lack a layout policy. Odd/even section starts and multi-column sections are still
-  simplified. [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
-- Next: add fixtures for row-start and nested-table breaks, odd/even section starts, and column
-  breaks. Model their authored order before running page layout.
-- Done when: the affected pages preserve section geometry, row boundaries and repeated table
-  headings, with a specific notice for unsupported layout.
+  footer, matching Writer. Scope reopens a top-level table with its introductory header rows
+  and assigns the notes to the page that holds their reference row. A break inside a nested
+  table, or several breaks inside one row, still moves the page boundary to the end of the
+  containing row. Writer ignored the cached marker and explicit paragraph or run page breaks
+  in an otherwise short generated table. Odd/even section starts and multi-column sections
+  remain simplified. [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
+- Next: compare actual nested-table page splits in Word-authored files before modeling
+  intra-row pagination. Add fixtures for odd/even section starts and column breaks.
+- Done when: the affected pages preserve section geometry and the supported nested breaks,
+  with a specific notice for unsupported layout.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.002 — Handle automatic DOCX footnote overflow and continuations
 
 - Evidence: per-page notes follow authored breaks in paragraphs, lists and table rows and link
   back to their references. Whole notes still render in a page's bottom track without automatic
-  overflow placement. Complex note formatting is represented by readable prose and a limitation.
-- Next: compare a Word or Writer document with a full body page, a long footnote, adjacent notes
-  and a continuation separator. Determine which content reflows and which carries to another page.
+  overflow placement. In a Writer 26.8 probe with 35 default body paragraphs and footnotes
+  referenced in paragraphs 24 and 25, the first two paragraphs of the 46-paragraph note stay
+  with reference 1. Its continuation starts on page 2 and runs onto page 3 ahead of the short
+  note, even though reference 2 is on page 2. Without notes, body paragraphs 1–26 fit on page 1.
+  Complex note formatting is represented by readable prose and a limitation.
+- Next: model footnote tracks in coordinated body pagination. Use a Word reference for the
+  same probe to establish where body paragraphs and the continuation separator belong.
 - Done when: the footnote and its reference remain linked across automatic breaks, continuation
   content remains in reading order, and any omitted objects or formatting have a local notice.
 - Related: app.scope.docx.001, app.scope.viewers.009
@@ -103,7 +109,8 @@ lives in `app.scope.viewers.003`.
   cell by cell at its indent, and a row of several cells is disclosed), and the VML fallback is
   skipped, so the WG3 names appear once with no omission notice. Positions follow `relativeFrom`
   page, margin and paragraph with an offset or a left, right or center alignment; other anchors
-  (`column`, `character`, a bottom or center alignment, a text anchor other than the top) are
+  (`column`, `character`, a bottom or center alignment of the box itself, and justified or
+  distributed text inside the box) are
   approximated and disclosed. Other `wps` geometries, inline shapes, groups (`wpg`), charts and
   embedded objects keep an omission notice.
   The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height as
@@ -120,7 +127,7 @@ lives in `app.scope.viewers.003`.
   resolve percentages in later sections. Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
   other measures that Word writes (`w:tcW`). Compare the WG4 cover with Writer. Extend anchored
   drawings to inline shapes, other preset geometries, `wpg` groups, `column` and `character`
-  anchors, text anchors, and wrapping around the shape (`wp:wrapSquare`). Identify unsupported
+  anchors, justified and distributed text anchors, and wrapping around the shape (`wp:wrapSquare`). Identify unsupported
   charts and embedded objects at their authored locations.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Shared and
   outer edges follow border precedence. Supported inline and anchored drawings remain at their

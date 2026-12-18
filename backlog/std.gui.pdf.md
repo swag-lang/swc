@@ -11,37 +11,34 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ## Entries
 
-### std.gui.pdf.001 — Accept PDF user passwords and complete standard-handler coverage
+### std.gui.pdf.001 — Complete PDF password encoding and encrypted repair coverage
 
-- Evidence: `Reader.open` handles supported empty-password Standard revisions 2–4 (RC4 and
-  the supported AESV2 crypt filter). With those credentials it reads PDF Info strings through
-  the string filter independently of the stream filter. Scope and Okular display the original
-  title, author, and dates of Adobe's RC4-protected note. Entered user passwords, revisions 5–6
-  remain open; `Reader.loadInventory` already reports the permission flags. A repair scan also needs to retain object numbers
-  and generations for decrypting strings and streams in files with a damaged cross-reference table.
-  [Adobe XMP TechNote](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMP-Technote-Delete-Internal-Props.pdf)
-  · [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h)
-- Next: add an explicit credential input and typed required, rejected and unsupported outcomes.
-  Preserve empty-password opening and add AES-256 standard-handler coverage.
-- Done when: authorized user-password reads verify revisions 2–6 against independent fixtures,
-  existing empty-password reads open unchanged, and the same credential and permission contract
-  applies to page workers and public reader operations.
-- Related: std.gui.pdf.050, app.scope.pdf.007
+- Evidence: `Reader.open` accepts entered user passwords for Standard revisions 2–6, including
+  AES-256. Independently encrypted fixtures verify missing, rejected and accepted credentials,
+  metadata and later-page text. The fixtures use an ASCII password. The legacy path uses
+  PDFDocEncoding and the AES-256 path uses the supplied UTF-8 bytes. A repair scan also needs
+  object numbers and generations for decrypting strings and streams from a damaged cross-reference
+  table. [PDFium password and permission APIs](https://github.com/chromium/pdfium/blob/main/public/fpdfview.h).
+- Next: add independently authored non-ASCII credentials and check the normalization required
+  for revision 6. Exercise an encrypted file whose cross-reference table needs repair.
+- Done when: supported credentials open on the same fixtures as the reference reader, and a
+  repaired encrypted file keeps the object identity required to recover its readable content.
+- Related: std.gui.pdf.050
 
-### std.gui.pdf.002 — Preserve the readable part of a partially supported PDF page
+### std.gui.pdf.002 — Diagnose remaining silent omissions and unsafe PDF stream gaps
 
-- Evidence: `Reader.loadPage(allowPartial: true)` records an unreadable image, inline image,
-  form, font, annotation appearance or content stream as a `PageOmission` and keeps the marks
-  decoded around it. Failures inside a content stream still end the stream at the failing
-  operator: an invalid operand or a damaged inline-image header drops everything after it.
-  Soft masks, shadings, patterns, text clips and substituted fonts are skipped without a record,
-  `loadPageText` and `renderPage` stay strict, and omissions have no page bounds.
-- Next: classify the silent skips as omissions, resume a content stream after a malformed
-  operator instead of ending it, and attach the bounds of the omitted item. Let `loadPageText`
-  return the text of the readable runs.
-- Done when: a mixed fixture retains its readable text and vectors beside every omitted
-  construct kind, search and copy read the text of such a page, and later pages still open.
-- Related: std.gui.pdf.011, std.gui.pdf.012, std.gui.pdf.014, std.gui.pdf.015, app.scope.pdf.001
+- Evidence: partial pages retain content around a failed image, form or safe-to-skip stroke
+  operator and report the bounds of known image, form and annotation placements. A malformed
+  operand that cannot be parsed or a damaged inline-image header can still stop the current
+  content stream. Soft masks, shadings, patterns, text clips and substituted fonts can still
+  be skipped without a record.
+- Next: classify those silent skips as omissions and record bounds when available. Resume
+  after malformed tokens only when the parser can reestablish the next operator boundary;
+  keep the readable prefix otherwise.
+- Done when: fixtures retain readable text and vectors beside all reported omission kinds,
+  search and copy preserve the readable runs, and decoding continues only at a known boundary.
+- Related: std.gui.pdf.011, std.gui.pdf.012, std.gui.pdf.014, std.gui.pdf.015
+
 
 ### std.gui.pdf.003 — Preserve PDF annotation flags, transformed clips, and appearances
 
@@ -114,23 +111,22 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Done when: a gradient crossing a line of text darkens the letters it crosses rather than the
   whole run equally, or the entry is rewritten around a decision that says it may not.
 
-### std.gui.pdf.008 — Apply PDF layer visibility to rendering and copied text
+### std.gui.pdf.008 — Apply PDF optional-content usage rules and session overrides
 
-- Evidence: rendering and text extraction skip the catalog's optional-content configuration.
-  On physical page 1 of Alexander Grahn's *The animate Package*, the catalog disables `OCPrint`
-  through `/D /OFF` and enables `OCView`, which contains the screen copy of the same text.
-  Scope duplicates the URL character by character and copies `Introduction 22`. Poppler extracts
-  the URL once and `Introduction 2`, while PDF.js keeps `OCPrint` out of the display raster.
-  The author's PDF has SHA-256 `1ce07ae728a6ea0f39f4691a1785e89cc082b4731361effa2d672df38b3de4bd`.
+- Evidence: rendering, search and copy use `/BaseState`, `/ON` and `/OFF` for marked content
+  and `/OC` on objects, with the standard membership policies. Usage applications, visibility
+  expressions and session overrides remain unsupported. Alexander Grahn's *The animate Package*
+  uses both a screen and a print group with the same text and declares `/AS` rules for viewing,
+  printing and export. Use its first page to distinguish event-specific visibility from the
+  catalog's default state.
   [Author's original PDF](https://raw.githubusercontent.com/agrahn/animate/0b553a67a44dedc0e8870599b57774461cdf74d3/animate.pdf)
-  · [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js)
-- `Reader.loadInventory` already resolves each group's default state from `/BaseState`, `/ON`
-  and `/OFF` and lists it with its lock; painting and extraction do not use it.
-- Next: apply the resolved visibility to painting and extraction for marked content and `/OC` on
-  XObjects. Then cover usage-specific rules and membership dictionaries.
-- Done when: visible groups are consistent across display, copy and search, print follows its
-  authored visibility, and callers can inspect and override the group list.
+  · [PDF.js optional-content viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_layer_viewer.js).
+- Next: resolve visibility expressions and event-specific usage, then let the view override a
+  layer's state for the session. Invalidate the affected page and text indexes together.
+- Done when: print output follows its authored state and user overrides affect what is painted,
+  searched and copied consistently.
 - Related: app.scope.pdf.006
+
 
 ### std.gui.pdf.010 — Apply PDF text clipping and extend outline rendering
 
@@ -463,16 +459,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   descriptions and untagged fallback, and structure locators reveal the corresponding marks.
 - Related: std.gui.pdf.041, std.gui.pdf.042
 
-### std.gui.pdf.050 — Share one PDF snapshot across the view and its workers
+### std.gui.pdf.050 — Verify queued PDF workers across file replacement and close
 
-- Evidence: `Reader.open` captures a mapped snapshot, while `PdfPageCache.runLoad` and
-  `DocumentText` open the original path again. Replacement before either delayed open can make
-  page geometry, decoded pages and search results belong to different file versions.
-- Next: share the immutable snapshot or a snapshot-backed reader factory across page and text
-  workers while retaining their separate mutable parser state.
-- Done when: replacing or removing the original path after open still gives matching text,
-  tiles and page sizes until explicit reload. Closing releases the shared snapshot after its
-  last worker finishes.
+- Evidence: page and text workers now fork the authenticated mapped snapshot with their own
+  parser state. Tests replace an encrypted file before forking, and remove an encrypted PDF
+  while its open viewer searches the second page. The remaining case is a queued native
+  page or tile render racing with replacement and close.
+- Next: delay a native page or tile worker, replace the backing file and then close the viewer
+  while the worker is still active. Observe the presented geometry and the snapshot lifetime.
+- Done when: every visible result before explicit reload belongs to the opened snapshot, and
+  the delayed worker releases it without presenting stale output after close.
 - Related: std.gui.pdf.029, std.gui.pdf.036
 
 ### std.gui.pdf.051 — Composite isolated and knockout PDF transparency groups
@@ -532,10 +528,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   offset, and turned images are point sampled with hard edges (or prescaled smoothly when they
   ask for it), all within antialiasing differences of `pdftoppm -r 72`. A turned image's bounds
   can differ from Poppler's by a pixel at the edge. The CPU export path reduces opaque images that
-  shrink on both axes with an area filter; the viewer's GPU path still samples bilinearly with
-  centered samples, so its smooth enlargements keep the half-pixel phase and a downscaled scan
-  thumbnail is aliased.
-- Next: apply coverage-correct reduction and the smooth phase on the GPU path, and decide what
-  turned images that shrink do.
-- Done when: thumbnails of scanned pages show their structure on every renderer path.
+  shrink on both axes with an area filter. The fitted and tiled viewer now filters opaque scans
+  before uploading the device-sized texture, including quarter-turn placements. Eligible smooth
+  enlargements use the same source sampling phase as the CPU export. The OpenGL interpolation
+  test checks scan coverage, the enlargement phase and the replacement texture after zooming.
+- Next: compare obliquely turned images and images with one shrinking axis against Poppler, then
+  choose the coverage filter for those placements. Capture masked scans separately to establish
+  the expected treatment of color-key and soft-mask edges.
+- Done when: scan strokes remain legible down to thumbnail size for upright and turned images,
+  and supported mask edges match the independent reference in fitted and tiled views.
 - Related: std.gui.pdf.045

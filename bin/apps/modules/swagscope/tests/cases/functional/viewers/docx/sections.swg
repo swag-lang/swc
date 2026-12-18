@@ -122,7 +122,7 @@ using Core, Viewers
 {
     var entries: [2] ZipFixtureEntry
     entries[0].name = "word/document.xml"
-    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>First row</w:t><w:br w:type="page"/><w:t>continued in row</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Second row</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>""")
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>First row</w:t><w:br w:type="page"/><w:t>continued in row</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Second row</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>""")
     entries[0].packed = entries[0].plain
     entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("<Relationships/>")
@@ -132,7 +132,66 @@ using Core, Viewers
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
     let document = expect Docx.Document.load(path)
     let html     = document.html
-    Swag.require(Utf8.contains(html, "<table><tr><td><p>First rowcontinued in row</p></td></tr></table></div></div><hr><div class=\"docx-section\""), html)
+    Swag.require(Utf8.contains(html, "<table><tr><td><p><b>First row</b><b>continued in row</b></p></td></tr></table></div></div><hr><div class=\"docx-section\""), html)
     Swag.require(Utf8.contains(html, "<table><tr><td><p>Second row</p></td></tr></table>"), html)
     Swag.require(not document.sectionLayoutSimplified)
+}
+
+// A leading table break carries the whole row to the next page and repeats only the initial headers.
+#test
+{
+    var entries: [1] ZipFixtureEntry
+    let entry = ref entries[0]
+    entry.name = "word/document.xml"
+    entry.plain.add("""
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:tbl>
+            <w:tr><w:trPr><w:tblHeader/></w:trPr>
+              <w:tc><w:p><w:bookmarkStart w:id="1" w:name="TableHeading"/><w:r><w:t>Heading</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p></w:tc>
+            </w:tr>
+            <w:tr><w:trPr><w:tblHeader w:val="false"/></w:trPr><w:tc><w:p><w:r><w:t>First body row</w:t></w:r></w:p></w:tc></w:tr>
+            <w:tr><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:lastRenderedPageBreak/><w:t>Second body row</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+          <w:sectPr/>
+        </w:body></w:document>
+        """)
+    entry.packed = entry.plain
+    let path = Gui.Testing.tempFilePath("scope-word-leading-table-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "<a id=\"docx-bookmark-TableHeading\"></a>Heading</p></td></tr><tr><td><p>First body row</p></td></tr></table></div></div><hr>"), html)
+    Swag.require(Utf8.contains(html, "<table><tr><td><p><a data-docx-repeat-id=\"docx-bookmark-TableHeading\"></a>Heading</p></td></tr><tr><td><p><b>Second body row</b></p></td></tr></table>"), html)
+    Swag.require(not document.sectionLayoutSimplified)
+}
+
+// A break in a nested table keeps both tables intact and resumes after the containing row.
+#test
+{
+    var entries: [1] ZipFixtureEntry
+    let entry = ref entries[0]
+    entry.name = "word/document.xml"
+    entry.plain.add("""
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:p><w:r><w:t>Before table</w:t></w:r></w:p>
+          <w:tbl>
+            <w:tr><w:tc><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Outer row</w:t></w:r></w:p>
+              <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Inner row</w:t><w:br w:type="page"/><w:t> still here</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            </w:tc></w:tr>
+            <w:tr><w:tc><w:p><w:r><w:t>Following row</w:t></w:r></w:p></w:tc></w:tr>
+          </w:tbl>
+          <w:sectPr/>
+        </w:body></w:document>
+        """)
+    entry.packed = entry.plain
+    let path = Gui.Testing.tempFilePath("scope-word-nested-table-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "<p>Before table</p></div></div><hr>"), html)
+    Swag.require(Utf8.contains(html, "<table><tr><td><p>Outer row</p><table><tr><td><p>Inner row still here</p></td></tr></table></td></tr></table></div></div><hr>"), html)
+    Swag.require(Utf8.contains(html, "<table><tr><td><p>Following row</p></td></tr></table>"), html)
+    Swag.require(document.sectionLayoutSimplified)
 }

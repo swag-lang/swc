@@ -251,17 +251,7 @@ impl PdfRasterJob
         }
 
         let slots         = textures.toSlice()
-        let textureSource = func|renderer, slots|(item: *const Pdf.Item, index: u64)->Texture
-        {
-            let texture = ref slots[index]
-            if not texture.isValid()
-            {
-                let image = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
-                deref texture = renderer.addImage(deref image)
-            }
-
-            return deref texture
-        }
+        let textureSource = func|renderer, slots|(item: *const Pdf.Item, index: u64, size: Pdf.PageImageSize)->Texture => Pdf.pageTexture(renderer, item, ref slots[index], size)
 
         var target: RenderTarget
         defer renderer.deleteRenderTarget(ref target)
@@ -337,7 +327,8 @@ impl PdfRasterJob
                                           "",
                                           textureSource,
                                           textBoundsMode: .Record,
-                                          cancellable: true)
+                                          cancellable: true,
+                                          resampleImages: true)
                 }
 
                 if peer and not painter.tryCopyTargetRegion(ref cropped, pixels)

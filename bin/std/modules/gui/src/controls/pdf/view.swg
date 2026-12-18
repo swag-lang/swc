@@ -104,6 +104,9 @@ internal struct PdfCanvas
     using wnd: Wnd
 
     late owner: *PdfView
+
+    omissionTipPage:  u64 = Swag.U64.Max
+    omissionTipIndex: u64
 }
 
 // Displays a PDF document the way a reader scrolls one: every page in one column, decoded as it comes into view.
@@ -528,7 +531,7 @@ internal impl PdfView
         swap(ref .reader, reader)
         .hasDocument = true
         .buildLayout()
-        .cache.open(.reader.fileName(), .app().renderer)
+        .cache.open(ref .reader, .app().renderer)
         .pageIndex = 0
         .reportedPaintError = false
         .placeDocument()
@@ -1042,7 +1045,7 @@ internal impl PdfView
                                   tiled,
                                   range.first == range.last)
                 {
-                    .paintSelection(painter, index, entry, box, scale)
+                    .paintPageOverlays(painter, index, entry, box, scale)
                     continue
                 }
             }
@@ -1072,7 +1075,7 @@ internal impl PdfView
             defer painter.popClippingRect()
             if .zoomTimer and entry.paintZoomPreview(painter, captureSurface, box, scale, colors.line, background)
             {
-                .paintSelection(painter, index, entry, box, scale)
+                .paintPageOverlays(painter, index, entry, box, scale)
                 continue
             }
 
@@ -1082,7 +1085,7 @@ internal impl PdfView
             // keeps item clips axis-aligned.
             let pageToSurface = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
             let renderer      = painter.renderer()
-            let textures      = func|entry, renderer|(item: *const Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
+            let textures      = func|entry, renderer|(item: *const Pdf.Item, slot: u64, size: Pdf.PageImageSize)->Texture => entry!.textureFor(renderer, item, slot, size)
 
             .pageLock.lock()
             var pageErrorOutcome: Swag.Error
@@ -1114,16 +1117,25 @@ internal impl PdfView
                 .sigRenderError.call(me, Errors.message(pageError))
             }
 
-            .paintSelection(painter, index, entry, box, scale)
+            .paintPageOverlays(painter, index, entry, box, scale)
         }
     }
 
-    // Washes the selected words of one page.
-    //
-    // The wash is translucent, so the marked words stay readable under it whatever the page
-    // paints there.
-    mtd paintSelection(painter: *Painter, index: u64, entry: *PdfResidentPage, box: Math.Rectangle, scale: f32)
+    // Paints viewer-only omission markers and the selection over the retained page pixels.
+    mtd paintPageOverlays(painter: *Painter, index: u64, entry: *PdfResidentPage, box: Math.Rectangle, scale: f32)
     {
+        if not entry.page.omissions.isEmpty()
+        {
+            var mark = .themeColors().caution
+            mark.ensureContrast(Color.fromArgb(Argb.White))
+            let line = .themeMetrics().separator_HairlineSize
+            for omission in entry.page.omissions where omission.bounds.width > 0 and omission.bounds.height > 0
+            {
+                let rect = omission.bounds
+                painter.drawRect({box.x + rect.x * scale, box.y + rect.y * scale, rect.width * scale, rect.height * scale}, mark, line)
+            }
+        }
+
         let range = .selectionOnPage(index, entry)
         if range.end <= range.start
         {
@@ -1522,6 +1534,48 @@ impl IWnd for PdfView
     }
 }
 
+internal impl PdfCanvas
+{
+    mtd clearOmissionTip()
+    {
+        if .omissionTipPage == Swag.U64.Max
+        {
+            return
+        }
+
+        .omissionTipPage = Swag.U64.Max
+        .app().toolTip.hideOwnedBy(me)
+    }
+
+    mtd updateOmissionTip(local, surfacePos: Math.Point)
+    {
+        let hit   = .owner.documentPointAt(local)
+        let entry = .owner.cache.resident(hit.pageIndex)
+        if entry
+        {
+            for omission, index in entry.page.omissions where omission.bounds.width > 0 and
+                                                              omission.bounds.height > 0 and
+                                                              omission.bounds.contains(hit.point)
+            {
+                if .omissionTipPage == hit.pageIndex and .omissionTipIndex == index
+                {
+                    return
+                }
+
+                .clearOmissionTip()
+                .omissionTipPage  = hit.pageIndex
+                .omissionTipIndex = index
+                let labels = strings()
+                let reason = omission.cause == .Unsupported ? labels.pdf_OmissionUnsupported : labels.pdf_OmissionDamaged
+                .app().toolTip.show(me, surfacePos, reason)
+                return
+            }
+        }
+
+        .clearOmissionTip()
+    }
+}
+
 internal impl IWnd for PdfCanvas
 {
     mtd impl onPaint(evt: *PaintEvent)
@@ -1555,14 +1609,25 @@ internal impl IWnd for PdfCanvas
         let owner = .owner
         if not owner.hasDocument
         {
+            .clearOmissionTip()
             evt.accepted = false
             return
         }
 
         let local = .surfaceToLocal(evt.surfacePos)
+        if evt.kind == .Pressed or evt.kind == .Wheel or evt.kind == .Leave
+        {
+            .clearOmissionTip()
+        }
+
         if owner.regionCopyMouse(evt, local)
         {
             return
+        }
+
+        if (evt.kind == .Move or evt.kind == .Enter) and not owner.selecting and not owner.isPanning
+        {
+            .updateOmissionTip(local, evt.surfacePos)
         }
 
         switch evt.kind
@@ -1768,6 +1833,7 @@ impl PdfView
 
         result.scroll.sigScrollPositionChanged += func|target = result|(_, _, _)
         {
+            target.canvas.clearOmissionTip()
             target.updateCurrentPage()
             target.canvas.invalidate()
             target.sigScrolled.call(target)
@@ -1780,11 +1846,11 @@ impl PdfView
     //
     // The document's pages are laid out from its page tree, so the whole document is scrollable
     // when this returns; the pages themselves are decoded on a worker as the viewport reaches
-    // them. The previous document, if any, is released. Encryption and embedded executable
-    // content are not supported; embedded actions are ignored rather than executed.
-    mtd open(fileName: string) fail
+    // them. The previous document, if any, is released on success. The optional `password`
+    // is borrowed as in [[Gui.Pdf.Reader.open]]. Embedded actions are ignored.
+    mtd open(fileName: string, password: [..] const u8 = []) fail
     {
-        var reader = #move try Pdf.Reader.open(fileName)
+        var reader = #move try Pdf.Reader.open(fileName, password: password)
         if not reader.pageCount()
         {
             fail Errors.InvalidFormatError{"PDF document contains no page"}
@@ -1821,12 +1887,27 @@ impl PdfView
         .invalidate()
     }
 
+    // Opens an independent reader for the document this view is showing.
+    //
+    // The result shares the view's immutable snapshot and retains no password. A background
+    // caller must keep the view and its displayed document alive until this method returns.
+    mtd const forkReader()->Pdf.Reader fail
+    {
+        Swag.assert(.hasDocument)
+        return try .reader.fork()
+    }
+
     // Releases the document and everything decoded from it, while keeping the widget alive.
     //
     // The decoded pages, their textures, and the text extracted for search are released. Cached
     // typefaces remain owned by Pixel until module shutdown.
     mtd close()
     {
+        if .canvas != null
+        {
+            .canvas.clearOmissionTip()
+        }
+
         .closeRegionCopy()
         .raster.stop()
         .stopPrepare()
@@ -2600,7 +2681,7 @@ impl PdfView
             return
         }
 
-        .documentText.start(.reader.fileName(), .reader.pageCount(), me)
+        .documentText.start(ref .reader, me)
     }
 
     // Selects the word around one position of the document, the double-click gesture.

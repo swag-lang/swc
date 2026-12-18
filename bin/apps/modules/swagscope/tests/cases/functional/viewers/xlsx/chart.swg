@@ -890,6 +890,106 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require(chartInk(frame, grid, stacked.series[1].color, 1) > 300 and chartInk(frame, grid, stacked.series[2].color, 1) > 100)
 }
 
+// Pivot categories and values describe one saved chart even when the source range includes its total row.
+#test
+{
+    var sheets: [1] Xlsx.Sheet
+    sheets[0].name     = "Analysis"
+    sheets[0].rowCount = 3
+    sheets[0].columns.add({})
+    for label, index in ["Feb", "Jan", "Total Result"]
+    {
+        var row = Xlsx.Row{index: cast(u32, index)}
+        row.cells.add(Xlsx.Cell{text: label})
+        sheets[0].rows.add(#move row)
+    }
+
+    let source = """
+        <c:chartSpace><c:pivotSource><c:name>Analysis!Months</c:name></c:pivotSource><c:chart>
+          <c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
+            <c:ser><c:tx><c:v>Sales</c:v></c:tx>
+              <c:cat><c:strRef><c:f>Analysis!$A$1:$A$3</c:f><c:strCache><c:ptCount val="2"/>
+                <c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="1"><c:v>Feb</c:v></c:pt>
+              </c:strCache></c:strRef></c:cat>
+              <c:val><c:numLit><c:pt idx="0"><c:v>14</c:v></c:pt><c:pt idx="1"><c:v>11</c:v></c:pt></c:numLit></c:val>
+            </c:ser>
+          </c:barChart></c:plotArea><c:legend/>
+        </c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    let chart = Xlsx.WorksheetChart.parse(source, sheets, 0, ref theme)
+    Swag.require(chart.pivot and chart.columns and chart.legend)
+    Swag.require(chart.series[0].values.count == 2 and chart.categories.count == 2)
+    Swag.require(chart.categories[0] == "Jan" and chart.series[0].values[0] == 14)
+    Swag.require(chart.categories[1] == "Feb" and chart.series[0].values[1] == 11)
+}
+
+// A worksheet line crosses a saved zero floor without changing the saved negative points.
+#test
+{
+    let source = """
+        <c:chart><c:plotArea>
+          <c:lineChart><c:ser>
+            <c:spPr><a:ln w="38100"><a:solidFill><a:srgbClr val="D03060"/></a:solidFill></a:ln></c:spPr>
+            <c:val><c:numLit>
+              <c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt>
+              <c:pt idx="2"><c:v>-10</c:v></c:pt><c:pt idx="3"><c:v>-20</c:v></c:pt>
+            </c:numLit></c:val><c:marker><c:symbol val="none"/></c:marker>
+          </c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>
+          <c:catAx><c:axId val="1"/><c:scaling><c:min val="5"/></c:scaling></c:catAx>
+          <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/></c:scaling><c:majorGridlines/>
+            <c:tickLblPos val="none"/>
+          </c:valAx>
+        </c:plotArea></c:chart>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.valueBounds.minimum == 0 and not Math.isFinite(chart.valueBounds.maximum))
+    Swag.require(chart.hideValueLabels and chart.gridLines)
+    Swag.require(chart.series[0].values[2] == -10 and chart.series[0].values[3] == -20)
+    let scale = Xlsx.ChartValueScale.create(chart.valueBounds, -20, 20, .None, false)
+    Swag.require(scale.low == 0 and scale.high == 20)
+
+    var host: HeadlessHost
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data   = grid.dataRect()
+    let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let frame  = host.render(window)
+
+    var lastColoredColumn = 0_s32
+    var lastColoredRow    = 0_s32
+    for y in 0 until cast(s32, bounds.height)
+    {
+        for x in 0 until cast(s32, bounds.width)
+        {
+            if frame.pixelColor(cast(s32, corner.x) + x, cast(s32, corner.y) + y).argb == 0xFFD03060
+            {
+                lastColoredColumn = Math.max(lastColoredColumn, x)
+                lastColoredRow    = Math.max(lastColoredRow, y)
+            }
+        }
+    }
+
+    // The line reaches the floor between the second and third points, then leaves no mark.
+    Swag.require(cast(f32, lastColoredColumn) > bounds.width * 0.45 and cast(f32, lastColoredColumn) < bounds.width * 0.60)
+    Swag.require(cast(f32, lastColoredRow) > bounds.height - 50 and cast(f32, lastColoredRow) < bounds.height - 40)
+}
+
+// A fixed upper bound retains an automatic lower bound; a chart with inconsistent limits falls back to its data.
+#test
+{
+    let capped = Xlsx.ChartValueScale.create({maximum: 7}, -5, 20, .None, false)
+    Swag.require(capped.authored and capped.high == 7 and capped.low <= -5)
+    let fixed = Xlsx.ChartValueScale.create({minimum: 2, maximum: 7.5}, -5, 20, .None, false)
+    let ticks = fixed.divisions()
+    Swag.require(fixed.low == 2 and fixed.high == 7.5 and fixed.tickValue(0, ticks) == 7.5 and fixed.tickValue(ticks, ticks) == 2)
+    let invalid = Xlsx.ChartValueScale.create({minimum: 10, maximum: 5}, -5, 20, .None, false)
+    Swag.require(not invalid.authored and invalid.low <= -5 and invalid.high >= 20)
+}
+
 // A column group on a secondary value axis keeps its own cluster, and a group the viewer cannot draw is named in the chart.
 #test
 {

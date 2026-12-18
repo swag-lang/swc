@@ -318,7 +318,28 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(bottomAligned.canvasHtml(960, 720), "justify-content:flex-end;"))
 }
 
-// DrawingML tint and shade transforms interpolate in linear RGB, as Impress does, and alpha composes over white.
+// Text boxes that disallow wrapping keep one line per paragraph on the fitted canvas.
+#test
+{
+    let theme = Pptx.SlideTheme.defaults()
+    var images: Package.ImageCatalog
+    let page  = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:sp>
+          <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm></p:spPr>
+          <p:txBody><a:bodyPr wrap="none"/><a:p><a:r><a:t>A long line in a narrow box</a:t></a:r></a:p></p:txBody>
+        </p:sp></p:spTree></p:sld>
+        """, ref theme, ref images)
+    Swag.require(Utf8.contains(page.canvasHtml(960, 720), "white-space:pre;overflow:hidden;"))
+    Swag.require(Utf8.contains(page.readingHtml(), "A long line in a narrow box"))
+
+    var local = expect Pptx.SlideShape.parse("""
+        <p:sp><p:txBody><a:bodyPr wrap="square"/></p:txBody></p:sp>
+        """, ref theme)
+    local.inherit(ref page.shapes[0])
+    Swag.require(not local.noWrap)
+}
+
+// DrawingML tint and shade interpolate in linear RGB; a translucent shape blends with the slide beneath it.
 #test
 {
     var theme = Pptx.SlideTheme.defaults()
@@ -328,9 +349,16 @@ using Core, Gui, Gui.Testing, Viewers
     let tinted = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:tint val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
     Swag.require(tinted.fill == "BDC0C5")
     let alpha = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:alpha val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
-    Swag.require(alpha.fill == "90A0B0")
+    Swag.require(alpha.fill == "204060" and alpha.fillAlpha == 0.5)
     let mostlyOpaque = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:alpha val="80000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
-    Swag.require(mostlyOpaque.fill == "4D6680")
+    Swag.require(mostlyOpaque.fill == "204060" and Math.abs(mostlyOpaque.fillAlpha - 0.8) < 0.0001)
+    let page = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:sp><p:spPr>
+          <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+          <a:solidFill><a:srgbClr val="204060"><a:alpha val="11000"/></a:srgbClr></a:solidFill>
+        </p:spPr></p:sp></p:spTree></p:sld>
+        """, ref theme)
+    Swag.require(Utf8.contains(page.canvasHtml(960, 720), "background-color:rgba(32,64,96,0.1100);"))
     var images: Package.ImageCatalog
     let shadedText = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:r><a:rPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:rPr><a:t>Shade</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(Utf8.contains(shadedText.html, "color:#385D8A;"))
@@ -375,6 +403,21 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(not page.simplified and page.shapes.count == 1)
     Swag.require(page.shapes[0].positioned and page.shapes[0].ellipse)
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "border-radius:"))
+}
+
+// Vertical reflections of triangular markers reach the painted polygon.
+#test
+{
+    let theme  = Pptx.SlideTheme.defaults()
+    let page   = expect Pptx.SlidePage.parse("""
+        <p:sld><p:spTree><p:sp><p:spPr>
+          <a:xfrm flipV="1"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+          <a:prstGeom prst="triangle"/><a:solidFill><a:srgbClr val="003300"/></a:solidFill>
+        </p:spPr></p:sp></p:spTree></p:sld>
+        """, ref theme)
+    let canvas = page.canvasHtml(960, 720)
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 0,100% 0,50% 100%);"))
+    Swag.require(not Utf8.contains(canvas, "scaleY(-1)"))
 }
 
 // Unsupported slide structures retain their reading text and are explicitly marked simplified.

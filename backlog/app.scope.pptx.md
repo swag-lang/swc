@@ -8,8 +8,10 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 - Evidence: groups apply flips, translation, independent axis scales and rotation about the group
   centre; unflipped and flipped nested groups compose, and a non-uniform scale is refused only when
-  it would skew a rotated child. Text and strokes keep their authored size inside a scaled group,
-  as LibreOffice 24.2 draws them (`slide-transforms.pptx`). Straight connectors (`line`,
+  it would skew a rotated child. A group with a known transform keeps the authored positions of
+  supported members when another member's artwork is simplified. Text and strokes keep their
+  authored size inside a scaled group, as LibreOffice 24.2 draws them (`slide-transforms.pptx`).
+  Straight connectors (`line`,
   `straightConnector1`, flips, rotation, group rotation and arrowheads) and elbow connectors
   (`bentConnector2` to `bentConnector5` with `adj1` to `adj3`, flips and rotation) draw from their
   preset polyline. Impress 24.2 routes `bentConnector3` identically but reroutes the other
@@ -22,19 +24,19 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   (`connector-dashes.pptx`); dashed outlines on other shapes still use the approximate CSS border.
   Curved connectors (`curvedConnector*`), curves, named guides, stroked and
   multiple contours, unsupported graphic frames and SmartArt remain simplified. Filled, unstroked
-  custom polygons with one closed numeric contour use their authored path. On slide 8 of
-  Revature's Java course, filtering empty paragraphs from inherited artwork brings “Default
-  Constructor” and its code to the top of simplified reading. Impress places the two code panels,
-  translucent highlights and grouped arrow callouts on the slide.
+  custom polygons with one closed numeric contour use their authored path. Slide 8 of Revature's
+  Java course now keeps its fitted canvas and the “Default Constructor” text. Impress shows two
+  code panels, translucent highlights and grouped arrow callouts on that reference slide.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
-- Differences found against Impress 24.2 when rechecking accepted goldens: cluster-analysis slide 10 draws
-  downward triangle markers upright and slide 7's `wrap="none"` banner wraps with a stray arrow bullet where
-  Impress clips it on one line; chap2-data slide 53's "Distance Matrix" title wraps and is covered by the table in
-  Impress; a `flipV` shape's text stays upright in the golden where Impress turns it. `geometry.pptx` needs a
-  master list, layout list and content types to load in Impress (a trimmed copy matched Scope).
-- Next: isolate the remaining slide-level simplification on Revature slide 8, bake rotated and
-  flipped filled shapes into polygons, then cover curved connectors and remaining presets. Preserve authored bounds and readable
-  fallback for unsupported shapes.
+- Recheck cluster-analysis slide 10 with vertical flips applied to the polygon of its unlabeled
+  triangle markers and slide 7's banner with wrapping disabled by the saved `wrap="none"` setting.
+  Chap2-data slide 53's "Distance Matrix" title wraps and is covered by the table in Impress;
+  a `flipV` shape's text stays upright in the golden where Impress turns it.
+  `geometry.pptx` needs a master list, layout list and content types to load in Impress (a trimmed
+  copy matched Scope).
+- Next: compare the fitted Revature slide's grouped artwork against Impress. Bake remaining
+  rotated and flipped filled shapes into polygons and cover curved connectors and other presets.
+  Preserve authored bounds and a readable fallback for unsupported shapes.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
 - Related: app.scope.pptx.008

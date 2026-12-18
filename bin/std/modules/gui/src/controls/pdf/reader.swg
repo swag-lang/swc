@@ -45,6 +45,58 @@ struct PageGeometry
     }
 }
 
+// An encrypted document needs a user password, or did not accept the one supplied.
+struct PasswordError
+{
+    public using base: Swag.BaseError     // Embedded base state.
+    public rejected:   bool     // True when a supplied password did not authenticate.
+}
+
+private struct ReaderSnapshotStorage
+{
+    allocator:  maybe Swag.IAllocator
+    references: s64 = 1
+    region:     File.MappedRegion
+}
+
+internal struct ReaderSnapshot
+{
+    private storage: maybe *ReaderSnapshotStorage
+}
+
+internal impl ReaderSnapshot
+{
+    func create(region: #move File.MappedRegion)->ReaderSnapshot
+    {
+        let allocator = Swag.getContext().allocator
+        let storage   = Memory.new!{ReaderSnapshotStorage}(allocator)
+        storage.allocator = allocator
+        storage.region    = #move region
+        return {storage}
+    }
+
+    mtd opPostCopy()
+    {
+        if let storage = .storage
+        {
+            Atomic.add(ref storage.references, 1)
+        }
+    }
+
+    mtd opDrop()
+    {
+        if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
+        {
+            let allocator = storage.allocator
+            Memory.delete(storage, allocator)
+        }
+
+        .storage = null
+    }
+
+    mtd const bytes()->[..] const u8 => .storage!.region.bytes()
+}
+
 // Owns a mapped PDF snapshot and decodes its pages on demand.
 //
 // Opening indexes the object and page trees but does not decompress page content, images, or
@@ -61,7 +113,7 @@ struct Reader
     {
         documentMetadata: Metadata
         sourceFileName:   String
-        region:           File.MappedRegion
+        snapshot:         ReaderSnapshot
         parser:           PdfParser
         sources:          Array!{PageSource}
         destinations:     DestinationResolver
@@ -74,19 +126,36 @@ impl Reader
     //
     // The source is released before returning, so it can be overwritten or replaced while pages
     // remain readable. Temporary disk storage lasts until the reader is released.
-    // Page streams and resources are decoded only by [[Gui.Pdf.Reader.loadPage]]. Standard
-    // security-handler documents with an empty user password can be read; non-empty passwords
-    // and other encryption handlers are unsupported. Embedded executable content is ignored.
+    // Page streams and resources are decoded only by [[Gui.Pdf.Reader.loadPage]]. `password`
+    // supplies the user credential as UTF-8 bytes for supported Standard security handlers.
+    // [[Gui.Pdf.PasswordError]] distinguishes a needed or rejected password. Unsupported
+    // encryption fails with [[Core.Errors.UnsupportedFormatError]]. The reader keeps only the
+    // derived document key; embedded executable content is ignored.
     // `snapshotProgress` observes just the copy and may stop it with
     // [[Core.File.SnapshotCopyCancelledError]] before indexing.
-    func open(fileName: string, snapshotProgress: maybe File.SnapshotCopyProgress = null)->Reader fail
+    func open(fileName: string, snapshotProgress: maybe File.SnapshotCopyProgress = null, password: [..] const u8 = [])->Reader fail
     {
-        var file = #move try File.MappedFile.openSnapshot(fileName, progress: snapshotProgress)
+        var file   = #move try File.MappedFile.openSnapshot(fileName, progress: snapshotProgress)
+        var region = #move try file.mapAll()
         var result: #returntype
         result.sourceFileName = fileName
-        result.region         = #move try file.mapAll()
-        result.parser.bytes   = result.region.bytes()
-        try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources)
+        result.snapshot       = ReaderSnapshot.create(#move region)
+        result.parser.bytes   = result.snapshot.bytes()
+        try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources, password: password)
+        return result
+    }
+
+    // Opens an independent reader on the same immutable document snapshot.
+    //
+    // The returned reader owns its snapshot reference and mutable parser state. It reuses any
+    // authentication already established and never reopens the source path or borrows a password.
+    mtd const fork()->Reader fail
+    {
+        var result: #returntype
+        result.sourceFileName = .sourceFileName
+        result.snapshot       = .snapshot
+        result.parser.bytes   = result.snapshot.bytes()
+        try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources, authenticated: ref .parser)
         return result
     }
 
@@ -354,23 +423,34 @@ impl Reader
 
     // Returns the text of the page at zero-based `index`, in reading order.
     //
-    // Invisible text layers are included, so stored OCR text remains searchable without painting
-    // over the scan. Lines run from top to bottom and words from left to right, one space per word gap and one
+    // Text painted invisibly remains searchable, including stored OCR text behind scans.
+    // Lines run from top to bottom and words from left to right, one space per word gap and one
     // line feed per line break, whatever order the file painted them in: the shape a search or a
     // copy expects. Only the text is decoded, with no image, path, or mask, so a page costs a
     // fraction of [[Gui.Pdf.Reader.loadPage]]; and the result is byte for byte the text that
     // page indexes once displayed, so an offset found here locates the same characters there.
+    // Optional content follows the document's default screen configuration. With
+    // `allowPartial`, readable text can be returned from a page with damaged content; a
+    // damaged page with no recoverable text still fails.
     // An out-of-range index reports [[Core.Errors.BadParameterError]].
-    mtd loadPageText(index: u64)->String fail
+    mtd loadPageText(index: u64, allowPartial = false)->String fail
     {
         if index >= .sources.count
         {
             fail Errors.BadParameterError{"PDF page index exceeds the document page count"}
         }
 
-        let source = .sources[index]
-        var page   = #move try decodePage(ref .parser, source, .TextOnly)
-        var text   = TextIndex.build(ref page, includeRuns: false)
+        let previousPartial = .parser.keepPartial
+        .parser.keepPartial = allowPartial
+        defer .parser.keepPartial = previousPartial
+
+        var page = #move try decodePage(ref .parser, .sources[index], .TextOnly)
+        var text = TextIndex.build(ref page, includeRuns: false)
+        if text.text.isEmpty() and not page.omissions.isEmpty()
+        {
+            fail Errors.InvalidFormatError{Errors.mkString(page.omissions[0].message.toString())}
+        }
+
         return #move text.text
     }
 }

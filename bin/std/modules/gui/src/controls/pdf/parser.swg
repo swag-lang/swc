@@ -189,11 +189,22 @@ private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, 
 
 impl PdfParser
 {
-    // Initializes the standard security handler for documents whose user password is empty.
-    mtd initializeEncryption() fail
+    // Initializes the standard handler from the user credential or the key for the same snapshot.
+    mtd initializeEncryption(password: [..] const u8, authenticated: maybe *const PdfParser) fail
     {
         if not .isEncrypted
         {
+            return
+        }
+
+        if authenticated
+        {
+            .encryptionRevision  = authenticated.encryptionRevision
+            .encryptionKey       = authenticated.encryptionKey
+            .encryptionKeyLength = authenticated.encryptionKeyLength
+            .encryptionMethod    = authenticated.encryptionMethod
+            .stringEncryption    = authenticated.stringEncryption
+            .encryptMetadata     = authenticated.encryptMetadata
             return
         }
 
@@ -202,9 +213,11 @@ impl PdfParser
         let version    = .integer(.dict(dictionary, "V"), 0)
         if dictionary == InvalidNode or
            .name(.dict(dictionary, "Filter")) != "Standard" or
-           (revision != 2 and revision != 3 and revision != 4) or
+           revision < 2 or
+           revision > 6 or
            version < 1 or
-           version > 4
+           version > 5 or
+           (revision >= 5) != (version == 5)
         {
             fail UnsupportedFormatError{"PDF encryption method is not supported"}
         }
@@ -213,13 +226,15 @@ impl PdfParser
         .encryptMetadata    = .boolean(.dict(dictionary, "EncryptMetadata"), true)
         var method       = "V2"
         var stringMethod = "V2"
-        if version == 4
+        if version >= 4
         {
             let filters      = .dict(dictionary, "CF")
             let streamFilter = .name(.dict(dictionary, "StmF"))
             let filter       = .dict(filters, streamFilter)
             method = .name(.dict(filter, "CFM"))
-            if streamFilter != "StdCF" or (method != "V2" and method != "AESV2")
+            if streamFilter != "StdCF" or
+               (version == 4 and method != "V2" and method != "AESV2") or
+               (version == 5 and method != "AESV3")
             {
                 fail UnsupportedFormatError{"PDF crypt filter is not supported"}
             }
@@ -242,15 +257,32 @@ impl PdfParser
             }
         }
 
-        if method != "V2" and method != "AESV2"
+        .encryptionMethod = String.from(method)
+        if version == 5
         {
-            fail UnsupportedFormatError{"PDF encryption cipher is not supported"}
+            if stringMethod != "AESV3" and stringMethod != "Identity"
+            {
+                fail UnsupportedFormatError{"PDF string crypt filter is not supported"}
+            }
+
+            try .initializeAes256(dictionary, password)
+            .stringEncryption = stringMethod
+            return
         }
 
-        .encryptionMethod = String.from(method)
-        let ownerId = .dict(dictionary, "O")
-        let userId  = .dict(dictionary, "U")
-        let ids     = .resolve(.trailerId)
+        try .initializeLegacyEncryption(dictionary, password)
+        if stringMethod != "AESV2" or .encryptionKeyLength == 16
+        {
+            .stringEncryption = stringMethod
+        }
+    }
+
+    private mtd initializeLegacyEncryption(dictionary: u32, password: [..] const u8) fail
+    {
+        let revision = .encryptionRevision
+        let ownerId  = .dict(dictionary, "O")
+        let userId   = .dict(dictionary, "U")
+        let ids      = .resolve(.trailerId)
         if ownerId == InvalidNode or
            userId == InvalidNode or
            ids == InvalidNode or
@@ -269,7 +301,7 @@ impl PdfParser
             fail InvalidFormatError{"PDF encryption parameters are malformed"}
         }
 
-        if method == "AESV2" and keyLength != 16
+        if .encryptionMethod == "AESV2" and keyLength != 16
         {
             fail UnsupportedFormatError{"PDF AESV2 key length is not supported"}
         }
@@ -278,8 +310,48 @@ impl PdfParser
                                  0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
                                  0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80,
                                  0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A]
+        var padded = PasswordPadding
+        defer Crypto.secureClear(padded)
+        var used:   u64
+        var offset: u64
+        while offset < password.count and used < padded.count
+        {
+            let {c, eat} = Utf8.decodeRune(password[offset until])
+
+            // Legacy handlers use PDFDocEncoding before the 32-byte padding step.
+            var encoded = -1
+            if c >= ' ' and c < 0x7F
+            {
+                encoded = cast(s32, c)
+            }
+            else if c != Utf8.RuneError
+            {
+                for byte in 256 where pdfDocRune(cast(u8, byte)) == c
+                {
+                    encoded = cast(s32, byte)
+                    break
+                }
+            }
+
+            if encoded < 0
+            {
+                fail PasswordError{"PDF password cannot be represented in PDFDocEncoding", rejected: true}
+            }
+
+            padded[used] = cast(u8, encoded)
+            used         += 1
+            offset       += eat
+        }
+
+        for i in used until padded.count
+        {
+            padded[i] = PasswordPadding[i - used]
+        }
+
         var fileKeyInput: Array!{u8}
-        fileKeyInput.add(PasswordPadding)
+        fileKeyInput.reserve(padded.count + owner.count + 8 + id.count)
+        defer Crypto.secureClear(fileKeyInput.toSlice())
+        fileKeyInput.add(padded)
         fileKeyInput.add(owner)
         let permission = cast #bit(u32, cast(s32, .integer(.dict(dictionary, "P"))))
         for i in 4
@@ -294,6 +366,7 @@ impl PdfParser
         }
 
         var digest = Hash.Md5.compute(fileKeyInput.toSlice())
+        defer Crypto.secureClear(digest)
         if revision >= 3
         {
             for 50
@@ -351,23 +424,30 @@ impl PdfParser
 
         if difference
         {
-            fail UnsupportedFormatError{"PDF requires a user password"}
-        }
-
-        if stringMethod != "AESV2" or keyLength == 16
-        {
-            .stringEncryption = stringMethod
+            fail passwordError(password.count != 0)
         }
     }
 
-    // Decrypts one stream payload with the object-specific key from the standard handler.
+    mtd opDrop()
+    {
+        Crypto.secureClear(.encryptionKey)
+    }
+
+    // Decrypts one stream payload with the key required by the standard handler.
     mtd decryptStream(nodeId: u32)->Array!{u8} fail
         => try .decryptObjectBytes(nodeId, .nodes[nodeId].stream, .encryptionMethod.toString())
 
-    // Uses the same object key for a stream or a literal string, with its own crypt filter.
+    // Uses the relevant crypt filter for a stream or a literal string.
     mtd decryptObjectBytes(nodeId: u32, source: [..] const u8, method: string)->Array!{u8} fail
     {
+        if method == "AESV3"
+        {
+            return try decryptPaddedPdfAes(source, .encryptionKey)
+        }
+
         var objectKeyInput: Array!{u8}
+        objectKeyInput.reserve(25)
+        defer Crypto.secureClear(objectKeyInput.toSlice())
         objectKeyInput.add(Swag.makeSlice(ref .encryptionKey[0], .encryptionKeyLength))
         let number     = .nodes[nodeId].objectNumber
         let generation = .nodes[nodeId].objectGeneration
@@ -383,7 +463,8 @@ impl PdfParser
             objectKeyInput.add("sAlT")
         }
 
-        let objectDigest    = Hash.Md5.compute(objectKeyInput.toSlice())
+        var objectDigest = Hash.Md5.compute(objectKeyInput.toSlice())
+        defer Crypto.secureClear(objectDigest)
         let objectKeyLength = Math.min(.encryptionKeyLength + 5, 16)
         let objectKey       = Swag.makeSlice(ref objectDigest[0], objectKeyLength)
         if method == "V2"
@@ -391,50 +472,58 @@ impl PdfParser
             return pdfRc4(source, objectKey)
         }
 
-        if source.count < 32 or (source.count - 16) % 16
+        return try decryptPaddedPdfAes(source, objectKey)
+    }
+}
+
+private func decryptPaddedPdfAes(source, key: [..] const u8)->Array!{u8} fail
+{
+    if source.count < 32 or (source.count - 16) % 16
+    {
+        fail InvalidFormatError{"encrypted PDF stream has an invalid AES length"}
+    }
+
+    var aes = try Crypto.Aes.create(key)
+    var result: #returntype
+    result.reserve(source.count - 16)
+    var previous: [16] u8
+    Memory.copy(ref previous[0], source.buffer, 16)
+    var ciphertext: [16] u8
+    var plaintext:  [16] u8
+    var offset = 16_u64
+    while offset < source.count
+    {
+        Memory.copy(ref ciphertext[0], source.buffer + offset, 16)
+        try aes.decryptBlock(ciphertext, plaintext)
+        for i in 16
         {
-            fail InvalidFormatError{"encrypted PDF stream has an invalid AES length"}
+            result.add(plaintext[i] ^ previous[i])
         }
 
-        var aes = try Crypto.Aes.create(objectKey)
-        var result: #returntype
-        result.reserve(source.count - 16)
-        var previous: [16] u8
-        Memory.copy(ref previous[0], source.buffer, 16)
-        var ciphertext: [16] u8
-        var plaintext:  [16] u8
-        var offset = 16_u64
-        while offset < source.count
-        {
-            Memory.copy(ref ciphertext[0], source.buffer + offset, 16)
-            try aes.decryptBlock(ciphertext, plaintext)
-            for i in 16
-            {
-                result.add(plaintext[i] ^ previous[i])
-            }
+        previous = ciphertext
+        offset   += 16
+    }
 
-            previous = ciphertext
-            offset   += 16
-        }
+    let padding = cast(u64, result.back())
+    if not padding or padding > 16 or padding > result.count
+    {
+        fail InvalidFormatError{"encrypted PDF stream has invalid AES padding"}
+    }
 
-        let padding = cast(u64, result.back())
-        if not padding or padding > 16 or padding > result.count
+    for i in padding
+    {
+        if result[result.count - 1 - i] != padding
         {
             fail InvalidFormatError{"encrypted PDF stream has invalid AES padding"}
         }
-
-        for i in padding
-        {
-            if result[result.count - 1 - i] != padding
-            {
-                fail InvalidFormatError{"encrypted PDF stream has invalid AES padding"}
-            }
-        }
-
-        result.count -= padding
-        return result
     }
 
+    result.count -= padding
+    return result
+}
+
+impl PdfParser
+{
     mtd skip()
     {
         while .pos < .bytes.count

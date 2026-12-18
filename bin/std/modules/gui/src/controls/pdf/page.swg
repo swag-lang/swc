@@ -122,7 +122,7 @@ impl Page
     }
 
     // Records a construct the decoder skipped, keeping the rest of the page.
-    internal mtd addOmission(kind: PageOmissionKind, name: string, outcome: *const Swag.Error)
+    internal mtd addOmission(kind: PageOmissionKind, name: string, outcome: *const Swag.Error, bounds: Math.Rectangle)
     {
         let error = outcome.value()
         var entry: PageOmission
@@ -130,6 +130,12 @@ impl Page
         entry.cause   = error is Core.Errors.UnsupportedFormatError ? .Unsupported : .Damaged
         entry.name    = name
         entry.message = Errors.message(error)
+        if validLinkBounds(bounds)
+        {
+            entry.bounds = bounds
+            entry.bounds.intersect({0, 0, .width, .height})
+        }
+
         .omissions.add(#move entry)
     }
 

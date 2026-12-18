@@ -3,13 +3,19 @@
 
 using Core
 
-// The byte offset of a space-fill separator and the glyph advances reserved at the sides.
+// The byte offset of a space fill and the glyph advances reserved at the sides.
 struct AccountingSpacing
 {
-    split:    u16
-    leading:  u8
-    trailing: u8
-    reserved: u8
+    split:       u16
+    leading:     u8
+    trailing:    u8
+    reserved:    u8
+    fillAtStart: bool
+}
+
+impl AccountingSpacing
+{
+    mtd const hasFill()->bool => .split != 0 or .fillAtStart
 }
 
 // A stored value and whether its authored number format could be represented.
@@ -346,26 +352,26 @@ impl NumberFormat
 
                 at += eat
 
-                // Keep one interior space fill and optional single glyph reserves at the edges.
+                // Keep one space fill and optional single glyph reserves at the edges.
                 if value == '*'_u8
                 {
                     if c != ' '_rune or
-                       not result.items.count or
-                       result.accounting.split or
+                       result.accounting.hasFill() or
                        result.items.count > Swag.U16.Max
                     {
                         supported = false
                     }
                     else
                     {
-                        result.accounting.split = cast(u16, result.items.count)
+                        result.accounting.split       = cast(u16, result.items.count)
+                        result.accounting.fillAtStart = result.items.isEmpty()
                     }
                 }
                 else if c >= ' '_rune and c < 127
                 {
                     if not result.items.count and
                        not result.accounting.leading and
-                       not result.accounting.split
+                       not result.accounting.hasFill()
                     {
                         result.accounting.leading = cast(u8, c)
                     }
@@ -951,7 +957,7 @@ impl NumberFormat
                 result.text += token.value
             }
 
-            if decoded.accounting.split
+            if decoded.accounting.hasFill()
             {
                 result.accounting = decoded.accounting
                 result.accounting.reserved = reserved
@@ -1140,9 +1146,9 @@ impl NumberFormat
         }
 
         // The text before the separator still corresponds byte for byte to the authored affix.
-        if decoded.accounting.split and
+        if decoded.accounting.hasFill() and
            decoded.accounting.split <= first and
-           (number >= 0 or decoded.negativeSection)
+           (number >= 0 or decoded.negativeSection or decoded.accounting.fillAtStart)
         {
             result.accounting = decoded.accounting
         }

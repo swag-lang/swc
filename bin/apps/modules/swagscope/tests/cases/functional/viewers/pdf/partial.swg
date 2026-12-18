@@ -32,6 +32,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(pdf.isPageDecoded(0) and not pdf.isPageUnreadable(0))
     let omissions = pdf.pageOmissions(0)
     Swag.require(omissions.count == 3)
+    Swag.require(omissions[0].bounds == Math.Rectangle{20, 100, 40, 40})
+    Swag.require(omissions[1].bounds == Math.Rectangle{70, 100, 40, 40})
+    Swag.require(omissions[2].bounds == Math.Rectangle{0, 170, 50, 50})
 
     let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
@@ -42,6 +45,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(text, "Image ImDamaged\nDamaged or unreadable"), text)
     Swag.require(Utf8.contains(text, "Form FmDamaged\nDamaged or unreadable"), text)
     Swag.require(not Utf8.contains(text, "SwagUnknownDecode"), text)
+    Swag.require(pdf.findText("After the omissions"))
+    Swag.require(pdf.selectedText() == "After the omissions")
 
     // Turning to the complete page reports no gap.
     pdf.showPage(1)

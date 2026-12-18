@@ -161,27 +161,24 @@ using Core, Viewers
 {
     var entries: [3] ZipFixtureEntry
     entries[0].name = "word/document.xml"
-    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>First row </w:t><w:footnoteReference w:id="1"/><w:br w:type="page"/></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Second row </w:t><w:footnoteReference w:id="2"/></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>""")
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>First row </w:t><w:footnoteReference w:id="1"/><w:br w:type="page"/><w:footnoteReference w:id="3"/></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Second row </w:t><w:footnoteReference w:id="2"/></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>""")
     entries[0].packed = entries[0].plain
     entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
     entries[1].packed = entries[1].plain
     entries[2].name   = "word/footnotes.xml"
-    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>First row note</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Second row note</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>First row note</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Second row note</w:t></w:r></w:p></w:footnote><w:footnote w:id="3"><w:p><w:r><w:t>Another note in first row</w:t></w:r></w:p></w:footnote></w:footnotes>""")
     entries[2].packed = entries[2].plain
     let path = Gui.Testing.tempFilePath("scope-word-table-footnotes-", ".docx")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
     let document = expect Docx.Document.load(path)
-    let first    = Utf8.indexOf(document.html, "First row note")
-    let split    = Utf8.indexOf(document.html, "</aside></div><hr>")
-    let second   = Utf8.indexOf(document.html, "Second row note")
-    Swag.require(first != Swag.U64.Max and
-                 split != Swag.U64.Max and
-                 second != Swag.U64.Max and
-                 first < split and
-                 second > split,
-                 document.html)
+    let html     = document.html
+    let first    = Utf8.indexOf(html, "First row note")
+    let another  = Utf8.indexOf(html, "Another note in first row")
+    let split    = Utf8.indexOf(html, "</aside></div><hr>")
+    let second   = Utf8.indexOf(html, "Second row note")
+    Swag.require(second < html.count and first < another and another < split and split < second, html)
     Swag.require(not document.footnotesSimplified)
 }
 

@@ -197,6 +197,73 @@ private struct ChartCategoryGroup
     level: u32
 }
 
+struct ChartValueBounds
+{
+    minimum: f64 = Swag.F64.NaN
+    maximum: f64 = Swag.F64.NaN
+}
+
+struct ChartValueScale
+{
+    low:      f64
+    high:     f64
+    step:     f64
+    authored: bool
+}
+
+impl ChartValueScale
+{
+    func create(bounds: ChartValueBounds, minimum, maximum: f64, stack: ChartStack, margin: bool)->ChartValueScale
+    {
+        let fixedLow  = Math.isFinite(bounds.minimum)
+        let fixedHigh = Math.isFinite(bounds.maximum)
+        if (fixedLow or fixedHigh) and not (fixedLow and fixedHigh and bounds.maximum <= bounds.minimum)
+        {
+            let low  = fixedLow ? bounds.minimum : Math.min(minimum, bounds.maximum)
+            let high = fixedHigh ? bounds.maximum : Math.max(maximum, bounds.minimum)
+            let span = high - low
+            if Math.isFinite(span)
+            {
+                // A fixed end outside the data still needs room for an automatic opposite end.
+                let step = chartTickStep(span > 0 ? span : Math.max(Math.abs(low), 1))
+                let automatic = chartAutoBounds(low, high, step, margin)
+                let resolvedLow  = fixedLow ? low : Math.min(automatic.low, high - step)
+                let resolvedHigh = fixedHigh ? high : Math.max(automatic.high, low + step)
+                if resolvedHigh > resolvedLow and Math.isFinite(resolvedHigh - resolvedLow)
+                {
+                    return {resolvedLow, resolvedHigh, step, true}
+                }
+            }
+        }
+
+        let span = maximum - minimum
+        let step = stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
+        let automatic = chartAutoBounds(minimum, maximum, step, margin)
+        return {automatic.low, automatic.high, step}
+    }
+
+    mtd const divisions()->u32
+    {
+        let count = (.high - .low) / .step
+        return cast(u32, Math.clamp(Math.round(count), 1, 24))
+    }
+
+    mtd const tickValue(tick, divisions: u32)->f64
+    {
+        if .authored
+        {
+            return tick == 0 ? .high : .low + cast(f64, divisions - tick) * .step
+        }
+
+        return .high - cast(f64, tick) * .step
+    }
+
+    mtd const tickOffset(height: f32, tick, divisions: u32, value: f64)->f32
+    {
+        return .authored ? height * cast(f32, ((.high - value) / (.high - .low))) : height * cast(f32, tick) / cast(f32, divisions)
+    }
+}
+
 struct WorksheetChart
 {
     title:             String
@@ -226,6 +293,10 @@ struct WorksheetChart
     frameWidth:        f32 = 1
     gapWidth:          u32 = 150
     overlap:           s32
+    valueBounds:       ChartValueBounds
+    secondaryBounds:   ChartValueBounds
+    hideValueLabels:   bool
+    hideSecondaryValueLabels: bool
     axisFormat:        NumberFormat
     secondaryFormat:   NumberFormat
     secondaryTitle:    String
@@ -906,11 +977,15 @@ impl WorksheetChart
         }
         else if .categories.isEmpty()
         {
-            let labels = catch chartRange(Latin1.trim(references.categories.formula), sheets, sheetIndex) orelse {}
-            for index in 0 until Math.max(labels.count(), cast(u32, references.categories.points.count))
+            // Pivot sources may contain rows the saved chart excluded, such as a grand total.
+            let labels      = catch chartRange(Latin1.trim(references.categories.formula), sheets, sheetIndex) orelse {}
+            let pointCount  = cast(u32, references.categories.points.count)
+            let cached      = .pivot ? Math.max(references.categories.savedCount, pointCount) : pointCount
+            let sourceCount = .pivot and cached ? 0 : labels.count()
+            for index in 0 until Math.max(sourceCount, cached)
             {
                 var text: string = ""
-                if index < labels.count()
+                if index < sourceCount
                 {
                     let cell = sheets[labels.sheet].cellAt(labels.address(index))
                     if cell
@@ -968,6 +1043,8 @@ impl WorksheetChart
         var pie                = false
         var firstScatterAxis   = true
         var valueAxis          = false
+        var valueScaling       = false
+        var valueBounds: ChartValueBounds
         var categoryAxis       = false
         var afterChart         = false
         var plot               = false
@@ -1267,7 +1344,8 @@ impl WorksheetChart
                     }
                     else
                     {
-                        valueAxis = not token.empty
+                        valueAxis   = not token.empty
+                        valueBounds = {}
                     }
                 }
                 else if token.isElement("catAx")
@@ -1281,6 +1359,18 @@ impl WorksheetChart
                 else if valueAxis and not secondaryAxis and token.isElement("orientation")
                 {
                     result.reverseValues = token.attribute("val") == "maxMin"
+                }
+                else if valueAxis and token.isElement("scaling")
+                {
+                    valueScaling = not token.empty
+                }
+                else if valueScaling and token.isElement("min")
+                {
+                    valueBounds.minimum = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
+                }
+                else if valueScaling and token.isElement("max")
+                {
+                    valueBounds.maximum = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
                 }
                 else if valueAxis and not secondaryAxis and token.isElement("axPos")
                 {
@@ -1296,6 +1386,18 @@ impl WorksheetChart
                     else
                     {
                         result.axisFormat.code = code
+                    }
+                }
+                else if valueAxis and token.isElement("tickLblPos")
+                {
+                    let hidden = token.attribute("val") == "none"
+                    if secondaryAxis
+                    {
+                        result.hideSecondaryValueLabels = hidden
+                    }
+                    else
+                    {
+                        result.hideValueLabels = hidden
                     }
                 }
                 else if valueAxis and secondaryAxis and token.isElement("delete")
@@ -1417,8 +1519,22 @@ impl WorksheetChart
                 }
                 else if token.isElement("valAx")
                 {
+                    if valueAxis and secondaryAxis
+                    {
+                        result.secondaryBounds = valueBounds
+                    }
+                    else if valueAxis
+                    {
+                        result.valueBounds = valueBounds
+                    }
+
                     valueAxis     = false
+                    valueScaling  = false
                     secondaryAxis = false
+                }
+                else if valueAxis and token.isElement("scaling")
+                {
+                    valueScaling = false
                 }
                 else if token.isElement("catAx")
                 {
@@ -1694,9 +1810,8 @@ impl WorksheetChart
         // chart ends its axis at 4,000, where an exact major unit adds one more.
         let margin = .calcScale and .stack != .Percent
 
-        // Calc and Excel label a percent-stacked axis every 10 percent.
-        let step    = .stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
-        let primary = chartAutoBounds(minimum, maximum, step, margin)
+        // Horizontal bars still use their own automatic-axis layout.
+        let primary = ChartValueScale.create(.horizontal ? ChartValueBounds{} : .valueBounds, minimum, maximum, .stack, margin)
         let low     = primary.low
         let high    = primary.high
         if not Math.isFinite(high - low)
@@ -1705,13 +1820,12 @@ impl WorksheetChart
         }
 
         // Series on the secondary value axis share the categories and keep a scale of their own.
-        let secondaryStep   = .secondaryStack == .Percent and secondaryMaximum - secondaryMinimum <= 1 ? 0.1 : chartTickStep(secondaryMaximum - secondaryMinimum)
-        let secondaryBounds = chartAutoBounds(secondaryMinimum, secondaryMaximum, secondaryStep, .calcScale and .secondaryStack != .Percent)
-        let secondaryLow    = secondaryBounds.low
-        let secondaryHigh   = secondaryBounds.high
+        let secondary = ChartValueScale.create(.secondaryBounds, secondaryMinimum, secondaryMaximum, .secondaryStack, .calcScale and .secondaryStack != .Percent)
+        let secondaryLow  = secondary.low
+        let secondaryHigh = secondary.high
         if .horizontal
         {
-            .paintHorizontalBars(painter, bounds, labelFont, titleFont, count, low, high, step, legendWidth, ref stack, titleShift)
+            .paintHorizontalBars(painter, bounds, labelFont, titleFont, count, low, high, primary.step, legendWidth, ref stack, titleShift)
             return
         }
 
@@ -1719,8 +1833,9 @@ impl WorksheetChart
         let lowText            = .valueLabel(low)
         let valueTitleSpace    = .valueTitle.isEmpty() ? 0 : labelFont.height + 8 * z
         let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 7 * z
-        let leftMargin         = Math.max(Painter.measureStringSnapped(highText, labelFont),
-                                          Painter.measureStringSnapped(lowText, labelFont)) + 18 * z + valueTitleSpace
+        let labelWidth         = .hideValueLabels ? 0 : Math.max(Painter.measureStringSnapped(highText, labelFont),
+                                                                 Painter.measureStringSnapped(lowText, labelFont))
+        let leftMargin         = labelWidth + 18 * z + valueTitleSpace
         var topMargin = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
         if not .subtitle.isEmpty()
         {
@@ -1743,8 +1858,8 @@ impl WorksheetChart
         var rightMargin   = 0.0_f32
         if showSecondary
         {
-            let labelSpace = Math.max(Painter.measureStringSnapped(.valueLabelFor(true, secondaryHigh), labelFont),
-                                      Painter.measureStringSnapped(.valueLabelFor(true, secondaryLow), labelFont))
+            let labelSpace = .hideSecondaryValueLabels ? 0 : Math.max(Painter.measureStringSnapped(.valueLabelFor(true, secondaryHigh), labelFont),
+                                                                      Painter.measureStringSnapped(.valueLabelFor(true, secondaryLow), labelFont))
             rightMargin = labelSpace + 14 * z + (.secondaryTitle.isEmpty() ? 0 : labelFont.height + 8 * z)
         }
 
@@ -1767,11 +1882,11 @@ impl WorksheetChart
             painter.drawLine(plot.x, plot.y, plot.x, plot.bottom(), axis)
         }
 
-        let divisions = cast(u32, Math.min(24.0, Math.round((high - low) / step)))
+        let divisions = primary.divisions()
         for tick in 0 until divisions + 1
         {
-            let value = high - cast(f64, tick) * step
-            let y     = plot.y + plot.height * cast(f32, tick) / cast(f32, divisions)
+            let value = primary.tickValue(tick, divisions)
+            let y     = plot.y + primary.tickOffset(plot.height, tick, divisions, value)
             if .gridLines or tick == divisions
             {
                 painter.drawLine(plot.x, y, plot.right(), y, tick == divisions ? axis : border)
@@ -1782,19 +1897,26 @@ impl WorksheetChart
                 painter.drawLine(plot.x - 4 * z, y, plot.x, y, axis)
             }
 
-            let label = .valueLabel(value)
-            let width = Painter.measureStringSnapped(label, labelFont)
-            painter.drawString(plot.x - width - 8 * z, labelFont.opticalLineTop(y), label, labelFont, ink)
+            if not .hideValueLabels
+            {
+                let label = .valueLabel(value)
+                let width = Painter.measureStringSnapped(label, labelFont)
+                painter.drawString(plot.x - width - 8 * z, labelFont.opticalLineTop(y), label, labelFont, ink)
+            }
         }
 
         if showSecondary
         {
-            let divisions = cast(u32, Math.min(24.0, Math.round((secondaryHigh - secondaryLow) / secondaryStep)))
+            let divisions = secondary.divisions()
             for tick in 0 until divisions + 1
             {
-                let y = plot.y + plot.height * cast(f32, tick) / cast(f32, divisions)
+                let value = secondary.tickValue(tick, divisions)
+                let y     = plot.y + secondary.tickOffset(plot.height, tick, divisions, value)
                 painter.drawLine(plot.right(), y, plot.right() + 4 * z, y, axis)
-                painter.drawString(plot.right() + 8 * z, labelFont.opticalLineTop(y), .valueLabelFor(true, secondaryHigh - cast(f64, tick) * secondaryStep), labelFont, ink)
+                if not .hideSecondaryValueLabels
+                {
+                    painter.drawString(plot.right() + 8 * z, labelFont.opticalLineTop(y), .valueLabelFor(true, value), labelFont, ink)
+                }
             }
 
             painter.drawLine(plot.right(), plot.y, plot.right(), plot.bottom(), axis)
@@ -1860,6 +1982,11 @@ impl WorksheetChart
         let stacked = .stack != .None
         if .area
         {
+            if primary.authored
+            {
+                painter.pushClippingRect(plot)
+            }
+
             for position in 0 until .series.count
             {
                 // In an overlaid area the first saved series is in front of the others.
@@ -1867,6 +1994,11 @@ impl WorksheetChart
                 let series = ref .series[index]
                 let color  = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
                 paintChartArea(painter, plot, series, count, low, high, ref stack, color)
+            }
+
+            if primary.authored
+            {
+                painter.popClippingRect()
             }
         }
 
@@ -1877,8 +2009,9 @@ impl WorksheetChart
             for ref series, seriesIndex in .series where series.asLine == (pass == 1)
             {
                 let color       = Color.fromArgb(series.color ? series.color : ChartSeriesColors[seriesIndex])
-                let seriesLow   = series.secondary ? secondaryLow : low
-                let seriesHigh  = series.secondary ? secondaryHigh : high
+                let scale       = series.secondary ? secondary : primary
+                let seriesLow   = scale.low
+                let seriesHigh  = scale.high
                 var previous: Math.Vector2
                 var hasPrevious = false
                 let group       = series.secondary ? 1 : 0
@@ -1907,6 +2040,11 @@ impl WorksheetChart
                     {
                         moments = naturalSplineMoments(curve.toSlice())
                     }
+                }
+
+                if scale.authored
+                {
+                    painter.pushClippingRect(plot)
                 }
 
                 for value, index in series.values where not .area
@@ -1985,6 +2123,11 @@ impl WorksheetChart
 
                     previous    = point
                     hasPrevious = true
+                }
+
+                if scale.authored
+                {
+                    painter.popClippingRect()
                 }
 
                 if .legendOnRight()

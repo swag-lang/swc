@@ -26,3 +26,26 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, "Gamma Lab"), html)
     Swag.require(Utf8.contains(html, "Delta Group"), html)
 }
+
+// DrawingML anchors can place the text within the rectangle without moving the rectangle.
+#test
+{
+    let fixture = scopeTestFixturePath("docx/anchored-text-box.docx")
+    let archive = expect Archive.Zip.load(fixture)
+    let parts   = Package.PartReader{fixture, ref archive, "", ""}
+    var source  = expect parts.text("word/document.xml")
+    source.replace("<wps:bodyPr />", "<wps:bodyPr anchor=\"ctr\"/>")
+    source.replace("bIns=\"0\"/>", "bIns=\"0\" anchor=\"b\"/>")
+
+    var entries: [1] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add(source)
+    entries[0].packed = entries[0].plain
+    let path = Gui.Testing.tempFilePath("scope-word-anchored-text-alignment-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html
+    Swag.require(Utf8.contains(html, "display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;z-index:-1;width:600.00px;height:96.00px;left:0px;"), html)
+    Swag.require(Utf8.contains(html, "display:flex;flex-direction:column;justify-content:flex-end;box-sizing:border-box;z-index:1;width:288.00px;height:67.00px;"), html)
+}

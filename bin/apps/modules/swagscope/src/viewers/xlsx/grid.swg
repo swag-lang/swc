@@ -1427,7 +1427,7 @@ impl Grid
            measuredWidth <= width and
            not rich and
            format.horzAlignment == .Right and
-           accounting.split and
+           accounting.hasFill() and
            accounting.split < text.count and
            .drawAccounting(painter, content, text, accounting, format, under)
         {

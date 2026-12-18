@@ -158,19 +158,16 @@ internal impl PdfView
         let longest = Math.max(bounds.width, bounds.height)
         let scale   = Math.min(.effectiveZoom() * .deviceScale(), cast(f32, MaxDimension - 1) / longest)
 
-        // Only the snapshot bytes are shared. The worker builds its own mutable PDF parser, and
-        // closing or replacing the document waits for the worker before releasing its mapping.
-        let bytes = .reader.region.bytes()
-        .regionCopy.task.submit(func|bytes, index, bounds, scale|()->Image fail
+        // The worker forks its own parser and closing the document waits for it to finish.
+        let source = ref .reader
+        .regionCopy.task.submit(func|source, index, bounds, scale|()->Image fail
         {
             if Swag.isCancelled()
             {
                 return {}
             }
 
-            var reader: Pdf.Reader
-            reader.parser.bytes = bytes
-            try Pdf.indexDocument(ref reader.parser, ref reader.documentMetadata, ref reader.sources)
+            var reader = #move try source.fork()
             if Swag.isCancelled()
             {
                 return {}

@@ -116,7 +116,7 @@ struct PdfParser
     trailerEncrypt:      u32  = InvalidNode
     trailerId:           u32  = InvalidNode
     isEncrypted:         bool
-    encryptionKey:       [16] u8
+    encryptionKey:       [32] u8
     encryptionKeyLength: u64
     encryptionRevision:  s64
     encryptionMethod:    String
@@ -132,6 +132,11 @@ struct PdfParser
 
     objectStreams:     ArrayPtr!{ObjectStream}
     objectStreamIndex: HashTable!{u32, u32}
+
+    optionalContentRead:        bool
+    hasOptionalContent:         bool
+    optionalContentBaseVisible: bool = true
+    optionalContentOverrides:   HashTable!{u32, bool}
 
     // Images already decoded from this document, keyed by the image object together with the
     // resource dictionary that resolved its color space.

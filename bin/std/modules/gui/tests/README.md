@@ -148,6 +148,20 @@ module's own writer.
 
 The files are distributed under the Apache License 2.0; see the Apache 2.0 text below.
 
+## Password-protected PDF fixtures
+
+These original two-page documents were authored with ReportLab and encrypted by pypdf 6.10.0
+with RC4-40, RC4-128, AES-128, AES-256-R5 and AES-256 respectively. The title is `Protected PDF`,
+and the test user password is `scope-test`. The fixtures share the repository's licence.
+
+| Local file | SHA-256 |
+| --- | --- |
+| `password-r2.pdf` | `7f0035b7203fa1e64edb4bed13c66b3e9e67a5d2169c3f43bcc80cb35a7a008e` |
+| `password-r3.pdf` | `5dec565709949178af6622aaddcb7530b22bc9c95eb355d2199e4851f8cd2674` |
+| `password-r4.pdf` | `cf9639c14ff0ccd20319acfaec6a741c694158618ba4a80b3203ef312ddea1e0` |
+| `password-r5.pdf` | `2ca0305f548d89cf735e5bc64cc50a0c5eed4feda61960c19ba946e8c5cd7087` |
+| `password-r6.pdf` | `e5bc15b80e779045bbe655eed42a8548baf8265005239a4222575b84d737d01b` |
+
 ## Repository-authored PDF fixtures
 
 These files are original to this repository and covered by its licence. Each is written by a short
@@ -157,6 +171,8 @@ cross-reference table and a trailer, with no timestamps, so rerunning it reprodu
 | Local file | Coverage | SHA-256 |
 | --- | --- | --- |
 | `partial-decode.pdf` | Two 240 × 220 pt pages. Page 1 mixes two filled rectangles and two Helvetica lines with an image using the unknown filter `/SwagUnknownDecode`, an image whose Flate stream is corrupt, and a form XObject whose Flate stream is corrupt. Page 2 holds one text line. | `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5` |
+| `partial-content-stream.pdf` | Two 220 × 160 pt pages. The first page places an invalid line-cap operand between two Helvetica lines and follows that stream with damaged Flate data. The second page holds one text line. | `25c8ec6f61ec2714a1f8b16c8c4374237839768e7d9e7d1f226faea81bba3c1c` |
+| `synthetic-optional-content.pdf` | One 220 × 160 pt page with two default-state groups, nested marked content, an `AllOn` membership, a hidden form, hidden text within a line and stored invisible OCR text. Paint and extraction were checked with Poppler. | `b5e67eead935dddf0e65ecbf72685b66c3a8fc7f018e70d69397b49d3360fc2c` |
 
 The `synthetic-*` fixtures below come from scripts of the same kind
 (`gen_fixtures.py`, standard library only: a minimal writer that numbers objects in creation

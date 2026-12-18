@@ -1274,7 +1274,93 @@ private func turnedImage(item: *const Item, image: *const Image, placed: Transfo
     return #move result
 }
 
-internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
+internal struct PageImageSize
+{
+    width, height: s32
+}
+
+// Selects a raster's texture size when its axes align with the viewer's device pixels.
+// Measuring its sides without translating them lets adjacent tiles reuse the same texture.
+private func viewerImageSize(item: *const Item, placed: Transform2, density: f32)->PageImageSize
+{
+    const MaxPixels = 4_194_304.0
+    if item.clipPath != InvalidClipPath or
+       item.blend != .Alpha or
+       item.hasMask or
+       item.image.isStencil()
+    {
+        return {}
+    }
+
+    let upright = placed.m12 == 0 and placed.m21 == 0
+    let turned  = placed.m11 == 0 and placed.m22 == 0
+    if not upright and not turned
+    {
+        return {}
+    }
+
+    let image = unwrap item.imageValue()
+    switch image.pixelFormat
+    {
+    case .RGB8, .BGR8, .Gray8: break
+    default: return {}
+    }
+
+    let width  = Math.round(Math.abs(upright ? placed.m11 : placed.m12) * density)
+    let height = Math.round(Math.abs(upright ? placed.m22 : placed.m21) * density)
+    if not Math.isFinite(width) or not Math.isFinite(height) or
+       width < 1 or height < 1 or width * height > MaxPixels
+    {
+        return {}
+    }
+
+    if (width < image.width and height < image.height) or
+       (width > image.width and height > image.height and not permitsPointMagnification(item, placed, density))
+    {
+        return {cast(s32, width), cast(s32, height)}
+    }
+
+    return {}
+}
+
+// Uploads the visible image or mask once at its requested size. The source remains available
+// for the next zoom and the renderer can restore it after a device reset.
+internal func pageTexture(renderer: IRenderer, item: *const Item, texture: *Texture, size: PageImageSize)->Texture
+{
+    let image  = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
+    let width  = size.width ? size.width : image.width
+    let height = size.height ? size.height : image.height
+    if texture.isValid() and texture.width == width and texture.height == height
+    {
+        return deref texture
+    }
+
+    renderer.removeTexture(texture)
+    if not size.width
+    {
+        deref texture = renderer.addImage(deref image)
+    }
+    else if width < image.width
+    {
+        let reduced   = image.resized(width, height, .Area)
+        deref texture = renderer.addImage(reduced)
+    }
+    else
+    {
+        let enlarged  = smoothedImage(image, width, height)
+        deref texture = renderer.addImage(enlarged)
+    }
+
+    // A resampled image can exceed the backend's texture limits even when the source fits.
+    if size.width and not texture.isValid()
+    {
+        deref texture = renderer.addImage(deref image)
+    }
+
+    return deref texture
+}
+
+internal alias PageTextureSource = func||(item: *const Item, slot: u64, size: PageImageSize)->Texture
 
 // Draws the decoded items of a page through a painter, in paint order.
 //
@@ -1283,8 +1369,8 @@ internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
 // points to the painter's surface space and must only scale
 // and translate, because item clips are axis-aligned page rectangles. `devicePerPoint` is
 // how many device pixels one PDF point covers on the target; it sizes hairline strokes,
-// never the geometry. The texture callback receives a visible image or mask and its slot
-// in paint order. An invalid texture skips the image.
+// never the geometry. The texture callback receives a visible image or mask, its slot
+// in paint order and the optional device size for resampling. An invalid texture skips the image.
 //
 // `flattenScale` is how finely curves are flattened, in the same units. It is normally
 // `devicePerPoint`, and lower only for a caller that has geometry prepared for a coarser scale
@@ -1293,7 +1379,7 @@ internal alias PageTextureSource = func||(item: *const Item, slot: u64)->Texture
 //
 // Fills cache their tessellation inside the page items, which is what makes drawing the same
 // page again cheap. The caller owns the painter's transform state and restores it afterwards.
-internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null, cancellable = false) fail
+internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null, cancellable = false, resampleImages = false) fail
 {
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
@@ -1542,7 +1628,9 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         // transform then maps to the surface. For a decoded path that space is the page, so the
         // mask rectangle travels as it was recorded: mapping it here would move the mask with the
         // zoom while the shape it covers stayed put.
-        let texture = hasTexture ? textureSource(item, slot) : Texture{}
+        // The placement already contains viewer zoom, so only the surface density remains.
+        let size    = resampleImages and item.kind == .Image ? viewerImageSize(item, placed, density) : PageImageSize{}
+        let texture = hasTexture ? textureSource(item, slot, size) : Texture{}
         var maskBrush: Brush
         if item.hasMask and texture.isValid()
         {
@@ -1884,7 +1972,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     // A region render shifts every mark by the region origin; the whole page is the identity
     // region, so the same path serves both.
     let slots         = textures.toSlice()
-    let textureSource = func|slots|(_: *const Item, index: u64)->Texture => slots[index]
+    let textureSource = func|slots|(_: *const Item, index: u64, _: PageImageSize)->Texture => slots[index]
     try drawPageItems(ref painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, ref fonts, options.fallbackFontFile, textureSource, scanClips: not paintAlpha)
 
     painter.popClippingRect()

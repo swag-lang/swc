@@ -5,22 +5,6 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 
 Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/index.html) and [Acrobat Reader](https://helpx.adobe.com/uk/acrobat/using/reading-pdfs-reflow-accessibility-features.html). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.pdf.001 — Omitted PDF content is named in the sheet but not marked on the page
-
-- Evidence: `loadPage(allowPartial: true)` keeps the readable part of a page and records each
-  omitted image, inline image, form, font, annotation appearance or stretch of content stream
-  with its cause. Scope draws the page, lists the omissions of the page in view in the
-  Information sheet as localized text, shows one notice per document, and keeps the other pages
-  reachable, including when a page cannot be read at all. Thumbnails use partial pages, while
-  page export still fails on the first omission so a saved image never silently lacks content.
-  The omission carries no page location, so nothing on the canvas shows where content is missing.
-- Next: give `Pdf.PageOmission` the placement bounds of an omitted image or form when its
-  transform is known and draw a quiet marker there, with the cause as its tooltip. Decide whether
-  export should offer saving the partial page with a visible notice.
-- Done when: the missing region of a partially decoded page is identifiable on the canvas, and
-  export either reports or labels an omission in the saved image.
-- Related: std.gui.pdf.002
-
 ### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links
 
 - Evidence: successful search jumps across pages join the same history as bookmarks, resolved
@@ -88,24 +72,12 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
   SHA-256 `c3fc9abce7833450b466ab1ce7335954ec8149366d11ade882d388524920b10f`.
   [Little CMS tutorial](https://raw.githubusercontent.com/mm2/Little-CMS/5fc56f3e989041e2e6d31cc6110839aa888ada5b/doc/LittleCMS2.20%20tutorial.pdf)
 - Next: make annotation, field and image rows reveal their page bounds on the canvas, read the
-  inventory on a worker for very large documents, let a layer be shown or hidden for the session
-  once std.gui.pdf.008 applies visibility, and add a signature status that states which checks
-  were and were not made.
+  inventory on a worker for very large documents, expose the session layer overrides from
+  std.gui.pdf.008, and add a signature status that states which checks were and were not made.
 - Done when: components link to page bounds or objects, signatures report cryptographic status
   and limits, layers can be toggled temporarily, and a document with tens of thousands of
   annotations opens the sheet without blocking the interface.
 - Related: std.gui.pdf.003, std.gui.pdf.008, std.gui.pdf.047, std.gui.pdf.048
-
-### app.scope.pdf.007 — Prompt for a PDF password when authorization is required
-
-- Evidence: the reader opens supported Standard revision 2–4 files with an empty password.
-  A document requiring an entered password currently produces a terminal opening failure.
-- Next: connect typed engine outcomes from std.gui.pdf.001 to a progressive credential request
-  that distinguishes a missing password, a rejected password, and unsupported encryption.
-- Done when: supported protected documents open after authorization, retry and cancellation leave
-  the viewer in a stable state, available permissions are shown, and the password is confined to
-  the active read and absent from app state and diagnostics.
-- Related: std.gui.pdf.001, std.gui.pdf.050
 
 ### app.scope.pdf.009 — Magnify PDF regions and export structured selections
 

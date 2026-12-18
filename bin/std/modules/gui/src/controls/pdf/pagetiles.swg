@@ -220,7 +220,7 @@ impl PdfResidentPage
         }
 
         .fitted = {}
-        try Pdf.drawPageItems(painter, ref .page, placement, devicePerPoint, flatten, ref .fonts, "", textures, textBoundsMode: .Record)
+        try Pdf.drawPageItems(painter, ref .page, placement, devicePerPoint, flatten, ref .fonts, "", textures, textBoundsMode: .Record, resampleImages: true)
 
         // A partial repaint has only reconstructed its clipped pixels. Wait until the whole
         // page is painted before publishing a snapshot.
@@ -320,7 +320,7 @@ impl PdfResidentPage
                         painter.pushClippingRect({box.x + x, box.y + y, bounds.width / density, bounds.height / density})
                         defer painter.popClippingRect()
                         let placement = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
-                        try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures, textBoundsMode: .Measure)
+                        try Pdf.drawPageItems(painter, ref .page, placement, pageScale, flatten, ref .fonts, "", textures, textBoundsMode: .Measure, resampleImages: true)
                         continue
                     }
 
@@ -387,5 +387,5 @@ func recordPdfTile(painter: *Painter, target: *RenderTarget, page: *Pdf.Page, fo
     }
 
     // This first tile also measures the text geometry used by later queries.
-    try Pdf.drawPageItems(painter, page, placement, scale * density, flatten, fonts, "", textures, textBoundsMode: .Measure, selection: selected, cancellable: cancellable)
+    try Pdf.drawPageItems(painter, page, placement, scale * density, flatten, fonts, "", textures, textBoundsMode: .Measure, selection: selected, cancellable: cancellable, resampleImages: true)
 }

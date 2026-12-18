@@ -17,6 +17,34 @@ func selectedPath(explorer: *Explorer)->string
     return explorer.entries[explorer.selected].path
 }
 
+// Reaching a second digit keeps both hit targets in place, even when the file kind changes.
+#test
+{
+    let folder = fileStepTestFolder()
+    defer discard catch Directory.delete(folder, recurse: true)
+    let first = fileStepText(folder, "00-Notes.txt", "Notes")
+    for index in 9
+    {
+        discard fileStepText(folder, Format.toString("10-%.txt", index), "Notes")
+    }
+
+    let last = fileStepText(folder, "20-Table.csv", "Item,Count\nPaper,2\n")
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, first, false)
+    defer host.shutdown()
+    let steps = window.readingLine.fileSteps
+    let left  = steps.previous.surfaceRect()
+    let right = steps.next.surfaceRect()
+    Swag.require(steps.ordinal.text() == "1/11")
+
+    window.queueFile(last)
+    completeQueuedViewerFile(ref host, window)
+    host.settleAnimations(window, 8)
+    Swag.require(steps.ordinal.text() == "11/11")
+    Swag.require(steps.previous.surfaceRect() == left and steps.next.surfaceRect() == right)
+    Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
+}
+
 // Endpoints, pointer, actual key dispatch, lens catalog and the MCP adapter use the same order.
 #test
 {
@@ -31,7 +59,7 @@ func selectedPath(explorer: *Explorer)->string
     let window = framedViewerWindow(ref host, first, false)
     defer host.shutdown()
     assertSteps(window, false, true)
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1 / 3")
+    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/3")
     Swag.require(window.keyShortcut(.Shift, .F8) == ViewerCommands.PreviousFile)
     Swag.require(window.keyShortcut(.None, .F8) == ViewerCommands.NextFile)
 
@@ -48,6 +76,7 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(nodes.count == 3 and nodes[0].name == "File 1 of 3")
     Swag.require(nodes[1].name == "Previous File" and nodes[1].state.has(.Unavailable))
     Swag.require(nodes[2].name == "Next File" and nodes[2].actions.has(.Invoke))
+    Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
     Swag.require(Utf8.contains(steps.next.toolTip, "F8"))
 
     host.keyPress(.Tab)
@@ -133,7 +162,7 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(window.desiredFile() == second and window.currentFile == first and window.currentView == shown)
     expireViewerLoadingDelay(window)
     Swag.require(Utf8.contains(window.loadingOverlay.label.text(), "02.pdf"))
-    Swag.require(window.readingLine.details.text() == info and window.readingLine.fileSteps.ordinal.text() == "1 / 3")
+    Swag.require(window.readingLine.details.text() == info and window.readingLine.fileSteps.ordinal.text() == "1/3")
 
     completeViewerWindowClassification(ref host, window)
     if window.openingRequest
@@ -144,7 +173,7 @@ func selectedPath(explorer: *Explorer)->string
 
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == second and window.recent.count == 2 and not window.recent.contains(third))
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2 / 3")
+    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2/3")
     window.navigate(1)
     let revision = window.fileRequest
     window.closeFile()
@@ -174,10 +203,10 @@ func selectedPath(explorer: *Explorer)->string
     assertSteps(window, true, true)
     window.navigate(1)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.currentFile == last and window.readingLine.fileSteps.ordinal.text() == "3 / 3")
+    Swag.require(window.currentFile == last and window.readingLine.fileSteps.ordinal.text() == "3/3")
     window.openFile(first)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1 / 2")
+    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/2")
 }
 
 // A linked filter is authoritative. The next accepted request keeps its identity across a sort.
@@ -293,7 +322,7 @@ func selectedPath(explorer: *Explorer)->string
     }
 
     Swag.require(window.currentFile != original and Utf8.endsWith(window.logicalFile(), "/C.txt"))
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "3 / 3")
+    Swag.require(window.readingLine.fileSteps.ordinal.text() == "3/3")
     Swag.require(window.recent.count == 1 and window.recent[0] == archive)
     window.closeFile()
     Swag.require(window.isExploring() and selectedPath(explorer) == "C.txt")
@@ -375,6 +404,12 @@ func createDelayedFile(host: Viewer.Host)
     defer host.shutdown()
     let line  = window.readingLine
     let steps = line.fileSteps
+    let gap   = line.themeMetrics().action_Gap
+    line.resize(Viewer.ReadingCellSize * 2 + gap, ViewerReadingLine.Height)
+    line.computeLayout()
+    Swag.require(not steps.ordinal.isLocallyVisible())
+    Swag.require(steps.next.position.x - steps.previous.position.right() == gap)
+
     line.resize(Viewer.ReadingCellSize * 2, ViewerReadingLine.Height)
     line.computeLayout()
     Swag.require(not steps.ordinal.isLocallyVisible())
@@ -435,5 +470,5 @@ func createDelayedFile(host: Viewer.Host)
     completeQueuedViewerFile(ref host, window)
     let resumed = assume cast(*Viewers.PdfDocument.Panel, window.currentView)
     Swag.require(window.currentFile == first and resumed.pdfView.pageIndex == 2)
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1 / 2")
+    Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/2")
 }

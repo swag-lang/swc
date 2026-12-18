@@ -13,13 +13,35 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, path, false, width: 820, height: 500)
     defer host.shutdown()
-    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2 / 3",
+    Swag.require(window.readingLine.fileSteps.ordinal.text() == "2/3",
                  Format.toString("ordinal %, file %, desired %, siblings %",
                                  window.readingLine.fileSteps.ordinal.text(),
                                  window.currentFile,
                                  window.desiredFile(),
                                  window.siblings.count))
+    let steps = window.readingLine.fileSteps
+    Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
+    // Both commands publish names during a state refresh. The captured arrows must still be glyphs.
+    for button in [steps.previous, steps.next]
+    {
+        var state = window.sendComputeCommandStateEvent(button.id)
+        button.itf.onApplyStateEvent(ref state)
+        Swag.require(not button.name.isEmpty())
+    }
+    Swag.require(steps.previous.position.x == 0 and
+                 steps.previous.position.width == Viewer.ReadingCellSize and
+                 steps.ordinal.position.x == Viewer.ReadingCellSize and
+                 steps.ordinal.position.right() <= steps.next.position.x and
+                 steps.next.position.right() == steps.position.width)
     var image = host.renderSettled(window)
+    let options = unwrap Viewer.outerChild(unwrap window.currentActions, trailing: true)
+    let zoom    = unwrap Viewer.outerChild(unwrap window.currentInfo, trailing: true)
+    let caption = unwrap window.readingLine.caption
+    let gap     = window.themeMetrics().action_Gap
+    Swag.require(caption.icon.isValid())
+    Swag.require(zoom.surfaceRect().x == options.surfaceRect().right() + gap)
+    Swag.require(steps.previous.surfaceRect().x == zoom.surfaceRect().right() + gap)
+    Swag.require(steps.position.right() == window.readingLine.clientRect().right())
     Pixel.Testing.assertImageGolden(ref image, "file-steps.middle.encre")
 }
 
@@ -69,7 +91,7 @@ using Core, Gui, Pixel
     window.navigate(1)
     window.stopTimer(ref window.startupTimer)
     expireViewerLoadingDelay(window)
-    Swag.require(window.currentFile == path and window.readingLine.fileSteps.ordinal.text() == "1 / 3")
+    Swag.require(window.currentFile == path and window.readingLine.fileSteps.ordinal.text() == "1/3")
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "file-steps.opening.papier")
 }

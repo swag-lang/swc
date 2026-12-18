@@ -2089,7 +2089,7 @@ impl Panel
         entries.add(strings.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .canStepVolume(1), defaultKey: {key: .Up}, bindId: "scope.sound.volumeUp")
         entries.add(strings.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .canStepVolume(-1), defaultKey: {key: .Down}, bindId: "scope.sound.volumeDown")
 
-        entries.add(texts.cmd_Options, .Settings, func|view = me|() { view.showCompactOptions() }, bindId: "scope.sound.options")
+        entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showCompactOptions() }, bindId: "scope.sound.options")
         entries.add(texts.cmd_PlayMode,
                     .RepeatAll,
                     func|view = me|()

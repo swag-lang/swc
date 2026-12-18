@@ -135,7 +135,7 @@ impl IActionUI for ModelCommands
             {
             case .Options:
                 evt.name = appStrings().cmd_Options
-                glyph    = .Settings
+                glyph    = .Options
 
             case .RenderModes:
                 evt.name    = strings.cmd_RenderMode

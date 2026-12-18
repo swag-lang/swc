@@ -2635,14 +2635,8 @@ impl Explorer
             return .theme().icon(.Link, size)
         }
 
-        var pluginIndex: u64
         let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
-        if .window.index.namePlugin(lookup, ref pluginIndex)
-        {
-            return .window.pluginIcon(ref .window.index.plugins[pluginIndex], size)
-        }
-
-        return .theme().icon(.OpenFile, size)
+        return .window.fileNameIcon(lookup, size)
     }
 
     // Keeps folders navigable in file-kind filters, while the folder choice isolates them.

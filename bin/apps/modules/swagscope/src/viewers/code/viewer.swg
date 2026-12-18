@@ -869,7 +869,7 @@ impl Panel
         PlainText.describeEncodingCommands(me, entries, "scope.code")
         if .optionsButton
         {
-            entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.code.options")
+            entries.add(appStrings().cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.code.options")
         }
     }
 

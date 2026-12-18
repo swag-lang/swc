@@ -515,7 +515,7 @@ impl ZoomButton
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|zoom = me|() { zoom.showZoomMenu() }, bindId: "scope.markdown.zoomMenu")
         entries.add(texts().ui_Back, .ChevronLeft, func|zoom = me|() { zoom.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.markdown.back")
         entries.add(texts().ui_Forward, .ChevronRight, func|zoom = me|() { zoom.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.markdown.forward")
-        entries.add(appStrings().cmd_Options, .Settings, func|zoom = me|() { showOptions(zoom.optionsButton, zoom.view, zoom) }, bindId: "scope.markdown.options")
+        entries.add(appStrings().cmd_Options, .Options, func|zoom = me|() { showOptions(zoom.optionsButton, zoom.view, zoom) }, bindId: "scope.markdown.options")
     }
 
     // The zoom menu opens from the same readout whether reached by pointer or lens.

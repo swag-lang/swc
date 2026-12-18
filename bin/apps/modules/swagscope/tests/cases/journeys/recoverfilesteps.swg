@@ -49,7 +49,7 @@ using Core, Gui
 
     workspace.selectView(0)
     let steps = left.readingLine.fileSteps
-    Swag.require(steps.previous.isEnabled() and steps.next.isEnabled() and steps.ordinal.text() == "2 / 4")
+    Swag.require(steps.previous.isEnabled() and steps.next.isEnabled() and steps.ordinal.text() == "2/4")
     left.sendCommandEvent(ViewerCommands.NextFile)
     left.sendCommandEvent(ViewerCommands.NextFile)
     journey.waitForFile(last, left)

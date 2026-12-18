@@ -10,7 +10,7 @@ const PageReadoutWidth = 96.0
 func pageControlWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + PageReadoutWidth
 
 // Returns the width of the previous and next arrows of a transport whose position reads on the reading line.
-func pageArrowsWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics)
+func pageArrowsWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + metrics.action_Gap
 
 // Formats a zero-based page index and its total; an empty document reads 0 / 0.
 func pageText(index, count: u64)->String => Format.toString("% / %", index < count ? index + 1 : count, count)
@@ -110,6 +110,7 @@ struct PageSteps
     private previousCommand: WndId = ""
     private nextCommand:     WndId = ""
     private pageCommandId:   WndId = ""
+    private extraReadingWidth: f32
 
     counter:             maybe *IconButton     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
     reading:             bool     // Whether the position is the reading line's, fitted to its words.
@@ -211,6 +212,14 @@ impl PageSteps
             if .reading
             {
                 counter.setQuietText(text)
+                // The reading group starts with PageReadoutWidth. Long numbers and translations
+                // can need more space; let the line decide whether that whole reading fits.
+                let extra = Math.max(0, counter.preferredSize.x - PageReadoutWidth)
+                if extra > .extraReadingWidth and counter.parent
+                {
+                    counter.parent.preferredSize.x += extra - .extraReadingWidth
+                    .extraReadingWidth = extra
+                }
             }
             else
             {

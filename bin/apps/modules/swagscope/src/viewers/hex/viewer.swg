@@ -728,7 +728,7 @@ impl Panel
         // The commands of the context menu, so none of them needs a right click.
         let strings      = texts()
         let hasSelection = .grid.hasSelection()
-        entries.add(strings.ui_SetBaseAddress, .Settings, func|view = me|() { view.promptBaseAddress() }, bindId: "scope.hex.setBaseAddress")
+        entries.add(strings.ui_SetBaseAddress, .Options, func|view = me|() { view.promptBaseAddress() }, bindId: "scope.hex.setBaseAddress")
         let canGoBack    = .navigationIndex != Swag.U64.Max and .navigationIndex > 0
         let canGoForward = .navigationIndex != Swag.U64.Max and .navigationIndex + 1 < .navigationHistory.count
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { discard view.navigateHistory(-1) }, disabled: not canGoBack, defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.hex.back")
@@ -753,7 +753,7 @@ impl Panel
             entries.add(Format.toString(strings.ui_GoToBookmark, address), .GoTo, func|view = me, bookmark|() { discard view.navigateTo(bookmark, 0) }, disabled: bookmark >= .grid.doc.fileSize, defaultKey: {modifiers: Input.KeyModifiers.Control | .Alt, key: .B}, bindId: "scope.hex.goToBookmark")
         }
 
-        entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.hex.options")
+        entries.add(appStrings().cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.hex.options")
 
         // The zoom keys step the size of the bytes within the grid's own bounds rather than the
         // shared ones, so only actual size is the shared row.
@@ -768,7 +768,7 @@ impl Panel
         {
             entries.add(strings.ui_AnalysisCancel, .Stop, func|view = me|() { view.analysis.cancel() }, disabled: not .analysis.started, bindId: "scope.hex.stopAnalysis")
             entries.add(strings.ui_AnalysisClose, .WndClose, func|view = me|() { view.closeAnalysis() }, bindId: "scope.hex.closeAnalysis")
-            entries.add(strings.ui_AnalysisAlgorithms, .Settings, func|view = me|() { view.analysisView.showAlgorithmOptions() }, bindId: "scope.hex.analysisOptions")
+            entries.add(strings.ui_AnalysisAlgorithms, .Options, func|view = me|() { view.analysisView.showAlgorithmOptions() }, bindId: "scope.hex.analysisOptions")
         }
 
         // Each copied checksum names its algorithm and the half-open byte range it covers.

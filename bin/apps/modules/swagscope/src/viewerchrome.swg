@@ -12,6 +12,7 @@ struct ViewerFileCaption
 {
     using wnd:  Wnd
     framed:     bool
+    icon:       Icon
     late title: *Label
     active:     bool
     late close: *IconButton
@@ -21,15 +22,21 @@ impl IWnd for ViewerFileCaption
 {
     mtd impl onPaint(evt: *PaintEvent)
     {
-        if not .framed
+        let painter = evt.paintContext.painter
+        let area    = .clientRect()
+        if .framed
         {
-            return
+            let corner = .themeMetrics().corner_Chip
+            painter.setAntialiased(true)
+            painter.fillRoundRect(area, corner, corner, .themeColors().raised)
         }
 
-        let painter = evt.paintContext.painter
-        let corner  = .themeMetrics().corner_Chip
-        painter.setAntialiased(true)
-        painter.fillRoundRect(.clientRect(), corner, corner, .themeColors().raised)
+        if .icon.isValid()
+        {
+            let colors = .themeColors()
+            let ink    = .active ? colors.arc : (.framed ? colors.softText : colors.faintText)
+            .icon.paint(painter, .frameLeading(), Math.round(area.vertCenter() - .icon.sizeY * 0.5), ink)
+        }
     }
 }
 
@@ -56,8 +63,14 @@ impl ViewerFileCaption
         return result
     }
 
-    mtd setFile(path, name: string)
+    mtd setFile(path, name: string, icon: Icon = {})
     {
+        if .icon != icon
+        {
+            .icon = icon
+            .invalidate()
+        }
+
         if .title.text() != name
         {
             .title.setText(name)
@@ -84,7 +97,7 @@ impl ViewerFileCaption
             .title.style.clearStyleSheetColors()
         }
 
-        .title.invalidate()
+        .invalidate()
     }
 
     // Sets the name on its chip in label ink, or bare in the faint ink of the line around it.
@@ -140,7 +153,8 @@ impl ViewerFileCaption
 
     // The chip keeps as much air after the cross as above and under it.
     private mtd frameTrailing()->f32 => .framed ? (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5 : 0
-    private mtd leadingRoom()->f32   => .framed ? FrameLeading : 0
+    private mtd frameLeading()->f32  => .framed ? FrameLeading : 0
+    private mtd leadingRoom()->f32   => .frameLeading() + (.icon.isValid() ? .icon.sizeX + .themeMetrics().action_Gap : 0)
     private mtd trailingRoom()->f32  => .frameTrailing() + (.close.isLocallyVisible() ? CloseGap + CloseSize : 0)
 }
 
@@ -198,13 +212,27 @@ impl IWnd for ViewerReadingLine
     }
 }
 
+// Finds the button at an edge even when a contribution hosts the readings of an embedded viewer.
+private func hasButtonAtReadingEdge(group: *Wnd, trailing: bool)->bool
+{
+    if let child = Viewer.outerChild(group, trailing)
+    {
+        return hasButtonAtReadingEdge(child, trailing)
+    }
+
+    return Viewer.isRowButton(group)
+}
+
 // Reports whether two neighboring contributions of the line are rows of buttons that meet: then
 // they are `action_Gap` apart like the cells inside a row, not a group apart.
-func joinsIconRow(left, right: *Wnd)->bool
+func joinsIconRow(left: *Wnd, right: maybe *Wnd)->bool
 {
-    let leftEdge  = Viewer.outerChild(left, trailing: true)
-    let rightEdge = Viewer.outerChild(right, trailing: false)
-    return leftEdge and rightEdge and Viewer.isRowButton(leftEdge) and Viewer.isRowButton(rightEdge)
+    if let next = right
+    {
+        return hasButtonAtReadingEdge(left, trailing: true) and hasButtonAtReadingEdge(next, trailing: false)
+    }
+
+    return false
 }
 
 impl ViewerReadingLine
@@ -216,6 +244,8 @@ impl ViewerReadingLine
     const BottomInset  = 4.0
     const FontSize     = 12_u32
     const GroupSpacing = 16.0
+    const LeftInset    = 16.0
+    const RightInset   = 12.0
 
     func create(parent: *Wnd)->*ViewerReadingLine
     {
@@ -306,10 +336,13 @@ impl ViewerReadingLine
 
         // A cell's name is what tells it from its neighbours, so it keeps its whole width and a
         // reading that no longer fits beside it is dropped rather than cut to a few letters.
-        let stepping = .fileSteps.isLocallyVisible()
-        let buttons  = stepping ? Viewer.ReadingCellSize * 2 : 0.0
-        let nameRoom = Math.max(0, right - client.x - buttons - (stepping ? spacing : 0.0))
-        let reserved = (named ? .caption!.widthFor(nameRoom) + (stepping ? spacing : 0.0) : 0.0) + buttons
+        let stepping  = .fileSteps.isLocallyVisible()
+        let stepWidth = stepping ? .fileSteps.widthFor(right - client.x) : 0.0
+        let actionGap = .themeMetrics().action_Gap
+        right -= stepWidth
+        let nameRoom = Math.max(0, right - client.x)
+        let reserved = named ? .caption!.widthFor(nameRoom) : 0.0
+        var neighbor: maybe *Wnd = stepping ? cast(*Wnd, .fileSteps.previous) : null
         for i in reversed(viewers.count)
         {
             // The room a viewer reserved is its preferred size, never the width the last pass gave
@@ -322,37 +355,36 @@ impl ViewerReadingLine
             }
 
             let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{limit, client.height}).x), limit)
-            let room   = right - client.x - reserved
-            let width  = named and wanted > room ? 0.0 : Math.max(Math.min(wanted, room), 0)
+            let gap    = neighbor ? (joinsIconRow(one, neighbor) ? actionGap : spacing) : 0.0
+            let room   = right - client.x - reserved - gap
+            let width  = wanted <= room ? wanted : 0.0
+            if width > 0
+            {
+                right -= gap
+                neighbor = one
+            }
+
             right -= width
             one.setPosition(Math.Rectangle{right, client.y + Math.round((client.height - one.position.height) * 0.5), width, one.position.height}, computeLayout: false)
             one.applyLayout()
-            if width
-            {
-                right = Math.max(client.x + reserved, right - ((i > 0 and joinsIconRow(viewers[i - 1], one)) ? .themeMetrics().action_Gap : spacing))
-            }
+        }
+
+        if neighbor
+        {
+            right = Math.max(client.x + reserved, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
         }
 
         var left = client.x
         if named
         {
-            let width = .caption!.widthFor(right - left - buttons - (stepping ? spacing : 0.0))
+            let width = .caption!.widthFor(right - left)
             .caption.place(left, client.vertCenter(), width)
             left += width + spacing
-
-            // A few clipped letters beside the name are less useful than its full tooltip.
-            if not stepping and right - left < 80
-            {
-                left = right
-            }
         }
 
         if stepping
         {
-            let width = .fileSteps.widthFor(right - left)
-            let start = Math.max(client.x, Math.min(left, right - width))
-            .fileSteps.place(start, client.vertCenter(), width)
-            left = start + width + spacing
+            .fileSteps.place(client.right() - stepWidth, client.vertCenter(), stepWidth)
         }
 
         if named and right - left < 80

@@ -1621,7 +1621,7 @@ private impl Panel
         }
 
         let metrics  = result.themeMetrics()
-        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + Viewer.themeActionButtonSize(metrics))
+        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + Viewer.themeActionButtonSize(metrics) + metrics.action_Gap)
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth)
         with result.readAloudButton = Viewer.createActionButton(commands, .Play, .Toggle)
         {

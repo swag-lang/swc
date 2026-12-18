@@ -2,6 +2,15 @@
 
 using Core, Gui, Pixel, Viewers
 
+func assertWholeSlideReadout(view: *Pptx.Panel)
+{
+    let label = view.slideLabel
+    let group = unwrap label.parent
+    Swag.require(label.text() == Viewer.pageReading(.Slide, view.slide, view.presentation.slides.count))
+    Swag.require(label.position.width >= Math.ceil(label.itf.measureContent({}).x))
+    Swag.require(label.position.right() <= group.clientRect().right())
+}
+
 // A presentation's slide text in Papier.
 #[Swag.TestTag("golden")]
 #test
@@ -102,6 +111,7 @@ using Core, Gui, Pixel, Viewers
     view.showSlide(52)
     window.applyLayout()
     var image = host.renderSettled(window)
+    assertWholeSlideReadout(view)
     assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.minkowski.encre")
 }
 
@@ -180,6 +190,7 @@ using Core, Gui, Pixel, Viewers
     view.showSlide(18)
     window.applyLayout()
     var image = host.renderSettled(window)
+    assertWholeSlideReadout(view)
     assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.crop.encre")
 }
 

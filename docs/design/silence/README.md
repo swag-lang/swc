@@ -212,6 +212,8 @@ duplicating screenshots.
   out (`Viewer.spaceIconRow`), and a test checks every viewer against the measure. A new row of
   icons is built from the shared factories (`Viewer.createReadingButton`,
   `Viewer.createActionButton`) and carries no margin of its own.
+  In Scope, the application actions in the caption also use 32 px cells with 16 px glyphs,
+  so their centres are 36 px apart, the same as the reading line's icon actions.
 - The window buttons are faint glyphs at the top right, lighter than the application actions:
   a 12 px glyph, where an action carries a 16 px glyph in Soft. A 1 px rule in
   Line, 16 px tall, stands in the middle of a 24 px gap between the last action and the window

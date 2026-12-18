@@ -207,3 +207,25 @@ func checkIconRows(file: string)
     Swag.require(metrics.action_Gap == metrics.wnd_CaptionActionGap)
     Swag.require(Explorer.ControlGap == metrics.action_Gap)
 }
+
+// Verify the visible pitch as well as the gap between button frames.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("md/comprehensive.md"), true)
+    defer host.shutdown()
+    let full    = window.fullScreenCaptionButton
+    let theme   = window.appearanceButton
+    let metrics = window.themeMetrics()
+    let gap     = metrics.action_Gap
+    Swag.require(full.position.width == Viewer.ReadingCellSize and theme.position.width == Viewer.ReadingCellSize)
+    Swag.require(theme.position.x - full.position.right() == gap)
+    Swag.require(full.icon.sizeX == themeRowIconSize(metrics) and theme.icon.sizeX == themeRowIconSize(metrics))
+
+    let options = unwrap Viewer.outerChild(unwrap window.currentActions, trailing: true)
+    let button  = assume cast(*IconButton, options)
+    Swag.require(button.icon == window.theme().icon(.Options, themeRowIconSize(metrics)))
+    let ground = Viewers.Model.switchWording(.Grid).icon
+    Swag.require(ground == ThemeIcons.GroundGrid and ground != ThemeIcons.Grid)
+    Swag.require(window.theme().icon(ground, themeRowIconSize(metrics)).isValid())
+}

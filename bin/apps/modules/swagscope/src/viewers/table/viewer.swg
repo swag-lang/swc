@@ -1545,7 +1545,7 @@ impl Panel
             let heading = not .document.firstRecordIsHeader
             let command = heading ? texts().ui_FirstRecordAsHeader : texts().ui_FirstRecordAsData
             entries.add(command,
-                        .Settings,
+                        .Options,
                         func|view = me, heading|() { view.setFirstRecordAsHeader(heading) },
                         disabled: .document.columns.isEmpty(),
                         bindId: "scope.table.firstRecord")

@@ -273,7 +273,7 @@ func switchWording(option: ViewSwitch)->SwitchWording
     switch option
     {
     case .EnvironmentBackground: return {strings.ui_EnvironmentBackground, strings.cmd_ShowEnvironmentBackground, strings.cmd_HideEnvironmentBackground, .Appearance, .None, "scope.model.environmentBackground"}
-    case .Grid:      return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .Grid, .G, ModelCommands.Grid}
+    case .Grid:      return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .GroundGrid, .G, ModelCommands.Grid}
     case .Bounds:    return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
     case .Normals:   return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
     case .Wireframe: return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .None, "scope.model.wireframe"}
@@ -1480,7 +1480,7 @@ impl ModelView
         page.addAction(texts().ui_RendererOptions,
                        func|view = me|() { view.sendCommandEvent(Viewer.GeneralOptionsCommand) },
                        closesSheet: true,
-                       icon: .theme().icon(.Settings, themeRowIconSize(.themeMetrics())))
+                       icon: .theme().icon(.Options, themeRowIconSize(.themeMetrics())))
         page.addCommand(ModelCommands.Reset, me)
     }
 
@@ -2461,7 +2461,7 @@ private impl ModelView
     mtd describeTuningCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Settings, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use --quality, --diagnostic, --playing=true or false, --clip with a one-based clip number, or --restore with the name of a setting to bring back to its factory value.")
+        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Options, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use --quality, --diagnostic, --playing=true or false, --clip with a one-based clip number, or --restore with the name of a setting to bring back to its factory value.")
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

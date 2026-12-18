@@ -42,7 +42,7 @@ using Core, Gui
     Swag.require(not (window.currentView is ViewerErrorView) and File.exists(window.currentFile))
     let firstCopy = String.from(window.currentFile)
     let steps     = window.readingLine.fileSteps
-    Swag.require(steps.ordinal.text() == "1 / 3" and not steps.previous.isEnabled())
+    Swag.require(steps.ordinal.text() == "1/3" and not steps.previous.isEnabled())
     let rejected = expect window.lens.runMcpCommand(#raw """{"name":"scope.previousFile"}""")
     Swag.require(Utf8.contains(rejected, "disabled"))
 

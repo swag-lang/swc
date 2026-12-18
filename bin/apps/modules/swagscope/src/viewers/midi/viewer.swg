@@ -266,7 +266,7 @@ impl Panel
 
         let missing = not .hasRoll()
         let strings = texts()
-        entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.midi.options")
+        entries.add(appStrings().cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.midi.options")
         describeScoreZoomCommands(entries, missing ? null : .roll)
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, disabled: missing, bindId: "scope.midi.zoomMenu")
         if not missing and not .roll.document.tempos.isEmpty()

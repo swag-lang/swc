@@ -90,7 +90,7 @@ impl SceneTabs
 
         let view = ref value.views[0]
         return .isExplorerTab(scene) ? .theme().icon(.Folder, GlyphSize) :
-               .theme().fileGlyph(view.path, false, GlyphSize)
+               .workspace.activeDocument().fileNameIcon(view.path, GlyphSize)
     }
 
     mtd label(scene: u64)->String => .workspace.sceneName(unwrap .workspace.scenes[scene])

@@ -1332,7 +1332,7 @@ impl Panel
     {
         let texts = texts()
         let lens  = appStrings()
-        entries.add(lens.cmd_Options, .Settings, func|view = me|() { view.showCompactOptions() }, bindId: "scope.image.options")
+        entries.add(lens.cmd_Options, .Options, func|view = me|() { view.showCompactOptions() }, bindId: "scope.image.options")
         entries.add(texts.ui_TipPrevious, .ChevronLeft, func|view = me|() { view.navigate(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.image.tipPrevious")
         entries.add(texts.ui_TipNext, .ChevronRight, func|view = me|() { view.navigate(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.image.tipNext")
         entries.add(texts.ui_TipTransform, .Redo, func|view = me|() { view.showTransformMenu() }, bindId: "scope.image.transform")

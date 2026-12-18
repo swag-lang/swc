@@ -43,6 +43,7 @@ func configureZoomButton(button: *IconButton, toolTip: string, percent = 100_u32
     with button
     {
         .dockStyle   = .Right
+        .maxSize.y   = ReadingCellSize
         .margin      = {button.themeMetrics().action_Gap, 0, 0, 0}
         .padding     = {ZoomButtonPadding, .themeMetrics().btnIcon_Padding, ZoomButtonPadding, .themeMetrics().btnIcon_Padding}
         .focusPolicy = .Tab

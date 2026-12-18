@@ -444,7 +444,7 @@ private impl AnalysisView
             .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.closeAnalysis") }
         }
 
-        with .algorithmsButton = IconButton.create(header, .theme().icon(.Settings, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
+        with .algorithmsButton = IconButton.create(header, .theme().icon(.Options, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisAlgorithms

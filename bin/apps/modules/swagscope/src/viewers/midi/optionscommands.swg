@@ -75,7 +75,7 @@ impl Panel
     {
         entries.addArgumentCommand(Configure,
                                    appStrings().cmd_Options,
-                                   .Settings,
+                                   .Options,
                                    func|view = me|(args) { view.setNamedOptions(args) },
                                    list: false,
                                    argumentHelp: "Use --track (one-based or all), --mode (Pitches or Tracks), --pitch-labels (Scientific or MidiNumber), --keyboard-width (zero-based choice), or --scale-highlight (boolean).")

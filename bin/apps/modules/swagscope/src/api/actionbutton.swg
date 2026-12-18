@@ -33,7 +33,7 @@ func createActionDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
 // Creates the button that opens the option sheet of a viewer: an icon alone, so no arrow.
 func createOptionsButton(parent: *Wnd)->*IconButton
 {
-    with let result = createActionMenuButton(parent, .Settings)
+    with let result = createActionMenuButton(parent, .Options)
     {
         .toolTip = appStrings().ui_Options
         .setTextPosition(.Right)
@@ -109,7 +109,7 @@ func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
 // options among them, in its command group.
 func createInfoOptionsButton(info: *Wnd)->*IconButton
 {
-    with let result = createReadingButton(info, .Settings)
+    with let result = createReadingButton(info, .Options)
     {
         .toolTip = appStrings().ui_Options
     }

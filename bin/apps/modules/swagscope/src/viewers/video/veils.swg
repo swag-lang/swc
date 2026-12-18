@@ -249,7 +249,7 @@ impl BottomVeil
         result.playButton = createGlyph(result, .Play, "scope.video.play")
         result.timeButton = IconButton.createQuiet(result, "scope.video.time", menu: false)
         result.timeButton.style.setFont(parent.theme().createDefaultFontFs(parent.themeMetrics().defaultFixedFontSize), .Regular)
-        result.optionsButton = createGlyph(result, .Settings, "scope.video.options")
+        result.optionsButton = createGlyph(result, .Options, "scope.video.options")
         result.tracksButton  = createGlyph(result, .AudioTracks, "scope.video.tracks")
         result.muteButton    = createGlyph(result, .Volume, "scope.video.mute", .Toggle)
         with result.volumeSlider = Slider.create(result, Math.Rectangle{0, 0, VolumeWidth, parent.themeMetrics().slider_Height}, "scope.video.volume")

@@ -1127,6 +1127,22 @@ impl ViewerWindow
 
     mtd scopeIcon(glyph: ViewerIcons, size: f32 = 0)->Icon => .atlasIcon(viewerIcons(), cast(s32, glyph), size ? size : .themeMetrics().menuPopup_IconSize)
 
+    // The title and the Explorer identify a file with the same viewer glyph.
+    mtd fileNameIcon(name: string, size: f32)->Icon
+    {
+        var pluginIndex: u64
+        if .index.namePlugin(name, ref pluginIndex)
+        {
+            let icon = .pluginIcon(ref .index.plugins[pluginIndex], size)
+            if icon.isValid()
+            {
+                return icon
+            }
+        }
+
+        return .theme().icon(.OpenFile, size)
+    }
+
     private mtd atlasIcon(atlas: *IconAtlas, index: s32, size: f32)->Icon
     {
         for ref set in .pluginIcons where set.atlas == atlas
@@ -1902,6 +1918,8 @@ impl ViewerWindow
 
         if result.isWorkspacePrimary()
         {
+            result.surface.wnd.captionActionMinWidth = Viewer.ReadingCellSize
+
             // The Commands menu comes first after the mark: every other leading action follows it.
             with result.commandsCaptionButton = CaptionButton.createLeading(result.surface, .MainMenu)
             {

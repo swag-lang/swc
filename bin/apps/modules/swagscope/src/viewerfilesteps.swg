@@ -4,6 +4,7 @@ using Core, Gui, Pixel
 struct ViewerFileSteps
 {
     using wnd: Wnd
+    private sequenceCount: u64
 
     late
     {
@@ -26,7 +27,6 @@ impl IWnd for ViewerFileSteps
         let text = Math.max(0, .position.width - size * 2)
         .previous.setPosition({0, 0, size, size}, computeLayout: false)
         .ordinal.setPosition({size, 0, text, size}, computeLayout: false)
-        .ordinal.show(text > 0)
         .next.setPosition({size + text, 0, size, size}, computeLayout: false)
     }
 }
@@ -41,9 +41,9 @@ impl ViewerFileSteps
     {
         let result = Wnd.create!{ViewerFileSteps}(parent, "scope.file.steps")
         result.backgroundStyle    = .Transparent
-        result.previous           = Viewer.createReadingButton(result, .ChevronLeft)
+        result.previous           = Viewer.createReadingButton(result, .ChevronLeft, .IconOnly)
         result.ordinal            = Label.create(result, "", flags: .SecondaryText)
-        result.next               = Viewer.createReadingButton(result, .ChevronRight)
+        result.next               = Viewer.createReadingButton(result, .ChevronRight, .IconOnly)
         result.previous.dockStyle = .None
         result.next.dockStyle     = .None
         result.previous.id        = ViewerCommands.PreviousFile
@@ -57,13 +57,14 @@ impl ViewerFileSteps
     mtd update(sequence: FileSequence, previous, next: string)
     {
         let texts = appStrings()
+        .sequenceCount = sequence.files.count
         .previous.enable(sequence.canStep(-1))
         .next.enable(sequence.canStep(1))
         .previous.toolTip = previous.count ? Format.toString("% (%)", texts.cmd_PreviousFile, previous) : String.from(texts.cmd_PreviousFile)
         .next.toolTip     = next.count ? Format.toString("% (%)", texts.cmd_NextFile, next) : String.from(texts.cmd_NextFile)
         if sequence.displayed != Swag.U64.Max
         {
-            .ordinal.setText(Format.toString("% / %", sequence.displayed + 1, sequence.files.count))
+            .ordinal.setText(Format.toString("%/%", sequence.displayed + 1, sequence.files.count))
             .ordinal.toolTip = Format.toString(texts.ui_FileOrdinal, sequence.displayed + 1, sequence.files.count)
         }
         else
@@ -76,14 +77,28 @@ impl ViewerFileSteps
     mtd widthFor(room: f32)->f32
     {
         let buttons = Viewer.ReadingCellSize * 2
-        let ordinal = Math.ceil(.ordinal.itf.measureContent({}).x)
-        return ordinal > 0 and room >= buttons + ordinal ? buttons + ordinal : buttons
+        let gap     = .themeMetrics().action_Gap
+        if .sequenceCount > 0
+        {
+            // The figures use a fixed font. Reserve the width of the last position so reaching
+            // another digit never moves the previous-file chevron.
+            let font = unwrap .ordinal.font().regular
+            let text = Format.toString("%/%", .sequenceCount, .sequenceCount)
+            let width = buttons + Math.ceil(Painter.measureStringSnapped(text, font, deviceScale: .deviceScale()))
+            if room >= width
+            {
+                return width
+            }
+        }
+
+        return Math.max(buttons, Math.min(room, buttons + gap))
     }
 
     mtd place(x, centerY, width: f32)
     {
         let size = Viewer.ReadingCellSize
         .setPosition({x, Math.round(centerY - size * 0.5), width, size})
+        .ordinal.show(width > 2 * size + .themeMetrics().action_Gap and .ordinal.text().count != 0)
     }
 }
 

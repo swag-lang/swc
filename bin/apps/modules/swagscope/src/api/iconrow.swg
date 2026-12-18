@@ -3,7 +3,7 @@
 
 using Gui
 
-// Side of an icon cell on the line of readings at the foot of a document, and the glyph in it.
+// Side of a reading cell on the line of readings at the foot of a document, and the glyph in it.
 //
 // The line is quieter than a command bar: its cells are the 32 of every button of the chart, and
 // they carry the 16 of every glyph.
@@ -20,8 +20,8 @@ func isIconCell(wnd: *Wnd)->bool
     return false
 }
 
-// Reports whether `wnd` is a framed button of a row: an icon cell, or a button reading a value
-// and opening a menu, such as the zoom.
+// Reports whether `wnd` is a button of a row: an icon cell, or a button reading a value and opening
+// a menu, such as the zoom.
 func isRowButton(wnd: *Wnd)->bool
 {
     if wnd is IconButton as button
@@ -32,7 +32,7 @@ func isRowButton(wnd: *Wnd)->bool
     return false
 }
 
-// Spaces the icon cells of `row` by the one gap of the chart, whatever each viewer set.
+// Spaces the reading buttons of `row` by the one gap of the chart, whatever each viewer set.
 //
 // Every viewer builds its own row of icons, and each used to carry its own margins: eight here, ten
 // there, none on the line of readings. The gap between two neighboring cells is a measure of the
@@ -49,6 +49,15 @@ func spaceIconRow(row: *Wnd, tight = false)
 {
     let gap = row.themeMetrics().action_Gap
 
+    // Visibility changes while a viewer is open. Clear the last layout first, or a cell that is
+    // alone after a button is hidden keeps its old gap. This also clears a zoom button's own margin:
+    // the host supplies the chart gap between groups, so keeping both gaps would double the space.
+    for child in row.children where isRowButton(child)
+    {
+        child.margin.x = 0
+        child.margin.z = 0
+    }
+
     var previous:     maybe *Wnd
     var previousSide: DockStyle = .None
     for pass in 2
@@ -63,9 +72,9 @@ func spaceIconRow(row: *Wnd, tight = false)
                 continue
             }
 
-            if isIconCell(child)
+            if isRowButton(child)
             {
-                if previous and isIconCell(previous) and (tight or previousSide == wanted)
+                if previous and isRowButton(previous) and (tight or previousSide == wanted)
                 {
                     previous.margin.z = 0
                     child.margin.x    = gap
@@ -110,14 +119,15 @@ func measureIconRow(row: *Wnd, available: Math.Point)->Math.Point
 // Returns the child standing at the trailing end of `group`, or the one at its leading end.
 //
 // Of the children docked to the right, the first created stands at the edge; of the ones docked to
-// the left, the last created does. A group with nothing docked to the edge it is asked about answers
-// with the nearest child on the other side, since the row is laid out at the width of its content.
+// the left, the last created does. A center child lies between both sides. A group with nothing
+// docked to the requested edge answers with the nearest child on the other side.
 func outerChild(group: *Wnd, trailing: bool)->maybe *Wnd
 {
     var firstRight: maybe *Wnd
     var lastRight:  maybe *Wnd
     var firstLeft:  maybe *Wnd
     var lastLeft:   maybe *Wnd
+    var center:     maybe *Wnd
     for child in group.children where child.isLocallyVisible()
     {
         if child.dockStyle == .Right
@@ -130,12 +140,16 @@ func outerChild(group: *Wnd, trailing: bool)->maybe *Wnd
             firstLeft = firstLeft orelse child
             lastLeft  = child
         }
+        else if child.dockStyle == .Center or child.dockStyle == .CenterKeepSizeVert
+        {
+            center = center orelse child
+        }
     }
 
     if trailing
     {
-        return firstRight orelse lastLeft
+        return firstRight orelse center orelse lastLeft
     }
 
-    return firstLeft orelse lastRight
+    return firstLeft orelse center orelse lastRight
 }

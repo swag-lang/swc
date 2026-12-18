@@ -60,11 +60,13 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.modeButton.position.x - grid.position.right() == gap)
     Swag.require(view.optionsButton.position.x - view.modeButton.position.right() == gap)
     let middle = window.readingLine.surfaceRect().vertCenter()
+    let caption = window.fullScreenCaptionButton
     for button in view.info.children
     {
         Swag.require(Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
         let state = button.sendComputeCommandStateEvent(button.id)
         Swag.require(state.accepted and state.icon.isValid() and not state.name.isEmpty())
+        Swag.require(button.position.width == caption.position.width and state.icon.sizeX == caption.icon.sizeX)
     }
 
     Swag.require(view.nodeCount == 2 and view.meshCount == 2 and view.triangleCount == 20)

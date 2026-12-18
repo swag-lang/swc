@@ -233,7 +233,7 @@ impl ViewerWindow
 
         let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
         .refreshFollowLink(footer)
-        caption.setFile(path, label)
+        caption.setFile(path, label, .fileNameIcon(name, themeRowIconSize(.themeMetrics())))
         caption.markActive(footer and .workspace!.marksActiveCell(me))
         caption.setFramed(not footer)
         caption.show()
@@ -319,7 +319,7 @@ impl ViewerWindow
         with .readingLine = ViewerReadingLine.create(me)
         {
             .dockStyle = .Bottom
-            .margin    = Math.Vector4{me.themeMetrics().floating_Inset, 0, me.themeMetrics().floating_Inset, ViewerReadingLine.BottomInset}
+            .margin    = Math.Vector4{ViewerReadingLine.LeftInset, 0, ViewerReadingLine.RightInset, ViewerReadingLine.BottomInset}
             .hide()
         }
 
@@ -409,8 +409,8 @@ impl ViewerWindow
     {
         let metrics = .themeMetrics()
         let inset   = .hasViewCaption() ? Math.clamp(.clientRect().width / 16, metrics.miniBar_Padding, metrics.floating_Inset) : metrics.floating_Inset
-        .readingLine.margin.x = inset
-        .readingLine.margin.z = inset
+        .readingLine.margin.x = Math.min(inset, ViewerReadingLine.LeftInset)
+        .readingLine.margin.z = ViewerReadingLine.RightInset
         let compact    = .compactVideoCell()
         let tiledVideo = .currentView is Viewers.Film.Panel and (.workspace?.isTiled() orelse false)
         let strip      = .fullScreen or .isEdgeToEdge() ? 0.0 : .stripInset()

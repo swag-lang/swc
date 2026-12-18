@@ -123,6 +123,7 @@ enum ThemeIcons
     Columns               // Arrange two views side by side.
     Rows                  // Stack two views vertically.
     PlacePin              // Marks a location or the list of places.
+    GroundGrid            // Show or hide the reference grid on the ground of a 3D scene.
 }
 
 // Extensions read as each kind of file, compared without case.

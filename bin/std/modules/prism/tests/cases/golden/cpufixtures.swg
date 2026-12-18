@@ -53,7 +53,7 @@ func renderFixture(gpu: IDevice, renderer: *Renderer, name: string, settings: Re
     var cyan   = expect renderFixture(gpu, ref renderer, "canopy-cyanfirst", settings)
     var single = expect renderFixture(gpu, ref renderer, "canopy-single", settings)
     Swag.require(differ(ref amber, ref cyan) and differ(ref amber, ref single), "the filter order does not change the light")
-    Pixel.Testing.assertImageGolden(ref amber, "cpu/lights/fixture-canopy-amberfirst")
-    Pixel.Testing.assertImageGolden(ref cyan, "cpu/lights/fixture-canopy-cyanfirst")
-    Pixel.Testing.assertImageGolden(ref single, "cpu/lights/fixture-canopy-single")
+    Pixel.Testing.assertImageGolden(ref amber, windowsGoldenName("cpu/lights/fixture-canopy-amberfirst"))
+    Pixel.Testing.assertImageGolden(ref cyan, windowsGoldenName("cpu/lights/fixture-canopy-cyanfirst"))
+    Pixel.Testing.assertImageGolden(ref single, windowsGoldenName("cpu/lights/fixture-canopy-single"))
 }

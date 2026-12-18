@@ -45,6 +45,8 @@ using Core, Core.Math
             Swag.require(not sameBytes(images[i], images[j]), Format.toString("% equals %", names[i], names[j]))
         }
 
-        assertGolden(ref images[i], Format.toString("cpu/materials/%", names[i]))
+        let name = Format.toString("cpu/materials/%", names[i])
+        let agx  = names[i] == "tonemap-agx" or names[i] == "tonemap-agxpunchy"
+        assertGolden(ref images[i], agx ? windowsGoldenName(name) : name)
     }
 }

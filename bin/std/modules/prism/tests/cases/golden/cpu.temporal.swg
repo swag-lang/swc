@@ -18,7 +18,8 @@ func sequence(rig: *GoldenRig, scene: *Prism.Scene, settings: Prism.RenderSettin
         for wanted in keep where wanted == frame
         {
             var copy = image
-            goldenCheck(ref copy, Format.toString("cpu/temporal/%-%", name, frame))
+            let golden = Format.toString("cpu/temporal/%-%", name, frame)
+            goldenCheck(ref copy, frame == 0 ? golden : windowsGoldenName(golden))
             result.add(#move copy)
         }
     }

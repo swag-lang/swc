@@ -59,8 +59,10 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   deferred, and creating one fails without `meshShaders` or with vertex attributes.
 - Sources follow `Vulkan.Shader.Dialect.Implicit`: varyings may omit their locations. Each stage
   is compiled on its own; `Vulkan.Shader.Remap` then gives the fragment inputs the locations of
-  the vertex outputs of the same name. A stage that declares a resource other than the tables
-  fails pipeline creation: shaders read push constants and the tables only.
+  the vertex outputs of the same name. Shaderc performance optimization is enabled, with debug
+  names retained so this remap and resource matching work as before. A stage that declares a
+  resource other than the tables fails pipeline creation: shaders read push constants and the
+  tables only.
 - SPIR-V is cooked by `Vulkan.Shader.Cache` on `Assets.Cook`: a stage is an asset keyed by its text, every
   file it includes, its defines, the target environment, the compiler and the device features in
   the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,

@@ -41,6 +41,7 @@ struct Source
         fileName:   string  = "shader"         // Name reported in diagnostics.
         defines:    [..] const Define = []     // Variant definitions, in any order.
         dialect:    Dialect = .Vulkan          // Rules the text follows.
+        compileOptions: CompileOptions = {}    // Shaderc options; every field is included in the cook key.
         features:   string  = ""               // Device features that change the compiled code beyond the text; part of the cook key.
     }
 }

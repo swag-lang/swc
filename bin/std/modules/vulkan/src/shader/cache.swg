@@ -4,7 +4,7 @@
 using Core, Assets
 
 // The cooker of compiled shaders: one SPIR-V module per pack, resource `spirv`.
-const ShaderCooker = Cook.Cooker{name: "shader", version: 1}
+const ShaderCooker = Cook.Cooker{name: "shader", version: 2}
 
 // The cooker of include files: the text of one file with its own includes expanded, resource
 // `text`.
@@ -62,13 +62,13 @@ Cooks GLSL into SPIR-V through a [[Assets.Cook.Cache]]: a compiled shader is an 
 other, found by the content it is made from in any tier, and compiled only when no tier holds it.
 
 The key of a shader hashes its text with line endings normalized, its stage, entry point,
-dialect, sorted definitions, the device features of the source ([[Vulkan.Shader.Source]] `features`),
-the target ([[Vulkan.Shader.TargetEnvironment]]), the include directories, the identity of the compiler
-([[Vulkan.Shader.Compiler]] `identity`), and the key of every file it includes. Included files are found
-while the shader cooks, so they are discovered dependencies of a [[Assets.Cook.Graph]]: each file is
-an asset of its own, keyed by its content and its own includes, and a manifest beside the shader
-lists them, so a later lookup finds the shader without reading its text again, and a changed
-include cooks again exactly the shaders above it ([[Assets.Cook.ReverseIndex]]).
+dialect, [[Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
+([[Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
+([[Vulkan.Shader.Compiler.identity]]), along with the key of every included file. Included files are
+discovered dependencies of a [[Assets.Cook.Graph]]: each file is an asset of its own, keyed by its
+content and includes, and a manifest beside the shader lists them. A later lookup finds the shader
+without reading its text again, and a changed include cooks again exactly the shaders above it
+([[Assets.Cook.ReverseIndex]]).
 
 A cache without a compiler (`compile` off, or shaderc not installed) still finds what any tier
 holds. Its keys then name the compilers listed by the local tiers in
@@ -117,6 +117,7 @@ struct ShaderAsset
     entryPoint: String
     fileName:   String
     dialect:    Dialect
+    compileOptions: CompileOptions
     names:      Array!{String}
     values:     Array!{String}
     parameters: Array!{u8}     // The recipe parameters, which hold everything the key hashes.
@@ -325,6 +326,7 @@ internal impl Cache
         asset.entryPoint = source.entryPoint
         asset.fileName   = source.fileName
         asset.dialect    = source.dialect
+        asset.compileOptions = source.compileOptions
 
         var sorted: Array!{Define}
         sorted.add(source.defines)
@@ -341,6 +343,10 @@ internal impl Cache
         recipe.addParameter("stage", source.stage.name())
         recipe.addParameter("entry", source.entryPoint)
         recipe.addNumber("dialect", cast(u64, source.dialect))
+        recipe.addNumber("optimization", cast(u64, source.compileOptions.optimization))
+        recipe.addNumber("debug info", source.compileOptions.debugInfo ? 1 : 0)
+        recipe.addNumber("auto bind uniforms", source.compileOptions.autoBindUniforms ? 1 : 0)
+        recipe.addNumber("auto map locations", source.compileOptions.autoMapLocations ? 1 : 0)
         for name, index in asset.names
         {
             recipe.addParameter("define", deref name)
@@ -625,7 +631,9 @@ impl Cook.ICooker for ShaderAssetCooker
             defines.add(Define{deref name, asset.values[index]})
         }
 
-        let source = Source{text: text, stage: asset.stage, entryPoint: asset.entryPoint, fileName: asset.fileName, defines: defines.toSlice(), dialect: asset.dialect}
+        let source = Source{text: text, stage: asset.stage, entryPoint: asset.entryPoint,
+                            fileName: asset.fileName, defines: defines.toSlice(),
+                            dialect: asset.dialect, compileOptions: asset.compileOptions}
         let words  = try cache.compile(source)
         let bytes  = Swag.makeSlice(cast([*] const u8, cast([*] const void, words.storage())), words.count * #sizeof(u32))
         let parts: [1] [..] const u8 = [bytes]

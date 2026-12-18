@@ -577,7 +577,7 @@ impl IDevice for VulkanDevice
         }
 
         let words = try .loadStage(.stageSource(text, .Compute, "compute"))
-        return .addPipeline(try .buildComputePipeline(words))
+        return .addPipeline(try .buildComputePipeline(words, desc.shaders.name))
     }
 
     mtd impl destroyPipeline(pipeline: PipelineHandle)

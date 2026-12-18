@@ -1066,13 +1066,13 @@ impl Renderer
         for mode in InstanceCullModes
         {
             let source = instanceCullSource(mode)
-            device.prepareComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+            device.prepareComputePipeline({shaders: {glslCompute: source, name: "instancecull.comp"}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
         }
 
         if features.storageTextures and features.sampledDepth
         {
             let source = occlusionPyramidSource()
-            device.prepareComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareComputePipeline({shaders: {glslCompute: source, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 
@@ -1511,7 +1511,7 @@ impl Renderer
         for mode, index in InstanceCullModes
         {
             let source = instanceCullSource(mode)
-            .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+            .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: {glslCompute: source, name: "instancecull.comp"}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
         }
     }
 
@@ -1569,7 +1569,7 @@ impl Renderer
         if not .occlusionPyramidPipeline.isValid()
         {
             let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 

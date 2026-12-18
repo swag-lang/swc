@@ -26,6 +26,7 @@ struct VulkanPipelineState
     depthBias:       f32
     slopeBias:       f32
     variants:        Array!{VulkanVariantFormat}     // Formats compiled with the pipeline, off the frame.
+    name:            String                          // Name of the shader modules, from `ShaderSources.name`.
 }
 
 // The shaders of a pipeline created from its fallback, cooking on the cook thread of the device,
@@ -102,7 +103,7 @@ impl VulkanPreparedPipeline
                 return
             }
 
-            .result = catch device.buildComputePipeline(words) orelse VulkanPipeline{}
+            .result = catch device.buildComputePipeline(words, .state.name) orelse VulkanPipeline{}
             .built  = .result.live
             return
         }
@@ -346,7 +347,8 @@ public impl VulkanDevice
         }
 
         let job = .newPrepared(true, key)
-        job.vertex = #move compute
+        job.vertex     = #move compute
+        job.state.name = desc.shaders.name
         .queuePrepared(job)
         .startPrepared()
     }
@@ -366,7 +368,7 @@ impl VulkanDevice
     //
     // Reads only what the device fixed when it opened, so that a job of the shared task pool
     // builds pipelines while the device thread records and submits.
-    mtd buildComputePipeline(words: Array!{u32})->VulkanPipeline fail
+    mtd buildComputePipeline(words: Array!{u32}, name: string)->VulkanPipeline fail
     {
         let stages: [1] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(words.toSlice())]
 
@@ -375,7 +377,7 @@ impl VulkanDevice
         try checkBindings(stages)
         result.layout  = .bindless.layout
         result.compute = true
-        result.vertex  = try .createModule(words.toSlice())
+        result.vertex  = try .createModule(words.toSlice(), name)
         with var info: VkComputePipelineCreateInfo
         {
             .stage  = {stage: .VK_SHADER_STAGE_COMPUTE_BIT, module: result.vertex, pName: "main".buffer}
@@ -498,6 +500,7 @@ impl VulkanDevice
     mtd pipelineState(desc: PipelineDesc)->VulkanPipelineState fail
     {
         var result: #returntype
+        result.name = desc.shaders.name
         result.attributes.add(desc.attributes)
         with ref result
         {
@@ -561,8 +564,8 @@ impl VulkanDevice
         defer #fail .destroyPipelineNow(ref result)
         try checkBindings(stages)
         result.layout   = .bindless.layout
-        result.vertex   = try .createModule(vertex.toSlice())
-        result.fragment = try .createModule(fragment.toSlice())
+        result.vertex   = try .createModule(vertex.toSlice(), state.name)
+        result.fragment = try .createModule(fragment.toSlice(), state.name)
         try .finishPipeline(ref result, state)
         return result
     }
@@ -595,11 +598,11 @@ impl VulkanDevice
         result.layout = .bindless.layout
         if task.count
         {
-            result.task = try .createModule(task.toSlice())
+            result.task = try .createModule(task.toSlice(), state.name)
         }
 
-        result.mesh     = try .createModule(mesh.toSlice())
-        result.fragment = try .createModule(fragment.toSlice())
+        result.mesh     = try .createModule(mesh.toSlice(), state.name)
+        result.fragment = try .createModule(fragment.toSlice(), state.name)
         try .finishPipeline(ref result, state)
         return result
     }

@@ -119,6 +119,7 @@ struct VulkanDevice
     instance:                  VkInstance
     vki:                       InstanceTable
     messenger:                 VkDebugUtilsMessengerEXT
+    debugNames:                bool     // Whether the instance has VK_EXT_debug_utils, which names the shader modules.
     physical:                  VkPhysicalDevice
     device:                    VkDevice
     vkd:                       DeviceTable
@@ -358,6 +359,14 @@ internal impl VulkanDevice
             .apiVersion       = VK_API_VERSION_1_3
         }
 
+        // The names of the shader modules let a tool pick them, as the validation layer does to
+        // instrument a few shaders only; a layer loaded from the environment reads them too.
+        let extensions = try enumerate!{VkExtensionProperties}(func|globalTable|(count: *u32, items: maybe [*] VkExtensionProperties)->VkResult => globalTable.vkEnumerateInstanceExtensionProperties(null, count, items))
+        for extension in extensions where toString(extension.extensionName) == VK_EXT_DEBUG_UTILS_EXTENSION_NAME
+        {
+            .debugNames = true
+        }
+
         let layerNames:     [1] maybe [*] const u8 = [ValidationLayerName.buffer]
         let extensionNames: [1] maybe [*] const u8 = [VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer]
         with var info:      VkInstanceCreateInfo
@@ -365,13 +374,17 @@ internal impl VulkanDevice
             .pApplicationInfo = ref application
         }
 
+        if .options.validation or .debugNames
+        {
+            info.enabledExtensionCount   = 1
+            info.ppEnabledExtensionNames = extensionNames.buffer
+        }
+
         if .options.validation
         {
             info.pNext = ref messengerInfo
             info.enabledLayerCount       = 1
             info.ppEnabledLayerNames     = layerNames.buffer
-            info.enabledExtensionCount   = 1
-            info.ppEnabledExtensionNames = extensionNames.buffer
         }
 
         try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")

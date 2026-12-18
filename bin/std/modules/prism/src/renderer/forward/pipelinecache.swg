@@ -18,6 +18,10 @@ enum ShadingPass: u64
     VisibilityResolve     // Shading of the visibility buffer's pixels whose draw has this permutation, over the tiles that hold them.
 }
 
+// Names of the material pipelines of each pass, which name their shaders for debuggers and validation.
+const MaterialPipelineNames: [11] string = ["material.Depth", "material.Opaque", "material.Transparent", "material.Shadow", "material.GBuffer", "material.ShadowFilter",
+                                            "material.Picking", "material.TransmissionDepth", "material.AlphaCapture", "material.Visibility", "material.VisibilityResolve"]
+
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
 //
 // The key packs everything that changes the compiled code or the fixed-function state, so that

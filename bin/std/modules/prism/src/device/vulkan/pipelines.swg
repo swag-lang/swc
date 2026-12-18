@@ -248,12 +248,20 @@ impl VulkanDevice
         }
     }
 
-    // Creates a shader module from SPIR-V words.
-    mtd createModule(words: [..] const u32)->VkShaderModule fail
+    // Creates a shader module from SPIR-V words, named `name` for the tools that read the names
+    // of Vulkan objects when the instance has VK_EXT_debug_utils.
+    mtd createModule(words: [..] const u32, name: string)->VkShaderModule fail
     {
         var info = VkShaderModuleCreateInfo{codeSize: words.count * 4, pCode: words.buffer}
         var result: VkShaderModule
         try check(.vkd.vkCreateShaderModule(.device, ref info, null, ref result), "vkCreateShaderModule")
+        if name.count and .debugNames and .vkd.vkSetDebugUtilsObjectNameEXT
+        {
+            let text: String = name
+            let nameInfo     = VkDebugUtilsObjectNameInfoEXT{objectType: .VK_OBJECT_TYPE_SHADER_MODULE, objectHandle: cast(u64, result), pObjectName: text.buffer}
+            discard .vkd.vkSetDebugUtilsObjectNameEXT(.device, ref nameInfo)
+        }
+
         return result
     }
 

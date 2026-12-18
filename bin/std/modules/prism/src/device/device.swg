@@ -505,6 +505,12 @@ struct VertexAttribute
 // the device adds `#extension GL_EXT_mesh_shader : require` to those two stages. A mesh pipeline
 // reads no vertex attribute and draws with [[Prism.CommandList.drawMeshTasks]] and its indirect
 // forms.
+//
+// `name` names the pipeline's shaders for the tools that read the names of graphics objects: a
+// debugger shows it, and the Khronos validation layer instruments only the shaders whose name
+// matches its `gpuav_shaders_to_instrument` patterns when `gpuav_select_instrumented_shaders` is
+// on, which keeps GPU-assisted validation fast enough to reach a failing frame. Prism names its
+// pipelines after their main shader file, such as `visibilityclassify.comp`.
 struct ShaderSources
 {
     public
@@ -514,6 +520,7 @@ struct ShaderSources
         glslCompute:  string = ""     // Compute stage of a compute pipeline.
         glslTask:     string = ""     // Task stage of a mesh pipeline, empty for none.
         glslMesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
+        name:         string = ""     // Name given to every stage of the pipeline, for debuggers and validation; empty for none.
     }
 }
 

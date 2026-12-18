@@ -562,13 +562,13 @@ impl VirtualShadowMaps
     // Returns the pipeline of the marks from their `source`.
     func markDesc(source: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))}
+        return {shaders: {glslCompute: source, name: "virtualshadows.mark"}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))}
     }
 
     // Returns the pipeline of a mode of the pages from its `source`.
     func pageDesc(source: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualPageConstants))}
+        return {shaders: {glslCompute: source, name: "virtualshadows.page"}, pushConstantBytes: cast(u32, #sizeof(VirtualPageConstants))}
     }
 
     // Returns the pipeline that copies the staging tiles into the depth pool, or into the filter
@@ -577,7 +577,7 @@ impl VirtualShadowMaps
     {
         if filters
         {
-            return {shaders: {vertex, fragment},
+            return {shaders: {vertex, fragment, name: "virtualshadows.copy"},
                     cullMode: .None,
                     depthCompare: .Always,
                     depthWrite: false,
@@ -585,7 +585,7 @@ impl VirtualShadowMaps
                     pushConstantBytes: 32}
         }
 
-        return {shaders: {vertex, fragment},
+        return {shaders: {vertex, fragment, name: "virtualshadows.copy"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,

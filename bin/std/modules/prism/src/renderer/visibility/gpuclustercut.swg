@@ -298,7 +298,7 @@ impl ClusterCutTables
             source += mode
             source += "\n"
             source += cast(string, Source)
-            .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+            .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
         }
     }
 

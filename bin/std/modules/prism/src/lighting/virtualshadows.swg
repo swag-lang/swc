@@ -506,59 +506,116 @@ impl VirtualShadowMaps
         .cursor = {}
     }
 
+    // Starts building the pipelines of the passes on the shared task pool of `device`, so that the
+    // first frame that shadows through the pages compiles nothing on its thread.
+    func queuePipelines(device: *VulkanDevice)
+    {
+        let features = device.caps
+        if not features.compute or not features.sampledDepth
+        {
+            return
+        }
+
+        let mark = markSource()
+        device.prepareComputePipeline(markDesc(cast(string, mark)))
+        for mode in PageModes
+        {
+            let source = pageSource(mode)
+            device.prepareComputePipeline(pageDesc(cast(string, source)))
+        }
+
+        for filters in 2
+        {
+            let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true, filters == 1)
+            let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true, filters == 1)
+            device.preparePipeline(copyDesc(cast(string, vertex), cast(string, fragment), filters == 1))
+        }
+    }
+
+    // Returns the source of the pass that marks the pages the depth of a frame asks for.
+    func markSource()->String
+    {
+        var result = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
+        result += """
+                  PRISM_PUSH_CONSTANTS
+                  {
+                      uint lightDataIndex;
+                      uint depthIndex;
+                      uint samplerIndex;
+                      uint marksIndex;
+                      uvec4 size;
+                      mat4 inverseViewProjection;
+                  } prismPush;
+                  #define PRISM_PUSH_DECLARED 1
+
+                  """
+        result += LightGrid.glslSource()
+        result += cast(string, MarkSource)
+        return result
+    }
+
+    // Returns the pipeline of the marks from their `source`.
+    func markDesc(source: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))}
+    }
+
+    // Returns the pipeline of a mode of the pages from its `source`.
+    func pageDesc(source: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualPageConstants))}
+    }
+
+    // Returns the pipeline that copies the staging tiles into the depth pool, or into the filter
+    // pools when `filters`.
+    func copyDesc(vertex, fragment: string, filters: bool)->PipelineDesc
+    {
+        if filters
+        {
+            return {shaders: {vertex, fragment},
+                    cullMode: .None,
+                    depthCompare: .Always,
+                    depthWrite: false,
+                    attachments: {color: .Rgba16Float, samples: 1},
+                    pushConstantBytes: 32}
+        }
+
+        return {shaders: {vertex, fragment},
+                cullMode: .None,
+                depthCompare: .Always,
+                colorWrite: false,
+                attachments: {noColor: true, samples: 1},
+                pushConstantBytes: 32}
+    }
+
     // Creates the pipelines of the passes, the state the GPU keeps across frames, the marks and the
     // frame records of the page slots.
     mtd prepareGpu(device: IDevice) fail
     {
         if not .markPipeline.isValid()
         {
-            var source = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
-            source        += """
-                      PRISM_PUSH_CONSTANTS
-                      {
-                          uint lightDataIndex;
-                          uint depthIndex;
-                          uint samplerIndex;
-                          uint marksIndex;
-                          uvec4 size;
-                          mat4 inverseViewProjection;
-                      } prismPush;
-                      #define PRISM_PUSH_DECLARED 1
-
-                      """
-            source        += LightGrid.glslSource()
-            source        += cast(string, MarkSource)
-            .markPipeline = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualMarkConstants))})
+            let source    = markSource()
+            .markPipeline = try device.createComputePipeline(markDesc(cast(string, source)))
         }
 
         for mode, index in PageModes where not .pagePipelines[index].isValid()
         {
             let source = pageSource(mode)
-            .pagePipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: cast(u32, #sizeof(VirtualPageConstants))})
+            .pagePipelines[index] = try device.createComputePipeline(pageDesc(cast(string, source)))
         }
 
         if not .copyPipeline.isValid()
         {
             let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true)
             let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true)
-            .copyPipeline = try device.createPipeline({shaders: {vertex, fragment},
-                                                       cullMode: .None,
-                                                       depthCompare: .Always,
-                                                       colorWrite: false,
-                                                       attachments: {noColor: true, samples: 1},
-                                                       pushConstantBytes: 32})
+            .copyPipeline = try device.createPipeline(copyDesc(cast(string, vertex), cast(string, fragment), false))
         }
 
         if not .filterCopy.isValid()
         {
             let vertex   = pageSource("VIRTUAL_COPY_VERTEX", true, true)
             let fragment = pageSource("VIRTUAL_COPY_FRAGMENT", true, true)
-            .filterCopy = try device.createPipeline({shaders: {vertex, fragment},
-                                                     cullMode: .None,
-                                                     depthCompare: .Always,
-                                                     depthWrite: false,
-                                                     attachments: {color: .Rgba16Float, samples: 1},
-                                                     pushConstantBytes: 32})
+            .filterCopy = try device.createPipeline(copyDesc(cast(string, vertex), cast(string, fragment), true))
         }
 
         if not .state.isValid()

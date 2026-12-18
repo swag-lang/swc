@@ -1227,6 +1227,10 @@ impl Renderer
                     let depth      = try .pipelineFor(gpu, .Depth, mirrored == 1, false)
                     let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
                     let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored == 1, false) : PipelineCache.Missing
+
+                    // The resolve shades the bucket as it shades a CPU draw of the primitive. It is
+                    // asked for with the other passes, so that its permutation cooks with theirs.
+                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
                     if not try .materialPipelineReady(shading, ref .pipelines) or
                        not try .materialPipelineReady(depth, ref .pipelines) or
                        not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -1235,15 +1239,10 @@ impl Renderer
                         continue
                     }
 
-                    // The resolve shades the bucket as it shades a CPU draw of the primitive.
                     var resolve = PipelineCache.Missing
-                    if visibility != PipelineCache.Missing and .visibilityStorage(gpu)
+                    if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines)
                     {
-                        let candidate = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
-                        if try .materialPipelineReady(candidate, ref .pipelines)
-                        {
-                            resolve = candidate
-                        }
+                        resolve = candidate
                     }
 
                     buckets.add(CullBucket{primitive: primitive,

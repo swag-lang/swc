@@ -227,7 +227,7 @@ private func nodeText(parser: *PdfParser, raw, enclosing: u32)->String
     }
 
     let owner = parser.nodes[raw].kind == .Reference ? id : enclosing
-    if (method != "V2" and method != "AESV2") or
+    if (method != "V2" and method != "AESV2" and method != "AESV3") or
        owner == InvalidNode or
        not parser.nodes[owner].hasObjectNumber
     {
@@ -633,13 +633,9 @@ private func readLayers(inventory: *Inventory, parser: *PdfParser)
         return
     }
 
-    let config  = parser.dict(properties, "D")
-    let baseOff = parser.name(parser.dict(config, "BaseState")) == "OFF"
-    var on:     HashTable!{u32, bool}
-    var off:    HashTable!{u32, bool}
+    parser.readOptionalContent()
+    let config = parser.dict(properties, "D")
     var locked: HashTable!{u32, bool}
-    collectMembers(parser, parser.dict(config, "ON"), ref on)
-    collectMembers(parser, parser.dict(config, "OFF"), ref off)
     collectMembers(parser, parser.dict(config, "Locked"), ref locked)
 
     for group in parser.nodes[groups].values
@@ -653,7 +649,7 @@ private func readLayers(inventory: *Inventory, parser: *PdfParser)
         var layer: ContentLayer
         layer.name         = entryText(parser, node, "Name", InvalidNode)
         layer.objectNumber = objectNumberOf(parser, node)
-        layer.visible      = baseOff ? on.contains(node) : not off.contains(node)
+        layer.visible      = parser.isOptionalContentVisible(node)
         layer.locked       = locked.contains(node)
         inventory.layers.add(#move layer)
     }

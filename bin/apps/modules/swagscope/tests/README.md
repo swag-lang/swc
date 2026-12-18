@@ -158,6 +158,9 @@ image, a damaged image and a damaged form, and the viewer must show the page and
 - SHA-256: `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5`
 - License: same as this repository.
 
+`pdf/password-r6.pdf` is the byte-identical AES-256 password fixture from the GUI module.
+The test user password is `scope-test`. See [the GUI fixture notes](../../../../std/modules/gui/tests/README.md#password-protected-pdf-fixtures).
+
 `pdf/inventory.pdf` and `pdf/inventory-encrypted.pdf` are repository-authored, byte-identical copies
 of the files of the same name in `bin/std/modules/gui/tests/fixtures/pdf`, whose README describes
 their generation and the Poppler comparison. They give the Information sheet annotations,

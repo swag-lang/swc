@@ -4,6 +4,12 @@ ui_Previous  Page précédente
 ui_Next      Page suivante
 ui_Fit       Ajuster la page
 ui_FitWidth  Ajuster à la largeur
+help_Unlock Demander le mot de passe du PDF protégé en cours.
+ui_UnlockPdf Ouvrir le PDF protégé
+ui_Unlock Ouvrir
+ui_Password Mot de passe
+ui_PasswordRequired Ce PDF nécessite un mot de passe.
+ui_PasswordRejected Ce PDF n’a pas accepté le mot de passe.
 ui_CopyText    Copier le texte sélectionné
 ui_SelectPage  Sélectionner le texte de la page
 ui_ExportPage Exporter la page actuelle…

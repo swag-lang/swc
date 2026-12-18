@@ -51,17 +51,8 @@ impl PdfResidentPage
     }
 
     // Uploads images and mask coverage only when a visible mark asks for their pixels.
-    mtd textureFor(renderer: IRenderer, item: *const Pdf.Item, index: u64)->Texture
-    {
-        let texture = ref .textures[index]
-        if not texture.isValid()
-        {
-            let image = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
-            deref texture = renderer.addImage(deref image)
-        }
-
-        return deref texture
-    }
+    mtd textureFor(renderer: IRenderer, item: *const Pdf.Item, index: u64, size: Pdf.PageImageSize)->Texture
+        => Pdf.pageTexture(renderer, item, ref .textures[index], size)
 
     mtd releaseTextures(renderer: Pixel.IRenderer)
     {
@@ -111,7 +102,7 @@ impl PdfResidentPage
 
 // The decoded pages a view keeps around, and the worker that decodes them.
 //
-// A reader is single-threaded, so the worker opens its own on the same file: the one the view
+// A reader is single-threaded, so the worker forks its own from the view's snapshot: the one the view
 // answers page counts and page sizes from stays on the GUI thread. One page is decoded at a time
 // and the view adopts it between frames, so scrolling into a page, turning to one, or revealing a
 // search hit on one never decodes on the thread that draws.
@@ -122,7 +113,7 @@ struct PdfPageCache
     // borrowed for a frame stays where it is while another one is adopted or evicted.
     pages: ArrayPtr!{PdfResidentPage}
 
-    fileName: String
+    source: maybe *const Pdf.Reader
     clock:    u64     // Stamps `PdfResidentPage.used`, so the oldest page outside the band goes first.
 
     // The worker and everything only it touches between a request and the adoption that follows.
@@ -139,11 +130,11 @@ struct PdfPageCache
 
 impl PdfPageCache
 {
-    // Names the file pages are decoded from, releasing the previous document.
-    mtd open(fileName: string, renderer: Pixel.IRenderer)
+    // Borrows the reader pages are decoded from until the cache closes.
+    mtd open(reader: *const Pdf.Reader, renderer: Pixel.IRenderer)
     {
         .close(renderer)
-        .fileName = fileName
+        .source = reader
     }
 
     // Releases every resident page, the worker's reader, and the file it was reading.
@@ -156,7 +147,7 @@ impl PdfPageCache
         }
 
         .pages.clear()
-        .fileName.clear()
+        .source = null
         .readerError.clear()
         .readerReady = false
         .clock       = 0
@@ -214,7 +205,7 @@ impl PdfPageCache
             return true
         }
 
-        if .fileName.isEmpty() or .isResident(index)
+        if not .source or .isResident(index)
         {
             return false
         }
@@ -342,9 +333,8 @@ impl PdfPageCache
 
     // Runs on the worker: decodes one page and flattens it for the scale that asked for it.
     //
-    // The reader is opened here, on the first page the view asks for, and kept for the rest of
-    // the document. A file that cannot be reopened fails every page with the same reason rather
-    // than being retried once per page.
+    // The snapshot is forked on the first page the view asks for and kept for the rest of
+    // the document. A setup failure is reported consistently for each requested page.
     private mtd runLoad()
     {
         if not .readerReady
@@ -355,7 +345,7 @@ impl PdfPageCache
                 return
             }
 
-            var opened = catch Pdf.Reader.open(.fileName.toString()) as e
+            var opened = catch .source!.fork() as e
             {
                 .readerError = Errors.message(e)
                 .loadFailure = .readerError

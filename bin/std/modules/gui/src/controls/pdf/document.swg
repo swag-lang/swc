@@ -65,12 +65,11 @@ impl Document
     // The document copies all content it retains. The input may be released after
     // this function returns. Eligible image and font streams and explicit page labels are
     // retained for saving.
-    // The document retains URI and local page link targets as data. Standard security-handler
-    // documents with an empty user password can be read; non-empty passwords and other
-    // encryption handlers are unsupported. Embedded executable content is ignored.
-    func decode(bytes: [..] const u8)->Document fail
+    // The document retains URI and local page link targets as data. The optional `password`
+    // is borrowed as in [[Gui.Pdf.Reader.open]]. Embedded executable content is ignored.
+    func decode(bytes: [..] const u8, password: [..] const u8 = [])->Document fail
     {
-        return try decodeDocument(bytes)
+        return try decodeDocument(bytes, password)
     }
 
     // Loads and decodes every page of a PDF file.
@@ -78,9 +77,10 @@ impl Document
     // Eligible image and font streams, explicit page labels, and supported link targets are
     // retained for saving.
     // Use [[Gui.Pdf.Reader.open]] when pages should be decoded on demand.
-    func load(fileName: string)->Document fail
+    // The optional `password` is borrowed as in [[Gui.Pdf.Reader.open]].
+    func load(fileName: string, password: [..] const u8 = [])->Document fail
     {
-        var reader = #move try Reader.open(fileName)
+        var reader = #move try Reader.open(fileName, password: password)
         reader.parser.retainEncodedStreams = true
         var result = Document.create()
         result.metadata = reader.metadata()

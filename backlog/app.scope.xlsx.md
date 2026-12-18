@@ -36,9 +36,8 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   height never goes below 17.1 px, Liberation Sans 10 pt and DejaVu Sans 10 pt included). Calc's
   wrapped line breaks were not compared glyph by glyph, because the fixture runs have no system
   fonts and Scope draws the Carlito and Liberation substitutes from its own test faces.
-- Next: extend accounting layout to fill patterns without a leading literal (`_-* ... "-"??_-`
-  currently drops its leading and trailing reserves) and to `?` placeholders beside digits, and pad
-  `# ??/16` fractions as Calc does. Add digit advances for more Normal families (Cambria,
+- Next: extend accounting layout to `?` placeholders beside digits, and pad `# ??/16` fractions
+  as Calc does. Add digit advances for more Normal families (Cambria,
   Georgia, Trebuchet) or measure the substitute face. Verify wrapped line metrics at saved widths
   and heights. Check
   more workbook locales, stacked upright cell text and remaining chart bounds, legend positions,
@@ -233,26 +232,12 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   $4,000 where Scope and Excel stop at $3,500. A left or top legend, `c:smooth` on line and scatter series
   (an Excel Bezier curve, where Calc draws a cubic spline that overshoots more) and series-level
   or group-level data-label formats agree with Calc on the generated `xlsx/chart-legends.xlsx`;
-  a manually placed legend (`c:layout`) is not read. The Sales US dashboard's chart at H3:R13 (Sales
-  columns, Profit line with markers, twelve months) was not reopened after the rework.
+  a manually placed legend (`c:layout`) is not read. The Sales US dashboard's chart at H3:R13
+  uses its cached January–December categories with twelve Sales bars and twelve Profit markers.
+  Calc refreshes the pivot on open, sorting the months alphabetically and including a grand total.
   [Published Sales US workbook](https://github.com/ihablallo/Sales-US.Xlsx/blob/f253396373633d33ddc0939a719fce4702efeb70/Sales%20US.xlsx).
-- Next: reopen Sales US and compare its H3:R13 chart with Calc. Draw the area and scatter groups
-  behind a column group instead of naming them.
-- Done when: Sales US shows twelve bars, twelve Profit markers joined by a line and both legend
-  entries in the saved January-December order, and every group Scope cannot draw is named beside
-  the chart.
-- Related: app.scope.xlsx.001, app.scope.xlsx.015
-
-### app.scope.xlsx.031 — Honor authored value-axis bounds on worksheet line charts
-
-- Evidence: the Savings Balance chart anchored at E2 in the published Bootstrapping Calculator
-  stores a value-axis minimum of 0. Its cached Runway series first goes negative at month 67
-  and ends at −400,000. Calc keeps the axis at zero and clips the series there. Scope extends
-  the plotted axis to −400,000 and shows the series below the authored floor.
-  [Bootstrapping Calculator](https://github.com/dvassallo/bootstrapping-calculator/blob/944b22406379d1ecd36ae2a4aa87cbb3fd2cec44/Bootstrapping%20Calculator.xlsx).
-- Next: read explicit numeric bounds from `c:valAx/c:scaling` for line charts. Use authored
-  bounds as plot edges, calculate only unspecified ends automatically and clip the series
-  to the resulting rectangle.
-- Done when: Savings Balance keeps the saved zero floor and the Runway line meets the plot edge
-  between months 66 and 67. The cached negative values remain intact in the workbook model.
+- Next: draw the area and scatter groups behind a column group and verify a legend with a saved
+  manual layout against a reference workbook.
+- Done when: the additional groups and manual legend preserve their saved placement, and every
+  group Scope cannot draw is named beside the chart.
 - Related: app.scope.xlsx.001, app.scope.xlsx.015

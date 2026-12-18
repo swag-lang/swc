@@ -201,6 +201,7 @@ func commandHelp(id: string)->string
     case "scope.pdf.previous":                   return appStrings().help_PdfPrevious
     case "scope.pdf.next":                       return appStrings().help_PdfNext
     case "scope.pdf.thumbnails":                 return appStrings().help_PdfThumbnails
+    case "scope.pdf.unlock":                     return Viewers.PdfDocument.texts().help_Unlock
     case "scope.pdf.exportMenu":                 return appStrings().help_PdfExportMenu
     case "scope.pdf.exportPage":                 return appStrings().help_PdfExportPage
     case "scope.pdf.exportRange":                return appStrings().help_PdfExportRange

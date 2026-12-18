@@ -36,7 +36,7 @@ enum PageOmissionKind
     InlineImage     // An inline image that could not be decoded.
     Form            // A form XObject whose content could not be read.
     Font            // A font resource that could not be loaded; its text is absent.
-    Content         // The page content stream, from the point it stopped being readable.
+    Content         // A malformed or unsupported operation or stretch of the page content stream.
     Annotation      // An annotation appearance that could not be painted.
 }
 
@@ -54,8 +54,9 @@ struct PageOmission
     {
         kind:    PageOmissionKind      // Which construct was omitted.
         cause:   PageOmissionCause     // Whether the reader lacks support or the file is damaged.
-        name:    String                // Resource name of the omitted image, form or font, empty when it has none.
+        name:    String                // Resource name or content operator, empty when the omitted construct has no name.
         message: String                // Technical reason reported by the decoder, in English, for diagnostics.
+        bounds:  Math.Rectangle        // Omitted placement in displayed points from the page top-left, or empty when unknown.
     }
 }
 
@@ -100,7 +101,7 @@ private func readLinkAddress(parser: *PdfParser, action, actionOwner: u32)->Stri
     // A repaired or compressed owner may lack its own key. In that case leave the address
     // unavailable rather than exposing bytes that could still be encrypted.
     let owner = linkStringOwner(parser, raw, address, actionOwner)
-    if (method != "V2" and method != "AESV2") or not parser.nodes[owner].hasObjectNumber
+    if (method != "V2" and method != "AESV2" and method != "AESV3") or not parser.nodes[owner].hasObjectNumber
     {
         return {}
     }
@@ -119,10 +120,16 @@ internal func decodePageLinks(parser: *PdfParser, pageId: u32, region: PageRegio
         return result
     }
 
+    parser.readOptionalContent()
     let annotationsOwner = linkStringOwner(parser, rawAnnotations, annotations, pageId)
     let values = parser.nodes[annotations].values
     for node in values where parser.name(parser.dict(node, "Subtype")) == "Link"
     {
+        if parser.hasOptionalContent and not parser.isOptionalContentVisible(parser.dict(node, "OC"))
+        {
+            continue
+        }
+
         let rectId = parser.dict(node, "Rect")
         if rectId == InvalidNode or
            parser.nodes[rectId].kind != .Array or

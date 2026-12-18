@@ -19,6 +19,8 @@ struct SlidePage
     bodyParagraphStyles:         SlideParagraphStyles
     showMasterShapes:            bool = true
     private inheritedShapeCount: u64
+    private groupOmissions:      bool
+    private unplacedGroup:       bool
     private hasBackground:       bool
     private backgroundRefIndex:  u64
     private backgroundRef:       String
@@ -251,7 +253,9 @@ impl SlidePage
                 if groupDepth == 0
                 {
                     let group = try SlideGroup.parse(source[groupStart until scan.offset], theme, images, pageWidth)
-                    result.simplified = result.simplified or not group.supported
+                    result.simplified     = result.simplified or not group.supported
+                    result.groupOmissions = result.groupOmissions or (group.placementSupported and not group.supported)
+                    result.unplacedGroup  = result.unplacedGroup or not group.placementSupported
                     for shape in group.shapes
                     {
                         result.omittedImages += shape.omittedImages
@@ -342,6 +346,7 @@ impl SlidePage
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        result.updateFittedWithOmissions()
         return result
     }
 
@@ -529,7 +534,15 @@ impl SlidePage
             }
         }
 
-        result.fittedWithOmissions = result.simplified and not slideSimplified
+        if result.groupOmissions
+        {
+            result.updateFittedWithOmissions()
+        }
+        else
+        {
+            result.fittedWithOmissions = result.simplified and not slideSimplified
+        }
+
         result.inheritedShapeCount = inherited.count
         result.shapes.insertAt(0, inherited.toSlice())
         if result.shapes.count > 2048
@@ -629,7 +642,25 @@ impl SlidePage
         return result
     }
 
-    // Missing decorations from a layout or master do not displace supported slide content.
+    // Keep fitted geometry when the unreadable artwork does not prevent positioning readable content.
+    private mtd updateFittedWithOmissions()
+    {
+        .fittedWithOmissions = false
+        if not .groupOmissions or .unplacedGroup
+        {
+            return
+        }
+
+        for shape in .shapes where not shape.positioned and
+                                   (shape.picture or Latin1.trim(shape.plainText).count)
+        {
+            return
+        }
+
+        .fittedWithOmissions = true
+    }
+
+    // Missing artwork does not displace supported slide content.
     mtd const usesFittedCanvas()->bool => not .simplified or .fittedWithOmissions
 
     // Percent geometry and viewport-relative type scale together as the canvas is fitted.
@@ -672,7 +703,12 @@ impl SlidePage
                                    shape.rotation == 270 or
                                    shape.rotation == -90 or
                                    shape.rotation == -270)
-            let rotation = horizontalBrace ? 0.0_f32 : shape.rotation
+            let rotation    = horizontalBrace ? 0.0_f32 : shape.rotation
+            let polygonFlip = (shape.triangle or shape.flowChartExtract) and
+                              shape.flipVertical and
+                              not rotation and
+                              not Latin1.trim(shape.plainText).count
+            let flipVertical = shape.flipVertical and not polygonFlip
             if horizontalBrace
             {
                 bounds = Math.Rectangle{shape.bounds.x + (shape.bounds.width - shape.bounds.height) * 0.5,
@@ -721,6 +757,10 @@ impl SlidePage
                                           inset.z / width * 100,
                                           inset.w / width * 100,
                                           inset.x / width * 100)
+                if shape.noWrap
+                {
+                    result += "white-space:pre;overflow:hidden;"
+                }
             }
 
             if not shape.fill.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
@@ -805,9 +845,11 @@ impl SlidePage
             {
                 result += "clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);"
             }
-            else if shape.triangle
+            else if shape.triangle or shape.flowChartExtract
             {
-                result += "clip-path:polygon(50% 0,100% 100%,0 100%);"
+                result += shape.flowChartExtract != polygonFlip ?
+                          "clip-path:polygon(0 0,100% 0,50% 100%);" :
+                          "clip-path:polygon(50% 0,100% 100%,0 100%);"
             }
             else if shape.rightArrow
             {
@@ -820,10 +862,6 @@ impl SlidePage
             else if shape.star4
             {
                 result += "clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);"
-            }
-            else if shape.flowChartExtract
-            {
-                result += "clip-path:polygon(0 0,100% 0,50% 100%);"
             }
             else if shape.octagon
             {
@@ -846,7 +884,7 @@ impl SlidePage
                 result += Format.toString("clip-path:polygon(%);", shape.clipPolygon)
             }
 
-            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
+            if not shape.connector and (rotation or shape.flipHorizontal or flipVertical)
             {
                 result += "transform:"
                 if rotation
@@ -859,7 +897,7 @@ impl SlidePage
                     result += "scaleX(-1) "
                 }
 
-                if shape.flipVertical
+                if flipVertical
                 {
                     result += "scaleY(-1) "
                 }
@@ -876,7 +914,7 @@ impl SlidePage
                 result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
-            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
+            if not shape.connector and (rotation or shape.flipHorizontal or flipVertical)
             {
                 var transform: String
                 if rotation
@@ -894,7 +932,7 @@ impl SlidePage
                     transform += "scaleX(-1)"
                 }
 
-                if shape.flipVertical
+                if flipVertical
                 {
                     if not transform.isEmpty()
                     {

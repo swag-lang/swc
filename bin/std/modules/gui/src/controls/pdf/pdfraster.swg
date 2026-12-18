@@ -203,7 +203,7 @@ impl PdfView
             return true
         }
 
-        let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64)->Texture => Texture{}
+        let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64, _: Pdf.PageImageSize)->Texture => Texture{}
         if tiled
         {
             var missing: Array!{PdfRasterTile}
@@ -294,7 +294,7 @@ impl PdfView
     private mtd paintPendingTiles(painter: *Painter, surface: maybe *Surface, entry: *PdfResidentPage, box, viewport: Math.Rectangle, scale, flatten: f32, border, background: Color)
     {
         discard entry.paintZoomPreview(painter, surface, box, scale, border, background, previousOnly: true)
-        let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64)->Texture => Texture{}
+        let unusedTextures: Pdf.PageTextureSource = func(_: *const Pdf.Item, _: u64, _: Pdf.PageImageSize)->Texture => Texture{}
         expect entry.paintTiles(painter, box, viewport, scale, flatten, unusedTextures, cachedOnly: true)
     }
 

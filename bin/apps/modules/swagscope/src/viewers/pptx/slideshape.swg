@@ -241,6 +241,8 @@ struct SlideShape
     bottomed:                bool
     textAlign:               String
     bodyProperties:          bool
+    noWrap:                  bool
+    wrapSet:                 bool
     fontScale:               u32          = 100_000
     lineSpacingReduction:    u32
     fontScaleSet:            bool
@@ -322,6 +324,7 @@ impl SlideShape
         var inTextDefaultFill     = false
         var inTextDefaultColor    = false
         var inExtensionList       = false
+        var graphicFrame          = false
         var inParagraph           = false
         var inParagraphProperties = false
         var inListStyle           = false
@@ -450,7 +453,11 @@ impl SlideShape
                     result.connector = true
                 }
 
-                if token.isElement("p")
+                if token.isElement("graphicFrame")
+                {
+                    graphicFrame = true
+                }
+                else if token.isElement("p")
                 {
                     result.paragraphs.add({})
                     inParagraph = not token.empty
@@ -619,6 +626,12 @@ impl SlideShape
                     result.bodyProperties = token.attribute("anchor") != null
                     result.centered       = token.attribute("anchor") == "ctr"
                     result.bottomed       = token.attribute("anchor") == "b"
+                    if let wrap = token.attribute("wrap") where not graphicFrame
+                    {
+                        result.noWrap  = wrap == "none"
+                        result.wrapSet = true
+                    }
+
                     if token.attribute("lIns")
                     {
                         result.inset.x   = Math.max(emuValue(ref token, "lIns"), 0)
@@ -967,6 +980,14 @@ impl SlideShape
                     if inLine
                     {
                         result.line = theme.transformColorElement(result.line, ref token)
+                    }
+                    else if token.isElement("alpha")
+                    {
+                        let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
+                        if amount <= 100_000
+                        {
+                            result.fillAlpha = cast(f32, amount) / 100_000
+                        }
                     }
                     else
                     {
@@ -1402,6 +1423,12 @@ impl SlideShape
             .bodyProperties = parent.bodyProperties
         }
 
+        if not .wrapSet and parent.wrapSet
+        {
+            .noWrap  = parent.noWrap
+            .wrapSet = true
+        }
+
         if not .fontScaleSet and parent.fontScaleSet
         {
             .fontScale    = parent.fontScale
@@ -1490,6 +1517,7 @@ impl SlideShape
         if not .hasFill
         {
             .fill         = parent.fill
+            .fillAlpha    = parent.fillAlpha
             .fillGradient = parent.fillGradient
             .hasFill      = parent.hasFill
         }

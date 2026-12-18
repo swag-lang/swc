@@ -82,7 +82,7 @@ impl Panel
         let first = range.first - Math.min(range.first, .gallery.columns)
         let end   = Math.min(.pdfView.pageCount(), range.end + .gallery.columns)
         .thumbnailTask.submit(func|panel = me, first, end|()->ThumbnailBatch =>
-                              loadThumbnailBatch(panel.fileName.toString(), first, end),
+                              loadThumbnailBatch(panel.pdfView, first, end),
                               me.taskNotifier(ref .thumbnailTask))
     }
 

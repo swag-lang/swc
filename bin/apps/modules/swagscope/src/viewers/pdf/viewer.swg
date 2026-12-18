@@ -64,17 +64,25 @@ struct DocumentFacts
     author:    String
 }
 
+private enum PasswordState
+{
+    None
+    Required
+    Rejected
+}
+
 // What opening a PDF produces: the reader, its first page, its outline, and its facts.
 struct ViewerContent
 {
-    reader:       Pdf.Reader
-    page:         Pdf.Page
-    facts:        DocumentFacts
-    xmp:          MediaInfoData
-    xmpPacket:    Array!{u8}
-    outline:      Array!{Pdf.OutlineEntry}
-    labels:       Array!{String}     // Page labels the document gives, or empty when it gives none.
-    fileIdentity: String
+    reader:        Pdf.Reader
+    page:          Pdf.Page
+    facts:         DocumentFacts
+    xmp:           MediaInfoData
+    xmpPacket:     Array!{u8}
+    outline:       Array!{Pdf.OutlineEntry}
+    labels:        Array!{String}     // Page labels the document gives, or empty when it gives none.
+    fileIdentity:  String
+    passwordState: PasswordState
 }
 
 // A small, independent render window used by the page rail. Images are capped by both
@@ -155,12 +163,17 @@ func parsePageRange(source: string, pageCount: u64, result: *PageRange)->bool
 // scaled viewer widget. The raster budget bounds unusually large authored page boxes.
 func renderPageAtDpi(fileName: string, index: u64, dpi: u32)->Image fail
 {
+    var reader = #move try Pdf.Reader.open(fileName)
+    return try renderPageAtDpi(ref reader, index, dpi)
+}
+
+private func renderPageAtDpi(reader: *Pdf.Reader, index: u64, dpi: u32)->Image fail
+{
     if dpi < 36 or dpi > 1200
     {
         fail Errors.UnsupportedFormatError{"PDF export DPI is outside the supported range"}
     }
 
-    var reader = try Pdf.Reader.open(fileName)
     if index >= reader.pageCount()
     {
         fail Errors.InvalidFormatError{texts().err_NoPage}
@@ -206,12 +219,17 @@ func pageRangeFileName(folder, stem: string, index: u64)->String
 // time. Existing outputs are rejected up front so a partial overwrite cannot destroy older work.
 func savePageRange(fileName, folder, stem: string, first, last: u64, dpi: u32)->String fail
 {
+    var reader = #move try Pdf.Reader.open(fileName)
+    return try savePageRange(ref reader, folder, stem, first, last, dpi)
+}
+
+private func savePageRange(reader: *Pdf.Reader, folder, stem: string, first, last: u64, dpi: u32)->String fail
+{
     if dpi < 36 or dpi > 1200 or first > last or last - first + 1 > MaxExportPages
     {
         fail Errors.InvalidFormatError{texts().ui_InvalidExportRange}
     }
 
-    var reader = try Pdf.Reader.open(fileName)
     if last >= reader.pageCount()
     {
         fail Errors.InvalidFormatError{texts().ui_InvalidExportRange}
@@ -241,12 +259,12 @@ func savePageRange(fileName, folder, stem: string, first, last: u64, dpi: u32)->
     return Format.toString("%–% · % DPI", first + 1, last + 1, dpi)
 }
 
-internal func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBatch
+internal func loadThumbnailBatch(view: *const PdfView, first, end: u64)->ThumbnailBatch
 {
     var result: #returntype
     result.first = first
     result.images.resize(end - first)
-    var reader = catch Pdf.Reader.open(fileName) orelse Pdf.Reader{}
+    var reader = catch view.forkReader() orelse Pdf.Reader{}
     for index in first until Math.min(end, reader.pageCount())
     {
         if Swag.isCancelled()
@@ -300,7 +318,7 @@ private impl PdfLoadingProgress
     }
 }
 
-private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)->ViewerContent fail
+private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress, password: [..] u8)->ViewerContent fail
 {
     var result: #returntype
     let identity     = viewerFileIdentity(fileName)
@@ -324,7 +342,21 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
         return true
     }
 
-    result.reader = #move try Pdf.Reader.open(fileName, snapshotProgress: copyProgress)
+    scope
+    {
+        defer Crypto.secureClear(password)
+        result.reader = #move catch Pdf.Reader.open(fileName, snapshotProgress: copyProgress, password: password) as error
+        {
+            if error is Pdf.PasswordError as credential
+            {
+                result.passwordState = credential.rejected ? .Rejected : .Required
+                return result
+            }
+
+            fail error
+        }
+    }
+
     if Swag.isCancelled()
     {
         return result
@@ -437,6 +469,14 @@ struct Panel
     load:             Viewer.BackgroundLoad!{ViewerContent}
     loadingProgress:  PdfLoadingProgress
     failure:          Viewer.FailureDiagnostic
+    private password: Array!{u8}     // Owned only until the loading worker finishes authentication.
+    passwordState:    PasswordState
+    canAskPassword:   bool
+    passwordDialog:   maybe *FormDlg
+    retiringPassword: bool
+    locked:           maybe *StackLayoutCtrl
+    lockedLabel:      maybe *Label
+    unlockButton:     maybe *PushButton
     outline:          maybe *DocumentOutline
     bookmarks:        Array!{Pdf.OutlineEntry}
     pageLabels:       Array!{String}     // Labels the document gives its pages, one per page, or empty.
@@ -485,6 +525,9 @@ private impl IWnd for Panel
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .load.task.cancel()
+        .load.task.wait()
+        .clearPassword()
         .clearThumbnails()
     }
 
@@ -497,6 +540,9 @@ private impl IWnd for Panel
             .zoomLabel.toolTip        = texts().ui_ZoomMenu
             .exportPageButton.toolTip = texts().ui_ExportPageShort
             .translateNavigation(texts().ui_Thumbnails, texts().ui_Bookmarks)
+            .lockedLabel?.setText(texts().ui_PasswordRequired)
+            .unlockButton?.setText(texts().ui_UnlockPdf)
+            .unlockButton?.fitWidthToLabel()
             .refreshNavigation()
             if .facts.pageCount
             {
@@ -556,6 +602,24 @@ private impl IWnd for Panel
             return
         }
 
+        .passwordState = content.passwordState
+        if .passwordState != .None
+        {
+            if .canAskPassword and .surface
+            {
+                .showLocked()
+                .sendCommandEvent("scope.pdf.unlock")
+            }
+            else
+            {
+                .reportLocked()
+            }
+
+            return
+        }
+
+        .locked?.hide()
+        .pdfView.show()
         .pdfView.exchangeDocument(ref content.reader, ref content.page)
         .history.clear()
         .bookmarks  = #move content.outline
@@ -603,6 +667,13 @@ private impl Panel
 {
     internal mtd retire()->bool
     {
+        if let dialog = .passwordDialog
+        {
+            .retiringPassword = true
+            discard dialog.closeWithResult(Dialog.BtnCancel)
+            return false
+        }
+
         maybeViewerWindowFor(me)?.retirePdfPresentation(me)
         if .pageExportTask.isPending()
         {
@@ -626,7 +697,101 @@ private impl Panel
             discard catch .thumbnailTask.take()
         }
 
-        return .load.retire()
+        if not .load.retire()
+        {
+            return false
+        }
+
+        .clearPassword()
+        return true
+    }
+
+    mtd clearPassword()
+    {
+        Crypto.secureClear(.password.toSlice())
+        .password.clear()
+    }
+
+    mtd startLoad(password: [..] const u8 = [])
+    {
+        .clearPassword()
+        .password.add(password)
+        .unlockButton?.enable(false)
+        .loadingProgress.publish(.Opening)
+        .load.start(func|view = me|()->ViewerContent fail
+        {
+            defer view.clearPassword()
+            return try loadViewerContent(view.fileName.toString(), ref view.loadingProgress, view.password.toSlice())
+        },
+                    me)
+    }
+
+    mtd reportLocked()
+    {
+        .services.failed(me, texts().ui_PasswordRequired)
+    }
+
+    // Cancel leaves the same viewer in place, with a way to ask again without reopening the file.
+    mtd showLocked()
+    {
+        if not .locked
+        {
+            let stack = StackLayoutCtrl.create(me, .VerticalCenter)
+            stack.dockStyle = .Center
+            stack.spacing   = .themeMetrics().dialog_BtnPadding * 2
+            .locked         = stack
+            with .lockedLabel = Label.create(stack, texts().ui_PasswordRequired, {}, null, .WordWrap)
+            {
+                .layoutSpec.policyX = .Expand
+                .setTextAlignment(.Center, .Center)
+            }
+
+            let row = StackLayoutCtrl.create(stack, .HorizontalCenter)
+            row.layoutSpec.policyX = .Expand
+            with .unlockButton = PushButton.create(row, texts().ui_UnlockPdf, {}, "scope.pdf.unlock", .Default)
+            {
+                .fitWidthToLabel()
+            }
+        }
+
+        .pdfView.hide()
+        .unlockButton!.enable(true)
+        .locked.show()
+        .applyLayout()
+        .services.loadingChanged(me)
+    }
+
+    mtd askPassword()
+    {
+        let surface = .surface
+        if not surface or .passwordState == .None or .passwordDialog or .load.isPending()
+        {
+            return
+        }
+
+        let strings = texts()
+        let help    = .passwordState == .Rejected ? strings.ui_PasswordRejected : strings.ui_PasswordRequired
+        let dialog  = FormDlg.create(surface, {title: strings.ui_UnlockPdf, confirmButtonText: strings.ui_Unlock})
+        let field   = dialog.form.addPasswordField(strings.ui_Password, help: help, flags: .None)
+        .passwordDialog = dialog
+        defer
+        {
+            field.clear(notify: false)
+            .passwordDialog = null
+        }
+
+        dialog.validateResult = func|field|(_, result)->bool => result != Dialog.BtnOk or not field.isEmpty()
+        let accepted = dialog.doModal() == Dialog.BtnOk
+        if .retiringPassword
+        {
+            return
+        }
+
+        if accepted
+        {
+            .startLoad(field.bytes())
+            .services.loadingChanged(me)
+        }
     }
 
     // Appends the matches of the pages whose text the view has extracted so far, and reports
@@ -968,6 +1133,11 @@ private impl Panel
         }
 
         let strings = texts()
+        if .passwordState != .None and .canAskPassword
+        {
+            entries.add(strings.ui_UnlockPdf, .File, func|view = me|() { view.askPassword() }, bindId: "scope.pdf.unlock")
+        }
+
         .steps.addPageTurn(entries, -1, strings.ui_Previous, {.Control, .PageUp})
         .steps.addPageTurn(entries, 1, strings.ui_Next, {.Control, .PageDown})
         entries.add(strings.ui_ShowPages, .Grid, func|view = me|() { view.openPages() }, disabled: not .pdfView.pageCount(), bindId: "scope.pdf.thumbnails")
@@ -1351,7 +1521,14 @@ private impl Panel
         .pageExportPath  = String.from(target)
         .pageExportDpi   = dpi
         .exportPageButton.enable(false)
-        .pageExportTask.submit(func|view = me, index|()->String fail => try savePagePng(view.fileName.toString(), view.pageExportPath.toString(), index, view.pageExportDpi), me.taskNotifier(ref .pageExportTask))
+        .pageExportTask.submit(func|view = me, index|()->String fail
+        {
+            var reader = #move try view.pdfView.forkReader()
+            let image  = try renderPageAtDpi(ref reader, index, view.pageExportDpi)
+            try writePageImage(ref image, view.pageExportPath)
+            return view.pageExportPath
+        },
+                               me.taskNotifier(ref .pageExportTask))
     }
 
     internal mtd startPageRangeExport(range: PageRange, folder, stem: string, dpi: u32)
@@ -1372,7 +1549,12 @@ private impl Panel
         .pageExportLast   = range.last
         .pageExportDpi    = dpi
         .exportPageButton.enable(false)
-        .pageExportTask.submit(func|view = me|()->String fail => try savePageRange(view.fileName.toString(), view.pageExportFolder.toString(), view.pageExportStem.toString(), view.pageExportFirst, view.pageExportLast, view.pageExportDpi), me.taskNotifier(ref .pageExportTask))
+        .pageExportTask.submit(func|view = me|()->String fail
+        {
+            var reader = #move try view.pdfView.forkReader()
+            return try savePageRange(ref reader, view.pageExportFolder, view.pageExportStem, view.pageExportFirst, view.pageExportLast, view.pageExportDpi)
+        },
+                               me.taskNotifier(ref .pageExportTask))
     }
 
     internal mtd finishPageExport()
@@ -1459,7 +1641,7 @@ private impl Panel
 
     // Creates the page view of `fileName`, with pagination in `commands` and zoom in `info`, and starts
     // opening the document in the background.
-    func create(contentParent, info, commands: *Wnd, fileName: string, services: Viewer.HostServices = {})->*Panel
+    func create(contentParent, info, commands: *Wnd, fileName: string, services: Viewer.HostServices = {}, canAskPassword = false)->*Panel
     {
         with let result = Wnd.create!{Panel}(contentParent, "scope.pdf")
         {
@@ -1468,6 +1650,7 @@ private impl Panel
             .info            = info
             .commands        = commands
             .fileName        = String.from(fileName)
+            .canAskPassword  = canAskPassword
         }
 
         result.createPageControls()
@@ -1498,11 +1681,7 @@ private impl Panel
 
         result.applyLayout()
         result.refreshZoom()
-        result.loadingProgress.publish(.Opening)
-        result.load.fileName = fileName
-        result.load.start(func|view = result|()->ViewerContent fail =>
-                          try loadViewerContent(view.load.fileName, ref view.loadingProgress),
-                          result)
+        result.startLoad()
         return result
     }
 
@@ -1887,7 +2066,7 @@ func createViewer(host: Viewer.Host)
     let metrics  = host.contentParent().themeMetrics()
     let info     = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth + Viewer.ReadingCellSize)
     let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics))
-    let view     = Panel.create(host.contentParent(), info, commands, host.fileName(), services)
+    let view     = Panel.create(host.contentParent(), info, commands, host.fileName(), services, canAskPassword: not host.isThumbnail() and not host.isEmbedded())
     host.attachView(view)
     view.outline = DocumentOutline.create(host)
     view.createPdfNavigation()

@@ -110,6 +110,12 @@ private struct TablePaintState
     rows:          u64      // Rows opened in the current HTML table, which a page break restarts.
     rowIndex:      u64      // Rows opened since the table began.
     rowCellIndex:  u64
+    headerRows:    String
+    headerStart:   u64
+    headerOpen:    bool
+    headerClosed:  bool
+    rowHeader:     bool
+    resumeNextRow: bool
     ordinal:       u64
     rowProperties: u32
     rowBand:       TableRowBand
@@ -179,7 +185,7 @@ private struct AnchoredShape
     insetTop:        s32 = 45720
     insetRight:      s32 = 91440
     insetBottom:     s32 = 45720
-    anchored:        bool     // A text anchor other than the top, which is not drawn.
+    textAnchor:      String
     boxDepth:        u64      // Nesting of `w:txbxContent`, whose markup is not read as part of the drawing.
     boxStart:        u64
     html:            String
@@ -240,7 +246,8 @@ internal struct Reader
     cellVerticalMerge:         u8
     tableDepth:                u8
     pendingTablePageBreak:     bool
-    pendingTableFootnoteCount: u64
+    rowLeadingParagraph:      bool
+    paragraphFootnoteStart:    u64
     tableRowColumns:           [8]u8
     tablePaint:                [8] TablePaintState
     tableShapes:               Array!{TableShape}
@@ -1067,14 +1074,109 @@ private impl Reader
         table.rowBand      = .None
         table.rowQualified = false
         table.rowHeight    = 0
+        table.rowHeader    = false
     }
 
     mtd reopenStyledTable()
     {
         let table = ref .tablePaint[0]
-        .sectionHtml     += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
-        table.rows       = 0
-        table.mirrorFrom = 0
+        .sectionHtml       += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
+        .sectionHtml       += table.headerRows
+        table.rows          = 0
+        table.mirrorFrom    = 0
+        table.resumeNextRow = false
+        for column in 63
+        {
+            .activeMergeRows[column]  = 0
+            .activeMergeSpans[column] = 0
+        }
+    }
+
+    mtd captureTableHeaders(end: u64)
+    {
+        let table = ref .tablePaint[0]
+        if table.headerOpen and end > table.headerStart
+        {
+            if end - table.headerStart <= 128 * 1024
+            {
+                table.headerRows = .sectionHtml[table.headerStart until end]
+
+                // Repeated rows can link to the original document, but only the original owns its anchors.
+                table.headerRows.replace(" id=\"", " data-docx-repeat-id=\"")
+            }
+            else
+            {
+                .document.sectionLayoutSimplified = true
+            }
+        }
+
+        table.headerOpen   = false
+        table.headerClosed = true
+    }
+
+    mtd closeTablePage(noteEnd: u64)
+    {
+        .sectionHtml += "</table>"
+        if .tablePaint[0].bidi
+        {
+            .mirrorTable(.tablePaint[0].mirrorFrom)
+        }
+
+        .flushSectionWithFootnotes(noteEnd - .pageFootnoteCursor, true)
+        .document.html += "<hr>"
+    }
+
+    mtd startPageBeforeTableRow(noteEnd: u64)
+    {
+        let table = ref .tablePaint[0]
+        if table.rows == 1 and not table.mirrorFrom
+        {
+            return
+        }
+
+        let oldRowStart = .rowStart
+        let rowPrefix   = String.from(.sectionHtml[oldRowStart to])
+        let firstHeader = table.headerOpen and table.headerStart == oldRowStart
+        .sectionHtml.remove(oldRowStart, rowPrefix.count)
+        if table.rows == 1
+        {
+            // The whole table starts on the next page, so discard the opening tag on this one.
+            .sectionHtml.remove(table.mirrorFrom, .sectionHtml.count - table.mirrorFrom)
+            .flushSectionWithFootnotes(noteEnd - .pageFootnoteCursor, true)
+            .document.html += "<hr>"
+        }
+        else
+        {
+            if table.headerOpen and not firstHeader
+            {
+                .captureTableHeaders(oldRowStart)
+            }
+
+            .closeTablePage(noteEnd)
+        }
+
+        .reopenStyledTable()
+        .rowStart    = .sectionHtml.count
+        .sectionHtml += rowPrefix
+        table.rows   = 1
+        if firstHeader
+        {
+            table.headerStart = .rowStart
+        }
+
+        for column in 63 where .nextMergeRows[column]
+        {
+            if .nextMergeRows[column] >= oldRowStart
+            {
+                .nextMergeRows[column] = .rowStart + (.nextMergeRows[column] - oldRowStart)
+            }
+            else
+            {
+                .nextMergeRows[column]          = 0
+                .nextMergeSpans[column]         = 0
+                .document.tableMergesSimplified = true
+            }
+        }
     }
 
     // The left and right sides of a cell, its borders and its padding, change places when its table is mirrored.
@@ -1234,6 +1336,7 @@ private impl Reader
                     .sectionHtml.remove(digitOffset, oldDigits)
                     .sectionHtml.insert(digitOffset, newDigits)
                     let offsetChange = newDigits.count - oldDigits
+                    .rowStart += offsetChange
                     for index in 63
                     {
                         if .activeMergeRows[index] > digitOffset
@@ -1656,6 +1759,17 @@ private impl Reader
         {
             .paragraph += value
         }
+    }
+
+    mtd appendPageBreak()
+    {
+        if .inRun and (.run.count or .runMarks.count)
+        {
+            .appendRunFragment()
+        }
+
+        .pageBreakFootnoteCounts.add(.pageFootnoteIds.count)
+        .paragraph += PageBreakMarker
     }
 
     mtd readFootnoteReference(token: *const Package.Token)
@@ -2355,7 +2469,7 @@ private impl Reader
             shape.insetTop    = catch StrConv.toS32(token.attribute("tIns") orelse "") orelse 45720
             shape.insetRight  = catch StrConv.toS32(token.attribute("rIns") orelse "") orelse 91440
             shape.insetBottom = catch StrConv.toS32(token.attribute("bIns") orelse "") orelse 45720
-            shape.anchored    = (token.attribute("anchor") orelse "t") != "t"
+            shape.textAnchor  = token.attribute("anchor") orelse ""
         }
 
         return false
@@ -2399,7 +2513,18 @@ private impl Reader
         let numbers: Globalization.NumberFormatInfo
         let width  = cast(f64, .imageWidth)
         let height = cast(f64, .imageHeight)
-        var css    = String.from("position:absolute;display:block;box-sizing:border-box;")
+        var css    = String.from("position:absolute;")
+        if shape.textAnchor == "ctr" or shape.textAnchor == "b"
+        {
+            let alignment = shape.textAnchor == "ctr" ? "center" : "flex-end"
+            css += Format.toString("display:flex;flex-direction:column;justify-content:%;", alignment)
+        }
+        else
+        {
+            css += "display:block;"
+        }
+
+        css += "box-sizing:border-box;"
         css += shape.behind ? "z-index:-1;" : "z-index:1;"
         if .imageWidth
         {
@@ -2482,7 +2607,11 @@ private impl Reader
 
         css    += Format.toString("padding:%px %px %px %px;", emuPixels(shape.insetTop), emuPixels(shape.insetRight), emuPixels(shape.insetBottom), emuPixels(shape.insetLeft))
         result += Format.toString("<div style=\"%\">%</div>", css, shape.html)
-        if shape.limited or shape.anchored
+        if shape.limited or
+           (shape.textAnchor.count and
+            shape.textAnchor != "t" and
+            shape.textAnchor != "ctr" and
+            shape.textAnchor != "b")
         {
             .document.stylesSimplified = true
         }
@@ -2566,6 +2695,7 @@ private impl Reader
 
     mtd beginParagraph()
     {
+        .paragraphFootnoteStart = .pageFootnoteIds.count
         .inParagraph = true
         .paragraphId.clear()
         .paragraphNumId.clear()
@@ -2668,6 +2798,15 @@ private impl Reader
             return
         }
 
+        .appendRunFragment()
+        .runChange       = 0
+        .inRun           = false
+        .inRunProperties = false
+        .inText          = false
+    }
+
+    mtd appendRunFragment()
+    {
         .prepareParagraph()
         var format = .baseRun
         if not .characterId.isEmpty()
@@ -2712,10 +2851,6 @@ private impl Reader
         }
 
         .run.clear()
-        .runChange       = 0
-        .inRun           = false
-        .inRunProperties = false
-        .inText          = false
         if .paragraphFormat.heading() and not .paragraphHeadingSize and format.size
         {
             .paragraphHeadingSize = format.size
@@ -2786,8 +2921,20 @@ private impl Reader
             .document.stylesSimplified = true
         }
 
-        // A cached break at the start of a numbered paragraph belongs before its list marker too.
-        if Utf8.startsWith(.paragraph, PageBreakMarker) and .pageBreakFootnoteCounts.count == 1
+        // A leading break belongs before the row or list marker that owns the paragraph.
+        let leadingBreak = Utf8.startsWith(.paragraph, PageBreakMarker) and .pageBreakFootnoteCounts.count == 1
+        if .tableDepth == 1 and
+           .rowLeadingParagraph and
+           (leadingBreak or .paragraphFormat.pageBefore == .On)
+        {
+            .startPageBeforeTableRow(leadingBreak ? .pageBreakFootnoteCounts[0] : .paragraphFootnoteStart)
+            if leadingBreak
+            {
+                .paragraph.remove(0, PageBreakMarker.count)
+                .pageBreakFootnoteCounts.clear()
+            }
+        }
+        else if not .tableDepth and leadingBreak
         {
             if .sectionHasVisibleContent or .footnoteHtml.count
             {
@@ -2810,11 +2957,18 @@ private impl Reader
             .pageBreakFootnoteCounts.clear()
         }
 
-        if .paragraphFormat.pageBefore == .On
+        if .paragraphFormat.pageBefore == .On and not .tableDepth
         {
             .closeLists()
             .sectionHtml += "<hr>"
         }
+        else if .paragraphFormat.pageBefore == .On and (.tableDepth != 1 or not .rowLeadingParagraph)
+        {
+            .pendingTablePageBreak = true
+            .document.sectionLayoutSimplified = true
+        }
+
+        .rowLeadingParagraph = false
 
         if isList
         {
@@ -2957,20 +3111,14 @@ private impl Reader
         var breakAt = Utf8.indexOf(.paragraph.toSlice(), PageBreakMarker)
         if breakAt != Swag.U64.Max and .tableDepth
         {
-            // A table row cannot be split safely. Move its page marker to the row boundary,
-            // where the table can be closed and resumed on the next page.
-            if .tableDepth == 1 and .pageBreakFootnoteCounts.count == 1 and not .pendingTablePageBreak
+            // A complete outer row keeps its cells together, including nested tables.
+            if .tableDepth != 1 or .pageBreakFootnoteCounts.count != 1 or .pendingTablePageBreak
             {
-                .pendingTablePageBreak     = true
-                .pendingTableFootnoteCount = .pageBreakFootnoteCounts[0]
-                .paragraph.replace(PageBreakMarker, "")
-            }
-            else
-            {
-                .paragraph.replace(PageBreakMarker, "<hr>")
                 .document.sectionLayoutSimplified = true
             }
 
+            .pendingTablePageBreak = true
+            .paragraph.replace(PageBreakMarker, "")
             .pageBreakFootnoteCounts.clear()
             breakAt = Swag.U64.Max
         }
@@ -3462,6 +3610,7 @@ private impl Reader
 
         if token.isElement("tbl")
         {
+            .rowLeadingParagraph = false
             .flushJoinHold()
             .closeLists()
             .document.tables += 1
@@ -3608,8 +3757,18 @@ private impl Reader
                 .tablePaint[.tableDepth - 1].rowHeight = twips
             }
         }
+        else if token.isElement("tblHeader") and .tableDepth == 1 and .tablePaint[0].rowProperties == 1
+        {
+            let value = token.attribute("val") orelse ""
+            .tablePaint[0].rowHeader = value != "0" and value != "false" and value != "off"
+        }
         else if token.isElement("tr")
         {
+            if .tableDepth == 1 and .tablePaint[0].resumeNextRow
+            {
+                .reopenStyledTable()
+            }
+
             .startStyledTableRow()
             if .tableDepth and .tableDepth <= 8
             {
@@ -3618,6 +3777,7 @@ private impl Reader
 
             if .tableDepth == 1
             {
+                .rowLeadingParagraph = true
                 for index in 63
                 {
                     .nextMergeRows[index]  = 0
@@ -3635,6 +3795,20 @@ private impl Reader
         }
         else if token.isElement("tc")
         {
+            if .tableDepth == 1 and not .tablePaint[0].rowCellIndex and not .tablePaint[0].headerClosed
+            {
+                let table = ref .tablePaint[0]
+                if not table.rowHeader
+                {
+                    .captureTableHeaders(.rowStart)
+                }
+                else if not table.headerOpen
+                {
+                    table.headerOpen  = true
+                    table.headerStart = .rowStart
+                }
+            }
+
             .sectionHtml   += "<td"
             .cellTagOpen   = true
             .cellTagOffset = .sectionHtml.count - 3
@@ -3904,9 +4078,7 @@ private impl Reader
         {
             if token.attribute("type") == "page"
             {
-                .finishRun()
-                .pageBreakFootnoteCounts.add(.pageFootnoteIds.count)
-                .paragraph += PageBreakMarker
+                .appendPageBreak()
             }
             else
             {
@@ -3934,9 +4106,7 @@ private impl Reader
                 return
             }
 
-            .finishRun()
-            .pageBreakFootnoteCounts.add(.pageFootnoteIds.count)
-            .paragraph += PageBreakMarker
+            .appendPageBreak()
         }
     }
 
@@ -3961,6 +4131,7 @@ private impl Reader
         {
             if token.isElement("tc")
             {
+                .rowLeadingParagraph = false
                 .skipMergedCell   = false
                 .inCellProperties = false
                 .cellTagOpen      = false
@@ -4087,7 +4258,9 @@ private impl Reader
         }
         else if token.isElement("tc")
         {
+            .rowLeadingParagraph = false
             .closeCellTag()
+            .closeLists()
             .sectionHtml += "</td>"
         }
         else if token.isElement("tr")
@@ -4114,21 +4287,24 @@ private impl Reader
 
             if .tableDepth == 1 and .pendingTablePageBreak
             {
-                .sectionHtml += "</table>"
-                if .tablePaint[0].bidi
+                if .tablePaint[0].headerOpen
                 {
-                    .mirrorTable(.tablePaint[0].mirrorFrom)
+                    .captureTableHeaders(.sectionHtml.count)
                 }
 
-                .flushSectionWithFootnotes(.pendingTableFootnoteCount - .pageFootnoteCursor)
-                .document.html += "<hr>"
-                .reopenStyledTable()
+                .closeTablePage(.pageFootnoteIds.count)
+                .tablePaint[0].resumeNextRow = true
                 .pendingTablePageBreak     = false
-                .pendingTableFootnoteCount = 0
             }
         }
         else if token.isElement("tbl")
         {
+            if .tableDepth == 1 and .tablePaint[0].resumeNextRow
+            {
+                .tableDepth = 0
+                return
+            }
+
             .sectionHtml += "</table>"
             if .tableDepth and .tableDepth <= 8 and .tablePaint[.tableDepth - 1].bidi
             {

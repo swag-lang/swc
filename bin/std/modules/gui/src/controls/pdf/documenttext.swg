@@ -6,7 +6,7 @@ using Core
 // The text of every page of a document, extracted on a worker so a search never waits for a
 // page to decode on the GUI thread.
 //
-// The worker opens its own reader on the file: a reader is single-threaded, and the one a view
+// The worker forks its own reader on the same snapshot: a reader is single-threaded, and the one a view
 // turns pages with stays on the GUI thread. Pages are extracted in order through
 // [[Gui.Pdf.Reader.loadPageText]], and a page's text is readable as soon as `readyCount` passes
 // its index. The task borrows the value until `stop` or `wait` returns, so its owner stops it
@@ -15,7 +15,7 @@ using Core
 struct DocumentText
 {
     task:     Swag.Task
-    fileName: String
+    source:   maybe *const Reader
     pages:    Array!{String}     // One entry per page, written once by the worker before it is published.
     ready:    u32                // Pages published so far, from the first; read and written atomically.
     cancel:   u32                // Asks the worker to stop after the page it is on; read and written atomically.
@@ -25,12 +25,13 @@ struct DocumentText
 
 impl DocumentText
 {
-    // Starts extracting the `pageCount` pages of `fileName` on a worker; `owner`, when given,
+    // Starts extracting the snapshot's pages on a worker until stopped. `owner`, when given,
     // receives a [[Gui.TaskEvent]] naming `task` once every page is published.
-    mtd start(fileName: string, pageCount: u64, owner: maybe *Wnd = null)
+    mtd start(source: *const Reader, owner: maybe *Wnd = null)
     {
         Swag.assert(not .started)
-        .fileName = fileName
+        .source = source
+        let pageCount = source.pageCount()
         .pages.resize(pageCount)
         .failed.resize(pageCount)
         .ready   = 0
@@ -81,6 +82,7 @@ impl DocumentText
         Atomic.exchange(ref .cancel, 1)
         .task.wait()
         .started = false
+        .source  = null
         .pages.clear()
         .failed.clear()
         .ready  = 0
@@ -92,15 +94,15 @@ impl DocumentText
         .stop()
     }
 
-    // Runs on the worker: opens the file and publishes each page's text in order.
+    // Runs on the worker: opens the snapshot and publishes each page's text in order.
     //
-    // A file that cannot be reopened, or a page that cannot be decoded, publishes empty text
+    // A snapshot that cannot be read, or a page that cannot be decoded, publishes empty text
     // rather than leaving a search waiting for it.
     private mtd extract()
     {
         var openErrorOutcome: Swag.Error
-        var reader: #decltype(expect Reader.open(.fileName.toString()))
-        catch { reader = try Reader.open(.fileName.toString()) } into openErrorOutcome
+        var reader: Reader
+        catch { reader = try .source!.fork() } into openErrorOutcome
         let openError = openErrorOutcome.value()
         if openError != null
         {
@@ -121,7 +123,7 @@ impl DocumentText
 
                 var pageErrorOutcome: Swag.Error
                 var text: #decltype(expect reader.loadPageText(index))
-                catch { text = try reader.loadPageText(index) } into pageErrorOutcome
+                catch { text = try reader.loadPageText(index, allowPartial: true) } into pageErrorOutcome
                 let pageError = pageErrorOutcome.value()
                 if pageError == null
                 {

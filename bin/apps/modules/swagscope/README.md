@@ -193,9 +193,10 @@ are also available.
 - `PDF` displays pages progressively as they enter the viewport, with text selection, shared
   document search and zoom. The optional outline opens to the document’s bookmarks, or to page
   thumbnails when it has none. Choose **Pages** to browse the thumbnails with the wheel and click
-  one to read that page. The grid adapts to the width of the pane. Standard-handler documents
-  encrypted with RC4 or AES-128 open when their user password is empty; there is no password
-  prompt, and AES-256 documents are unsupported. Annotation appearances are painted, and the
+  one to read that page. The grid adapts to the width of the pane. Supported Standard security
+  handlers include RC4, AES-128 and AES-256. A password-protected document asks for its user
+  password. Cancel leaves it locked with an **Open Protected PDF** action to try again.
+  Annotation appearances are painted, and the
   information sheet inventories annotations, form fields and values, attachments, layers,
   signature fields and restrictions. Attachments and page images can be extracted, a region can
   be copied as a picture, and a presentation mode and link history are available. Embedded actions

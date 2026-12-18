@@ -22,6 +22,9 @@ using Core, Pixel, Pdf
                  page.omissions[1].cause == .Damaged)
     Swag.require(page.omissions[2].kind == .Form and page.omissions[2].name == "FmDamaged")
     Swag.require(not page.omissions[0].message.isEmpty())
+    Swag.require(page.omissions[0].bounds == Math.Rectangle{20, 100, 40, 40})
+    Swag.require(page.omissions[1].bounds == Math.Rectangle{70, 100, 40, 40})
+    Swag.require(page.omissions[2].bounds == Math.Rectangle{0, 170, 50, 50})
 
     // Both rectangles and both text lines survive the failures between them.
     var rectangles = 0_u64
@@ -50,4 +53,25 @@ using Core, Pixel, Pdf
     var again: #decltype(expect reader.loadPage(0))
     catch { again = try reader.loadPage(0) } into strictOutcome
     Swag.require(strictOutcome.value() != null)
+}
+
+// The readable prefix of an array of streams survives a failed stream. An invalid stroke
+// operator is skipped only in partial mode. The view and its text-only search agree.
+#test
+{
+    var reader = expect Reader.open(guiTestFixturePath("partial-content-stream.pdf"))
+    var outcome: Swag.Error
+    discard catch reader.loadPageText(0) into outcome
+    Swag.require(not outcome.isEmpty())
+
+    var page = expect reader.loadPage(0, allowPartial: true)
+    Swag.require(page.omissions.count == 2)
+    Swag.require(page.omissions[0].kind == .Content and page.omissions[1].kind == .Content)
+    Swag.require(page.omissions[1].name == "J")
+    Swag.require(page.omissions[0].bounds == Math.Rectangle.Zero)
+    let text = expect reader.loadPageText(0, allowPartial: true)
+    Swag.require(Utf8.contains(text.toString(), "Before the invalid operator"))
+    Swag.require(Utf8.contains(text.toString(), "After the invalid operator"))
+    Swag.require(TextIndex.build(ref page, includeRuns: false).text == text)
+    Swag.require((expect reader.loadPageText(1)) == "Second page")
 }

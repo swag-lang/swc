@@ -5591,23 +5591,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   finds no room for its clusters or values, draws it from a classic bucket per resident level and
   mirroring, which the depth, opaque and G-buffer passes draw with one indexed indirect draw with a
   count (`clusterdraws.swg`, grid of 145 waves: 12 clusters and 78 classic instances from the GPU,
-  no camera draw on the CPU, the CPU's pixels). Every measured room (`MeasuredRoom`) grows to one
-  and a half times what a frame asked for when it lacked room and shrinks to that after 8 frames in
-  a row asking for less than half; the seeds, the camera's values and the casters' values are
-  measured as a share of their size for every instance slot of every seeded view, so they hold as
-  shadow pages come and go. Once every seeded primitive is gated the seeds and the camera's values
-  (hence the resolved records) are bounded by those shares, and an instance short of a seed draws
-  its finest resident classic level from the instance culling (`instancecull.comp` `appendClassic`).
-  The camera's buckets of instances draw before those whose count comes from the GPU
-  (`recordCulledDraws`): on lavapipe, an indexed indirect draw after a count draw that drew nothing
-  drew none of its instances (`gpustreaming.swg` lost its cubes). `GpuCulling.cpuClusterDraws`
+  no camera draw on the CPU, the CPU's pixels). Frames drawn through the visibility buffer gate
+  the camera too: the visibility pass names the instances of a classic bucket as it names those of
+  a CPU draw of a level, and the forward pass shades them over the buffer's depth, while the
+  resolve shades the clusters; with the small triangles rasterized in compute, the classic buckets
+  stay in the hardware visibility pass (`clusterdraws.swg`, the gated grid through the hardware
+  pass and through the software rasterization: no CPU cluster draw over 4 frames against 2,295 to
+  2,635 on the CPU across runs, the pixels of the CPU's cut through the buffer and of the forward
+  frame). Every measured room (`MeasuredRoom`) grows to one and a half times what a frame asked
+  for when it lacked room and shrinks to that after 8 frames in a row asking for less than half;
+  the seeds, the camera's values and the casters' values are measured as a share of their size for
+  every instance slot of every seeded view, so they hold as shadow pages come and go. The seeds
+  and the camera's values of the gated views (hence the resolved records) are bounded by those
+  shares, counted apart in the work block (`GatedSeeds`, `GatedPool`), and an instance short of a
+  seed draws its finest resident classic level from the instance culling (`instancecull.comp`
+  `appendClassic`). A seeded primitive that cannot be gated (its classic levels are not those of
+  its stream, or none is resident) takes room for every instance that places it past them, and
+  only it (`clusterdraws.swg`, a grid of two primitives whose second one lost its classic levels:
+  128 gated seeds of 145 beside 145, and with room for one gated seed, 84 gated instances without
+  one and every covered pixel kept). The camera's buckets of instances draw before those whose
+  count comes from the GPU (`recordCulledDraws`), and the forward pass records the resolve of the
+  visibility buffer before its draws: on lavapipe, an indirect draw after a count draw that drew
+  nothing drew nothing (`gpustreaming.swg` lost its cubes; the resolved frame of a classic bucket
+  that drew nothing came out black). `GpuCulling.cpuClusterDraws`
   counts every streamed draw CPU code measures, cuts or queues: none over 4 frames of the gated grid
   (1,955 on the CPU) and none over 12 frames of the grid of casters (3,047 on the CPU). With room
   for one seed, one cluster and one value, 84 instances without a seed and 85 gated views short of
   clusters keep 4,156 of 4,156 covered pixels, then the rooms grow to 128 seeds and 28,561 words and
   the frame settles on the CPU's pixels; the camera's cluster room settles from 145 instances'
   clusters to one instance's 434, and over a corner of the grid the seeds and values shrink to 14
-  and 3,025. The casters' cluster room settles from 1,744 to 436 per view. The per-draw
+  and 3,025. Through the visibility buffer, the same frames keep 3,460 of 3,460 covered pixels,
+  settle on the CPU's pixels, and over the corner hold 14 of 145 seeds and 3,025 of 32,480 words.
+  The casters' cluster room settles from 1,744 to 436 per view. The per-draw
   `queueClusterCut` path remains for deformed instances, primitives whose root is not yet in the
   pool and frames that do not cull instances on the GPU (picking, the visibility buffer's identifier
   limit).
@@ -5619,16 +5634,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The cut and the instance culling now create the buffer whenever there is none. No test opens a
   streamed scene with `shaderFallbacks`; the work-area `gibench -streamed true -fallbacks true`
   does.
-- Next: frames drawn through the visibility buffer give the camera no gate (`cameraGateOf`): their
-  seeded instances always draw clusters, with seeds and values sized for every instance slot,
-  because the visibility pass, the resolve and the software rasterization do not read the classic
-  buckets yet (with them, the resolved frame of `clusterdraws.swg` came out black); give the classic
-  buckets visibility records whose triangles the resolve can find, then gate those frames too. A
-  seeded primitive whose classic levels differ from those of its stream, or have none resident,
-  keeps the full sizing of seeds and values for the whole frame. The list of clusters the second
-  phase of occlusion tests is still sized for every cluster of every seeded instance: its clusters
-  occluded in the first phase are not bounded by the room of what it drew, so bound it by what
-  earlier frames listed, with a fallback for the clusters past it.
+- Next: the list of clusters the second phase of occlusion tests is still sized for every cluster
+  of every seeded instance: its clusters occluded in the first phase are not bounded by the room of
+  what it drew, so bound it by what earlier frames listed, with a fallback for the clusters past
+  it. The resolve fetches no triangle of a classic level, the GPU's classic buckets as the CPU's
+  draws of a level, so those keep the forward shading and the hardware visibility pass; giving the
+  levels storage entries that follow their buffers, and their bucket records the first index of
+  the level, would let the resolve and the software rasterization take them.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.

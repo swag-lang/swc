@@ -181,7 +181,8 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(uncovered.second > 0, Format.toString("%: the second phase draws none of the clusters the move uncovers", label))
 
         // The software rasterization draws the buckets' clusters, and both frames match the
-        // hardware visibility buffer's.
+        // hardware visibility buffer's. The classic levels the camera's gates choose stay in the
+        // hardware visibility pass.
         if variant.visibility and not variant.software
         {
             hardware      = image
@@ -189,18 +190,19 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         }
         else if variant.software
         {
-            var computed = 0_u64
-            for bucket in occluding.viewState.gpuCulling.buckets where bucket.software and bucket.secondSoftware
+            var computed, clusters = 0_u64
+            for bucket in occluding.viewState.gpuCulling.buckets where bucket.level == NoLevel
             {
-                computed += 1
+                clusters += 1
+                computed += bucket.software and bucket.secondSoftware ? 1 : 0
             }
 
-            Swag.require(computed > 0 and computed == occluding.viewState.gpuCulling.buckets.count, Format.toString("%: a list of a bucket keeps the hardware", label))
+            Swag.require(computed > 0 and computed == clusters, Format.toString("%: a list of a bucket of clusters keeps the hardware", label))
             Swag.require(livePasses(ref occluding, "visibility raster") == 1, label)
             Swag.require(livePasses(ref occluding, "visibility raster, second phase") == 1, label)
             Swag.require(image.pixels.toSlice() == hardware.pixels.toSlice(), Format.toString("%: the frame differs from the hardware buffer's", label))
             Swag.require(moved.pixels.toSlice() == hardwareMoved.pixels.toSlice(), Format.toString("%: the moved frame differs from the hardware buffer's", label))
-            Console.printf("cluster occlusion: %: % of % buckets rasterized in compute\n", label, computed, occluding.viewState.gpuCulling.buckets.count)
+            Console.printf("cluster occlusion: %: % of % buckets of clusters rasterized in compute\n", label, computed, clusters)
         }
 
         Console.printf("cluster occlusion: %: % of % clusters in view drawn with the sheet hidden, % tested; after the move % of %, % of them by the second phase\n",

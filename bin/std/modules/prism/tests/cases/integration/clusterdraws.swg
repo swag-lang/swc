@@ -173,7 +173,7 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
         let culling = ref onGpu.viewState.gpuCulling
         Swag.require(culling.clusters and culling.buckets.count > 0, "the GPU cuts no cluster through the visibility buffer")
         Swag.require(livePasses(ref onGpu, "visibility") == 1 and livePasses(ref onGpu, "depth prepass") == 0)
-        for bucket in culling.buckets
+        for bucket in culling.buckets where bucket.level == NoLevel
         {
             Swag.require(bucket.resolve != PipelineCache.Missing, "a bucket of clusters is not resolved")
         }
@@ -200,19 +200,21 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
         let rasterized = drawClusters(gpu, ref software, ref world, camera, target, 4, gpuCut)
         let cut        = ref software.viewState.gpuCulling
         var computed   = 0_u64
-        for bucket in cut.buckets where bucket.software
+        var clusters   = 0_u64
+        for bucket in cut.buckets where bucket.level == NoLevel
         {
-            computed += 1
+            clusters += 1
+            computed += bucket.software ? 1 : 0
         }
 
         let againstHardware = pixelDifference(image, rasterized)
-        Console.printf("cluster draws rasterized in compute, camera %: % of % buckets in compute, % pixels differ from the hardware buffer by at most % codes\n",
+        Console.printf("cluster draws rasterized in compute, camera %: % of % buckets of clusters in compute, % pixels differ from the hardware buffer by at most % codes\n",
                        index,
                        computed,
-                       cut.buckets.count,
+                       clusters,
                        againstHardware.pixels,
                        againstHardware.largest)
-        Swag.require(cut.clusters and computed > 0 and computed == cut.buckets.count)
+        Swag.require(cut.clusters and computed > 0 and computed == clusters)
         Swag.require(livePasses(ref software, "visibility raster") == 1 and livePasses(ref software, "visibility merge") == 1)
         Swag.require(againstHardware.pixels == 0)
     }
@@ -595,6 +597,107 @@ func coveredPixels(image: Pixel.Image)->u32
                    cpu.viewState.gpuCulling.cpuClusterDraws)
 }
 
+// Through the visibility buffer, the camera's seeded instances of the grid decide on the GPU
+// between their clusters and their classic level too (std.prism.098): the classic buckets enter
+// the buffer as the CPU's draws of a level do, named by the visibility pass and shaded by the
+// forward pass over its depth, while the resolve shades the clusters. No code of the CPU measures,
+// cuts or queues a camera draw over several frames, and the frame matches the one whose clusters
+// and classic levels the CPU decides through the same buffer, and the forward frame of the GPU's
+// gates. With the small triangles of the clusters rasterized in compute, the classic buckets stay
+// in the hardware visibility pass, and the frame stays the same.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().primitiveIds
+    {
+        Console.printf("gated camera cut through the visibility buffer: no indirect draws with a count or primitive identifiers\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = clusterGrid(ref scene)
+
+    let camera   = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    let gpuCut   = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
+    var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, 1, true)
+    let expected = drawClusters(gpu, ref cpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+    var forward = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    forward.settings.samples = 1
+    let shaded = drawClusters(gpu, ref forward, ref world, camera, target, 4, gpuCut)
+
+    // The software rasterization, when the device has it, then the hardware visibility pass.
+    let features = gpu.features()
+    for software in [false, true]
+    {
+        if software and (not features.fragmentInt64Atomics or not features.compute)
+        {
+            continue
+        }
+
+        var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 1, true)
+        onGpu.settings.softwareRaster = software
+        discard drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
+        let before = onGpu.viewState.gpuCulling.cpuClusterDraws
+        for 4
+        {
+            expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image   = expect gpu.readTarget(target)
+        let draws   = cameraCutDraws(gpu, ref onGpu)
+        let culling = ref onGpu.viewState.gpuCulling
+        var classic, computed = 0_u64
+        for bucket in culling.buckets
+        {
+            Swag.require(bucket.visibility != PipelineCache.Missing, "a bucket of the cut does not enter the visibility buffer")
+            if bucket.level != NoLevel
+            {
+                classic += 1
+                Swag.require(bucket.resolve == PipelineCache.Missing and not bucket.software, "a classic bucket leaves the forward shading")
+            }
+            else if bucket.software
+            {
+                computed += 1
+            }
+        }
+
+        Swag.require(livePasses(ref onGpu, "visibility") == 1 and livePasses(ref onGpu, "depth prepass") == 0, "the frame does not draw through the visibility buffer")
+        Swag.require(culling.clusters and culling.seeded and culling.cut.constants.viewCount == 0, "the instance culling seeds no view of the cut")
+        Swag.require(cameraDrawsOf(ref onGpu, 0) == 0, "camera draws of the seeded primitive reach the CPU")
+        Swag.require(culling.cpuClusterDraws == before, "the CPU measures, cuts or queues camera draws of the streamed primitive")
+        Swag.require(classic > 0 and draws.classic > 0 and culling.classicCameras > 0, "no seeded instance draws its classic level: the test shows nothing of the gate")
+        Swag.require(culling.overflowCameras == 0 and culling.overflowSeeds == 0, "a settled frame still lacks room for the camera's clusters")
+        Swag.require(not software or computed > 0, "no bucket of clusters is rasterized in compute")
+
+        let againstCpu     = pixelDifference(expected, image)
+        let againstForward = pixelDifference(shaded, image)
+        Console.printf("gated camera cut through the visibility buffer%: % clusters and % classic instances drawn by the GPU's cut, % of % buckets in compute, % CPU cluster draws over 4 frames against % on the CPU, % pixels differ from the CPU's cut by at most % codes, % from the forward frame by at most %\n",
+                       software ? " rasterized in compute" : "",
+                       draws.clusters,
+                       draws.classic,
+                       computed,
+                       culling.buckets.count,
+                       culling.cpuClusterDraws - before,
+                       cpu.viewState.gpuCulling.cpuClusterDraws,
+                       againstCpu.pixels,
+                       againstCpu.largest,
+                       againstForward.pixels,
+                       againstForward.largest)
+        Swag.require(againstCpu.pixels == 0, "the gated camera views draw other pixels than the CPU's through the visibility buffer")
+        Swag.require(againstForward.pixels == 0, "the gated camera views draw other pixels than the forward frame")
+    }
+}
+
 // The seeds of the camera's instances, the room of their cluster buckets and the words of their
 // values come from what earlier frames asked for once every seeded primitive is gated (std.prism.098).
 // With room for one seed, one cluster draw and one value, the instances short of it draw their
@@ -686,4 +789,178 @@ func coveredPixels(image: Pixel.Image)->u32
     Swag.require(onGpu.viewState.gpuCulling.overflowSeeds == 0 and onGpu.viewState.gpuCulling.overflowCameras == 0, "the rooms shrink below what the views ask for")
     Swag.require(room < world.instanceCount() * clusters, "the room of the cluster buckets does not shrink from every cluster of every instance")
     Swag.require(onGpu.viewState.gpuCulling.seedRoom.room < seedRoom and onGpu.viewState.gpuCulling.cameraPool.room < poolRoom, "the rooms of the camera's views do not shrink with what they ask for")
+}
+
+// Through the visibility buffer, the seeds and the camera's values are bounded by what earlier
+// frames asked for, as in the forward path (std.prism.098). With room for one seed, one cluster
+// draw and one value, the instances short of it draw their finest resident classic level into the
+// buffer, so the frame keeps every pixel it covers; the frames that read it back grow the room
+// and the renderer settles on the pixels of the CPU's cut through the same buffer. Over a corner
+// of the grid, the seeds and the values shrink well below the room of every instance slot.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().primitiveIds
+    {
+        Console.printf("camera cut room through the visibility buffer: no indirect draws with a count or primitive identifiers\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = clusterGrid(ref scene)
+
+    let near     = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    let gpuCut   = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
+    var cpu      = clusterRenderer(gpu, ref scene, directory.toString(), false, 1, true)
+    let expected = drawClusters(gpu, ref cpu, ref world, near, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+    var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 1, true)
+    discard drawClusters(gpu, ref onGpu, ref world, near, target, 4, gpuCut)
+    Swag.require(livePasses(ref onGpu, "visibility") == 1, "the frame does not draw through the visibility buffer")
+    Swag.require(onGpu.viewState.gpuCulling.seedRoom.measured() and onGpu.viewState.gpuCulling.cameraPool.measured(), "the rooms of the camera's views were not measured")
+
+    // Frames that find room for one seed, one cluster and one value, each read back.
+    var seeds, cameras = 0_u32
+    for 16
+    {
+        onGpu.viewState.gpuCulling.seedRoom.room      = 1
+        onGpu.viewState.gpuCulling.cameraPool.room    = 1
+        onGpu.viewState.gpuCulling.cameraRoom(0).room = 1
+        expect onGpu.render(ref world, near, target, {0, 0, 0, 1})
+        seeds   = Math.max(seeds, onGpu.viewState.gpuCulling.overflowSeeds)
+        cameras = Math.max(cameras, onGpu.viewState.gpuCulling.overflowCameras)
+    }
+
+    let short   = expect gpu.readTarget(target)
+    let covered = coveredPixels(expected)
+    let kept    = coveredPixels(short)
+    Swag.require(livePasses(ref onGpu, "visibility") == 1, "a frame short of room leaves the visibility buffer")
+    Swag.require(seeds > 0 and onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
+    Swag.require(kept >= covered, "the instances short of room lose pixels through the visibility buffer")
+
+    let image = drawClusters(gpu, ref onGpu, ref world, near, target, 12, gpuCut)
+    Swag.require(onGpu.viewState.gpuCulling.overflowSeeds == 0 and onGpu.viewState.gpuCulling.overflowCameras == 0, "the room of the camera's views does not grow to what they ask for")
+    let settled = pixelDifference(expected, image)
+    let grid    = cameraRooms(ref onGpu)
+
+    // Over a corner of the grid, the seeds and values shrink after a few frames.
+    let corner = OrbitCamera{target: {16.5, 0, 16.5}, distance: 6, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    for 24
+    {
+        expect onGpu.render(ref world, corner, target, {0, 0, 0, 1})
+    }
+
+    let cut  = ref onGpu.viewState.gpuCulling.cut
+    let last = ref cut.frames[cut.current]
+    Console.printf("camera cut room through the visibility buffer: room for 1 seed left % instances without one and % gated views short of clusters, % of % pixels kept; then % pixels differ from the CPU's cut, % seeds and % words of values over the grid, % of % seeds and % of % words over a corner\n",
+                   seeds,
+                   cameras,
+                   kept,
+                   covered,
+                   settled.pixels,
+                   grid.seeds,
+                   grid.words,
+                   last.seedCapacity,
+                   last.seedsFull,
+                   last.poolWords,
+                   last.poolFull)
+    Swag.require(settled.pixels == 0, "the instances once short of room draw other pixels than the CPU's through the visibility buffer")
+    Swag.require(livePasses(ref onGpu, "visibility") == 1, "the frame over the corner leaves the visibility buffer")
+    Swag.require(onGpu.viewState.gpuCulling.overflowSeeds == 0 and onGpu.viewState.gpuCulling.overflowCameras == 0, "the rooms shrink below what the views ask for")
+    Swag.require(last.seedCapacity < last.seedsFull and last.poolWords < last.poolFull, "the seeds and values of a visibility-buffer frame are sized for every instance slot")
+}
+
+// A seeded primitive whose camera views cannot be gated, here one whose classic levels are no
+// longer resident, keeps room for every instance that places it, and only it (std.prism.098):
+// the seeds and the values of the gated primitive beside it stay bounded by what earlier frames
+// asked for, in a frame drawn through the visibility buffer. With room for one gated seed, one
+// cluster draw and one value, the gated instances draw their classic level while every instance
+// of the other one still finds a seed and values, so the frame keeps every pixel it covers.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount or not gpu.features().primitiveIds
+    {
+        Console.printf("ungated camera cut: no indirect draws with a count or primitive identifiers\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025, primitives: 2)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world = clusterGrid(ref scene)
+
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    let gpuCut = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
+    var onGpu  = clusterRenderer(gpu, ref scene, directory.toString(), true, 1, true)
+    discard drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
+    let gated   = onGpu.meshFirst[0]
+    let ungated = gated + 1
+    Swag.require(onGpu.meshFirst[1] == gated + 2, "the waves are not two primitives of one mesh")
+    Swag.require(onGpu.viewState.gpuCulling.seeds[gated].camera != ClusterSeedPrimitive.NoBucket and
+                 onGpu.viewState.gpuCulling.seeds[ungated].camera != ClusterSeedPrimitive.NoBucket,
+                 "the camera views of the waves are not gated")
+
+    // The classic levels of the second primitive leave the GPU: its camera views lose their gate.
+    onGpu.releaseLevels(ungated)
+    for 12
+    {
+        expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let settled = expect gpu.readTarget(target)
+    let culling = ref onGpu.viewState.gpuCulling
+    Swag.require(culling.seeds[ungated].mesh != ClusterSeedPrimitive.NoMesh and culling.seeds[ungated].camera == ClusterSeedPrimitive.NoBucket,
+                 "the second primitive is not seeded without a gate")
+    Swag.require(culling.seeds[gated].camera != ClusterSeedPrimitive.NoBucket, "the first primitive loses its gate")
+    Swag.require(culling.seedRoom.measured() and culling.cameraPool.measured(), "the rooms of the gated views were not measured")
+
+    // Frames that find room for one gated seed, one cluster and one value, each read back.
+    var seeds = 0_u32
+    for 16
+    {
+        onGpu.viewState.gpuCulling.seedRoom.room          = 1
+        onGpu.viewState.gpuCulling.cameraPool.room        = 1
+        onGpu.viewState.gpuCulling.cameraRoom(gated).room = 1
+        expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+        seeds = Math.max(seeds, onGpu.viewState.gpuCulling.overflowSeeds)
+    }
+
+    let short   = expect gpu.readTarget(target)
+    let covered = coveredPixels(settled)
+    let kept    = coveredPixels(short)
+    let cut     = ref onGpu.viewState.gpuCulling.cut
+    let last    = ref cut.frames[cut.current]
+    let slots   = cast(u64, world.instanceCount())
+    Console.printf("ungated camera cut: % gated instances without a seed, % of % pixels kept; % gated seeds of % beside % for the ungated primitive, % gated words of values of % among %\n",
+                   seeds,
+                   kept,
+                   covered,
+                   last.gatedSeeds,
+                   last.seedsFull,
+                   last.seedCapacity - last.gatedSeeds,
+                   last.gatedPool,
+                   last.poolFull,
+                   last.poolWords)
+    Swag.require(livePasses(ref onGpu, "visibility") == 1, "the frame does not draw through the visibility buffer")
+    Swag.require(seeds > 0, "no gated instance lacked a seed: the test shows nothing")
+    Swag.require(last.gatedSeeds < last.seedsFull and last.seedCapacity - last.gatedSeeds == slots, "the seeds of the gated primitive are not bounded apart from the other's")
+    Swag.require(last.gatedPool < last.poolFull and last.poolWords > last.gatedPool, "the values of the gated primitive are not bounded apart from the other's")
+    Swag.require(kept >= covered, "instances short of room lose pixels")
 }

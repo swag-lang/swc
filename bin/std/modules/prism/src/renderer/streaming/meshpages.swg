@@ -387,6 +387,7 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
                pack.partCount(resource) != 1 or
                pack.resourceSize(resource) != cluster.bytes or
                cluster.bytes < #sizeof(ClusterPageHead) or
+               cluster.bytes > MeshStreaming.MinUploadBytes or
                cluster.reserved != 0 or
                cluster.indexCount == 0 or
                cluster.indexCount % 3 or
@@ -923,7 +924,7 @@ private impl Renderer
             .dropMeshCluster(streaming, dag, load.cluster)
 
         case .Ready:
-            if deref spent and deref spent + cluster.bytes > .meshUploadBudget
+            if cluster.bytes > .meshUploadRoom(deref spent)
             {
                 return
             }

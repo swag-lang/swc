@@ -11,8 +11,9 @@ using Swag, Core, Assets.Streaming
 // the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
 // source keeps from one read to the next. Chunks start on [[Assets.Streaming.Pack.Alignment]]
 // boundaries, so an inner source that reads past the page cache can read them (see
-// [[Assets.Streaming.FileSourceOptions.direct]]). As they complete, the stored chunks are copied
-// to the read (`Read.stored` and `Read.chunks`) and the read returns to its loader, which checks
+// [[Assets.Streaming.FileSourceOptions.direct]]). Whole uncompressed chunks that are contiguous in
+// the file can be read straight into caller-owned memory and checked there. Otherwise, the stored
+// chunks are copied to the read (`Read.stored` and `Read.chunks`) and its loader checks
 // each chunk against its hash and decompresses it on a decode worker: the thread that completes
 // the I/O only copies bytes. A read fails when its resource or range is not in the pack, a chunk
 // is damaged, or its codec is one the CPU does not decompress (the codecs a platform storage
@@ -48,6 +49,7 @@ struct SourceRead
     firstChunk:  u32
     lastChunk:   u32
     block:       StagingBlock
+    inPlace:     bool
 }
 
 impl Source
@@ -68,6 +70,9 @@ impl Source
         let source = me
         helpUntil(func|source|()->bool => source.inFlight.load() == 0 and source.queue.active.load() == 0)
     }
+
+    // Returns whether every submitted read and its completion callback have finished.
+    mtd isIdle()->bool => .inFlight.load() == 0 and .queue.active.load() == 0
 
     // Returns the index of the pack.
     mtd const packIndex()->*const Index => ref .index
@@ -166,14 +171,19 @@ impl ISource for Source
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.block       = .takeStaging(end - start)
+            job.inPlace = read.borrowedDestination and .storesContiguously(read, first, last)
+            if not job.inPlace
+            {
+                job.block = .takeStaging(end - start)
+            }
+
             with job.stored
             {
                 .resource    = String.from(me.path)
                 .offset      = start
                 .size        = end - start
                 .outputSize  = end - start
-                .destination = job.block.bytes(job.block.capacity)
+                .destination = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
                 .owner       = cast(*void, job)
             }
 
@@ -191,6 +201,30 @@ impl ISource for Source
 
 private impl Source
 {
+    // A read fits directly in the destination when it covers whole raw chunks with no file padding.
+    mtd const storesContiguously(read: *const Read, first, last: u32)->bool
+    {
+        let end = .index.chunks[last]
+        if read.offset != .index.chunkStarts[first] or read.offset + read.size != .index.chunkStarts[last] + end.outputSize
+        {
+            return false
+        }
+
+        var offset = .index.chunks[first].fileOffset
+        for index in first to last
+        {
+            let chunk = .index.chunks[index]
+            if Index.codecOf(chunk.codec) != .None or chunk.storedSize != chunk.outputSize or chunk.fileOffset != offset
+            {
+                return false
+            }
+
+            offset += chunk.storedSize
+        }
+
+        return true
+    }
+
     // Returns a staging block for a span of `size` bytes.
     mtd takeStaging(size: u64)->StagingBlock
     {
@@ -233,15 +267,18 @@ private impl Source
 
             let outers: [1] *Read = [outer]
             let completions       = unwrap job.completions
-            .giveStaging(job.block)
+            if not job.inPlace
+            {
+                .giveStaging(job.block)
+            }
             Memory.delete(job)
             discard .inFlight.sub(1)
             completions.push(outers)
         }
     }
 
-    // Gives a read the chunks of its job, a copy of their stored bytes and the part of each it
-    // covers; the staging block of the job then returns to the source.
+    // Gives a read the chunks of its job and the part of each it covers. When the inner read
+    // did not land in place, the result must keep the bytes past the staging block's lifetime.
     mtd describeChunks(job: *SourceRead)
     {
         let outer = unwrap job.outer
@@ -263,6 +300,10 @@ private impl Source
                               used: high - low})
         }
 
-        outer.stored.add(job.block.bytes(job.stored.size))
+        outer.checkInPlace = job.inPlace
+        if not job.inPlace
+        {
+            outer.stored.add(job.block.bytes(job.stored.size))
+        }
     }
 }

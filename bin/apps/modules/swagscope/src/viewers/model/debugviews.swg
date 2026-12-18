@@ -19,7 +19,7 @@ func placements(scene: *const Prism.Scene)->Array!{Placement}
     func visit(scene: *const Prism.Scene, result: *Array!{Placement}, index: u32, parent: Matrix4x4)
     {
         let node = ref scene.nodes[index]
-        if not node.visible
+        if not node.visible or Swag.isCancelled()
         {
             return
         }
@@ -143,6 +143,11 @@ impl DebugViews
     // Shows or hides each drawing as `settings` asks, from the next frame on.
     mtd show(settings: ViewerSettings)
     {
+        if not .bounds.id
+        {
+            return
+        }
+
         .overlay.showBatch(.bounds, settings.isOn(.Bounds))
         .overlay.showBatch(.normals, settings.isOn(.Normals))
         .overlay.showBatch(.wireframe, settings.isOn(.Wireframe))
@@ -156,10 +161,25 @@ private impl DebugViews
     {
         frame.reset({})
         var writer = frame.writer()
-        var whole: Prism.Bounds
+        var whole:    Prism.Bounds
+        var boxes:    Array!{Prism.Bounds}
+        var measured: Array!{bool}
+        boxes.resize(scene.meshes.count)
+        measured.resize(scene.meshes.count)
         for placement in placed
         {
-            let bounds = scene.meshes[placement.mesh].bounds().transformed(placement.transform)
+            if Swag.isCancelled()
+            {
+                return
+            }
+
+            if not measured[placement.mesh]
+            {
+                boxes[placement.mesh]    = scene.meshes[placement.mesh].bounds()
+                measured[placement.mesh] = true
+            }
+
+            let bounds = boxes[placement.mesh].transformed(placement.transform)
             writer.box(bounds, BoundsColor)
             whole.add(bounds)
         }
@@ -176,6 +196,11 @@ private impl DebugViews
         var total: u64
         for placement in placed
         {
+            if Swag.isCancelled()
+            {
+                return
+            }
+
             for primitive in scene.meshes[placement.mesh].primitives where primitive.normals.count == primitive.positions.count
             {
                 total += primitive.normals.count
@@ -185,10 +210,21 @@ private impl DebugViews
         let stride = Math.max((total + MaxNormals - 1) / MaxNormals, 1)
         let length = Math.max(radius, 1e-3) * NormalLength
         frame.reset({maxRecords: MaxNormals})
+        .counts.normalStride = stride
+        if not total
+        {
+            return
+        }
+
         var writer = frame.writer()
         var vertex: u64
         for placement in placed
         {
+            if Swag.isCancelled()
+            {
+                return
+            }
+
             // Normals follow the inverse transpose, which keeps them across a scale that differs by axis.
             let normalTransform = placement.transform.inverted().transposed()
             for primitive in scene.meshes[placement.mesh].primitives where primitive.normals.count == primitive.positions.count
@@ -208,18 +244,18 @@ private impl DebugViews
             }
         }
 
-        .counts.normals      = frame.recordCount()
-        .counts.normalStride = stride
-        .counts.dropped      += frame.droppedCount()
+        .counts.normals = frame.recordCount()
+        .counts.dropped += frame.droppedCount()
     }
 
-    // Writes each primitive of each placement as a wire shape, registering the primitives of a
-    // mesh the first time it is placed.
+    // Writes the available geometry of each placement as wire shapes. A deferred primitive has
+    // no vertices for this overlay, so leave it out while registering the mesh.
     mtd writeWireframe(frame: *Prism.DebugDraw.Frame, scene: *const Prism.Scene, placed: Array!{Placement})
     {
-        const NotRegistered = Swag.U32.Max
-        var firstShape: Array!{u32}
+        const NotRegistered = Swag.U64.Max
+        var firstShape, endShape: Array!{u64}
         firstShape.resize(scene.meshes.count)
+        endShape.resize(scene.meshes.count)
         for ref first in firstShape
         {
             deref first = NotRegistered
@@ -229,20 +265,25 @@ private impl DebugViews
         var writer = frame.writer()
         for placement in placed
         {
-            let mesh = ref scene.meshes[placement.mesh]
+            if Swag.isCancelled()
+            {
+                return
+            }
+
             if firstShape[placement.mesh] == NotRegistered
             {
-                firstShape[placement.mesh] = cast(u32, .shapes.count)
-                for primitive in mesh.primitives
+                firstShape[placement.mesh] = .shapes.count
+                for primitive in scene.meshes[placement.mesh].primitives where primitive.positions.count and primitive.indices.count >= 3
                 {
                     .shapes.add(.overlay.registerShape(primitive.positions.toSlice(), primitive.indices.toSlice()))
                 }
+
+                endShape[placement.mesh] = .shapes.count
             }
 
-            let first = firstShape[placement.mesh]
-            for i in mesh.primitives.count
+            for i in firstShape[placement.mesh] until endShape[placement.mesh]
             {
-                writer.shape(.shapes[first + i], placement.transform, WireframeColor, .Wire)
+                writer.shape(.shapes[i], placement.transform, WireframeColor, .Wire)
             }
         }
 

@@ -87,6 +87,23 @@ struct VulkanImage
     states:     Array!{ResourceState}     // By level, then face.
 }
 
+impl VulkanImage
+{
+    mtd describe(info: VkImageCreateInfo, aspect: VkImageAspectFlags)
+    {
+        .format  = info.format
+        .aspect  = aspect
+        .width   = info.extent.width
+        .height  = info.extent.height
+        .depth   = info.extent.depth
+        .storage = (info.usage & .VK_IMAGE_USAGE_STORAGE_BIT) != 0
+        .levels  = info.mipLevels
+        .faces   = info.arrayLayers
+        .samples = cast(u32, info.samples)
+        .states.resize(info.mipLevels * info.arrayLayers)
+    }
+}
+
 // A texture: its image, the views texture passes draw into, by level then face, and the storage
 // views of its levels.
 struct VulkanTexture
@@ -97,6 +114,7 @@ struct VulkanTexture
     renderable:   bool
     passViews:    Array!{VkImageView}
     storageViews: Array!{VkImageView}
+    prepared:     bool
     live:         bool
 }
 
@@ -270,6 +288,7 @@ struct VulkanGarbage
     queryPool:    VkQueryPool
     tableKind:    u32     // One more than the table of a released descriptor index.
     tableIndex:   u32
+    preparedImage: bool
     afterUploads: bool     // Released while upload commands that may use it were recorded: retires once they are submitted.
 }
 
@@ -615,16 +634,7 @@ impl VulkanDevice
 
         try check(.vkd.vkBindImageMemory(.device, result.image, result.allocation.memory, result.allocation.offset), "vkBindImageMemory")
 
-        result.format  = info.format
-        result.aspect  = aspect
-        result.width   = info.extent.width
-        result.height  = info.extent.height
-        result.depth   = info.extent.depth
-        result.storage = (info.usage & .VK_IMAGE_USAGE_STORAGE_BIT) != 0
-        result.levels  = info.mipLevels
-        result.faces   = info.arrayLayers
-        result.samples = cast(u32, info.samples)
-        result.states.resize(info.mipLevels * info.arrayLayers)
+        result.describe(info, aspect)
         result.view = try .createView(result, viewType, 0, info.mipLevels, 0, info.arrayLayers)
         return result
     }
@@ -736,6 +746,7 @@ impl VulkanDevice
             }
         }
 
+        .collectImageRetirements(all)
         var index = 0_u64
         while index < .garbage.count
         {
@@ -745,7 +756,21 @@ impl VulkanDevice
                 continue
             }
 
-            .destroyGarbage(ref .garbage[index])
+            if not all and .garbage[index].preparedImage
+            {
+                if .imageRetirements.count >= PendingImageLimit
+                {
+                    index += 1
+                    continue
+                }
+
+                .retireStreamedImage(ref .garbage[index])
+            }
+            else
+            {
+                .destroyGarbage(ref .garbage[index])
+            }
+
             .garbage.removeAt(index)
         }
 
@@ -756,6 +781,12 @@ impl VulkanDevice
     }
 
     mtd destroyGarbage(garbage: *VulkanGarbage)
+    {
+        .destroyGarbageObjects(garbage)
+        .reclaimGarbage(garbage)
+    }
+
+    mtd destroyGarbageObjects(garbage: *const VulkanGarbage)
     {
         for view in garbage.views
         {
@@ -790,6 +821,10 @@ impl VulkanDevice
         .vkd.vkDestroyBuffer(.device, garbage.buffer, null)
         .vkd.vkDestroySampler(.device, garbage.sampler, null)
         .vkd.vkDestroyQueryPool(.device, garbage.queryPool, null)
+    }
+
+    mtd reclaimGarbage(garbage: *const VulkanGarbage)
+    {
         for allocation in garbage.allocations where not allocation.placed
         {
             .counters.retiringBytes -= allocation.size
@@ -839,6 +874,7 @@ impl VulkanDevice
     // buffer may be released after a denial, so a large earlier transfer cannot pin the pool.
     mtd beginStreamingUploads()
     {
+        .collectImagePreparations(false)
         if .memory.budget
         {
             .collect(false)
@@ -1073,7 +1109,11 @@ impl VulkanDevice
     {
         let staging = try .transient(pixels.count, 16)
         Memory.copy(staging.mapped, pixels.buffer, pixels.count)
-        let commands = try .uploadCommands()
+        .copyStagedImage(try .uploadCommands(), image, level, face, staging, z, slices)
+    }
+
+    mtd copyStagedImage(commands: VkCommandBuffer, image: *VulkanImage, level, face: u32, staging: VulkanStaging, z: u32 = 0, slices: u32 = 1)
+    {
         with var region: VkBufferImageCopy
         {
             .bufferOffset     = staging.offset

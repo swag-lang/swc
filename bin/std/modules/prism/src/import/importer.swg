@@ -91,6 +91,11 @@ public struct ImportOptions
         // [[Prism.Scene.load]]. Skinned and morphed primitives, sparse accessors, buffers held in
         // data URIs and positions without the box the glTF specification requires are still read.
         deferMeshBuffers: bool
+
+        // Enables both deferral options for glTF when the document and its local buffer and image
+        // files exceed this many bytes, counting each path once. Zero leaves the explicit options
+        // in control.
+        deferExternalAboveBytes: u64
     }
 
     documentPath: string = ""     // File the document was read from, set by `Scene.load`; empty when it was given in memory.

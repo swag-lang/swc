@@ -394,8 +394,14 @@ impl Renderer
     // shader key from the streams it has. The primitive is drawn from then on.
     internal mtd writeGeometry(index: u32, geometry: GeometryView) fail
     {
-        let gpu     = ref .primitives[index]
         let buffers = try .createGeometry(geometry)
+        .publishGeometry(index, geometry, buffers)
+    }
+
+    // Makes a complete set of vertex streams and indices drawable.
+    internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers)
+    {
+        let gpu      = ref .primitives[index]
         gpu.vertices = buffers.vertices
         gpu.extras   = buffers.extras
         gpu.indices  = buffers.indices
@@ -413,30 +419,27 @@ impl Renderer
 
     // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
     // sets and colors go to a second stream, only when present.
-    internal mtd createGeometry(geometry: GeometryView)->{vertices: BufferHandle, extras: BufferHandle, indices: BufferHandle, bytes: u64} fail
+    internal mtd createGeometry(geometry: GeometryView, initialize = true)->GeometryBuffers fail
     {
         var result: #returntype
-        defer #fail
-        {
-            .device.destroyBuffer(result.vertices)
-            .device.destroyBuffer(result.indices)
-        }
+        defer #fail result.release(.device)
 
-        let vertexBytes = geometry.vertices.count * #sizeof(Vertex)
-        let indexBytes  = geometry.indices.count * #sizeof(u32)
-        let extraBytes  = geometry.extras.count * #sizeof(f32)
+        let streams  = geometry.streams()
+        let vertices = streams[0]
+        let extras   = streams[1]
+        let indices  = streams[2]
 
         // A visibility-buffer resolve fetches the triangles it shades from storage.
         let storage     = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
         let vertexUsage = BufferUsage.Vertex | storage
-        result.vertices = try .device.createBuffer(BufferDesc{size: Math.max(vertexBytes, 4), usage: vertexUsage}, Swag.makeSlice(cast([*] const u8, geometry.vertices.buffer), vertexBytes))
-        result.indices  = try .device.createBuffer(BufferDesc{size: Math.max(indexBytes, 4), usage: BufferUsage.Index | storage}, Swag.makeSlice(cast([*] const u8, geometry.indices.buffer), indexBytes))
-        if extraBytes
+        result.vertices = try .device.createBuffer({size: Math.max(vertices.count, 4), usage: vertexUsage}, initialize ? vertices : [])
+        result.indices  = try .device.createBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, initialize ? indices : [])
+        if extras.count
         {
-            result.extras = try .device.createBuffer(BufferDesc{size: extraBytes, usage: vertexUsage}, Swag.makeSlice(cast([*] const u8, geometry.extras.buffer), extraBytes))
+            result.extras = try .device.createBuffer({size: extras.count, usage: vertexUsage}, initialize ? extras : [])
         }
 
-        result.bytes = vertexBytes + indexBytes + extraBytes
+        result.bytes = vertices.count + extras.count + indices.count
         return result
     }
 

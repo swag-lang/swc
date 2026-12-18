@@ -54,7 +54,10 @@ func debugViewScene()->Prism.Scene
     var views: Viewers.Model.DebugViews
     views.attach(overlay)
 
-    let scene  = debugViewScene()
+    var scene = debugViewScene()
+
+    // A primitive with no geometry available should not allocate a retained wire shape.
+    scene.meshes[0].primitives.add(Prism.Primitive{})
     let placed = Viewers.Model.placements(scene)
     Swag.require(placed.count == 4 and placed[0].transform.transformPoint({0, 0, 0}) == Vector3{4, 0, 0})
     Swag.require(placed[3].transform.transformPoint({0, 0, 0}) == Vector3{0, 4, 0})

@@ -94,6 +94,7 @@ internal impl ImageStreaming
     // Reads ready headers and discards whole images whose loads failed.
     mtd readDeliveries()
     {
+        let capped = .uploads.device != null
         for index in .active.items
         {
             let image = ref .images[index]
@@ -102,7 +103,19 @@ internal impl ImageStreaming
             case .Header:
                 switch .loader.state(image.head)
                 {
-                case .Ready: .readHeader(image)
+                case .Ready:
+                    if not capped
+                    {
+                        .readHeader(image)
+                    }
+                    else if .headersRead < ImageHeadersPerFrame and .headerMicros < ImageAdmissionMicros
+                    {
+                        var timer: Time.Stopwatch
+                        timer.start()
+                        .readHeader(image)
+                        .headerMicros += timer.elapsedMicroseconds()
+                        .headersRead += 1
+                    }
                 case .Failed, .Released: .headerFailed(image)
                 default:     break
                 }
@@ -466,13 +479,16 @@ internal impl ImageStreaming
             let whole    = image.stage == .Whole
             let request  = whole ? image.whole : image.requests[delivery.first]
             let data     = .loader.data(request)
-            let incoming = uploadBytesOf(image, data)
+            let mapped   = not whole and image.mapped.count and image.mapped[delivery.first]
+            let payload  = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
+            let incoming = payload * copiesOf(image)
             if upload and upload + incoming > uploadBudget
             {
                 continue
             }
 
-            let bytes = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, levelsFormat(data), delivery.first, delivery.end)
+            let format = mapped ? image.packFormat : levelsFormat(data)
+            let bytes = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, format, delivery.first, delivery.end)
             let tail  = delivery.end == image.levels.levelCount
             if not whole and not tail and gpu + bytes > room
             {
@@ -512,14 +528,17 @@ internal impl ImageStreaming
             raise.partFirst = cast(u32, .parts.count)
             if image.stage == .Whole
             {
-                .parts.add(.loader.data(image.whole))
+                .parts.add({bytes: .loader.data(image.whole)})
             }
             else
             {
                 let end = Math.min(image.resident, image.tailFirst + 1)
                 for level in raise.first until end
                 {
-                    .parts.add(.loader.data(image.requests[level]))
+                    let data = .loader.data(image.requests[level])
+                    let mapped = image.mapped.count ? image.mapped[level] : null
+                    let count = level == image.tailFirst ? image.levels.levelCount - level : 1
+                    .parts.add({data, mapped, level, count})
                 }
             }
 
@@ -540,7 +559,13 @@ internal impl ImageStreaming
         }
 
         let first = end == image.levels.levelCount ? image.tailFirst : end - 1
-        switch .loader.state(image.requests[first])
+        let request = image.requests[first]
+        if not request.isValid()
+        {
+            return
+        }
+
+        switch .loader.state(request)
         {
         case .Ready:
             let visibleTail = end == image.levels.levelCount and image.demand != UnseenDemand
@@ -761,12 +786,6 @@ internal func streamedLevelBytes(format: TextureFormat, width, height: u32, norm
     return primary + (normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0)
 }
 
-// Bytes transferred from the CPU, once for each color space the image is read in.
-internal func uploadBytesOf(image: *const StreamedImage, data: [..] const u8)->u64
-{
-    return (data.count - Math.min(data.count, #sizeof(StreamedLevels))) * copiesOf(image)
-}
-
 // Returns the format of the levels a decode delivered.
 internal func levelsFormat(data: [..] const u8)->TextureFormat
 {
@@ -855,20 +874,21 @@ internal impl Renderer
     // `bytes` are freed or none remain: each time the level needed least, among equals that of
     // the image raised longest ago, never a tail. Each image then changes once, to a smaller
     // texture.
-    mtd dropLevels(streaming: *ImageStreaming, bytes: u64) fail
+    mtd dropLevels(streaming: *ImageStreaming, bytes: u64)->bool fail
     {
         if not bytes or not streaming.evictable
         {
-            return
+            return false
         }
 
+        var pending = false
         streaming.planDrops(bytes)
         for index in streaming.active.items
         {
             let image = ref streaming.images[index]
             if image.levels.levelCount and image.dropTo > image.resident
             {
-                catch .lowerResidency(streaming, index, image) as error
+                let lowered = catch .lowerResidency(streaming, index, image) as error
                 {
                     if error is GpuMemoryBudgetError
                     {
@@ -884,18 +904,30 @@ internal impl Renderer
 
                     fail error
                 }
+
+                pending = pending or not lowered
             }
         }
+
+        return pending
     }
 
     // Replaces the textures of an image by smaller ones that hold its resident levels from
     // `dropTo` on, copied on the GPU: the move of a raise, toward a smaller allocation.
-    mtd lowerResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage) fail
+    mtd lowerResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage)->bool fail
     {
+        var watch: Time.Stopwatch
+        watch.start()
+        defer streaming.updateMicros += watch.elapsedMicroseconds()
         let first = image.dropTo
         let count = image.levels.levelCount - first
+        let desc = TextureDesc{width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: image.format, levels: count}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
+        if not (try streaming.prepareReplacement(image, first, true, desc, image.normalZ.texture.isValid(), ref replacements))
+        {
+            return false
+        }
 
         for pass in 2
         {
@@ -908,12 +940,18 @@ internal impl Renderer
             let format      = color ? image.format.srgbVariant() : image.format
             let old         = color ? .colorTextures[index] : .dataTextures[index]
             let replacement = ref replacements[pass]
-            replacement.texture = try .device.createTexture({width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: format, levels: count}, [])
+            if not replacement.texture.isValid()
+            {
+                replacement.texture = try .device.createTexture({width: desc.width, height: desc.height, format: format, levels: count}, [])
+            }
             try .device.copyTextureLevels(old, first - image.resident, replacement.texture, 0, count)
             replacement.entry = try .device.createTextureDescriptor(replacement.texture)
             if not color and image.normalZ.texture.isValid()
             {
-                replacement.normalZ.texture = try .device.createTexture({width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: .Bc4, levels: count}, [])
+                if not replacement.normalZ.texture.isValid()
+                {
+                    replacement.normalZ.texture = try .device.createTexture({width: desc.width, height: desc.height, format: .Bc4, levels: count}, [])
+                }
                 try .device.copyTextureLevels(image.normalZ.texture, first - image.resident, replacement.normalZ.texture, 0, count)
                 replacement.normalZ.entry = try .device.createTextureDescriptor(replacement.normalZ.texture)
             }
@@ -929,5 +967,7 @@ internal impl Renderer
             image.stage = image.priority > 0 ? .Levels : .Paused
             image.requests.resize(image.levels.levelCount)
         }
+
+        return true
     }
 }

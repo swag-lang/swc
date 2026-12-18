@@ -33,7 +33,18 @@ impl RayVertexStorage
         var replacement: RayVertexStorage
         defer #fail replacement.release(device)
 
-        let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
+        var copyDevice: maybe *VulkanDevice
+        if device is VulkanDevice as vulkan where kept
+        {
+            copyDevice = vulkan
+        }
+
+        var bytes: [..] const u8 = []
+        if not copyDevice
+        {
+            bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
+        }
+
         if elements.count <= limit
         {
             try replacement.data.replace(device, Math.min(capacity, limit), bytes)
@@ -68,6 +79,11 @@ impl RayVertexStorage
             }
 
             try replacement.table.write(device, indices.toSlice())
+        }
+
+        if copyDevice
+        {
+            try replacement.data.writeAfterCopy(copyDevice, .data.buffer, elements, kept)
         }
 
         .release(device)

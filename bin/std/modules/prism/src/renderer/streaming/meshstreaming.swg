@@ -53,6 +53,15 @@ internal struct GeometryView
 
 internal impl GeometryView
 {
+    mtd const streams()->[3] [..] const u8
+    {
+        return [Swag.makeSlice(cast([*] const u8, .vertices.buffer), .vertices.count * #sizeof(Vertex)),
+                Swag.makeSlice(cast([*] const u8, .extras.buffer), .extras.count * #sizeof(f32)),
+                Swag.makeSlice(cast([*] const u8, .indices.buffer), .indices.count * #sizeof(u32))]
+    }
+
+    mtd const byteCount()->u64 => .vertices.count * #sizeof(Vertex) + .extras.count * #sizeof(f32) + .indices.count * #sizeof(u32)
+
     // Bounds of the vertices actually delivered to the GPU.
     mtd const drawBounds()->WorldBox
     {
@@ -123,6 +132,78 @@ internal struct StreamedGeometry
 }
 
 #assert(#sizeof(StreamedGeometry) == 56)
+
+// The device buffers of a complete geometry or of a transfer still filling them.
+internal struct GeometryBuffers
+{
+    vertices: BufferHandle
+    extras:   BufferHandle
+    indices:  BufferHandle
+    bytes:    u64
+}
+
+internal impl GeometryBuffers
+{
+    mtd release(device: IDevice)
+    {
+        device.destroyBuffer(.vertices)
+        device.destroyBuffer(.extras)
+        device.destroyBuffer(.indices)
+        deref me = {}
+    }
+}
+
+// One large geometry being written over several frames. The loader keeps its bytes until
+// the renderer publishes the buffers or releases the request.
+internal struct MeshTransfer
+{
+    device:  maybe IDevice
+    request: Streaming.Request
+    level:   u32
+    buffers: GeometryBuffers
+    progress: u64
+}
+
+internal impl MeshTransfer
+{
+    mtd const matches(request: Streaming.Request, level: u32)->bool => .request == request and .level == level
+
+    mtd release()
+    {
+        if let device = .device
+        {
+            .buffers.release(device)
+        }
+
+        deref me = {}
+    }
+
+    // Writes disjoint ranges of the three buffers. All stream sizes and offsets are
+    // multiples of four, including those of a transfer that resumed after a budget change.
+    mtd write(geometry: GeometryView, room: u64, spent: *u64, transferred: *u64) fail
+    {
+        let device = unwrap .device
+        let streams = geometry.streams()
+        let targets = [.buffers.vertices, .buffers.extras, .buffers.indices]
+        var base = 0_u64
+        var left = room & ~3_u64
+        for stream, index in streams
+        {
+            if .progress < base + stream.count and left
+            {
+                let first = .progress - base
+                let size  = Math.min(left, stream.count - first)
+                try device.writeBuffer(targets[index], first, stream[first until first + size])
+                .progress += size
+                deref spent += size
+                deref transferred += size
+                left -= size
+            }
+
+            base += stream.count
+        }
+    }
+}
 
 // The GPU copy of one level of detail of a cooked primitive.
 internal struct GpuMeshLevel
@@ -236,6 +317,7 @@ internal struct MeshStreaming
     active:          StreamingIndices
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
+    transfer:        MeshTransfer            // One large delivery reserves its buffers across frames.
     delivered:       Array!{Streaming.Request}
     byPrimitive:     Array!{u32}                   // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
     bytes:           u64                           // Bytes of geometry written since the upload.
@@ -271,6 +353,9 @@ internal impl MeshStreaming
 {
     // Level of a delivery of a primitive's whole geometry.
     const Whole = Swag.U32.Max
+
+    // The first upload can use one small batch even when its budget requests less.
+    const MinUploadBytes = 128 * 1024_u64
 
     // Marks a renderer primitive that does not stream.
     const NotStreamed = Swag.U32.Max
@@ -347,6 +432,7 @@ internal impl MeshStreaming
     // Releases every request and forgets the primitives; the loads stop where they are.
     mtd clear()
     {
+        .transfer.release()
         // Replacing the loader waits for the decodes in flight, which read the files of `meshes`,
         // and for the reads of the packs.
         .loader = loaderOf()
@@ -563,6 +649,11 @@ internal impl MeshStreaming
     {
         if request.isValid()
         {
+            if .transfer.request == request
+            {
+                .transfer.release()
+            }
+
             .owners.remove(request.id())
             .loader.release(request)
         }
@@ -1422,10 +1513,11 @@ impl Renderer
         return result
     }
 
-    // Sets the bytes of streamed geometry the renderer writes to the GPU per frame, at most, which
-    // bounds the time a frame spends on them: geometry that does not fit is written over the
-    // following frames, in the order it was decoded. The first delivery of a frame is written
-    // whatever its size. The default is 16 MiB.
+    // Sets the bytes of streamed geometry the renderer writes to the GPU per frame.
+    //
+    // The renderer ranks ready geometry by demand and spreads large uploads across frames. The first
+    // upload may use up to 128 KiB when the configured budget is smaller, so streaming always
+    // progresses. The default is 16 MiB.
     mtd setMeshUploadBudget(bytes: u64)
     {
         .meshUploadBudget = bytes
@@ -1918,14 +2010,12 @@ internal impl Renderer
         }
     }
 
-    // Writes level `level` of a cooked primitive from the geometry delivered in `data`, among
-    // `count` levels, `error` being its error; the primitive draws it from then on where the
-    // screen allows.
-    mtd writeLevel(streamed: *StreamedMesh, level: u32, data: [..] const u8, error: f32) fail
+    // Publishes level `level` once all of its geometry has been written.
+    mtd publishMeshLevel(streamed: *StreamedMesh, level: u32, geometry: GeometryView, head: StreamedGeometry, buffers: GeometryBuffers)
     {
-        let count    = cast(u32, streamed.levels.count)
-        let geometry = try geometryOf(data)
-        let gpu      = ref .primitives[streamed.primitive]
+        let count = cast(u32, streamed.levels.count)
+        let error = streamed.levels[level].error
+        let gpu   = ref .primitives[streamed.primitive]
         if gpu.levelCount != count
         {
             .releaseLevels(streamed.primitive)
@@ -1942,16 +2032,15 @@ internal impl Renderer
 
         let slot = ref .meshLevels[gpu.levelFirst + level]
         .releaseLevel(slot)
-        let buffers = try .createGeometry(geometry.view)
         slot.vertices   = buffers.vertices
         slot.extras     = buffers.extras
         slot.indices    = buffers.indices
-        slot.indexCount = cast(u32, geometry.view.indices.count)
+        slot.indexCount = cast(u32, geometry.indices.count)
         slot.error      = error
         slot.bytes      = buffers.bytes
         if .device is VulkanDevice
         {
-            slot.drawBounds = geometry.view.drawBounds()
+            slot.drawBounds = geometry.drawBounds()
         }
 
         .meshLevelBytes += buffers.bytes
@@ -1959,14 +2048,14 @@ internal impl Renderer
         // The streams of every level are alike: the first one sets the shader key.
         if not gpu.indexCount
         {
-            .setStreams(gpu, geometry.view)
-            gpu.center = geometry.head.center
+            .setStreams(gpu, geometry)
+            gpu.center = head.center
         }
 
         // The proxy enters the traced scene at its next update.
         if level == streamed.proxy and streamed.proxyBound >= 0 and .rayScene.uploaded
         {
-            .rayScene.stage(streamed.primitive, geometry.view, error)
+            .rayScene.stage(streamed.primitive, geometry, error)
         }
 
         if level < gpu.levelResident
@@ -1975,7 +2064,7 @@ internal impl Renderer
             gpu.indexCount    = slot.indexCount
             if .imageStreaming and streamed.primitive < .imageStreaming.texelScales.count
             {
-                .imageStreaming.texelScales[streamed.primitive] = geometry.head.texelScales
+                .imageStreaming.texelScales[streamed.primitive] = head.texelScales
             }
         }
 
@@ -2099,18 +2188,82 @@ internal impl Renderer
         gpu.indexCount    = 0
     }
 
-    // Writes what a load delivered for a streamed primitive: a level of detail, its whole
-    // geometry, or every level it cooked.
-    mtd writeDelivery(streaming: *MeshStreaming, delivery: MeshDelivery, baseOnly: bool) fail
+    // Room for the next operation, allowing one small upload with very small budgets.
+    mtd const meshUploadRoom(spent: u64)->u64
     {
+        return spent ? .meshUploadBudget - Math.min(spent, .meshUploadBudget) :
+                       Math.max(.meshUploadBudget, MeshStreaming.MinUploadBytes)
+    }
+
+    // Writes a geometry now if it fits. A geometry larger than an empty frame's budget
+    // can reserve the transfer slot, then uses whatever room subsequent frames leave it.
+    mtd uploadMeshGeometry(streaming: *MeshStreaming, delivery: MeshDelivery, level: u32, view: GeometryView, spent: *u64)->GeometryBuffers fail
+    {
+        let room = .meshUploadRoom(deref spent)
+        if room < 4
+        {
+            return {}
+        }
+
+        let transfer = ref streaming.transfer
+        let bytes = view.byteCount()
+        if not transfer.matches(delivery.request, level)
+        {
+            if bytes <= room
+            {
+                // Buffer creation can fail after recording some of the data. Reserve the full
+                // size before trying, so such a failure cannot also admit excess uploads.
+                deref spent += bytes
+                let buffers = try .createGeometry(view)
+                streaming.bytes += bytes
+                return buffers
+            }
+
+            if bytes <= .meshUploadRoom(0) or transfer.request.isValid()
+            {
+                return {}
+            }
+
+            transfer.buffers = try .createGeometry(view, initialize: false)
+            transfer.device  = .device
+            transfer.request = delivery.request
+            transfer.level   = level
+        }
+
+        try transfer.write(view, room, spent, ref streaming.bytes)
+        if transfer.progress != transfer.buffers.bytes
+        {
+            return {}
+        }
+
+        let buffers = transfer.buffers
+        deref transfer = {}
+        return buffers
+    }
+
+    // Writes a ready level, a whole geometry, or the next levels of a cold cook. A partial
+    // transfer keeps its request and only publishes complete levels, coarsest first.
+    mtd writeDelivery(streaming: *MeshStreaming, delivery: MeshDelivery, spent: *u64, baseOnly: bool) fail
+    {
+        if .meshUploadRoom(deref spent) < 4
+        {
+            return
+        }
+
         let streamed = ref streaming.meshes[delivery.mesh]
         if delivery.level != MeshStreaming.Whole
         {
-            let slot = ref streamed.levels[delivery.level]
-            try .writeLevel(streamed, delivery.level, streaming.loader.data(slot.request), slot.error)
-            streaming.forget(slot.request)
-            slot.request = {}
-            slot.ready   = false
+            let slot     = ref streamed.levels[delivery.level]
+            let geometry = try geometryOf(streaming.loader.data(slot.request))
+            let buffers  = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent)
+            if buffers.vertices.isValid()
+            {
+                .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers)
+                streaming.forget(slot.request)
+                slot.request = {}
+                slot.ready   = false
+            }
+
             return
         }
 
@@ -2118,30 +2271,30 @@ internal impl Renderer
         if not streamed.cook.enabled
         {
             let geometry = try geometryOf(data)
+            let buffers  = try .uploadMeshGeometry(streaming, delivery, MeshStreaming.Whole, geometry.view, spent)
+            if not buffers.vertices.isValid()
+            {
+                return
+            }
+
             .primitives[streamed.primitive].center = geometry.head.center
             if .imageStreaming and streamed.primitive < .imageStreaming.texelScales.count
             {
                 .imageStreaming.texelScales[streamed.primitive] = geometry.head.texelScales
             }
 
-            try .writeGeometry(streamed.primitive, geometry.view)
+            .publishGeometry(streamed.primitive, geometry.view, buffers)
             if streamed.proxyBound >= 0 and .rayScene.uploaded
             {
                 .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)
             }
 
-            streamed.wholeBytes = geometry.view.vertices.count * #sizeof(Vertex) +
-                                  geometry.view.extras.count * #sizeof(f32) +
-                                  geometry.view.indices.count * #sizeof(u32)
-            streaming.wholeBytes += streamed.wholeBytes
+            streamed.wholeBytes = buffers.bytes
+            streaming.wholeBytes += buffers.bytes
             streamed.whole       = true
-            streamed.stage       = .Resident
         }
         else
         {
-            // A cook delivers every level: they replace the resident ones. The coarsest is written,
-            // down to the proxy, then each finer one the screen needs while the memory budget holds
-            // it; the pack the cook wrote gives the others when the screen asks for them.
             let cooked = try cookedLevelsOf(data)
             if streamed.cookedDelivery != delivery.request
             {
@@ -2163,20 +2316,29 @@ internal impl Renderer
             let wanted = streaming.wantedLevel(streamed)
             for level in reversed(streamed.resident)
             {
-                let part  = cooked.levels.count - 1 - level
-                let bytes = cooked.parts[part].count
+                let part = cooked.levels.count - 1 - level
                 if level < streamed.proxy and
-                   (baseOnly or
-                    .streamTrim or
-                    streamed.awaitingClusters or
-                    level < wanted or
-                    .meshResidentBytes() + bytes > .meshMemoryBudget)
+                   (baseOnly or .streamTrim or streamed.awaitingClusters or level < wanted)
                 {
                     break
                 }
 
-                catch .writeLevel(streamed, cast(u32, level), cooked.parts[part], streamed.levels[level].error) as error
+                if .meshUploadRoom(deref spent) < 4
                 {
+                    return
+                }
+
+                let geometry = try geometryOf(cooked.parts[part])
+                if level < streamed.proxy and .meshResidentBytes() + geometry.view.byteCount() > .meshMemoryBudget
+                {
+                    break
+                }
+
+                var failure: Swag.Error
+                let buffers = catch .uploadMeshGeometry(streaming, delivery, cast(u32, level), geometry.view, spent) into failure orelse GeometryBuffers{}
+                if not failure.isEmpty()
+                {
+                    let error = failure.value()
                     if level < streamed.proxy and error is GpuMemoryBudgetError
                     {
                         break
@@ -2184,11 +2346,17 @@ internal impl Renderer
 
                     fail error
                 }
-            }
 
-            streamed.stage = .Resident
+                if not buffers.vertices.isValid()
+                {
+                    return
+                }
+
+                .publishMeshLevel(streamed, cast(u32, level), geometry.view, geometry.head, buffers)
+            }
         }
 
+        streamed.stage = .Resident
         streaming.forget(streamed.request)
         streamed.request = {}
         if streamed.cook.enabled and streamed.cook.paged and not streamed.packless

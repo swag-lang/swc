@@ -697,8 +697,7 @@ internal impl ImageStreaming
 
         // The cook delivers every level: the resident ones are replaced, not kept.
         (unwrap .cache).remove(TextureCook.cooker(), image.cook.key)
-        Memory.delete(image.pack)
-        image.pack     = null
+        .retirePack(image)
         image.levels   = {}
         image.resident = 0
         .recook(image)
@@ -772,17 +771,38 @@ internal impl ImageStreaming
     {
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
+        var desc = Streaming.RequestDesc{source: unwrap image.pack,
+                                         resource: TextureCook.Resource,
+                                         offset: low,
+                                         size: high - low,
+                                         priority: .levelPriority(image, first, count)}
+        if image.mapped.count
+        {
+            image.mapped[first] = null
+            var failure: Swag.Error
+            let upload = catch .uploads.acquire(desc.size) into failure orelse null
+            if failure.isEmpty()
+            {
+                if not upload
+                {
+                    return {}
+                }
+
+                let mapped: *ImageUpload = upload
+                image.mapped[first] = mapped
+                return .loader.requestInto(desc, mapped.bytes[0 until desc.size], func|mapped|()
+                {
+                    discard mapped.released.raise()
+                })
+            }
+        }
+
         let job    = CookedLevelDecode{first, count, image.packFormat, image.levels.width, image.levels.height}
-        let decode = func|job|(context: *Streaming.DecodeContext) fail
+        desc.decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeCookedLevels(context, job)
         }
 
-        return .loader.request({source: unwrap image.pack,
-                                resource: TextureCook.Resource,
-                                offset: low,
-                                size: high - low,
-                                priority: .levelPriority(image, first, count),
-                                decode: decode})
+        return .loader.request(desc)
     }
 }

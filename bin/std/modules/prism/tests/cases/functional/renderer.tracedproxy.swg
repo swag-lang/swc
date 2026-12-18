@@ -89,6 +89,37 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     Swag.require(streaming.stats().proxyBytes == 600)
 }
 
+// A withdrawn proxy keeps its storage until its worker ends, without joining the worker.
+#test
+{
+    var gate: Sync.Event
+    gate.init()
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var traced: RayScene
+    traced.spans.resize(1)
+    let proxy = Memory.new!{StagedProxy}()
+    proxy.counted = 1
+    traced.staged.add(proxy)
+    traced.stagedTriangles = 1
+    proxy.work.submit(func|ref gate|()
+    {
+        discard expect gate.waitFor(Time.Duration.fromSeconds(5))
+    }, executor: ref executor)
+
+    traced.withdraw(0)
+    Swag.require(traced.staged.isEmpty() and traced.stagedTriangles == 0)
+    Swag.require(traced.retired.count == 1 and proxy.work.isPending() and proxy.cancelled.isRaised())
+    gate.signal()
+    proxy.work.wait()
+
+    var device: RecordingDevice
+    let changed = expect traced.update(ref device)
+    Swag.require(not changed and traced.retired.isEmpty())
+}
+
 // Staged proxies enter the traced scene together: an update waits until the oldest waited
 // `BatchFrames` frames, or until they hold `BatchTriangles` triangles. A primitive staged again
 // is replaced, one withdrawn leaves, and once departed proxies hold as many triangles as the

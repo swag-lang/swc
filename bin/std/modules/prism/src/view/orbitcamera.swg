@@ -108,9 +108,11 @@ impl OrbitCamera
     // position, heading and vertical field of view, and uses world +Y as up. Returns whether
     // an authored camera was used.
     #[Swag.Discardable]
-    mtd fitScene(scene: *const Scene, cameraIndex = NoCamera)->bool
+    mtd fitScene(scene: *const Scene, cameraIndex = NoCamera)->bool => .fitSceneBounds(scene, scene.bounds(), cameraIndex)
+
+    internal mtd fitSceneBounds(scene: *const Scene, bounds: Bounds, cameraIndex = NoCamera)->bool
     {
-        .fit(scene.bounds())
+        .fit(bounds)
         if scene.cameras.isEmpty()
         {
             return false

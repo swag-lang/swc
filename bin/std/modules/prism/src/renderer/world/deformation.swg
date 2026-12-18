@@ -36,8 +36,8 @@ impl ElementArray
     }
 
     // Copies `elements` to the GPU, of which the storage already holds the first `kept`: writes the
-    // others in place, or, when they do not fit, grows the storage to at least twice its size and
-    // writes them all, so that an array that grows by appending is copied whole only now and then.
+    // others in place, or grows the storage to at least twice its size. Vulkan copies the
+    // preserved prefix on the GPU and stages only the new elements from the CPU.
     mtd writeGrowing(device: IDevice, elements: [..] const Vector4, kept: u64) fail
     {
         if elements.count <= .count
@@ -51,7 +51,18 @@ impl ElementArray
         }
 
         let capacity = Math.max(elements.count, .count * 2)
-        let bytes    = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
+        if device is VulkanDevice as vulkan where kept
+        {
+            var replacement: ElementArray
+            defer #fail replacement.release(device)
+            try replacement.replace(device, capacity, [])
+            try replacement.writeAfterCopy(vulkan, .buffer, elements, kept)
+            .release(device)
+            deref me = replacement
+            return
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
         try .replace(device, capacity, bytes)
     }
 
@@ -73,6 +84,16 @@ impl ElementArray
         Swag.assert(first + elements.count <= .count, "the elements pass the end of the storage")
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
         try device.writeBuffer(.buffer, first * #sizeof(Vector4), bytes)
+    }
+
+    // Fills a replacement buffer, taking its unchanged prefix from `source`.
+    mtd writeAfterCopy(device: *VulkanDevice, source: BufferHandle, elements: [..] const Vector4, kept: u64) fail
+    {
+        try device.copyUploadBufferPrefix(source, .buffer, kept * #sizeof(Vector4))
+        if kept < elements.count
+        {
+            try .writeAt(device, kept, elements[kept until elements.count])
+        }
     }
 
     // Releases the storage.

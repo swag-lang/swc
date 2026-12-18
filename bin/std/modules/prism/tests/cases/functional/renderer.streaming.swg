@@ -295,7 +295,7 @@ const LevelBytes = 262_144_u64
             let normal   = streamed(ref renderer, 2)
             let previous = normal.normalZ.texture
             normal.dropTo = normal.tailFirst
-            expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal)
+            Swag.require(expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal))
             Swag.require(normal.resident == 1 and normal.normalZ.texture.id != previous.id)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 68)
             Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))

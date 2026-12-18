@@ -19,6 +19,7 @@ struct ImageStreamingStats
         changes:        u64     // Changes of resident levels since the upload: raises and drops.
         evicted:        u64     // Levels dropped since the upload to stay within the memory budget.
         resident:       u64     // Bytes of GPU memory the textures of the streamed images hold.
+        mappedUploadBytes: u64  // Bytes of prepared levels uploaded from mapped reads since the scene upload.
         bc1:            u32     // Streamed images resident as BC1.
         bc5:            u32     // Streamed images resident as BC5.
         bc7:            u32     // Streamed images resident as BC7.
@@ -146,6 +147,7 @@ internal struct StreamedImage
     tailFirst:    u32                              // Largest level of the tail, read as one request.
     resident:     u32                              // First resident level; `levels.levelCount` before the tail.
     requests:     Array!{Streaming.Request}        // Request of each level not yet resident; the tail's at `tailFirst`.
+    mapped:       Array!{maybe *ImageUpload}        // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:     String                           // File of its cooked pack, once a lookup found it.
     looking:      bool                             // Whether `head` is the lookup of its cooked pack.
@@ -156,6 +158,11 @@ internal struct StreamedImage
     format:        TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
     formatKnown:   bool
     normalZ:       NormalZBinding
+    preparation:  maybe *VulkanImagePreparation
+    preparingFirst: u32
+    preparingFrom:  u32
+    preparingDrop:  bool
+    preparingFrame: u64
     wholeWidth:    u32     // Size of an image read whole, once resident.
     wholeHeight:   u32
     demand:        f32 = UnseenDemand     // Log2 of the most screen pixels one texture unit covered in the last frame.
@@ -174,6 +181,7 @@ internal struct ImageStreaming
     activity:    maybe *ViewActivityLog
     loader:      Streaming.Loader
     source:      Streaming.FileSource
+    retiredPacks: Array!{*Streaming.Pack.Source}    // Kept through reads awaiting source submission.
     images:      Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     active:      StreamingIndices
     imageCount:  u32
@@ -199,7 +207,16 @@ internal struct ImageStreaming
     steps:          Array!{PlanStep}                  // Finer levels the plan weighs.
     keys:           Array!{u64}                       // Order of `steps`.
     raises:         Array!{PlannedRaise}              // Raises of the current frame.
-    parts:          Array!{[..] const u8}             // Data of the levels `raises` gain, largest first per raise.
+    parts:          Array!{ImageUploadPart}            // Data of the levels `raises` gain, largest first per raise.
+    uploads:        ImageUploadPool
+    updateMicros:   u64
+    headerMicros:   u64
+    requestMicros:  u64
+    headersRead:    u32
+    requestsMade:   u32
+    updates:        u32
+    dropsPending:   bool
+    mappedUploadBytes: u64
     drops:          PriorityQueue!{PlannedDrop}       // Finest resident levels beyond their plan, least needed first.
     ready:          PriorityQueue!{ImageDelivery}     // Next available upload per image, most urgent first.
 }
@@ -215,14 +232,15 @@ internal impl ImageStreaming
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 1000_f32
 
-    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
-        result.cache       = cache
-        result.onDemand    = onDemand
-        result.source      = Streaming.FileSource.create()
-        result.loader      = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal})     // The frame samples what its decodes deliver, as `MeshStreaming.loaderOf` explains.
-        result.compression = features.preferredTextureCompression()
+        result.cache          = cache
+        result.onDemand       = onDemand
+        result.source         = Streaming.FileSource.create()
+        result.uploads.device = device
+        result.loader         = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null})
+        result.compression    = features.preferredTextureCompression()
         if cache and vulkanBc7 and features.samplesFormat(.Bc7)
         {
             result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
@@ -245,6 +263,11 @@ internal impl ImageStreaming
         // A cooking decode publishes to the cache until it ends.
         let loader = ref .loader
         Swag.helpUntil(func|loader|()->bool => loader.isIdle())
+        for pack in .retiredPacks
+        {
+            Memory.delete(pack)
+        }
+
         Memory.delete(.vulkanBc7)
     }
 
@@ -256,7 +279,7 @@ internal impl ImageStreaming
             .stop(image)
             .loader.release(image.head)
             image.head = {}
-            Memory.delete(image.pack)
+            .retirePack(image)
         }
 
         .images.clear()
@@ -271,17 +294,54 @@ internal impl ImageStreaming
         .evicted       = 0
         .residentBytes = 0
         .evictable     = 0
+        .mappedUploadBytes = 0
+    }
+
+    mtd retirePack(image: *StreamedImage)
+    {
+        if let pack = image.pack
+        {
+            .retiredPacks.add(pack)
+            image.pack = null
+        }
+    }
+
+    mtd collectPacks()
+    {
+        // Idle includes reads selected by the loader that have yet to reach a pack.
+        if .retiredPacks.isEmpty() or not .loader.isIdle()
+        {
+            return
+        }
+
+        var kept = 0_u64
+        for pack in .retiredPacks
+        {
+            if pack.isIdle()
+            {
+                Memory.delete(pack)
+            }
+            else
+            {
+                .retiredPacks[kept] = pack
+                kept += 1
+            }
+        }
+
+        .retiredPacks.removeAtOrdered(kept, .retiredPacks.count - kept)
     }
 
     // Releases the requests of the levels an image does not hold yet.
     mtd stop(image: *StreamedImage)
     {
+        .cancelPreparation(image)
         for request in image.requests
         {
             .loader.release(request)
         }
 
         image.requests.clear()
+        image.mapped.clear()
         .loader.release(image.whole)
         image.whole = {}
     }
@@ -466,6 +526,10 @@ internal impl ImageStreaming
         image.target   = image.tailFirst
         image.levels   = levels
         image.requests.resize(image.levels.levelCount)
+        if .uploads.device and image.pack
+        {
+            image.mapped.resize(image.levels.levelCount)
+        }
         image.stage = .Levels
     }
 
@@ -525,6 +589,10 @@ internal impl ImageStreaming
         if tail
         {
             image.requests[image.tailFirst] = .requestRange(image, image.tailFirst, image.levels.levelCount - image.tailFirst, after)
+            if not image.requests[image.tailFirst].isValid()
+            {
+                return
+            }
         }
 
         let end = Math.min(image.tailFirst, image.resident)
@@ -541,6 +609,10 @@ internal impl ImageStreaming
             if not image.requests[level].isValid()
             {
                 image.requests[level] = .requestRange(image, level, 1, after)
+                if not image.requests[level].isValid()
+                {
+                    break
+                }
             }
         }
     }
@@ -548,6 +620,19 @@ internal impl ImageStreaming
     // Requests `count` levels of an image from `first` down, read as one range.
     mtd requestRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
     {
+        let capped = .uploads.device != null
+        if capped and (.requestsMade >= ImageRequestsPerFrame or .requestMicros >= ImageAdmissionMicros)
+        {
+            return {}
+        }
+
+        var timer: Time.Stopwatch
+        if capped
+        {
+            .requestsMade += 1
+            timer.start()
+        }
+        defer .requestMicros += timer.elapsedMicroseconds()
         if image.pack
         {
             return .requestCookedRange(image, first, count)
@@ -615,6 +700,11 @@ internal impl ImageStreaming
             if image.levels.levelCount
             {
                 image.requests.resize(image.levels.levelCount)
+                if .uploads.device and image.pack
+                {
+                    image.mapped.resize(image.levels.levelCount)
+                }
+
                 image.stage   = .Levels
                 image.urgency = .need(image)
                 .requestLevels(image)
@@ -635,6 +725,7 @@ internal impl ImageStreaming
     {
         var result: #returntype
         result.images  = .imageCount
+        result.mappedUploadBytes = .mappedUploadBytes
         result.active  = cast(u32, .active.items.count)
         result.settled = result.images - result.active
         for index in .active.items
@@ -816,10 +907,11 @@ impl Renderer
         return {}
     }
 
-    // Sets the bytes of streamed image levels the renderer writes to the GPU per frame, at most,
-    // which bounds the time a frame spends on them: an image whose ready levels do not fit gains
-    // them over the following frames. The first change of a frame is made whatever its size, so
-    // that a budget of one byte raises one image by one step per frame. The default is 16 MiB.
+    // Sets the byte budget that admits streamed image levels each frame.
+    //
+    // Ready levels that exceed the remaining budget can be admitted on a later frame. The first
+    // eligible change can exceed the budget to allow large levels to progress. Admission is also
+    // subject to residency limits and availability of prepared resources. The default is 16 MiB.
     mtd setImageUploadBudget(bytes: u64)
     {
         .imageUploadBudget = bytes
@@ -922,7 +1014,13 @@ internal impl Renderer
         {
             if not .imageStreaming
             {
-                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7)
+                var device: maybe *VulkanDevice
+                if .device is VulkanDevice as vulkan
+                {
+                    device = vulkan
+                }
+
+                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device)
                 .imageStreaming.activity = .activity
             }
 
@@ -984,17 +1082,29 @@ internal impl Renderer
     }
 
     // Plans image deliveries before the shared upload scheduler admits them.
-    mtd prepareImageUploads(streaming: *ImageStreaming, trim: bool) fail
+    mtd prepareImageUploads(streaming: *ImageStreaming, trim: bool, parent: ProfileJob) fail
     {
         streaming.frame += 1
+        streaming.headersRead   = 0
+        streaming.requestsMade  = 0
+        streaming.headerMicros  = 0
+        streaming.requestMicros = 0
         let memoryBudget = trim ? 0_u64 : .imageMemoryBudget
         let images: *ImageStreaming = streaming
-        images.loader.batch(func|images, memoryBudget|()
+        let profiler = ref .frameProfiler
+        images.loader.batch(func|images, memoryBudget, profiler, parent|()
         {
+            let pump = profiler.beginJob("texture loader", parent)
             images.delivered.clear()
             images.loader.pump(ref images.delivered)
+            profiler.endJob(pump)
+            let headers = profiler.beginJob("texture headers", parent)
             images.readDeliveries()
+            profiler.endJob(headers)
+            let plan = profiler.beginJob("texture plan", parent)
             images.plan(memoryBudget)
+            profiler.endJob(plan)
+            let requests = profiler.beginJob("texture requests", parent)
             for index in images.active.items
             {
                 let image = ref images.images[index]
@@ -1005,18 +1115,29 @@ internal impl Renderer
                 default:              break
                 }
             }
+            profiler.endJob(requests)
         })
 
+        let rank = profiler.beginJob("texture rank", parent)
         let needed = streaming.planRaises(.imageUploadBudget, memoryBudget)
-        try .dropLevels(streaming, needed)
+        profiler.endJob(rank)
+        streaming.updates = 0
+        streaming.updateMicros = 0
+        streaming.dropsPending = try .dropLevels(streaming, needed)
     }
 
     mtd finishImageUploads(streaming: *ImageStreaming)
     {
+        streaming.collectPacks()
         // An image that waits for no level lets its header go; a later level reads it again.
         for index in streaming.active.items
         {
             let image = ref streaming.images[index]
+            if image.preparation and streaming.frame - image.preparingFrame > 2
+            {
+                streaming.cancelPreparation(image)
+            }
+
             if image.stage != .Header and image.head.isValid() and not streaming.isLoading(image)
             {
                 streaming.loader.release(image.head)
@@ -1026,11 +1147,42 @@ internal impl Renderer
     }
 
     // Writes the whole image or raises the resident levels as the plan requests.
-    mtd raiseLevels(streaming: *ImageStreaming, raise: PlannedRaise) fail
+    mtd raiseLevels(streaming: *ImageStreaming, raise: PlannedRaise, parent: ProfileJob) fail
     {
         let image = ref streaming.images[raise.image]
-        let parts = Swag.makeSlice(streaming.parts.buffer + raise.partFirst, raise.partCount)
-        try .raiseResidency(raise.image, image, parts)
+        var first = raise.first
+        if image.preparation and not image.preparingDrop and image.preparingFrom == image.resident and
+           image.preparingFirst >= first and image.preparingFirst - first < raise.partCount
+        {
+            // Finer levels may arrive while the worker builds the image. Keep the range the
+            // job was given and leave the finer deliveries ready for the next raise.
+            first = image.preparingFirst
+        }
+
+        if let job = image.preparation
+        {
+            if not image.preparingDrop and image.preparingFrom == image.resident and
+               image.preparingFirst == first and job.work.isPending()
+            {
+                image.preparingFrame = streaming.frame
+                return
+            }
+        }
+
+        var watch: Time.Stopwatch
+        watch.start()
+        defer streaming.updateMicros += watch.elapsedMicroseconds()
+        let skip  = first - raise.first
+        let parts = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)
+        if not (try .raiseResidency(streaming, raise.image, image, first, parts, parent))
+        {
+            return
+        }
+
+        for part in parts where part.mapped
+        {
+            streaming.mappedUploadBytes += part.bytes.count
+        }
         if image.stage == .Whole
         {
             streaming.stop(image)
@@ -1040,17 +1192,17 @@ internal impl Renderer
             return
         }
 
-        for level in raise.first until image.levels.levelCount where image.requests[level].isValid()
+        for level in first until image.levels.levelCount where image.requests[level].isValid()
         {
             streaming.loader.release(image.requests[level])
             image.requests[level] = {}
         }
 
-        image.resident    = raise.first
+        image.resident    = first
         image.raisedFrame = streaming.frame
         streaming.account(image)
         streaming.changes += 1
-        if raise.first == 0
+        if first == 0
         {
             streaming.stop(image)
             streaming.loader.release(image.head)
@@ -1063,19 +1215,27 @@ internal impl Renderer
     // first, then the levels they held: the materials and the traced scene read the new textures
     // from the next frame on, and the old ones are destroyed once no frame reads them. Records
     // the format of the levels, and the size of an image read whole.
-    mtd raiseResidency(index: u32, image: *StreamedImage, parts: [..] [..] const u8) fail
+    mtd raiseResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage, first: u32,
+                       parts: [..] const ImageUploadPart, parent: ProfileJob)->bool fail
     {
         var heads: Array!{StreamedLevels}
         var delivered = 0_u32
         for part in parts
         {
-            if part.count < #sizeof(StreamedLevels)
-            {
-                fail Errors.InvalidFormatError{"a streamed image delivered no levels"}
-            }
-
             var head: StreamedLevels
-            Memory.copy(ref head, part.buffer, #sizeof(StreamedLevels))
+            if part.mapped
+            {
+                head = {image.packFormat, image.levels.levelWidth(part.first), image.levels.levelHeight(part.first), part.levels, image.levels.normalZ}
+            }
+            else
+            {
+                if part.bytes.count < #sizeof(StreamedLevels)
+                {
+                    fail Errors.InvalidFormatError{"a streamed image delivered no levels"}
+                }
+
+                Memory.copy(ref head, part.bytes.buffer, #sizeof(StreamedLevels))
+            }
             if heads.count and (head.format != heads[0].format or head.normalZ != heads[0].normalZ)
             {
                 fail Errors.InvalidFormatError{"the levels of a streamed image decoded to different formats"}
@@ -1091,8 +1251,25 @@ internal impl Renderer
             fail Errors.InvalidFormatError{"a streamed normal image has incompatible planes"}
         }
 
+        let held = image.resident < image.levels.levelCount ? image.levels.levelCount - image.resident : 0
+        let desc = TextureDesc{width: top.width, height: top.height, format: top.format, levels: delivered + held}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
+        if not (try streaming.prepareReplacement(image, first, false, desc, top.normalZ, ref replacements))
+        {
+            return false
+        }
+
+        let publish = .frameProfiler.beginJob("stream image publish", parent)
+        defer .frameProfiler.endJob(publish)
+        if let device = streaming.uploads.device
+        {
+            let gpu: IDevice = device
+            for part in parts where part.mapped
+            {
+                try gpu.flushBuffer(part.mapped.buffer, 0, part.bytes.count)
+            }
+        }
 
         for pass in 2
         {
@@ -1106,24 +1283,57 @@ internal impl Renderer
             let replacement = ref replacements[pass]
             if not top.levels
             {
-                let payload = Swag.makeSlice(parts[0].buffer + #sizeof(StreamedLevels), parts[0].count - #sizeof(StreamedLevels))
-                replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format}, payload)
+                let payload = parts[0].bytes[#sizeof(StreamedLevels) until parts[0].bytes.count]
+                if replacement.texture.isValid()
+                {
+                    try .device.writeTexture({replacement.texture}, payload)
+                }
+                else
+                {
+                    replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format}, payload)
+                }
             }
             else
             {
                 // The new texture holds the delivered levels, then those the old one held.
                 let old  = color ? .colorTextures[index] : .dataTextures[index]
-                let held = image.resident < image.levels.levelCount ? image.levels.levelCount - image.resident : 0
-                replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
-                if top.normalZ
+                if not replacement.texture.isValid()
                 {
-                    replacement.normalZ.texture = try .device.createTexture({width: top.width, height: top.height, format: .Bc4, levels: delivered + held}, [])
+                    replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
+                    if top.normalZ
+                    {
+                        replacement.normalZ.texture = try .device.createTexture({width: top.width, height: top.height, format: .Bc4, levels: delivered + held}, [])
+                    }
                 }
 
                 var level = 0_u32
                 for part, i in parts
                 {
                     let head   = heads[i]
+                    if let upload = part.mapped
+                    {
+                        let device = unwrap streaming.uploads.device
+                        var end = part.bytes.count
+                        for local in head.levels
+                        {
+                            let width  = Math.max(head.width >> local, 1)
+                            let height = Math.max(head.height >> local, 1)
+                            let size   = format.byteCount(width, height)
+                            let blue   = head.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
+                            end -= size + blue
+                            upload.submitted = device.queues[0].submitted + 1
+                            try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
+                            if blue
+                            {
+                                try device.writeTextureFromBuffer({replacement.normalZ.texture, level, 0, 0}, upload.buffer, end + size)
+                            }
+
+                            level += 1
+                        }
+
+                        continue
+                    }
+
                     var offset = cast(u64, #sizeof(StreamedLevels))
                     for local in head.levels
                     {
@@ -1131,18 +1341,18 @@ internal impl Renderer
                         let height = Math.max(head.height >> local, 1)
                         let size   = format.byteCount(width, height)
                         let blue   = top.normalZ ? TextureFormat.Bc4.byteCount(width, height) : 0
-                        if offset + size + blue > part.count or
+                        if offset + size + blue > part.bytes.count or
                            Math.max(top.width >> level, 1) != width or
                            Math.max(top.height >> level, 1) != height
                         {
                             fail Errors.InvalidFormatError{"a streamed image delivered levels that do not match its texture"}
                         }
 
-                        try .device.writeTexture({replacement.texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, size))
+                        try .device.writeTexture({replacement.texture, level, 0, 0}, part.bytes[offset until offset + size])
                         offset += size
                         if blue
                         {
-                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, Swag.makeSlice(part.buffer + offset, blue))
+                            try .device.writeTexture({replacement.normalZ.texture, level, 0, 0}, part.bytes[offset until offset + blue])
                             offset += blue
                         }
 
@@ -1176,6 +1386,8 @@ internal impl Renderer
             image.wholeWidth  = top.width
             image.wholeHeight = top.height
         }
+
+        return true
     }
 
     // Publishes both copies of an image once every replacement texture and descriptor is ready.

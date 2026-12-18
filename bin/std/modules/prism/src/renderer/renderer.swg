@@ -174,7 +174,7 @@ struct Renderer
     streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamDepth:                         PipelineHandle
-    meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes, beyond its first primitive.
+    meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits.
     imageMemoryBudget:                   u64  = 1024 * 1024 * 1024     // Bytes of GPU memory the streamed images hold: set, or derived from `deviceMemory`.
     imageBudgetSet:                      bool     // Whether [[Prism.Renderer.setImageMemoryBudget]] chose `imageMemoryBudget`.
     meshLevels:                          Array!{GpuMeshLevel}          // Levels of detail of the cooked primitives, a run per primitive.

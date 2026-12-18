@@ -168,6 +168,9 @@ struct VulkanDevice
     shaderCache:    Vulkan.Shader.Cache
     shaderFeatures: String     // Device features in every shader key.
     pipelineCache:  VkPipelineCache
+    imageExecutor:     Swag.Executor
+    imagePreparations: Array!{maybe *VulkanImagePreparation}
+    imageRetirements:  Array!{maybe *VulkanImageRetirement}
     cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
     cookJobs:       Array!{*VulkanCookJob}
     preparedJobs:   Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
@@ -263,7 +266,9 @@ impl VulkanDevice
         if .device != cast(VkDevice, 0)
         {
             discard .vkd.vkDeviceWaitIdle(.device)
+            .collectImagePreparations(true)
             .destroyEverything()
+            .imageExecutor.close()
             .vkd.vkDestroyDevice(.device, null)
         }
 
@@ -845,6 +850,7 @@ internal impl VulkanDevice
 
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
         .cookThread.start(.Background)
+        .imageExecutor.start()
 
         var data: Array!{u8}
         let path = .pipelineCachePath()

@@ -1,0 +1,214 @@
+#global internal
+
+using Core, Vulkan
+
+enum VulkanImagePreparationStage
+{
+    Images
+    Views
+    Discard
+}
+
+// A streamed image can have separate sRGB, linear and normal-Z textures. The device thread owns
+// memory accounting and texture handles. The executor owns the native objects while a job runs.
+#[Swag.NoCopy]
+struct VulkanImagePreparation
+{
+    device:       maybe *VulkanDevice
+    work:         Swag.Work
+    descs:        [3] TextureDesc
+    images:       [3] VulkanImage
+    requirements: [3] VkMemoryRequirements
+    viewTypes:    [3] VkImageViewType
+    error:        String
+    stage:        VulkanImagePreparationStage
+    cancelled:    bool
+}
+
+impl VulkanImagePreparation
+{
+    mtd createImages() fail
+    {
+        let vk = unwrap .device
+        for desc, index in .descs where desc.width
+        {
+            var info = try vk.textureInfo(desc)
+            let image = ref .images[index]
+            try check(vk.vkd.vkCreateImage(vk.device, ref info.info, null, ref image.image), "vkCreateImage")
+            vk.vkd.vkGetImageMemoryRequirements(vk.device, image.image, ref .requirements[index])
+            image.describe(info.info, info.aspect)
+            .viewTypes[index] = info.viewType
+        }
+    }
+
+    mtd createViews() fail
+    {
+        let vk = unwrap .device
+        for ref image, index in .images where image.image != cast(VkImage, 0)
+        {
+            try check(vk.vkd.vkBindImageMemory(vk.device, image.image, image.allocation.memory, image.allocation.offset), "vkBindImageMemory")
+            image.view = try vk.createView(deref image, .viewTypes[index], 0, image.levels, 0, image.faces)
+        }
+    }
+
+    mtd destroyObjects()
+    {
+        let vk = unwrap .device
+        for ref image in .images
+        {
+            vk.vkd.vkDestroyImageView(vk.device, image.view, null)
+            vk.vkd.vkDestroyImage(vk.device, image.image, null)
+        }
+    }
+}
+
+#[Swag.NoCopy]
+struct VulkanImageRetirement
+{
+    work:    Swag.Work
+    garbage: VulkanGarbage
+}
+
+impl VulkanDevice
+{
+    const PendingImageLimit = 48
+
+    mtd prepareStreamedImage(descs: [3] TextureDesc)->maybe *VulkanImagePreparation
+    {
+        if .imagePreparations.count >= PendingImageLimit
+        {
+            return null
+        }
+
+        let job = Memory.new!{VulkanImagePreparation}()
+        job.device = me
+        job.descs  = descs
+        .imagePreparations.add(job)
+        job.work.submit(func|job|()
+        {
+            catch job.createImages() as error
+            {
+                job.error = Errors.message(error)
+            }
+        }, .Normal, ref .imageExecutor)
+        return job
+    }
+
+    // Polls without waiting. Allocation belongs to the device thread so all prepared images,
+    // resident images and objects pending retirement share the same memory ceiling.
+    mtd advanceStreamedImage(job: *VulkanImagePreparation)->bool fail
+    {
+        if job.work.isPending()
+        {
+            return false
+        }
+
+        if not job.error.isEmpty()
+        {
+            fail Swag.SystemError{Errors.mkString(job.error)}
+        }
+
+        if job.stage == .Views
+        {
+            return true
+        }
+
+        for ref image, index in job.images where image.image != cast(VkImage, 0)
+        {
+            image.allocation = try .memory.allocate(job.requirements[index], .Device, false)
+        }
+
+        job.stage = .Views
+        job.work.submit(func|job|()
+        {
+            catch job.createViews() as error
+            {
+                job.error = Errors.message(error)
+            }
+        }, .Normal, ref .imageExecutor)
+        return false
+    }
+
+    mtd takeStreamedTexture(job: *VulkanImagePreparation, index: u32)->TextureHandle
+    {
+        Swag.assert(job.stage == .Views and not job.work.isPending())
+        var image = #move job.images[index]
+        job.images[index] = {}
+        return .addTexture(#move image, job.descs[index], prepared: true)
+    }
+
+    mtd collectImagePreparations(all: bool)
+    {
+        var kept = 0_u64
+        for entry in .imagePreparations
+        {
+            let job = unwrap entry
+            if all
+            {
+                job.work.wait()
+                if job.stage != .Discard
+                {
+                    job.destroyObjects()
+                }
+            }
+            else if not job.cancelled or job.work.isPending()
+            {
+                .imagePreparations[kept] = job
+                kept += 1
+                continue
+            }
+            else if job.stage != .Discard and (job.images[0].image != cast(VkImage, 0) or
+                                               job.images[1].image != cast(VkImage, 0) or
+                                               job.images[2].image != cast(VkImage, 0))
+            {
+                job.stage = .Discard
+                job.work.submit(func|job|() { job.destroyObjects() }, .Normal, ref .imageExecutor)
+                .imagePreparations[kept] = job
+                kept += 1
+                continue
+            }
+
+            for ref image in job.images
+            {
+                .memory.free(image.allocation)
+            }
+
+            Memory.delete(job)
+        }
+
+        .imagePreparations.resize(kept)
+    }
+
+    mtd retireStreamedImage(garbage: *VulkanGarbage)
+    {
+        let job = Memory.new!{VulkanImageRetirement}()
+        swap(ref job.garbage, garbage)
+        .imageRetirements.add(job)
+        let device = me
+        job.work.submit(func|device, job|() { device.destroyGarbageObjects(ref job.garbage) }, .Normal, ref .imageExecutor)
+    }
+
+    mtd collectImageRetirements(all: bool)
+    {
+        var kept = 0_u64
+        for entry in .imageRetirements
+        {
+            let job = unwrap entry
+            if all
+            {
+                job.work.wait()
+            }
+            else if job.work.isPending()
+            {
+                .imageRetirements[kept] = job
+                kept += 1
+                continue
+            }
+
+            .reclaimGarbage(ref job.garbage)
+            Memory.delete(job)
+        }
+
+        .imageRetirements.resize(kept)
+    }
+}

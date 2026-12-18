@@ -161,6 +161,32 @@ func writeCube(files: *DocumentFiles, edits: [..] const {pattern: string, replac
     Swag.require(readDeferred(scene.meshes[0].primitives[0].deferred).tangents.count == 24)
 }
 
+// A small JSON document may still warrant deferral when its external buffer and texture exceed
+// the inline budget. Reused image paths count once.
+#test
+{
+    var files = documentFiles()
+    let pixels: [4] u8 = [128, 128, 255, 255]
+    let png   = expect Pixel.Image.create(1, 1, .RGBA8, pixels).encodeToBytes("normal.png")
+    discard files.write("normal.png", png.toSlice())
+    let images = "\"images\": [{\"uri\": \"normal.png\"}, {\"uri\": \"normal%2Epng\"}], \"accessors\""
+    let path   = writeCube(ref files, [{pattern: "\"accessors\"", replacement: images}])
+    let json   = expect File.info(path)
+    let mesh   = expect File.info(Path.combine(files.directory, "cube.bin"))
+    let bytes  = json.size + mesh.size + png.count
+
+    let inline = expect Prism.Scene.load(path, {deferExternalAboveBytes: bytes})
+    Swag.require(inline.meshes[0].primitives[0].deferred.isEmpty())
+    Swag.require(inline.images.count == 2 and inline.images[0].width == 1 and inline.images[1].width == 1)
+
+    let deferred = expect Prism.Scene.load(path, {maxInputBytes: json.size, deferExternalAboveBytes: bytes - 1})
+    requireSameGeometry(deferred.meshes[0].primitives[0], inline.meshes[0].primitives[0])
+    Swag.require(deferred.imageFiles.count == 2 and
+                 deferred.images[0].width == 0 and
+                 deferred.images[1].width == 0)
+    Swag.require(deferred.imageFiles[0].path == deferred.imageFiles[1].path and deferred.imageFiles[0].size == png.count)
+}
+
 // The binary chunk of a GLB file loaded by path is read from the file, at the offset of the
 // chunk; given in memory, the document has no file to name, and reads it at import.
 #test

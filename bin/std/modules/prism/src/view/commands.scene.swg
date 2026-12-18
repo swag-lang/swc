@@ -120,8 +120,8 @@ impl SceneSummary
     func of(scene: *const Scene)->SceneSummary
     {
         var result: #returntype
-        result.counts = sceneCounts(scene)
         result.bounds = scene.bounds()
+        result.counts = sceneCounts(scene, result.bounds)
         for node, index in scene.nodes
         {
             result.nodes.add({index, node.name, node.mesh == NoMesh ? -1 : cast(s64, node.mesh),
@@ -134,7 +134,7 @@ impl SceneSummary
             result.clips.add({index + 1, clip.name, clip.duration()})
         }
 
-        result.hasAuthored = result.authored.fitScene(scene)
+        result.hasAuthored = result.authored.fitSceneBounds(scene, result.bounds)
         return result
     }
 }
@@ -439,7 +439,7 @@ impl ViewCommands
     }
 }
 
-private func sceneCounts(scene: *const Scene)->SceneCounts
+private func sceneCounts(scene: *const Scene, bounds: Bounds)->SceneCounts
 {
     var result: #returntype
     result.nodes      = scene.nodes.count
@@ -462,7 +462,6 @@ private func sceneCounts(scene: *const Scene)->SceneCounts
         }
     }
 
-    let bounds = scene.bounds()
     if not bounds.isEmpty()
     {
         result.boundsMin = bounds.min

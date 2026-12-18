@@ -148,6 +148,12 @@ impl Parser
     {
         var result: #returntype
         try .checkExtensions(ref result)
+        if try .exceedsExternalThreshold()
+        {
+            .options.deferMeshBuffers = true
+            .options.deferImageFiles  = true
+        }
+
         try .loadBuffers()
         try .loadBufferViews()
 
@@ -178,6 +184,70 @@ impl Parser
         }
 
         return result
+    }
+
+    // Checks the external inputs before loading any buffers. The import itself still handles
+    // invalid URIs and missing files, so the estimate does not change their diagnostics.
+    private mtd exceedsExternalThreshold()->bool fail
+    {
+        let threshold = .options.deferExternalAboveBytes
+        if not threshold or
+           not .baseDirectory or
+           (.options.deferMeshBuffers and .options.deferImageFiles)
+        {
+            return false
+        }
+
+        if .loadedBytes > threshold
+        {
+            return true
+        }
+
+        func exceeds(parser: *Parser, seen: *HashSet!{String}, remaining: *u64, uri: string)->bool fail
+        {
+            try checkImportCancellation("glTF")
+            if not uri.count or Utf8.startsWith(uri, "data:")
+            {
+                return false
+            }
+
+            var path = catch parser.filePath(uri, "resource") { return false; }
+            Path.normalize(ref path)
+            if seen.contains(path)
+            {
+                return false
+            }
+
+            let info = catch File.info(path) { return false; }
+            if info.size > deref remaining
+            {
+                return true
+            }
+
+            discard seen.add(#move path)
+            deref remaining -= info.size
+            return false
+        }
+
+        var seen: HashSet!{String}
+        var remaining = threshold - .loadedBytes
+        for buffer in .document.buffers
+        {
+            if try exceeds(me, ref seen, ref remaining, buffer.uri)
+            {
+                return true
+            }
+        }
+
+        for image in .document.images
+        {
+            if try exceeds(me, ref seen, ref remaining, image.uri)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Checks the version, refuses a required extension that cannot be read, and lists the

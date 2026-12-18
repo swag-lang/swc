@@ -571,6 +571,22 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
     return result
 }
 
+#[Swag.NoCopy]
+private struct LoadedModel
+{
+    scene:         Prism.Scene
+    summary:       Prism.SceneSummary
+    views:         DebugViews
+    debug:         maybe *Prism.DebugDraw.Overlay
+    triangleCount: u64
+    sunlight:      f32
+}
+
+private impl LoadedModel
+{
+    mtd opDrop() => Memory.delete(.debug)
+}
+
 /*
 A 3D scene shown as its own picture, after `scope.model`.
 
@@ -601,7 +617,7 @@ struct ModelView
     debug:           maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:            maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:           DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
-    load:            Viewer.BackgroundLoad!{Prism.Scene}
+    load:            Viewer.BackgroundLoad!{LoadedModel}
     skyLoad:         Viewer.BackgroundLoad!{Pixel.Image}
     skyLoadDiscard:  bool
     skyPath:         String
@@ -671,24 +687,18 @@ impl ModelView
     // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
-        var sky  = try builtInSky()
         let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
+        var sky = try builtInSky()
         view.setEnvironment(#move sky)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
-        let debug = Memory.new!{Prism.DebugDraw.Overlay}()
-        defer #fail Memory.delete(debug)
-        let overlays: [2] Prism.IRenderOverlay = [debug, grid]
-        view.setOverlays(overlays)
-
         with let result = Wnd.create!{ModelView}(host.contentParent(), "scope.model")
         {
             .backgroundStyle = .View
             .focusPolicy     = .Tab
             .wndFlags        |= WndFlags.NoFocusRing
             .view            = view
-            .debug           = debug
             .grid            = grid
             .services        = host.services()
             .camera          = defaultCamera()
@@ -727,9 +737,8 @@ impl ModelView
             .optionsButton = .createReadingCommand(ModelCommands.Options)
         }
 
-        result.views.attach(debug)
         result.restoreSky()
-        result.load.start(host.fileName(), ref loadScene, result)
+        result.load.start(host.fileName(), ref loadModel, result)
         result.app().registerFrameEvent(result)
         return result
     }
@@ -839,25 +848,39 @@ impl ModelView
     }
 
     // Hands the imported scene to the render thread and frames it.
-    mtd showScene(model: #move Prism.Scene)
+    private mtd showScene(model: #move LoadedModel)
     {
         .cancelPointerNavigation()
-        let scene = ref model
         .preparing      = true
-        .nodeCount      = scene.nodes.count
-        .meshCount      = scene.meshes.count
-        .triangleCount  = scene.triangleCount()
-        .hasSceneLights = not scene.lights.isEmpty()
-        .sunlight       = directionalIlluminance(scene)
-        .summary        = Prism.SceneSummary.of(scene)
-        .camera.fitScene(scene)
+        .nodeCount      = model.summary.counts.nodes
+        .meshCount      = model.summary.counts.meshes
+        .triangleCount  = model.triangleCount
+        .hasSceneLights = model.summary.counts.lights != 0
+        .sunlight       = model.sunlight
+        .summary        = #move model.summary
+        if .summary.hasAuthored
+        {
+            .camera = .summary.authored
+        }
+        else
+        {
+            .camera.fit(.summary.bounds)
+        }
+
         .initialCamera = .camera
         .orbitPivot    = .camera.target
         .sceneRadius   = .camera.sceneRadius
-        .views.build(scene, .sceneRadius, .settings)
-        .prepareAnimation(scene)
-        .view!.setRenderSettings(.frameSettings())
-        .view.setScene(#move model)
+        .views         = #move model.views
+        .debug         = model.debug
+        model.debug    = null
+        .views.show(.settings)
+        .prepareAnimation()
+
+        let view = unwrap .view
+        let overlays: [2] Prism.IRenderOverlay = [unwrap .debug, unwrap .grid]
+        view.setOverlays(overlays)
+        view.setRenderSettings(.frameSettings())
+        view.setScene(#move model.scene)
         .stale = true
         .invalidate()
     }
@@ -2033,7 +2056,7 @@ impl IWnd for ModelView
             return
         }
 
-        var model: Prism.Scene
+        var model: LoadedModel
         .failure = .load.finishDiagnostic(ref model)
         if .failure.kind != .None
         {
@@ -2205,15 +2228,15 @@ impl IWnd for ModelView
 // and the options sheet pauses it or picks another clip.
 impl ModelView
 {
-    // Remembers the clips of `scene` and starts playing the first one, if any.
-    mtd prepareAnimation(scene: *const Prism.Scene)
+    // Remembers the prepared clips and starts playing the first one, if any.
+    mtd prepareAnimation()
     {
         .clipNames.clear()
         .clipDurations.clear()
-        for clip in scene.animations
+        for clip in .summary.clips
         {
             .clipNames.add(clip.name)
-            .clipDurations.add(clip.duration())
+            .clipDurations.add(clip.duration)
         }
 
         .resetAnimation()
@@ -2342,13 +2365,27 @@ impl ModelView
 // The orbit used for scenes without an authored perspective camera.
 func defaultCamera()->Prism.OrbitCamera => {yaw: Angle.fromDegrees(30), pitch: Angle.fromDegrees(20)}
 
-// Imports a scene file; runs on a background worker.
-func loadScene(fileName: string)->Prism.Scene fail
+// Imports a scene and prepares its inspection drawings and view summary on the worker.
+private func loadModel(fileName: string)->LoadedModel fail
 {
     // Keep the vertex inspection overlays immediately available on small models.
     const InlineSceneBytes = 32 * 1024 * 1024_u64
-    let large = (try File.info(fileName)).size > InlineSceneBytes
-    return try Prism.Scene.load(fileName, {deferMeshBuffers: large, deferImageFiles: large})
+    let large   = (try File.info(fileName)).size > InlineSceneBytes
+    let options = Prism.ImportOptions{deferMeshBuffers: large, deferImageFiles: large, deferExternalAboveBytes: InlineSceneBytes}
+    var result: LoadedModel
+    result.scene         = try Prism.Scene.load(fileName, options)
+    result.summary       = Prism.SceneSummary.of(ref result.scene)
+    result.triangleCount = result.scene.triangleCount()
+    result.sunlight      = directionalIlluminance(ref result.scene)
+    let debug = Memory.new!{Prism.DebugDraw.Overlay}()
+    result.debug = debug
+    result.views.attach(debug)
+    if not Swag.isCancelled()
+    {
+        result.views.build(ref result.scene, result.summary.authored.sceneRadius, {})
+    }
+
+    return #move result
 }
 
 func createViewer(host: Viewer.Host)

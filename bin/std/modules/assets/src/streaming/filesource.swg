@@ -51,8 +51,9 @@ struct FileSource
     options:   FileSourceOptions
     ring:      maybe *FileRing
     ringError: String     // Why a required ring is unavailable.
+    laneMutex: Mutex     // Protects lazy lane creation while another thread invalidates a file.
     lanes:     Array!{*FileLane}
-    next:      u32
+    next:      AtomicValue!{u32}
 }
 
 // One I/O thread of a [[Assets.Streaming.FileSource]] and the reads waiting for it.
@@ -139,6 +140,8 @@ impl FileSource
             return
         }
 
+        .laneMutex.lock()
+        defer .laneMutex.unlock()
         for lane in .lanes
         {
             lane.reopen(name)
@@ -182,13 +185,18 @@ impl ISource for FileSource
             return
         }
 
-        if not .lanes.count
+        scope
         {
-            for .options.threads
+            .laneMutex.lock()
+            defer .laneMutex.unlock()
+            if not .lanes.count
             {
-                let lane = Memory.new!{FileLane}()
-                lane.executor.start(.Background)
-                .lanes.add(lane)
+                for .options.threads
+                {
+                    let lane = Memory.new!{FileLane}()
+                    lane.executor.start(.Background)
+                    .lanes.add(lane)
+                }
             }
         }
 
@@ -199,8 +207,7 @@ impl ISource for FileSource
         while first < reads.count
         {
             let last = Math.min(first + share, reads.count)
-            let lane = .lanes[.next % .lanes.count]
-            .next += 1
+            let lane = .lanes[.next.add(1) % .lanes.count]
             lane.post(reads[first until last], completions)
             first = last
         }

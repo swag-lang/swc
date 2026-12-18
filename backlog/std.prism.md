@@ -6912,16 +6912,27 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 ### std.prism.143 — Take the rest of the streaming integration off the frame thread
 
 - Evidence: opening the Bistro exterior streams 337 MB of mesh levels and 1.35 million proxy
-  triangles into the traced scene. The proxy hierarchies are now built on the task pool, simplified
-  there when the geometry arrives whole, and enter under a budget of `RayScene.InsertTriangles` a
-  frame; the upload budgets are 16 MiB a frame. The frame thread still copies every delivered
-  level into its buffers (about 2 GB/s), converts each proxy's vertices when it is staged, and
-  appends the proxies to arrays of several hundred megabytes whose doubling costs 20 to 60 ms
-  once in a while (`rayscene.swg`, `writeGrowing`).
-- Next: write the delivered levels into mapped buffers from the loader's worker and leave the
-  frame only the handle swap; stage proxies by reference and convert them in their build task;
-  size the traced arrays from the proxy levels of the headers, or split them into fixed pages,
-  so that they never copy themselves whole; cook the proxy hierarchies with the levels.
+  triangles into the traced scene. Vulkan reads prepared texture packs into mapped upload buffers.
+  Geometry uploads count payload bytes and advance large meshes in pieces, but the frame still
+  copies those bytes into staging. Proxy workers convert snapshots of the source geometry,
+  and Vulkan preserves existing traced buffers with GPU copies when they grow. CPU array growth,
+  compaction and the snapshots can still move a large amount of data on the frame thread.
+- Texture preparation: Vulkan creates streamed images and views on a device executor. The render
+  thread admits bounded batches of ready replacements. Retirement waits for the GPU timeline and
+  sends native destruction back to the executor. Across three paced lavapipe runs of all 405
+  prepared Bistro textures, the median peak of publication falls from 263.1 to 1.9 ms. The median
+  peak of the entire streaming job falls from 266.6 to 20.6 ms. Texture planning and admission
+  still exceed 5 ms on some frames. The full scene reached the benchmark timeout before its first
+  frame on that host.
+- Read submission: a paced Bistro texture frame spent 22.25 ms of stream preparation dispatching
+  reads to sources. The Vulkan texture loader now submits selected batches on a worker and keeps
+  cancelled packs alive through their outstanding reads. In paired lavapipe runs with two Swag
+  workers and one llvmpipe worker, median peak submission falls from 7.93 to 1.26 ms and detail
+  arrives in 2.80 s instead of 3.21 s. Some frames still spend over 5 ms in total streaming. The
+  wider worker configuration has a higher median detail time in the paired runs.
+- Next: profile the remaining texture preparation on a hardware device, write mesh deliveries into
+  mapped buffers from the loader and lend the source geometry to proxy workers. Size the traced CPU arrays from the proxy levels of the headers or split them into
+  fixed pages. Cook the proxy hierarchies with the levels.
 - Done when: no frame of the Bistro opening spends more than 5 ms of the frame thread on
   streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
 - Related: std.prism.024, std.prism.141

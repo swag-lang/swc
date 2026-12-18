@@ -22,7 +22,7 @@ using Core, Core.Math
         void main()
         {
             uint item = gl_LocalInvocationID.x;
-            uvec4 indices = lightTables.w == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
+            uvec4 indices = passTables.y == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
             imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
         }
         """
@@ -34,12 +34,13 @@ using Core, Core.Math
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
 
-    func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor, vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4)
+    func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor, vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4, upper = false)
     {
         var constants: TraceConstants
         constants.sceneTables[1] = vertices.binding()
         constants.lightTables[3] = vertices.pageShift
         constants.passTables[0]  = destination.index
+        constants.passTables[1]  = cast(u32, upper)
 
         var commands: CommandList
         commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
@@ -72,11 +73,12 @@ using Core, Core.Math
 
     expect vertices.write(gpu, values, RangeBytes, kept: 15, growing: true)
     Swag.require(vertices.pageShift == 4 and vertices.descriptors.count == 3)
-    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [0, 3, 7, 14], values)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values, upper: true)
 
     values[34] = {23, 24, 25, 1}
     expect vertices.write(gpu, values, RangeBytes, kept: 32, growing: true)
-    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values)
+    checkReads(gpu, pipeline, output, destination, ref vertices, [15, 16, 31, 34], values, upper: true)
     Swag.require(device.stats().stateMismatches == 0)
 }
 

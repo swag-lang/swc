@@ -219,6 +219,7 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .texture(texture) { return; }
         var garbage: VulkanGarbage
+        garbage.preparedImage = owned.prepared
         garbage.images.add(owned.image.image)
         garbage.allocations.add(owned.image.allocation)
         garbage.views.add(owned.image.view)
@@ -244,22 +245,9 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"texture pixels do not match the size of the level"}
         }
 
-        let commands = try .uploadCommands()
-        let layer    = arrayLayer(texture.dimension, view)
-        let slot     = view.level * texture.image.faces + layer
-        var state    = texture.image.states[slot]
-        if state == .Undefined
-        {
-            state = .ShaderRead
-        }
-
-        var barriers: Array!{VkImageMemoryBarrier2}
-        .transitionImage(ref barriers, ref texture.image, view.level, 1, layer, 1, .CopyDest, .All, false, .Undefined)
-        .emitBarriers(commands, barriers.toSlice(), [])
-        try .stageImage(ref texture.image, view.level, layer, pixels, sliceOf(texture.dimension, view))
-        barriers.clear()
-        .transitionImage(ref barriers, ref texture.image, view.level, 1, layer, 1, state, .All, false, .Undefined)
-        .emitBarriers(commands, barriers.toSlice(), [])
+        let staging = try .transient(pixels.count, 16)
+        Memory.copy(staging.mapped, pixels.buffer, pixels.count)
+        try .writeTextureFromStaging(view, texture, staging)
     }
 
     mtd impl copyTextureLevels(source: TextureHandle, sourceLevel: u32, target: TextureHandle, targetLevel: u32, count: u32) fail
@@ -1111,6 +1099,58 @@ impl IPipelineStatistics for VulkanDevice
 
 internal impl VulkanDevice
 {
+    // Copies a streamed 2D mip from upload memory already filled by its loader.
+    mtd writeTextureFromBuffer(view: TextureView, source: BufferHandle, offset: u64) fail
+    {
+        let (texture, width, height) = try .textureView(view)
+        let size = texture.format.byteCount(width, height)
+        let owned = try .buffer(source)
+        if offset > owned.size or size > owned.size - offset
+        {
+            fail Errors.BadParameterError{"a streamed level lies outside its upload buffer"}
+        }
+
+        var staging = VulkanStaging{owned.buffer, offset, unwrap owned.allocation.mapped + offset}
+        let alignment = texture.format.byteCount(1, 1)
+        if offset % alignment
+        {
+            // Older packs concatenate both normal planes without padding between mips.
+            // Rebase a misaligned mip on the GPU before copying it into its image.
+            staging = try .transient(size, 16)
+            let commands = try .uploadCommands()
+            let copy = VkBufferCopy{srcOffset: offset, dstOffset: staging.offset, size: size}
+            .vkd.vkCmdCopyBuffer(commands, owned.buffer, staging.buffer, 1, ref copy)
+            let barrier = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_COPY_BIT,
+                                            srcAccessMask: .VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                            dstStageMask: .VK_PIPELINE_STAGE_2_COPY_BIT,
+                                            dstAccessMask: .VK_ACCESS_2_TRANSFER_READ_BIT}
+            let dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
+            .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
+        }
+
+        try .writeTextureFromStaging(view, texture, staging)
+    }
+
+    private mtd writeTextureFromStaging(view: TextureView, texture: *VulkanTexture, staging: VulkanStaging) fail
+    {
+        let commands = try .uploadCommands()
+        let layer    = arrayLayer(texture.dimension, view)
+        let slot     = view.level * texture.image.faces + layer
+        var state    = texture.image.states[slot]
+        if state == .Undefined
+        {
+            state = .ShaderRead
+        }
+
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .transitionImage(ref barriers, ref texture.image, view.level, 1, layer, 1, .CopyDest, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+        .copyStagedImage(commands, ref texture.image, view.level, layer, staging, sliceOf(texture.dimension, view))
+        barriers.clear()
+        .transitionImage(ref barriers, ref texture.image, view.level, 1, layer, 1, state, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+    }
+
     mtd createNativeQueryPool(info: *const VkQueryPoolCreateInfo, queue: u32)->QueryPoolHandle fail
     {
         if not info.queryCount
@@ -1435,7 +1475,7 @@ internal impl VulkanDevice
     }
 
     // Registers `image` as a texture of `desc` and returns its handle.
-    mtd addTexture(image: #move VulkanImage, desc: TextureDesc)->TextureHandle
+    mtd addTexture(image: #move VulkanImage, desc: TextureDesc, prepared: bool = false)->TextureHandle
     {
         var owned        = image
         let levels       = owned.levels
@@ -1447,6 +1487,7 @@ internal impl VulkanDevice
             .format     = desc.format
             .dimension  = desc.dimension
             .renderable = desc.renderable
+            .prepared   = prepared
             .live       = true
             .passViews.clear()
             .passViews.resize(levels * faces)

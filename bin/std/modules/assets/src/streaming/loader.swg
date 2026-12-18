@@ -44,6 +44,8 @@ struct Loader
     options:         LoaderOptions
     mutex:           Mutex
     completions:     CompletionQueue
+    dispatcher:      maybe *ReadDispatcher
+    batchesSent:     AtomicValue!{u64}
     entries:         Array!{*LoadEntry}     // Every entry ever allocated; their addresses never change.
     freeEntries:     Array!{*LoadEntry}     // Entries ready for reuse.
     retiring:        Array!{*LoadEntry}     // Freed entries whose decode unit may still read as pending.
@@ -62,6 +64,19 @@ struct Loader
     statistics:      LoaderStats
 }
 
+// Owns batches selected by the loader until its submission thread gives them to the sources.
+#[Swag.NoCopy]
+private struct ReadDispatcher
+{
+    executor: Executor
+    work:     Work
+    mutex:    Mutex
+    ready:    Condition
+    batches:  Array!{Array!{*Read}}
+    started:  bool
+    stopping: bool
+}
+
 // Limits of a [[Assets.Streaming.Loader]].
 struct LoaderOptions
 {
@@ -70,6 +85,7 @@ struct LoaderOptions
         maxReadsInFlight:   u32 = 16     // Reads given to sources and not yet harvested.
         maxDecodesInFlight: u32          // Decodes running at once; zero for one per processor.
         stagingBudget:      u64 = 256 * 1024 * 1024     // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
+        submitOnWorker:     bool         // Whether to submit selected reads to sources on a dedicated thread. Manual loaders submit inside `pump`.
         manual:             bool         // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
         decodePriority:     Swag.TaskPriority = .Background     // Priority of the decodes on the runtime pool: `Normal` for loads a frame waits to show, which must not queue behind other background work.
     }
@@ -201,7 +217,8 @@ struct LoadEntry
     live:         bool
     failOnRead:   bool             // A dependency failed while the read was with the source.
     staged:       StagingBlock     // Staging memory the read lands in.
-    resultStaged: bool             // The data delivered is the first `read.outputSize` bytes of `staged`.
+    resultStaged: bool             // The data delivered stays in staging or in the caller's destination.
+    releaseDestination: maybe func||()    // Gives a borrowed destination back to its owner.
     output:       Array!{u8}       // Data delivered by a decode.
     parameters:   Array!{u8}       // Parameters of the decode, kept until the entry is freed.
     charged:      u64              // Staging bytes charged to the budget.
@@ -235,6 +252,13 @@ impl Loader
         }
 
         result.options.maxReadsInFlight = Math.max(result.options.maxReadsInFlight, 1)
+        if options.submitOnWorker and not options.manual and not Swag.jit()
+        {
+            let dispatcher = Memory.new!{ReadDispatcher}()
+            dispatcher.executor.start()
+            result.dispatcher = dispatcher
+        }
+
         return result
     }
 
@@ -244,7 +268,13 @@ impl Loader
     // held become invalid.
     mtd opDrop()
     {
-        .closing = true
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            .closing = true
+        }
+
         for
         {
             .harvest()
@@ -260,6 +290,21 @@ impl Loader
         // A source may still be returning from the push that completed its last read.
         let queue = ref .completions
         helpUntil(func|queue|()->bool => queue.active.load() == 0)
+        if let entry = .dispatcher
+        {
+            let dispatcher: *ReadDispatcher = entry
+            scope
+            {
+                dispatcher.mutex.lock()
+                defer dispatcher.mutex.unlock()
+                dispatcher.stopping = true
+            }
+
+            dispatcher.ready.wake()
+            dispatcher.executor.close()
+            Memory.delete(dispatcher)
+        }
+
         for entry in .retiring
         {
             entry.work.wait()
@@ -269,6 +314,11 @@ impl Loader
         {
             entry.work.wait()
             .staging.give(entry.staged)
+            if let released = entry.releaseDestination
+            {
+                released()
+            }
+
             Memory.delete(entry)
         }
     }
@@ -279,7 +329,23 @@ impl Loader
     // raises the load's, and it is delivered at the next pump when the load is already ready or
     // failed. A request whose dependency was released fails. A request of zero bytes skips the
     // read: it waits for its dependencies, then decodes.
-    mtd request(desc: RequestDesc)->Request
+    mtd request(desc: RequestDesc)->Request => .startRequest(desc, [], null)
+
+    // Reads a range into caller-owned memory and delivers a view of that memory.
+    //
+    // Supply a nonempty read with no codec, key or decode, and memory of at least its size. A pack
+    // can still check and unpack its own chunks into that memory. Keep the destination valid
+    // until `released` runs, even after releasing a request while its read is in flight. The loader
+    // calls it exactly once on release or teardown, possibly on a worker and under its lock.
+    // The callback must neither block nor call the loader.
+    mtd requestInto(desc: RequestDesc, destination: [..] u8, released: func||())->Request
+    {
+        Swag.assert(desc.size != 0 and desc.size <= destination.count and
+                    desc.codec == .None and not desc.key and not desc.decode, "a read into caller memory needs an unshared byte range")
+        return .startRequest(desc, destination, released)
+    }
+
+    private mtd startRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||())->Request
     {
         Swag.assert(desc.size == 0 or desc.source != null, "a request that reads bytes names its source")
         var batch:  Array!{*Read}
@@ -288,7 +354,7 @@ impl Loader
         {
             .mutex.lock()
             defer .mutex.unlock()
-            result = .addRequest(desc)
+            result = .addRequest(desc, destination, released)
             .advance(ref batch)
         }
 
@@ -411,6 +477,7 @@ impl Loader
         defer .mutex.unlock()
         var result = .statistics
         result.stagingCapacity = .staging.heldBytes
+        result.batches = .batchesSent.load()
         return result
     }
 
@@ -526,7 +593,7 @@ private impl Loader
     }
 
     // Joins the load of the same key, or creates one; the lock is held.
-    mtd addRequest(desc: RequestDesc)->Request
+    mtd addRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||())->Request
     {
         if desc.key
         {
@@ -557,6 +624,9 @@ private impl Loader
         entry.read.size       = desc.size
         entry.read.codec      = desc.codec
         entry.read.outputSize = desc.codec == .None ? desc.size : desc.outputSize
+        entry.read.destination = destination
+        entry.read.borrowedDestination = destination.count != 0
+        entry.releaseDestination = released
         entry.parameters.add(desc.parameters)
         .sequence += 1
         if desc.key
@@ -796,7 +866,15 @@ private impl Loader
         entry.parameters.free()
         entry.read.resource.clear()
         entry.read.destination  = []
+        entry.read.borrowedDestination = false
+        if let released = entry.releaseDestination
+        {
+            released()
+        }
+
+        entry.releaseDestination = null
         entry.read.decompressed = false
+        entry.read.checkInPlace = false
         entry.read.failed       = false
         entry.read.error.clear()
         entry.read.stored.free()
@@ -854,7 +932,15 @@ private impl Loader
     }
 
     // Returns the data a ready entry delivers.
-    func resultOf(entry: *LoadEntry)->[..] const u8 => entry.resultStaged ? entry.staged.bytes(entry.read.outputSize) : entry.output.toSlice()
+    func resultOf(entry: *LoadEntry)->[..] const u8
+    {
+        if entry.releaseDestination
+        {
+            return entry.read.destination[0 until entry.read.outputSize]
+        }
+
+        return entry.resultStaged ? entry.staged.bytes(entry.read.outputSize) : entry.output.toSlice()
+    }
 
     // Recomputes the priority of an entry from its tickets, and passes it to its dependencies.
     mtd updatePriority(entry: *LoadEntry)
@@ -1030,8 +1116,11 @@ private impl Loader
         .removeHeap(ref .readQueue, entry)
         let source   = unwrap entry.source
         let received = entry.read.codec != .None and source.decompresses(entry.read.codec) ? entry.read.outputSize : entry.read.size
-        entry.staged = .staging.take(Math.max(received, 1))
-        entry.read.destination = entry.staged.bytes(entry.staged.capacity)
+        if not entry.releaseDestination
+        {
+            entry.staged = .staging.take(Math.max(received, 1))
+            entry.read.destination = entry.staged.bytes(entry.staged.capacity)
+        }
         .chargeStaging(entry, received)
         entry.state         = .Reading
         .statistics.queued  -= 1
@@ -1040,15 +1129,78 @@ private impl Loader
         batch.add(ref entry.read)
     }
 
-    // Gives a batch of reads to their sources, outside the lock, one batch per source.
-    mtd submit(batch: Array!{*Read})
+    // Selected reads count as in flight even while they wait for source submission. A source
+    // must live until every read given to it by a loader has completed.
+    mtd submit(batch: #move Array!{*Read})
     {
         if not batch.count
         {
             return
         }
 
-        var remaining = batch
+        if let dispatcher = .dispatcher
+        {
+            .queueDispatch(dispatcher, #move batch)
+            return
+        }
+
+        .sendReads(#move batch)
+    }
+
+    mtd queueDispatch(dispatcher: *ReadDispatcher, batch: #move Array!{*Read})
+    {
+        scope
+        {
+            dispatcher.mutex.lock()
+            defer dispatcher.mutex.unlock()
+            dispatcher.batches.add(#move batch)
+            if not dispatcher.started
+            {
+                dispatcher.started = true
+                let loader = me
+                dispatcher.work.submit(func|loader|() { loader.dispatchReads() }, executor: ref dispatcher.executor)
+            }
+        }
+
+        dispatcher.ready.wake()
+    }
+
+    mtd dispatchReads()
+    {
+        let dispatcher = unwrap .dispatcher
+        var pending: Array!{Array!{*Read}}
+        for
+        {
+            scope
+            {
+                dispatcher.mutex.lock()
+                defer dispatcher.mutex.unlock()
+                while dispatcher.batches.isEmpty() and not dispatcher.stopping
+                {
+                    dispatcher.ready.wait(ref dispatcher.mutex)
+                }
+
+                if dispatcher.batches.isEmpty()
+                {
+                    return
+                }
+
+                swap(ref pending, ref dispatcher.batches)
+            }
+
+            for ref batch in pending
+            {
+                .sendReads(#move deref batch)
+            }
+
+            pending.clear()
+        }
+    }
+
+    // Gives selected reads to their sources, one batch per source, outside the loader lock.
+    mtd sendReads(batch: #move Array!{*Read})
+    {
+        var remaining = #move batch
         while remaining.count
         {
             let source = unwrap (cast(*LoadEntry, unwrap remaining[0].owner)).source
@@ -1066,13 +1218,7 @@ private impl Loader
                 }
             }
 
-            scope
-            {
-                .mutex.lock()
-                defer .mutex.unlock()
-                .statistics.batches += 1
-            }
-
+            discard .batchesSent.add(1)
             source.submit(group.toSlice(), ref .completions)
             remaining = #move others
         }

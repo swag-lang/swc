@@ -304,11 +304,14 @@ func streamedSquare(path: string)->Prism.Scene
         renderer.setImageUploadBudget(1)
         var scene = streamedSquare(path)
         expect renderer.upload(ref scene)
+        // Make the remaining requests wait for the buffer used by the preceding upload.
+        renderer.imageStreaming!.uploads.budget = 4096
         discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)
         Swag.require(renderer.imageStreamingStats().changes == 1)
         let warm  = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
         let stats = renderer.imageStreamingStats()
         Swag.require(stats.changes == 3 and stats.failed == 0)
+        Swag.require(stats.mappedUploadBytes == index.resourceSize(texture))
         requireSameFrame(cold, warm)
 
         // The same blocks, uploaded with the scene.

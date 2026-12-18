@@ -246,6 +246,102 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and streaming.ready.count == 1)
 }
 
+// A large whole geometry takes several frames and stays invisible until its final range is
+// written. Deactivating it before that frees the pending buffers and a later activation restarts.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 1, 4)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    const Budget = 128 * 1024_u64
+    renderer.setMeshUploadBudget(Budget)
+    expect renderer.upload(ref scene)
+
+    let streaming = unwrap renderer.meshStreaming
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    let camera = OrbitCamera{distance: 4, sceneRadius: 3}
+    expect renderer.render(ref world, camera, target, {})
+    let partial = renderer.meshStreamingStats()
+    Swag.require(partial.bytes == Budget and partial.resident == 0 and not partial.drawnTriangles)
+    Swag.require(streaming.transfer.request.isValid())
+
+    renderer.setMeshStreamingActive(0, false)
+    Swag.require(not streaming.transfer.request.isValid())
+    renderer.setMeshStreamingActive(0, true)
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    expect renderer.render(ref world, camera, target, {})
+    let together = renderer.meshStreamingStats()
+    Swag.require(together.bytes == Budget * 2 and together.resident == 0)
+
+    expect renderer.render(ref world, camera, target, {})
+    let complete = renderer.meshStreamingStats()
+    let sphere   = spherePrimitive(4)
+    let bytes    = sphere.positions.count * #sizeof(Vertex) + sphere.indices.count * #sizeof(u32)
+    Swag.require(complete.bytes == Budget + bytes and complete.residentBytes == bytes)
+    Swag.require(complete.resident == 1 and complete.drawnTriangles == sphere.indices.count / 3)
+    Swag.require(not streaming.transfer.request.isValid())
+}
+
+// A replacement layout keeps its fallback until the new buffers fit. If the device refuses
+// that allocation, the fallback must be reclaimed to let the same ready request retry.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 1, 0)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var bytes: Array!{u8}
+    var source: Assets.Streaming.MemorySource
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+
+    let streaming = unwrap renderer.meshStreaming
+    streaming.stop(0)
+    let mesh    = ref streaming.meshes[0]
+    let sphere  = spherePrimitive(0)
+    let streams = GeometryStreams.build(ref sphere)
+    let view    = streams.view(sphere.indices.toSlice())
+    let head    = geometryHead(ref sphere, streams)
+    mesh.levels.resize(2)
+    mesh.resident = 2
+    let fallback = expect renderer.createGeometry(view)
+    renderer.publishMeshLevel(mesh, 1, view, head, fallback)
+    Swag.require(renderer.primitives[0].indexCount != 0)
+
+    // Simulate reopening the mesh's pack. Its new layout has only one level.
+    mesh.levels.resize(1)
+    mesh.resident = 1
+    mesh.proxy    = 0
+    mesh.stage    = .Levels
+    mesh.seen     = true
+    encodeGeometry(ref bytes, head, view)
+    source.add("level", bytes.toSlice())
+    let request = streaming.loader.request({source: ref source, resource: "level", size: bytes.count})
+    mesh.levels[0].request = request
+    streaming.owners.add(request.id(), 0)
+    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+
+    device.bufferBudgetDenial = true
+    device.bufferQuota = 0
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[0].levelCount == 0 and not renderer.primitives[0].indexCount)
+    Swag.require(streaming.ready.count == 1 and mesh.levels[0].request == request)
+
+    device.bufferQuota = Swag.U32.Max
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[0].levelCount == 1 and renderer.primitives[0].indexCount == sphere.indices.count)
+    Swag.require(streaming.ready.isEmpty() and not mesh.levels[0].request.isValid())
+}
+
 // Nonconsecutive source vertices carry a UV set and a color. Check the
 // complete record against separately assembled streams, including padding.
 #test

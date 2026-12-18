@@ -76,6 +76,8 @@ struct Read
     }
 
     owner: maybe *void     // The request the read belongs to.
+    borrowedDestination: bool    // The loader reads into memory supplied by its caller.
+    checkInPlace: bool     // Contiguous raw chunks are already in the destination and only need hash checks.
 }
 
 impl Read
@@ -97,12 +99,13 @@ impl Read
     // codec is one only a platform storage stack decompresses.
     mtd unpackChunks() fail
     {
+        let stored: [..] const u8 = .checkInPlace ? .destination[0 until .size] : .stored.toSlice()
         var written = 0_u64
         var inflated: Array!{u8}
         for chunk in .chunks
         {
-            if chunk.storedOffset > .stored.count or
-               chunk.storedSize > .stored.count - chunk.storedOffset or
+            if chunk.storedOffset > stored.count or
+               chunk.storedSize > stored.count - chunk.storedOffset or
                chunk.skip > chunk.outputSize or
                chunk.used > chunk.outputSize - chunk.skip or
                chunk.used > .destination.count - written
@@ -110,7 +113,7 @@ impl Read
                 fail Errors.InvalidFormatError{"a chunk lies outside the bytes of its read"}
             }
 
-            let bytes = .stored.toSlice()[chunk.storedOffset until chunk.storedOffset + chunk.storedSize]
+            let bytes = stored[chunk.storedOffset until chunk.storedOffset + chunk.storedSize]
             if Hash.xxHash64(bytes) != chunk.hash
             {
                 fail Errors.InvalidFormatError{"a stored chunk is damaged"}
@@ -125,7 +128,10 @@ impl Read
                     fail Errors.InvalidFormatError{"a stored chunk does not have its output size"}
                 }
 
-                Memory.copy(target.buffer, bytes.buffer + chunk.skip, target.count)
+                if not .checkInPlace
+                {
+                    Memory.copy(target.buffer, bytes.buffer + chunk.skip, target.count)
+                }
 
             case .Zstd:
                 if chunk.skip == 0 and chunk.used == chunk.outputSize
@@ -155,6 +161,7 @@ impl Read
 
         .stored.free()
         .chunks.free()
+        .checkInPlace = false
     }
 }
 

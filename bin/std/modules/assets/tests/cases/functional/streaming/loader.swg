@@ -10,6 +10,37 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     return result
 }
 
+// A caller-owned destination is also the ready view. Releasing the handle while reading
+// gives its memory back only after I/O can no longer touch it.
+#test
+{
+    var source: FakeSource
+    source.add("texture", "mips")
+    var destination: [4] u8
+    var released: AtomicFlag
+    var loader = Streaming.Loader.create({manual: true})
+    let done = ref released
+    let desc = Streaming.RequestDesc{source: ref source, resource: "texture", size: destination.count}
+    let first = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
+    discard pumped(ref loader)
+    source.advance()
+    discard pumped(ref loader)
+    let view = loader.data(first)
+    Swag.require(view.buffer == cast([*] const u8, destination.buffer) and cast(string, view) == "mips")
+    Swag.require(not released.isRaised())
+    loader.release(first)
+    Swag.require(released.isRaised())
+    released.reset()
+
+    let cancelled = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
+    discard pumped(ref loader)
+    loader.release(cancelled)
+    Swag.require(not released.isRaised())
+    source.advance()
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.isEmpty() and released.isRaised())
+}
+
 // Nested batches keep every read queued until the outer callback returns, then dispatch by
 // priority in one submission even though the least urgent request was added first.
 #test
@@ -40,6 +71,50 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     {
         loader.release(request)
     }
+}
+
+// Submissions to a synchronous source may run arbitrary backend code before giving bytes back.
+struct ObservedReadSource
+{
+    source: Streaming.MemorySource
+    thread: AtomicValue!{u64}
+}
+
+impl Streaming.ISource for ObservedReadSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    {
+        .thread.store(Core.Env.Process.currentThreadId())
+        let source: Streaming.ISource = ref .source
+        source.submit(reads, completions)
+    }
+}
+
+// A loader with a submission worker invokes the source off the calling thread even when the
+// source completes each read inside submit. The caller-owned destination is kept until release.
+#test
+{
+    var source: ObservedReadSource
+    source.source.add("texture", "mips")
+    var loader = Streaming.Loader.create({submitOnWorker: true})
+    let caller = Core.Env.Process.currentThreadId()
+    var destination: [4] u8
+    var read: Streaming.Request
+    let io = ref source
+    let loads = ref loader
+    let bytes = destination[until destination.count]
+    loader.batch(func|io, loads, bytes, ref read|()
+    {
+        read = loads.requestInto({source: io, resource: "texture", size: bytes.count}, bytes, func||() {})
+        Swag.require(io.thread.load() == 0)
+    })
+
+    loader.waitFor(read)
+    Swag.require(loader.state(read) == .Ready and cast(string, loader.data(read)) == "mips")
+    Swag.require(source.thread.load() != 0 and (Swag.jit() or source.thread.load() != caller))
+    loader.release(read)
 }
 
 // Reads start most urgent first, one at a time under a limit of one read in flight.

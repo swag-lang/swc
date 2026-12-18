@@ -49,7 +49,7 @@ internal impl Renderer
         let preparing = .frameProfiler.beginJob("stream prepare")
         if images
         {
-            try .prepareImageUploads(images, .streamTrim)
+            try .prepareImageUploads(images, .streamTrim, preparing)
             for raise, index in images.raises
             {
                 let image   = ref images.images[raise.image]
@@ -68,9 +68,11 @@ internal impl Renderer
             for delivery, index in meshes.ready where .pendingMeshUpload(delivery)
             {
                 let mesh    = ref meshes.meshes[delivery.mesh]
-                let base    = delivery.level == MeshStreaming.Whole or delivery.level >= Math.min(mesh.proxy, cast(u32, mesh.levels.count - 1))
-                let visible = mesh.seen or mesh.shadow > 0
-                let detail  = base ? 0 : meshes.levelPriority(mesh, delivery.level)
+                let continuing = delivery.level == MeshStreaming.Whole and mesh.cookedDelivery == delivery.request
+                let level      = continuing ? mesh.resident - 1 : delivery.level
+                let base       = level == MeshStreaming.Whole or level >= Math.min(mesh.proxy, cast(u32, mesh.levels.count - 1))
+                let visible    = mesh.seen or mesh.shadow > 0
+                let detail     = base ? 0 : meshes.levelPriority(mesh, level)
                 let urgent  = visible and base
                 .streamUploads.add({StreamingUpload.rank(visible, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
                 meshBaseReady = meshBaseReady or urgent
@@ -91,6 +93,11 @@ internal impl Renderer
             if upload.image
             {
                 let textures = unwrap images
+                if textures.dropsPending or not textures.canUpdateImages()
+                {
+                    continue
+                }
+
                 var raise    = textures.raises[upload.index]
                 if baseOnly and upload.urgent and raise.partCount > 1
                 {
@@ -99,7 +106,7 @@ internal impl Renderer
                     raise.partCount = 1
                 }
 
-                catch .raiseLevels(textures, raise) as error
+                catch .raiseLevels(textures, raise, writing) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {
@@ -120,25 +127,24 @@ internal impl Renderer
                 continue
             }
 
-            let bytes = geometry.loader.data(delivery.request).count
-            if meshUploaded and meshUploaded + bytes > .meshUploadBudget
-            {
-                continue
-            }
-
-            catch .writeDelivery(geometry, delivery, baseOnly: baseOnly and upload.urgent) as error
+            catch .writeDelivery(geometry, delivery, ref meshUploaded, baseOnly: baseOnly and upload.urgent) as error
             {
                 if not (error is GpuMemoryBudgetError)
                 {
                     fail error
                 }
 
+                // A warm pack can replace the fallback of its cold cook with a different
+                // level layout. The trim pass cannot evict this incompatible layout.
+                let gpu = ref .primitives[mesh.primitive]
+                if delivery.level != MeshStreaming.Whole and gpu.levelCount and gpu.levelCount != mesh.levels.count
+                {
+                    .releaseLevels(mesh.primitive)
+                }
+
                 blockedBase = blockedBase or upload.urgent
                 continue
             }
-
-            meshUploaded   += bytes
-            geometry.bytes += bytes
         }
 
         .frameProfiler.endJob(writing)

@@ -5973,9 +5973,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (a path tracer built on it matches Cycles within 7 %).
 - Next: add a debug counter of hits that read a cell, refresh one, or fall back to the probes, and a
   view of the cells. Without it the share of rays that trace no shadow ray is unknown.
-- Next: explain Periscope (+5.9), WallLamp (+4.5) and BounceLamp (+6.0, from -5.7): too much light
-  where one lamp lights a small room. Check the cell size against the lamp distance first, and the
-  probe light a new cell starts from.
+- Evidence: Periscope (+5.9), WallLamp (+4.5) and BounceLamp (+6.0, from -5.7) are now brighter
+  than the reference. The reference stops diffuse paths at 6 bounces (`diffuse_bounces=6` in
+  `protocols/Night/cycles.py`), which removes about a quarter of the bounced light of a closed
+  room with walls of albedo 0.8. The cells hold every bounce.
+- Next: render these three rooms again with 32 diffuse bounces before changing anything in Prism.
 - Next: read the cells from the probes and the traced reflections, then drop the probe lookup at
   hits (item 1 of std.prism.130). Shade the cells in their own pass within a budget.
 - Next: a light switched off still shows for up to 24 frames in cells no stamp reaches: measure it.
@@ -6089,9 +6091,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Next: compare the history with an estimate averaged over a longer window than the present one, and
   restore a true 1/N average when they drift apart. A lower instant threshold would follow ray
   noise. Check the rounding of the Rgba16F store, which can stall small steps.
-- Next: bound the luminance of a gather ray by a multiple of the probe luminance at its receiver.
-  Nothing bounds it now, and one bright hit lasts for the whole history. This is a bias: check it
-  on rooms with a small bright opening.
+- Evidence: a patch of the ceiling of ArcadeGlow, 30 pixels wide with a ragged edge, drifted to 7.6
+  codes above its surroundings in 8 frames and stayed for 60. The response to a persistent change
+  caused it: its burst (a weight of 0.22 for a few frames) kept the mean of those few frames, then
+  the weight fell back to 1/64. With the response off the patch stays within 0.5 code.
+- Evidence: the response now cuts the history to 16 frames (`GatherRestartLength`), which then goes
+  on as a plain mean, and a noisy receiver no longer triggers it sooner. The patch peaks at 2.9
+  codes and is gone after 25 frames. Still noise and the error after a camera stop are unchanged
+  over 8 scenes (0.038 and 1.47 to 1.49).
+- Evidence: tried on that patch without effect: a bound on each ray of 4 or 8 times the mean
+  radiance of its receiver (the patch stays at 5.4 and 7.2, and UplinkSilver loses 3 codes,
+  BounceLamp 5), a sector history of 4 or 8 frames instead of 1.5, no second probe in a tile
+  (4.1), no control term from the probe moments (same noise and error: it can be removed), no
+  cells, no luminance test in `probeSupport`.
+- Next: no measure covers a light that changes in a still view. Add a lamp step to the benchmark
+  before tuning the response again.
+- Next: restart the history from the lighting stamp of the cells (std.prism.114), which knows that a
+  light was edited, and keep the statistical test for what no stamp sees.
 - Done when: a 4 % change of a lamp is 90 % complete after 32 frames and static noise does not rise.
 - Related: std.prism.036, std.prism.064
 

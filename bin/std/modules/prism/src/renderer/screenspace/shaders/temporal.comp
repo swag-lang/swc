@@ -66,6 +66,7 @@ const uint CutTested    = 2u;     // `cut` holds whether the frame is a camera c
 // blend, so that the noise of the signal keeps averaging out instead of settling at the level a
 // fixed weight leaves.
 const float MaxHistoryLength = 64.0;
+const float GatherRestartLength = 16.0;    // Frames a gather history keeps when its light has changed.
 
 // Converts a signal to the space where its neighborhood is measured, and back.
 vec4 toSpace(vec4 value)
@@ -522,12 +523,11 @@ void main()
             float evidence = clamp(delta / uncertainty, -1.0, 1.0) * validLight * smoothstep(0.1, 0.5, confidence);
             response.x = mix(previousState.z, evidence, 0.20);
             // Keep a short local response after motion stops. On a static
-            // surface require stronger evidence to avoid chasing ray noise.
-            // Shorten the response for persistent changes on high-contrast
-            // receivers. Require agreement over several prior frames so
-            // isolated bright paths cannot accelerate their own history.
-            float contrast = smoothstep(0.10, 0.45, previousState.y / max(scaleY, 1e-5));
-            float threshold = mix(0.86, 0.70, response.y) - 0.16 * contrast;
+            // surface require stronger evidence to avoid chasing ray noise,
+            // on a noisy receiver as much as on a quiet one. Require agreement
+            // over several prior frames so isolated bright paths cannot
+            // accelerate their own history.
+            float threshold = mix(0.86, 0.70, response.y);
             // Use evidence from earlier frames only. Giving a bright outlier
             // extra weight in its own frame biases the accumulated result.
             float fast = smoothstep(threshold, min(threshold + 0.3, 1.0), abs(previousState.z));
@@ -540,7 +540,12 @@ void main()
             // A reprojected, stable receiver can retain its samples after
             // a pan. Only shorten the history for a consistent change.
             float refresh = (0.01 + 0.12 * persistent) * recent * still;
-            alpha = max(alpha, mix(refresh, mix(0.22, 0.10, response.y), fast) * validLight * confidence);
+            // A change that persists restarts the average at a few frames. The history then goes on
+            // as the mean of the frames that follow: a short burst toward the frame's light would
+            // keep the noise of those few frames as a stain for as long as the history lasts.
+            float restart = fast * validLight * confidence;
+            historyLength = mix(historyLength, min(historyLength, GatherRestartLength), restart);
+            alpha = max(alpha, max(refresh * validLight * confidence, restart / GatherRestartLength));
 #endif
             result = mix(history, current, alpha);
         }

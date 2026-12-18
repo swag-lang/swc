@@ -543,8 +543,8 @@ The application stores its palette, language, window state, recent files, bounde
 history in the user's application-data folder. Viewer overrides stay with one file during the
 current window session; another file or a new launch uses its default viewer. It toggles full
 screen with F11 — full screen hides every panel, and the viewer's controls still come with the
-pointer — navigates the current folder with Left/Right, reloads with F5, opens with Ctrl+O,
-and accepts one file dropped anywhere on the surface. The lens shows each file's viewer glyph
+pointer — reloads with F5, opens with Ctrl+O, and accepts one file dropped anywhere on the
+surface. The lens shows each file's viewer glyph
 and returns to the last file viewed in a selected recent folder. Audio and video claim bare Left/Right for
 ten-second seeks while active, and use Space for play/pause, M for mute, Up/Down for volume, and
 Home for the start. Paged viewers share Previous, `page / total`, and Next in the bottom command
@@ -571,6 +571,26 @@ open file: show it in the system file explorer, open it with the default applica
 to the system chooser of applications, or copy its full path or file name. The home and lens can
 remove history entries or clear the history. Nothing here writes to the file, and external
 applications run in their own processes.
+
+## Step through neighboring files
+
+Use **Previous File** and **Next File** beside the file details, in the lens, or with
+Shift+F8 and F8. The reading line shows the current file's position in this sequence. The
+buttons stop at the ends. Narrow cells keep both buttons when the count must give way.
+
+- A linked reader follows the visible files of the Explorer that feeds it, in its latest sort
+  and filter order. A filter that hides the current file disables both steps. Opening a file
+  reveals its row without moving focus out of the reader.
+- A reader opened in place follows the files in the listing it left. Closing it returns to the
+  same listing at the last file read. Archive paths keep the member name even when Scope
+  extracts a temporary copy.
+- A file opened directly follows its folder's natural order. **Only Files of the Same Kind** narrows that
+  order to files sharing its viewer.
+
+During a wait, the reading line stays with the displayed file while the loading message names
+the request. Repeated steps advance from the last request. The final request changes the file
+and the reading line together. Page, slide, sheet, image and media keys keep their own controls
+and counts.
 
 ## Shared controls and space in the reading view
 

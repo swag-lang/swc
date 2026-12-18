@@ -55,11 +55,11 @@ func maybeViewerWindowFor(view: *Wnd)->maybe *ViewerWindow
 func viewerWindowFor(view: *Wnd)->*ViewerWindow => unwrap maybeViewerWindowFor(view)
 
 // Replaces a viewer that failed after creation with the standard error surface.
-func reportViewerFailure(view: *Wnd, reason: string) { viewerWindowFor(view).replaceFailedViewer(view, reason) }
+func reportViewerFailure(view: *Wnd, reason: string) { maybeViewerWindowFor(view)?.replaceFailedViewer(view, reason) }
 
 private func reportViewerFailureDiagnostic(view: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
 {
-    viewerWindowFor(view).replaceFailedViewer(view, diagnostic.text(), diagnostic)
+    maybeViewerWindowFor(view)?.replaceFailedViewer(view, diagnostic.text(), diagnostic)
 }
 
 // The main window of Swag Scope: the document and nothing else on screen.
@@ -177,7 +177,19 @@ struct ViewerWindow
     searchRegexOption:       bool
     searchRegexInvalid:      bool
     searchFilterMode:        bool
+    fileRequest:             u64
+    openingRequest:          u64
+    openingFile:             ViewerClassifiedFile
+    pendingMember:           String
+    pendingFailure:          String
     pendingFile:             String
+    pendingFileStep:         bool
+    pendingReuseFolder:      bool
+    committedMember:         String
+    folderFilesPath:         String
+    explorerFiles:           Array!{String}
+    memberResumePoints:      Array!{ViewerResumePoint}
+    linkedFileSource:        maybe *ViewerWindow
     pendingEmpty:            String
     pendingRemember:         bool = true
     pendingForgetMissing:    bool
@@ -281,7 +293,12 @@ struct ViewerWindow
 // Records the format summary a viewer reported after creation, and shows it while that viewer is active.
 func reportViewerDetails(view: *Wnd, details: string)
 {
-    let window = viewerWindowFor(view)
+    let window = maybeViewerWindowFor(view)
+    if not window or not window.acceptsViewerReport(view)
+    {
+        return
+    }
+
     for ref instance, index in window.instances where instance.view == view
     {
         // Pointer probes and timers repeat a summary that has not moved. The line already shows
@@ -292,7 +309,7 @@ func reportViewerDetails(view: *Wnd, details: string)
         }
 
         instance.details = details
-        if index == window.activeChoiceIndex
+        if index == window.activeChoiceIndex and window.currentView == view
         {
             window.updateFileInfo(details)
         }
@@ -305,13 +322,13 @@ func reportViewerDetails(view: *Wnd, details: string)
 // one it describes.
 func reportViewerInformationChanged(view: *Wnd)
 {
-    let window = viewerWindowFor(view)
-    window.workspace?.comparisonSheet?.refresh()
-    if window.activeChoiceIndex >= window.instances.count or window.instances[window.activeChoiceIndex].view != view
+    let window = maybeViewerWindowFor(view)
+    if not window or not window.acceptsViewerReport(view) or window.currentView != view
     {
         return
     }
 
+    window.workspace?.comparisonSheet?.refresh()
     if readingMarkdownView(view)
     {
         window.layoutFileInfo()
@@ -340,8 +357,8 @@ func readingMarkdownView(view: maybe *Wnd)->maybe *Markdown.View
 // Re-measures viewer-owned chrome after a compact value or action group changes shape.
 func reportViewerChromeChanged(view: *Wnd)
 {
-    let window = viewerWindowFor(view)
-    if window.currentView != view
+    let window = maybeViewerWindowFor(view)
+    if not window or not window.acceptsViewerReport(view) or window.currentView != view
     {
         return
     }
@@ -353,6 +370,7 @@ func reportViewerChromeChanged(view: *Wnd)
             window.revealViewerBar()
         }
 
+        window.layoutFileInfo()
         return
     }
 
@@ -364,7 +382,11 @@ func reportViewerChromeChanged(view: *Wnd)
 // Opens a neighboring file for the viewer that chose to own directional navigation.
 func navigateViewerFile(view: *Wnd, delta: s32)
 {
-    viewerWindowFor(view).navigate(delta, imagesOnly: true)
+    let window = maybeViewerWindowFor(view)
+    if window and window.currentView == view and not window.hasFileRequest()
+    {
+        window.navigateImage(delta)
+    }
 }
 
 // Answers a viewer that has finished presenting its file with what the play mode calls for.
@@ -383,7 +405,7 @@ func reportViewerFinished(view: *Wnd)->Viewer.Continuation
 // Starts the slideshow pace for a viewer showing content with no end of its own.
 func reportViewerShown(view: *Wnd)
 {
-    viewerWindowFor(view).showStill(view)
+    maybeViewerWindowFor(view)?.showStill(view)
 }
 
 // Reads the shared playback policy without creating viewer chrome.
@@ -407,26 +429,31 @@ func writeViewerPlayback(view: *Wnd, settings: Viewer.PlaybackSettings)
 // Lets a viewer wake the generic wait presentation when work starts again after being idle.
 func reportViewerLoadingChanged(view: *Wnd)
 {
-    with let window = viewerWindowFor(view)
+    if let window = maybeViewerWindowFor(view)
     {
-        .commitViewerTransition(view)
-        .updateLoadingIndicator()
-        .workspace?.refreshComparison()
-        let comparisonSheet = .workspace?.comparisonSheet
+        if not window.acceptsViewerReport(view)
+        {
+            return
+        }
+
+        window.commitViewerTransition(view)
+        window.updateLoadingIndicator()
+        window.workspace?.refreshComparison()
+        let comparisonSheet = window.workspace?.comparisonSheet
         if comparisonSheet and comparisonSheet.panel.isLocallyVisible()
         {
             comparisonSheet.refresh()
         }
 
-        .workspace?.updateMediaViewport(window)
-        if .currentView == view
+        window.workspace?.updateMediaViewport(window)
+        if window.currentView == view
         {
-            if .sceneSlidesPaused and view is Viewers.Picture.Panel
+            if window.sceneSlidesPaused and view is Viewers.Picture.Panel
             {
-                .setPicturePlaying(false)
+                window.setPicturePlaying(false)
             }
 
-            .workspace?.updateMedia()
+            window.workspace?.updateMedia()
         }
     }
 }
@@ -434,7 +461,10 @@ func reportViewerLoadingChanged(view: *Wnd)
 private func reportViewerSearchChanged(view: *Wnd)
 {
     let window = maybeViewerWindowFor(view)
-    if window and window.currentView == view and window.searchBox.text().count
+    if window and
+       window.currentView == view and
+       not window.hasFileRequest() and
+       window.searchBox.text().count
     {
         window.restartSearch(keepPosition: true)
     }
@@ -558,6 +588,15 @@ impl IWnd for ViewerWindow
             }
         }
 
+        if .focusedWindow() is EditBox
+        {
+            let command = .keyShortcut(evt.modifiers, evt.key)
+            if command == ViewerCommands.PreviousFile or command == ViewerCommands.NextFile
+            {
+                return
+            }
+        }
+
         // A viewer's own shortcuts work wherever the keyboard is in the window: a key no control
         // above took is offered to the viewer. The arrows give it the keyboard as they browse;
         // any other key leaves the focus where it is, on a field or a panel the reader chose.
@@ -591,7 +630,7 @@ impl IWnd for ViewerWindow
 
         if evt.timer == .fileWatchTimer
         {
-            if not .pendingFile.isEmpty() or .currentFile.isEmpty()
+            if .hasFileRequest() or .currentFile.isEmpty() or not .committedMember.isEmpty()
             {
                 return
             }
@@ -961,7 +1000,10 @@ impl IWnd for ViewerWindow
             .dropHighlight.refreshTheme()
             .layoutFloatingParts()
 
-        case .ChildFocusChanged, .PressedElsewhere, .KeyboardLayoutChanged, .ShortcutsChanged:
+        case .KeyboardLayoutChanged, .ShortcutsChanged:
+            .refreshFileSteps()
+
+        case .ChildFocusChanged, .PressedElsewhere:
             break
         }
 
@@ -1799,13 +1841,15 @@ impl ViewerWindow
         .documentPanel.backgroundStyle = .View
         if enabled
         {
+            .readingLine.fileSteps.hide()
             .readingLine.show(.hasCellFooter())
             .mainSplitter.setPaneVisible(LeftPanelIndex, false)
             .mainSplitter.setPaneVisible(RightPanelIndex, false)
         }
         else
         {
-            .readingLine.show(.hasCellFooter() or .readingLine.hasContent() and .canShowReadingLine() and not .isEdgeToEdge())
+            .refreshFileSteps()
+            .readingLine.show(.hasCellFooter() or .readingLine.fileSteps.isLocallyVisible() or .readingLine.hasContent() and .canShowReadingLine() and not .isEdgeToEdge())
             let left        = .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
             let index       = left ? LeftPanelIndex : RightPanelIndex
             let placeholder = left ? .outlinePanelPlaceholder : .sidePanelPlaceholder
@@ -2216,6 +2260,7 @@ impl ViewerWindow
         .refreshSearchPresentation()
         .refreshSearchReadout()
         .loadingOverlay.retranslate()
+        .refreshFileSteps()
         for ref instance in .instances where instance.view and not instance.failureReason.isEmpty()
         {
             assume cast(*ViewerErrorView, instance.view).retranslate(me)
@@ -2272,7 +2317,7 @@ impl ViewerWindow
             return
         }
 
-        let path = .explorer ? .explorer.logicalPath(.currentFile) : .currentFile.toString()
+        let path = .logicalFile()
         var title: String = Path.fileName(path) orelse path
         if .activeChoiceIndex > 0 and .activeChoiceIndex < .choices.count
         {

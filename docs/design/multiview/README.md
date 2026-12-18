@@ -15,8 +15,8 @@ The interface strings in the pictures are French. English reference strings foll
 
 ## Principles
 
-1. **Keep one-file reading quiet.** An ordinary single-file scene keeps its centred title. Scene
-   controls appear when a scene or explicit tab needs them.
+1. **Keep one-file reading quiet.** The document's name labels its tab in the shared caption strip.
+   Scene controls appear where they serve the current layout.
 2. **Nothing permanent but the work.** Exactly three things are added, each only while it serves:
    the scene tabs, the difference band while comparing, and the link chip
    in the transport of linked media.
@@ -45,13 +45,14 @@ of tabs inside a scene.
 
 ## Scenes in tabs
 
-![Scenes in tabs and the Ctrl Tab switcher](imgs/tabs.png)
+![An active scene and a hovered scene in Encre](../../../bin/apps/modules/swagscope/tests/goldens/scene.tabs.active-hover.encre.png)
 
-- With one scene, the strip shows the document's name, centred, 12 px, faint, as the charter's
-  window chrome says.
-- From the second scene on, the same centred place holds the scene names, 28 px apart. The active
-  one takes the text ink and the Arc tab underline (2 px), which slides to a newly chosen tab in
-  180 ms; the others stay faint. There is no tab frame, ground or separator.
+- The caption strip holds one tab per scene, including when a single scene is open.
+- The active tab has a raised ground and a thin Arc outline inside its rounded edge. A hovered
+  tab takes the raised ground and shows its close glyph. Other tabs keep their names in faint ink.
+  The outline follows the active scene immediately.
+- Added tabs fade in, closing tabs fade out and their neighbours ease into their new positions.
+  The final positions accept input immediately. Reduced motion applies the new layout instantly.
 - The active scene's tab has a close glyph; the other tabs show theirs under the pointer.
   A middle click also closes the scene.
   The caption has a separate Close File button for a single document. In a grid, each visible

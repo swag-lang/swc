@@ -312,6 +312,8 @@ impl ViewerWindow
         .registerKeyShortcut(.Control, .O, ViewerCommands.Open)
         .registerKeyShortcut(.Control, .E, ViewerCommands.Explore)
         .registerKeyShortcut(.None, .F5, ViewerCommands.Reload)
+        .registerKeyShortcut(.Shift, .F8, ViewerCommands.PreviousFile)
+        .registerKeyShortcut(.None, .F8, ViewerCommands.NextFile)
         .registerKeyShortcut(.Control, .P, ViewerCommands.Print)
         .registerKeyShortcut(.Control, .F, ViewerCommands.Find)
         .registerKeyShortcut(.Control, .G, ViewerCommands.GoToLine)
@@ -1139,14 +1141,16 @@ impl ViewerWindow
             disabled = .printView() == null
 
         case ViewerCommands.PreviousFile:
-            name   = texts.cmd_PreviousFile
-            icon   = .commandGlyph(.ChevronLeft)
-            hidden = not hasFile or exploring
+            name     = texts.cmd_PreviousFile
+            icon     = .commandGlyph(.ChevronLeft)
+            disabled = not .fileSequence().canStep(-1)
+            hidden   = not hasFile or exploring
 
         case ViewerCommands.NextFile:
-            name   = texts.cmd_NextFile
-            icon   = .commandGlyph(.ChevronRight)
-            hidden = not hasFile or exploring
+            name     = texts.cmd_NextFile
+            icon     = .commandGlyph(.ChevronRight)
+            disabled = not .fileSequence().canStep(1)
+            hidden   = not hasFile or exploring
 
         case ViewerCommands.OpenLink:
             name                 = texts.cmd_OpenLink

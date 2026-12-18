@@ -1585,7 +1585,13 @@ private impl Reader
         if .sectionHtml.count or notes.count
         {
             .recordBodyBlock()
-            let plan = planFootnotePages(.sectionHtml, .bodyBlockEnds.toSlice(), notes.toSlice(), ref .sectionLayout, .document.usePaperColors)
+            let separator = .footnotes.continuationRule()
+            let plan      = planFootnotePages(.sectionHtml,
+                                              .bodyBlockEnds.toSlice(),
+                                              notes.toSlice(),
+                                              ref .sectionLayout,
+                                              .document.usePaperColors,
+                                              separator)
             if plan.pages.count
             {
                 for page, index in plan.pages
@@ -1595,7 +1601,7 @@ private impl Reader
                         .document.html += "<hr>"
                     }
 
-                    let footnotes = renderPageFootnotes(notes.toSlice(), plan.parts[page.noteStart until page.noteEnd])
+                    let footnotes = renderPageFootnotes(notes.toSlice(), plan.parts[page.noteStart until page.noteEnd], separator)
                     .writeReadingPage(.sectionHtml[page.bodyStart until page.bodyEnd], footnotes)
                 }
 
@@ -3289,7 +3295,8 @@ private impl Reader
     mtd recordBodyBlock()
     {
         let end = .sectionHtml.count
-        if end and .bodyBlockEnds.count < MaxFootnoteBodyBlocks and
+        if end and
+           .bodyBlockEnds.count < MaxFootnoteBodyBlocks and
            (.bodyBlockEnds.isEmpty() or end > .bodyBlockEnds.back())
         {
             .bodyBlockEnds.add(end)

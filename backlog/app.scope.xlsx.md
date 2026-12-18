@@ -207,17 +207,19 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   repeated headers, authored margins and scope shown, and unsupported print settings are explained.
 - Related: app.scope.xlsx.026, app.scope.viewers.002
 
-### app.scope.xlsx.029 — Bound cross-sheet range reads independently of their worksheet size
+### app.scope.xlsx.029 — Stream cross-sheet ranges and reuse shared workbook metadata
 
-- Evidence: the workbook viewer can open the active sheet before unrelated worksheets and loads
-  deferred sheets when selected or searched. A chart, sparkline or validation list may only need
-  a few cells from a different worksheet, but its source sheet's rows and geometry are still
-  decoded to bind the reference. Each deferred load also rereads the shared strings and styles.
-- Next: reuse the immutable workbook index and shared parts across loads of the same revision.
-  Add a cancellable range read for saved chart and validation references, keeping the cached
-  values as a fallback when a referenced range cannot be read.
-- Done when: a small referenced range can be bound under a fixed working budget even when its
-  source sheet is too large to retain, and independent heavy worksheets stay outside the load.
+- Evidence: a deferred open projects the ranges needed by the active sheet's charts, sparklines
+  and validation lists. Only the requested cells enter the temporary source model, up to 512 ranges,
+  16,384 cells and 8 MiB of projected cells. The source worksheet stays deferred and chart caches
+  supply saved values when its cells are unavailable. The package reader still validates and
+  inflates each referenced part in full, capped at 64 MiB per part and 128 MiB combined packed and
+  expanded bytes per open. Each deferred load still rereads the shared strings and styles.
+- Next: reuse the immutable workbook index, styles and shared strings across loads of the same
+  revision. Stream and validate referenced ZIP/XML parts so a small range can be read even when the
+  full XML member exceeds the current byte limit.
+- Done when: a small referenced range can be bound under a fixed working-memory budget regardless
+  of full member size, and independent heavy worksheets stay outside the load.
 - Related: app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.xlsx.030 — Finish combined chart groups and verify them on the published dashboard

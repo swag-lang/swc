@@ -25,6 +25,22 @@ struct Gzip
     }
 }
 
+// Encoded ranges and checksum of a verified gzip member.
+//
+// Offsets are relative to the input supplied to [[Core.Compress.Gzip.decompressMember]].
+struct GzipMember
+{
+    public
+    {
+        encodedSize:      u64     // Bytes consumed, including the header and trailer.
+        compressedOffset: u64     // First encoded Deflate byte.
+        compressedSize:   u64     // Length of the Deflate payload in bytes.
+        nameOffset:       u64     // Offset of the optional original filename, zero when absent.
+        nameSize:         u64     // Length of the original filename in bytes, excluding its terminator.
+        crc32:            u32     // CRC-32 recorded in the verified trailer.
+    }
+}
+
 impl Gzip
 {
     // Compresses `buffer` into an owned gzip member without optional header fields.
@@ -120,14 +136,7 @@ impl Gzip
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
-        if buffer.count and
-           result.buffer and
-           result.capacity and
-           buffer.buffer < result.buffer + result.capacity and
-           result.buffer < buffer.buffer + buffer.count
-        {
-            fail BadParameterError{}
-        }
+        try checkGzipBuffers(result, buffer)
 
         if not buffer.count
         {
@@ -146,33 +155,75 @@ impl Gzip
             result.grow(start + hintSize)
         }
 
-        var offset = 0_u64
+        var offset: u64
         while offset < buffer.count
         {
-            let member       = buffer[offset to]
-            let headerSize   = try readGzipHeader(member)
-            let decodedStart = result.count
-            try .decoder.decompress(result, member[headerSize to], maxOutputSize: maxOutputSize - (decodedStart - start))
-
-            // Inflate may have prefetched bytes of the trailer or the next member.
-            .decoder.stream.discardToNextByte()
-            .decoder.stream.revert()
-            let trailer = headerSize + .decoder.stream.bytePosition()
-            if member.count - trailer < 8
-            {
-                fail InvalidFormatError{"truncated gzip trailer"}
-            }
-
-            let fields  = cast([*] const u32, member.buffer + trailer)
-            let decoded = result.toSlice()[decodedStart to]
-            if Math.littleEndianToNative(fields[1]) != cast #wrap (u32, decoded.count) or
-               Math.littleEndianToNative(fields[0]) != Hash.Crc32.compute(decoded)
-            {
-                fail InvalidFormatError{"gzip checksum or size mismatch"}
-            }
-
-            offset += trailer + 8
+            let member = try .readMember(result, buffer[offset to], maxOutputSize - (result.count - start), Swag.U64.Max)
+            offset += member.encodedSize
         }
+    }
+
+    // Appends the verified content of the first gzip member in `buffer` to `result`.
+    //
+    // `maxOutputSize` bounds the bytes appended. `maxHeaderSize` bounds the bytes consumed
+    // by the header, including optional fields. Input may continue with another member.
+    // Invalid headers, Deflate data and trailers fail with [[Core.Errors.InvalidFormatError]].
+    // Overlap fails with [[Core.Errors.BadParameterError]]. Exceeding `maxOutputSize` fails
+    // with [[Core.Errors.UnsupportedFormatError]]. Existing bytes and count survive failure,
+    // but growth can invalidate borrowed views even when the call fails.
+    mtd decompressMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize: u64 = Swag.U64.Max, maxHeaderSize: u64 = Swag.U64.Max)->GzipMember fail
+    {
+        try checkGzipBuffers(result, buffer)
+        return try .readMember(result, buffer, maxOutputSize, maxHeaderSize)
+    }
+
+    private mtd readMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize, maxHeaderSize: u64)->GzipMember fail
+    {
+        var member: GzipMember
+        let headerSize = try readGzipHeader(buffer[until Math.min(buffer.count, maxHeaderSize)], ref member)
+        let start      = result.count
+        defer #fail result.count = start
+        try .decoder.decompress(result, buffer[headerSize to], maxOutputSize: maxOutputSize)
+
+        // Inflate may have prefetched bytes of the trailer or the next member.
+        .decoder.stream.discardToNextByte()
+        .decoder.stream.revert()
+        let trailer = headerSize + .decoder.stream.bytePosition()
+        if trailer > buffer.count or buffer.count - trailer < 8
+        {
+            fail InvalidFormatError{"truncated gzip trailer"}
+        }
+
+        let fields  = cast([*] const u32, buffer.buffer + trailer)
+        let decoded = result.toSlice()[start to]
+        if Math.littleEndianToNative(fields[1]) != cast #wrap (u32, decoded.count)
+        {
+            fail InvalidFormatError{"gzip size does not match the trailer"}
+        }
+
+        let crc = Math.littleEndianToNative(fields[0])
+        if crc != Hash.Crc32.compute(decoded)
+        {
+            fail InvalidFormatError{"gzip CRC-32 does not match the trailer"}
+        }
+
+        member.encodedSize      = trailer + 8
+        member.compressedOffset = headerSize
+        member.compressedSize   = trailer - headerSize
+        member.crc32            = crc
+        return member
+    }
+}
+
+private func checkGzipBuffers(result: *const Array!{u8}, buffer: [..] const u8) fail
+{
+    if buffer.count and
+       result.buffer and
+       result.capacity and
+       buffer.buffer < result.buffer + result.capacity and
+       result.buffer < buffer.buffer + buffer.count
+    {
+        fail BadParameterError{}
     }
 }
 
@@ -183,7 +234,7 @@ private func appendGzipTrailer(result: *Array!{u8}, buffer: [..] const u8)
     trailer[1] = Math.nativeToLittleEndian(cast(u32, buffer.count))
 }
 
-private func readGzipHeader(buffer: [..] const u8)->u64 fail
+private func readGzipHeader(buffer: [..] const u8, member: *GzipMember)->u64 fail
 {
     const HeaderSize = 10_u64
     if buffer.count < HeaderSize or buffer[0] != 0x1F or buffer[1] != 0x8B or buffer[2] != 8
@@ -220,6 +271,7 @@ private func readGzipHeader(buffer: [..] const u8)->u64 fail
     {
         if flags & flag
         {
+            let start = offset
             while offset < buffer.count and buffer[offset] != 0
             {
                 offset += 1
@@ -228,6 +280,12 @@ private func readGzipHeader(buffer: [..] const u8)->u64 fail
             if offset == buffer.count
             {
                 fail InvalidFormatError{"unterminated gzip header field"}
+            }
+
+            if flag == 8
+            {
+                member.nameOffset = start
+                member.nameSize   = offset - start
             }
 
             offset += 1

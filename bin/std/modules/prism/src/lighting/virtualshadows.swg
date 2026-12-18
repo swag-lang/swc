@@ -31,6 +31,7 @@ public struct VirtualShadowStats
         // The casters drawn apart from the still ones over the static depths of their pages.
         movingInstances: u32     // Instances of the world that moved or deformed since they were added.
         movingSlots:     u32     // Page slots the frame gave to the moving casters alone.
+        deferred:        u32     // Drawn pages of coarse levels whose moving casters wait for the turn of their level.
     }
 }
 
@@ -55,6 +56,22 @@ impl VirtualRect
     mtd const isEmpty()->bool        => .x1 < .x0 or .y1 < .y0
     mtd const count()->u32           => .isEmpty() ? 0 : cast(u32, (.x1 - .x0 + 1) * (.y1 - .y0 + 1))
     mtd const holds(x, y: s32)->bool => x >= .x0 and y >= .y0 and x <= .x1 and y <= .y1
+
+    // Returns the smallest rectangle that holds both.
+    mtd const merged(other: VirtualRect)->VirtualRect
+    {
+        if .isEmpty()
+        {
+            return other
+        }
+
+        if other.isEmpty()
+        {
+            return deref me
+        }
+
+        return {Math.min(.x0, other.x0), Math.min(.y0, other.y0), Math.max(.x1, other.x1), Math.max(.y1, other.y1)}
+    }
 
     mtd const intersection(other: VirtualRect)->VirtualRect
     {
@@ -116,6 +133,14 @@ struct VirtualGeometry
 }
 
 // The pages of one level of one light that the world's changes made stale since the last frame.
+// An instance as the virtual shadow maps last saw it: its box in its own space, and the transform
+// that places it, so that a long caster invalidates the pages along it, not those of its world box.
+struct VirtualPlacement
+{
+    local:     WorldBox
+    transform: Matrix4x4
+}
+
 struct VirtualInvalidation
 {
     light:  u32
@@ -244,6 +269,8 @@ struct VirtualShadowMaps
     cursor:   ChangeCursor
     boxes:    Array!{WorldBox}
     moving:   Array!{bool}     // Per instance slot, whether its casters were drawn apart from the still ones.
+    placed:   Array!{VirtualPlacement}     // Per instance slot, its box in its own space and its transform.
+    deferred: Array!{VirtualInvalidation}  // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
     layered:  bool             // Whether the pages keep the depths of their still casters apart: the world has moving instances.
     movingCount: u32           // Moving instances of the world at the last update.
     changes:  Array!{u32}
@@ -348,6 +375,8 @@ impl VirtualShadowMaps
     const EarlierWord      = 484_u32     // Of a light, the window of each level at the update before.
     const InverseWord      = 516_u32     // Of a light, the inverse of the transform of a centered page of each level.
     const MaxInvalidations = 4096_u64
+    const MaxPieces        = 8_u32       // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
+    const MaxDeferred      = 64_u64      // Rectangles a level keeps waiting for its turn before they merge.
 
     const MarkSource = #include("shaders/virtualmark.comp")
     const PageSource = #include("shaders/virtualpages.comp")
@@ -901,6 +930,8 @@ impl VirtualShadowMaps
             .invalidateBox(world.boxes[slot])
         }
 
+        .flushDeferred()
+
         if .invalidations.count > MaxInvalidations
         {
             .invalidations.clear()
@@ -908,7 +939,7 @@ impl VirtualShadowMaps
         }
 
         .planSlots(camera, slotLimit(settings.virtual))
-        .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount}
+        .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         for group in .groups
         {
             .current.movingSlots += group.movingCount
@@ -1223,6 +1254,14 @@ private impl VirtualShadowMaps
         light.asked    = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         light.moved    = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         light.held     = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        var kept = 0_u64
+        for index in .deferred.count where .deferred[index].light != slot
+        {
+            .deferred[kept] = .deferred[index]
+            kept += 1
+        }
+
+        .deferred.resize(kept)
     }
 
     // Invalidates the drawn pages the boxes of the instances `world` changed since the last
@@ -1248,6 +1287,12 @@ private impl VirtualShadowMaps
             .boxes.add(world.boxes.toSlice())
             .moving.clear()
             .moving.add(world.moving.toSlice())
+            .placed.resize(world.boxes.count)
+            for slot in world.boxes.count
+            {
+                .placed[slot] = {world.localBoxes[slot], world.transforms[slot]}
+            }
+
             return
         }
 
@@ -1256,24 +1301,80 @@ private impl VirtualShadowMaps
             let count = .boxes.count
             .boxes.resize(world.boxes.count)
             .moving.resize(world.boxes.count)
+            .placed.resize(world.boxes.count)
             for slot in count until .boxes.count
             {
                 .boxes[slot]  = {{}, {-1, -1, -1}}
                 .moving[slot] = false
+                .placed[slot] = {{{}, {-1, -1, -1}}, {}}
             }
         }
 
         // An instance that keeps moving touches the moving casters of its pages alone. One that
         // starts or stops moving, or leaves, changes their still casters.
+        //
+        // A moving instance invalidates the pages along its oriented box, cut in pieces along its
+        // longest axis, as a swinging string of lights crosses its world box on a diagonal.
         for slot in .changes
         {
             let moving = world.isMoving(slot)
             let alone  = moving and .moving[slot]
-            .invalidateBox(.boxes[slot], alone)
-            let box = slot < world.boxes.count ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
-            .invalidateBox(box, alone)
+            let live   = slot < world.boxes.count
+            let box    = live ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
+            let placed = live ? VirtualPlacement{world.localBoxes[slot], world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
+            if alone
+            {
+                .invalidatePieces(.placed[slot])
+                .invalidatePieces(placed)
+            }
+            else
+            {
+                .invalidateBox(.boxes[slot])
+                .invalidateBox(box)
+            }
+
             .boxes[slot]  = box
             .moving[slot] = moving
+            .placed[slot] = placed
+        }
+    }
+
+    // Invalidates, as only moving casters do, the pages along the box `placed` places: the box is
+    // cut along its longest axis in pieces about as long as it is wide, at most `MaxPieces`, and
+    // each piece invalidates the pages its own footprint overlaps.
+    mtd invalidatePieces(placed: VirtualPlacement)
+    {
+        let local = placed.local
+        if local.isEmpty()
+        {
+            return
+        }
+
+        let e     = local.extent
+        let axis  = e.x >= e.y and e.x >= e.z ? 0 : e.y >= e.z ? 1 : 2
+        let long  = axis == 0 ? e.x : axis == 1 ? e.y : e.z
+        let width = Math.max(axis == 0 ? Math.max(e.y, e.z) : axis == 1 ? Math.max(e.x, e.z) : Math.max(e.x, e.y), long / cast(f32, MaxPieces))
+        let count = Math.clamp(cast(u32, Math.ceil(long / Math.max(width, 1e-6))), 1, MaxPieces)
+        let step  = long / cast(f32, count)
+        for piece in count
+        {
+            var center = local.center
+            var extent = e
+            let offset = -long + step * cast(f32, 2 * piece + 1)
+            switch axis
+            {
+            case 0:
+                center.x += offset
+                extent.x = step
+            case 1:
+                center.y += offset
+                extent.y = step
+            default:
+                center.z += offset
+                extent.z = step
+            }
+
+            .invalidatePlaced({center, extent}, placed.transform, true)
         }
     }
 
@@ -1282,6 +1383,12 @@ private impl VirtualShadowMaps
     // depths unless `moving`, when only moving casters touched them.
     mtd invalidateBox(box: WorldBox, moving = false)
     {
+        .invalidatePlaced(box, Matrix4x4.createIdentity(), moving)
+    }
+
+    // Does what `invalidateBox` does for `box` in an instance's own space, which `placed` places.
+    mtd invalidatePlaced(box: WorldBox, placed: Matrix4x4, moving: bool)
+    {
         if box.isEmpty()
         {
             return
@@ -1289,7 +1396,7 @@ private impl VirtualShadowMaps
 
         for ref light, slot in .lights where light.active
         {
-            let lit = box.transformed(light.rotation)
+            let lit = box.transformed(placed.multiplied(light.rotation))
             for level in light.levels
             {
                 let texel = levelTexel(light, level)
@@ -1298,12 +1405,111 @@ private impl VirtualShadowMaps
                 let rect  = VirtualRect{Math.floorS32((lit.center.x - lit.extent.x - reach) / size), Math.floorS32((lit.center.y - lit.extent.y - reach) / size),
                                         Math.floorS32((lit.center.x + lit.extent.x + reach) / size), Math.floorS32((lit.center.y + lit.extent.y + reach) / size)}
                 let held = rect.intersection(windowRect(light.windows[level]))
-                if not held.isEmpty()
+                if held.isEmpty()
                 {
-                    .invalidations.add({cast(u32, slot), level, held, moving and .keepsStatic()})
+                    continue
                 }
+
+                // A coarse level draws its moving casters again in its turn alone: its pages
+                // shadow distant receivers, for which a few frames of lag do not show.
+                let alone = moving and .keepsStatic()
+                if alone and updatePeriod(level) > 1
+                {
+                    .postpone({cast(u32, slot), level, held, true})
+                    continue
+                }
+
+                .invalidations.add({cast(u32, slot), level, held, alone})
             }
         }
+    }
+
+    // Returns how many frames apart level `level` draws the pages only moving casters invalidated:
+    // every frame for the finest levels, near the camera, then two, four and eight frames apart.
+    func updatePeriod(level: u32)->u32 => level < 3 ? 1 : 1 << Math.min((level - 1) / 2, 3)
+
+    // Invalidates the deferred pages of the levels whose turn the frame is, staggered so that the
+    // levels of one period take different frames. A level whose static depths the pool no longer
+    // keeps draws them at once.
+    mtd flushDeferred()
+    {
+        var kept = 0_u64
+        for index in .deferred.count
+        {
+            let entry = .deferred[index]
+            let light = ref .lights[entry.light]
+            if not light.active or entry.level >= light.levels
+            {
+                continue
+            }
+
+            if .keepsStatic() and (.serial + entry.level) % updatePeriod(entry.level) != 0
+            {
+                .deferred[kept] = entry
+                kept += 1
+                continue
+            }
+
+            let held = entry.rect.intersection(windowRect(light.windows[entry.level]))
+            if not held.isEmpty()
+            {
+                .invalidations.add({entry.light, entry.level, held, .keepsStatic()})
+            }
+        }
+
+        .deferred.resize(kept)
+    }
+
+    // Keeps `entry` for the turn of its level, once: a rectangle a waiting one holds adds nothing,
+    // and past `MaxDeferred` the level's rectangles merge into the one that holds them all.
+    mtd postpone(entry: VirtualInvalidation)
+    {
+        var count = 0_u64
+        for ref waiting in .deferred where waiting.light == entry.light and waiting.level == entry.level
+        {
+            if waiting.rect.intersection(entry.rect).count() == entry.rect.count()
+            {
+                return
+            }
+
+            count += 1
+        }
+
+        if count < MaxDeferred
+        {
+            .deferred.add(entry)
+            return
+        }
+
+        var merged = entry.rect
+        var kept   = 0_u64
+        for index in .deferred.count
+        {
+            let waiting = .deferred[index]
+            if waiting.light == entry.light and waiting.level == entry.level
+            {
+                merged = merged.merged(waiting.rect)
+                continue
+            }
+
+            .deferred[kept] = waiting
+            kept += 1
+        }
+
+        .deferred.resize(kept)
+        .deferred.add({entry.light, entry.level, merged, true})
+    }
+
+    // Returns the pages left drawn whose moving casters wait for the turn of their level.
+    mtd const deferredPages()->u32
+    {
+        var result = 0_u32
+        for entry in .deferred
+        {
+            result += entry.rect.count()
+        }
+
+        return result
     }
 
     // Gives the levels of the lights the page slots of the frame, at most `limit`, the coarsest

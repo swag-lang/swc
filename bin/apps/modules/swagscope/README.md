@@ -196,8 +196,8 @@ are also available.
   one to read that page. The grid adapts to the width of the pane. Supported Standard security
   handlers include RC4, AES-128 and AES-256. A password-protected document asks for its user
   password. Cancel leaves it locked with an **Open Protected PDF** action to try again.
-  Annotation appearances are painted, and the
-  information sheet inventories annotations, form fields and values, attachments, layers,
+  Bounded isolated transparency groups are composited before page painting. Annotation appearances
+  are painted, and the information sheet inventories annotations, form fields and values, attachments, layers,
   signature fields and restrictions. Attachments and page images can be extracted, a region can
   be copied as a picture, and a presentation mode and link history are available. Embedded actions
   and scripts are ignored rather than executed.
@@ -235,8 +235,9 @@ are also available.
   unavailable fonts use the GUI's fallback. Broken optional parts keep prose readable with a
   simplification notice; unsupported pictures are named and external image relationships are not
   loaded. Per-section page geometry is kept, and first, even and default headers and footers
-  are rendered on each page. Long footnotes can continue at paragraph boundaries, with body
-  blocks reflowed to keep note references and text in reading order. Tracked changes show their
+  are rendered on each page. Long footnotes can continue at measured line boundaries, with body
+  blocks reflowed to keep note references and text in reading order. Supported continuation captions
+  appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
   return to their authored ranges. Multi-column sections, odd/even section starts, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
@@ -257,8 +258,9 @@ are also available.
   paragraph spacing/indents. Unsupported style references are reported. Windows-1250, 1251, 1252
   and 1253 text is supported, including a font-local code page; named styles and lists, headers,
   footers, notes, fields, page geometry, complex tables and EMF/WMF pictures are not reproduced.
-- `Workbook` opens the saved active XLSX sheet first. In large workbooks it loads other sheets
-  when selected or when their content is needed by references or search. Arrows,
+- `Workbook` opens the saved active XLSX sheet first. In large workbooks it reads bounded source
+  ranges for charts, sparklines and validation lists. Other sheets load in full when selected or
+  searched. Arrows,
   Ctrl+Page Up/Down and the filterable outline switch sheets in workbook order. Hidden and
   very-hidden sheets require the explicit Show Hidden Sheets command. It presents shared or inline text, numbers,
   booleans and cached formula values at their row and column coordinates, with visible headings.
@@ -320,6 +322,7 @@ are also available.
   static tables keep their positions and sizes; title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, standard area and positive
   single-series pie charts render with direct RGB colors on bar, column, line and area series.
+  Cached combo charts can plot clustered columns and a line group on separate value axes.
   The optional outline switches between searchable titles and a responsive slide gallery. Decks
   without titles open the gallery directly. The wheel browses thumbnails and a click selects a
   slide in the current reading mode. Arrows and Page Up/Down navigate slides, and the lens
@@ -402,7 +405,8 @@ are also available.
   per-track view, the pitch names and the keyboard width, and it provides horizontal zoom through the common zoom control without
   synthesizing or executing file content.
 - `Archive` opens ZIP and ZIP64 containers, including JAR, APK, EPUB, office and package formats,
-  as well as TAR (ustar and PAX, with link targets), GZIP, `.tar.gz`, `.tar.zst`, `.tar.bz2` and `.tar.xz` (up to 64 MiB of
+  as well as TAR (ustar and PAX, with link targets), GZIP and `.tar.gz` (including concatenated
+  members with per-member CRC-32 verification), `.tar.zst`, `.tar.bz2` and `.tar.xz` (up to 64 MiB of
   input), standalone `.zst`, `.bz2` and `.xz` files, 7z (LZMA, LZMA2, Deflate, bzip2 and stored folders behind BCJ and delta
   filters, including encoded headers), RAR4 (stored members), RAR5 (stored and independently compressed
   members in single-volume, unencrypted, non-solid archives), CAB (stored, MSZIP and LZX folders),

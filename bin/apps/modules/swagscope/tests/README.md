@@ -396,6 +396,16 @@ is the reference, except that it ignores the authored title size and draws marke
 
 - SHA-256: `9669d06fb6c67b197be1731d908a47e5c0a3b30e42a93bc28943a88b22479291`
 
+`pptx/chart-secondary-axis.pptx` is an original 16:9 Blank slide generated with python-pptx 1.0.2
+and fixed ZIP timestamps. Its clustered Orders columns use a 0 to 4,000 value axis at intervals of
+1,000. Its Margin line shares the four category slots and uses a separate 20% to 80% axis at
+20-point intervals. The category and value axis IDs are stored on each chart group. The final
+column (4,100) and line point (85%) exceed the visible range. The file has only cached values,
+without an embedded workbook or external assets. LibreOffice Impress PDF export clips both marks
+at their authored limits and prints both sets of tick labels.
+
+- SHA-256: `3f87174ec3c7b7c991981256585ea129399799cac14f574fb82bfca230b5cbb5`
+
 `pptx/table-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML tables.
 A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, one raw `p:graphicFrame` per
 table with `a:tbl` written in pixels times 9525, fixed core properties, `ppt/tableStyles.xml` replaced by one

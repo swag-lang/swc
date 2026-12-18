@@ -19,7 +19,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
                   <x14:colorSeries rgb='FF378642'/><x14:colorFirst rgb='FFD4A530'/>
                   <x14:colorLast rgb='FFD4A530'/><x14:colorNegative rgb='FFB94353'/>
                   <x14:colorAxis rgb='FF505050'/>
-                  <x14:sparklines><x14:sparkline><xm:f>'Source data'!$A$1:$D$1</xm:f><xm:sqref>$C$4</xm:sqref></x14:sparkline></x14:sparklines>
+                  <x14:sparklines><x14:sparkline><xm:f>'Source data'!$A$1:$E$1</xm:f><xm:sqref>$C$4</xm:sqref></x14:sparkline></x14:sparklines>
                 </x14:sparklineGroup>
                 <x14:sparklineGroup displayEmptyCellsAs='span' markers='1' lineWeight='1.5'>
                   <x14:colorSeries rgb='FF206D82'/><x14:colorMarkers rgb='FF9649A8'/>
@@ -28,8 +28,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               </x14:sparklineGroups></ext></extLst>
             </worksheet>"""},
         {part: "xl/worksheets/data.xml",     source: """
-            <worksheet><sheetData>
-              <row r='1'><c r='A1'><v>2</v></c><c r='B1'><v>-4</v></c><c r='C1'><v>8</v></c><c r='D1'><v>5</v></c></row>
+            <worksheet><cols><col min='5' max='5' hidden='1'/></cols><sheetData>
+              <row r='1'><c r='A1'><v>2</v></c><c r='B1'><v>-4</v></c><c r='C1'><v>8</v></c><c r='D1'><v>5</v></c><c r='E1'><v>100</v></c></row>
               <row r='2'><c r='A2'><v>1</v></c><c r='C2'><v>4</v></c><c r='D2'><v>2</v></c></row>
             </sheetData></worksheet>"""}]
     var entries: Array!{ZipFixtureEntry}
@@ -41,6 +41,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         entry.packed = entry.plain
         entries.add(#move entry)
     }
+
+    // Exceed the viewer's small-package threshold without changing either worksheet.
+    var padding: ZipFixtureEntry
+    padding.name = "unused.txt"
+    padding.plain.resize(300_000)
+    padding.packed = padding.plain
+    entries.add(#move padding)
 
     let path = tempFilePath("scope-worksheet-sparklines-", ".xlsx")
     defer discard catch File.delete(path)
@@ -55,6 +62,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var host: HeadlessHost
     let window  = framedViewerWindow(ref host, path, true, width: 680, height: 360)
     let view    = assume cast(*Xlsx.Panel, window.currentView)
+    Swag.require(view.workbook.loads[1] == .Deferred and view.workbook.sheets[1].rows.isEmpty())
     let grid    = unwrap view.grid
     let columns = grid.cellRect({3, 2}, {3, 2})
     let line    = grid.cellRect({4, 3}, {4, 3})

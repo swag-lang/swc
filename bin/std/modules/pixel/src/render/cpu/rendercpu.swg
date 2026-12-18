@@ -68,6 +68,7 @@ struct RenderCpu
         overlapWritten: Array!{u8}
         overlapRows:    Array!{OverlapRow}
         alphaResolve:   bool
+        compositeTargetAlpha: bool
         whiteMatte:     maybe [*] u8
 
         blurAxis:      s32
@@ -1509,12 +1510,12 @@ private impl RenderCpu
                     blendAlphaBgra8(matte + offset, color)
                 }
 
-                pixel[3] = 0
+                pixel[3] = .compositeTargetAlpha and .colorMask.a ? blendAlphaByte(255, pixel[3], alpha) : 0
                 return
             }
 
             let dst = readPixel(image, x, y)
-            let out = Color.fromArgb(0_u8,
+            let out = Color.fromArgb(.compositeTargetAlpha and .colorMask.a ? blendAlphaByte(255, dst.a, alpha) : 0_u8,
                                      blendAlphaByte(src.r, dst.r, alpha),
                                      blendAlphaByte(src.g, dst.g, alpha),
                                      blendAlphaByte(src.b, dst.b, alpha))
@@ -7567,7 +7568,15 @@ private impl RenderCpu
         }
 
         clearScratchRows(.overlapAlpha.storage(), image.width, bounds)
-        let solid = .solidOverlapColor(ref batch)
+        var solid = .solidOverlapColor(ref batch)
+        let preserveAlpha = .compositeTargetAlpha and .colorMask.a
+        if preserveAlpha
+        {
+            // The fast path leaves scratch alpha at zero. The full-color pass
+            // instead uses overlapAlpha and overlapWritten, keeping the target's coverage.
+            solid.valid = false
+        }
+
         if solid.valid
         {
             .overlapRows.resize(cast(u64, image.height))
@@ -7579,8 +7588,13 @@ private impl RenderCpu
             batch.overlapRows = .overlapRows.storage()
         }
 
-        // Destination alpha is the scratch channel in the OpenGL overlap path.
-        .clearAlpha(image, bounds)
+        // RGB-only draws can leave scratch in alpha. When the caller writes RGBA,
+        // the CPU scratch arrays let the new stroke composite over the existing coverage.
+        if not preserveAlpha
+        {
+            .clearAlpha(image, bounds)
+        }
+
         .overlapPass = 1
         .rasterizeRange(ref batch, bounds)
         if solid.valid
@@ -8496,6 +8510,16 @@ impl RenderCpu
         }
     }
 
+    // Preserves accumulated alpha for full-color draws into CPU render targets.
+    //
+    // Enable this before submitting a painter that clears its target to transparent, writes all
+    // four channels, and binds without alpha replay. Render-target reads then return straight
+    // alpha, with the premultiplied color converted on read. The option is disabled by default.
+    mtd setRenderTargetAlphaCompositing(enabled: bool)
+    {
+        .compositeTargetAlpha = enabled
+    }
+
     // Shares geometry and coverage with a second matte during an SVG tile submission.
     // The paired targets are distinct BGRA buffers of identical dimensions.
     internal mtd beginSvgMattes(white: Texture)
@@ -8564,14 +8588,23 @@ impl RenderCpu
 
         // Cropping a copy allocates and walks the whole target a second time, and the read that
         // matters — a page, a thumbnail, a captured frame — asks for the whole of it.
+        var result: #returntype
         if x == 0 and y == 0 and width == source.image.width and height == source.image.height
         {
-            var whole: #returntype = source.image
-            return whole
+            result = source.image
+        }
+        else
+        {
+            result = #move source.image.cropped(x, y, width, height)
         }
 
-        var result: #returntype = source.image.cropped(x, y, width, height)
-        return result
+        if .compositeTargetAlpha and result.isValid()
+        {
+            let pixels = result.pixels.storage()
+            PackedPixel.writeStraightAlpha8(pixels, pixels, cast(u64, result.width) * cast(u64, result.height), false)
+        }
+
+        return #move result
     }
 
     // Reads the active target into a new image, then restores the previous target.

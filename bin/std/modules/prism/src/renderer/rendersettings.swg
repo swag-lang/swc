@@ -198,7 +198,7 @@ struct ResolutionSettings
         maxPixels: u32       = 2560 * 1440     // Most pixels the scene renders, whatever the target's size; zero for no limit: the quality level sets it.
         maxScale:  f32       = 1               // Largest share of the target's width and height the scene renders at, from 0.25 to 1.
         minScale:  f32       = 0.5             // Share of the largest render size's width and height dynamic resolution may lower it to, from 0 to 1.
-        dynamic:   bool                        // Whether the render scale follows the frame time; no level turns it on, so that frames do not depend on timing.
+        dynamic:   bool                        // Whether the render scale follows the frame time; every level but `Reference` turns it on, and `Reference` turns it off so that frames do not depend on timing.
         targetMs:  f32       = 16.6            // Frame time, in milliseconds, that dynamic resolution aims for.
         upscaling: Upscaling = .Temporal       // How a frame rendered below the target's size is brought up to it.
         sharpness: f32                         // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
@@ -340,9 +340,11 @@ impl RenderSettings
 {
     // Sets the rendering and post-processing budgets of `quality` while preserving exposure and background.
     //
-    // The preset sets the largest render size, in pixels, and the share of it dynamic resolution
-    // may lower it to, without turning dynamic resolution on, and the sharpening of the upscaled
-    // frame. A target smaller than the largest render size renders at its own size.
+    // The preset sets the largest render size, in pixels, the share of it dynamic resolution may
+    // lower it to, and the sharpening of the upscaled frame. A target smaller than the largest
+    // render size renders at its own size. Every level but `Reference` turns dynamic resolution on:
+    // a device that holds the frame time renders at the largest size, and a slower one lowers it
+    // ([[Prism.DynamicResolution]]).
     //
     // Every level but `Reference` enables every technique that a scene or a device can make free
     // when it has no use for it: probe and screen-space diffuse global illumination, subtle bloom
@@ -360,8 +362,8 @@ impl RenderSettings
     // sample budget appropriate to its frame-time target.
     // `Reference` turns every effect that keeps a history, reads the clock or takes a different
     // path on the GPU off, so that a frame depends on the scene and the camera alone.
-    // Two things belong to no level yet, and `Reference` turns them off: dynamic resolution,
-    // which follows the clock, and the traced sun shadow ([[Prism.TracedShadowSettings]]), whose
+    // It turns dynamic resolution off, since it follows the clock. The traced sun shadow
+    // ([[Prism.TracedShadowSettings]]) belongs to no level yet, and `Reference` turns it off: its
     // single ray per pixel is not yet steady enough. `Reference` also turns the
     // `visibilityBuffer`, the `softwareRaster` and the `meshShaders` off. A caller that wants one sets it after the preset.
     // `High` and `UltraHigh` shadow the sun through virtual shadow maps ([[Prism.VirtualShadowSettings]]),
@@ -383,6 +385,7 @@ impl RenderSettings
 
         .resolution.maxScale  = 1
         .resolution.minScale  = 0.67
+        .resolution.dynamic   = true
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
         .autoExposure.enabled = true

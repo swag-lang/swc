@@ -6598,6 +6598,19 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   211 invalidated pages became 169, since the lights move more than that at the levels asked for.
   The patch is in the work area, `runs/bistro/planner-and-motion-threshold.patch`. It would pay for
   slow or small motion; measure it on such a scene before taking it.
+- Evidence: in place since 5f82cedb2c, 2e938f04bf and 294ed6886d. An instance that moves or
+  deforms after extraction is flagged moving for good (`RenderWorld.isMoving`). The GPU culling
+  of the shadow views leaves it to the CPU. The pages keep the depths of their still casters in a
+  static pool, and a page only moving casters invalidated takes a moving slot, which starts from
+  them. The moving casters of every slot draw in one pass (`ShadowPagesPass`, `SetRegion`). Coarse
+  levels redraw them two to eight frames apart, and a moving instance invalidates the pages along
+  its oriented box, cut in pieces. On the animated Bistro exterior (1280x800, High, Arc, Swag
+  Scope) the virtual shadow passes fall from 170 ms to 0.7 to 1.2 ms. The frame takes 53 to 65 ms
+  of GPU, and a paused frame records no page slot.
+- Evidence: the moving pieces gain little on the Bistro: seen from its sun the string lights lie
+  close to the light's axes. About 50 to 100 pages still wait a frame. Some other application on
+  the integrated GPU (seen: a ChatGPT client, the window manager) slows every pass 10 to 30 times
+  for tens of seconds, so measure with a GPU monitor beside the run.
 - Next, in order of gain:
   1. Draw every slot of a level in one pass. The pages of a level differ by a translation in
      light space, and the task stage already culls per page: launch `groupCountY` workgroups per
@@ -6607,14 +6620,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
      a slot: about 9000 commands for 12 levels instead of 191000. The classic and paged buckets
      keep a viewport per slot inside the same pass. Needs `shaderClipDistance`, one clear of the
      staging tiles before the passes, and a test that a triangle never leaves its tile.
-  2. Bound the pages drawn again in a frame by a time budget, and keep sampling a stale page
-     until its turn, oldest first, so that static shadows stay sharp and only the shadow of what
-     moves updates late. Today a stale page leaves the page table and its pixels fall to a
-     coarser level. `pagesPerFrame` is 256 at High, 200 ms on the Arc.
-  3. Keep the static casters of a page apart from the moving ones (a second depth pool, or the
-     moving casters through the cascades), so that a moved instance draws itself only.
-  4. Invalidate by the footprint of the oriented box, tested per page, not by its bounding
-     rectangle.
+  2. Bound the full pages drawn again in a frame by a time budget, and keep sampling a stale page
+     until its turn, oldest first. Only the moving casters of coarse levels wait their turn
+     today; a page made stale by a still change leaves the page table and falls to a coarser
+     level.
 - Lead, the target: Unreal Engine 5's virtual shadow maps, as described by Epic (not checked
   against its source). They rasterize every page of every light in one pass. They cull each
   cluster once against the map of the pages to draw and keep a static and a dynamic depth per
@@ -6652,15 +6661,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
       guess from the counters of the frame before and the two or three frames of latency of the
       readback all go away, as the Next of std.prism.100 asks. The CPU then only sends the
       windows, the events and the invalidated instances, and no CPU work grows with the pages.
-  11. Classify the casters as static or moving without the scene saying it. An instance that
-      moved within the last frames draws only into the dynamic depth, and an instance still for
-      some time (about a second) goes back to the static depth, which invalidates its pages once.
-      Deformed casters (skinned, morphed, displaced by the shader) are always dynamic, with
-      bounds that cover their whole animation. Invalidate the pages of the box before and after
-      the motion, and the dynamic depth only, unless the instance changes class. This is the
-      rule of item 3 when the scene does not flag its casters.
+  11. Let a moving instance go back to the static depth once it stays still for some time (about
+      a second), which invalidates its pages once: today it stays moving for good.
+      Deformed casters (skinned, morphed, displaced by the shader) stay dynamic, with bounds that
+      cover their whole animation.
   12. Bound the cost of the marks. The frame at rest spent 9.4 ms marking pages before
-      a8a384a93f; measure it again. Mark from a coarse depth (one mark a tile of pixels when the
+      a8a384a93f; they take about 0.2 ms now. Mark from a coarse depth (one mark a tile of pixels when the
       level of all its pixels agrees) and keep it under 0.5 ms at 1280x800 on the Arc.
   13. Report a GPU time for each stage of the virtual shadow maps (marks, allocation, culling,
       raster, merge) in `VirtualShadowStats`. Report the commands the frame recorded, so that the
@@ -6841,16 +6847,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.139 — Pick a render scale for a weak GPU
 
-- Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope renders the
+- Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope rendered the
   Bistro exterior at its full 1280x800 on the integrated Arc, about 85 to 95 ms a frame at rest.
-  No quality level turns the dynamic resolution on, and nothing picks a level from the kind of
-  GPU: the device only prefers a discrete one. About 70 ms of that frame scales with the pixels
-  (forward, final gather, emissive samples, traced reflections, histories, anti-aliasing).
-- Next: classify the device (integrated, shared memory, `deviceLocal` heap size) and give a weak
-  one a render scale of about 0.67 through the temporal upscaler, with the dynamic resolution
-  aiming at a frame budget, then measure the Bistro at rest and in motion.
+  About 70 ms of that frame scales with the pixels (forward, final gather, emissive samples, traced
+  reflections, histories, anti-aliasing).
+- Evidence: every level but `Reference` now turns dynamic resolution on (`setQuality`). The
+  controller follows the GPU time of the frame, or its critical path when the frame is not timed
+  (`FrameMeasure.of`), not the interval between presents. It ignores its first 4 frames, so a
+  test of a few frames keeps its size. `Reference`, the render benchmark (`applyQuality` in
+  `prismbench.swg`) and `probecourtyard.swg`, which renders 124 frames at High, keep a fixed size.
+  A device that holds `targetMs` (16.6 ms) stays at the largest size.
+- Next: measure the Bistro exterior at High on the Arc, at rest and in motion, with the scale the
+  controller settles on. It should stop at the preset's `minScale` (0.67).
+- Next: a crossed step changes the render size, and the histories at that size start over
+  (`RenderGraph.isHistoryValid`): the final gather, the emissive lighting, the reflections and the
+  fog converge again from one frame. Reproject them across a change of scale, or keep the
+  histories at the largest render size, and measure the noise after a step.
+- Next: let the host give its own `targetMs`. A viewer such as Swag Scope may aim at 33 ms where a
+  game aims at 16.6. Classify the device (integrated, shared memory, `deviceLocal` heap size) only
+  to start a weak one at its `minScale`, so the first frames do not wait for the controller.
 - Done when: the Bistro exterior at High on the Arc renders below its window size by default and
-  holds a stated frame budget, and a discrete GPU keeps its native resolution.
+  holds a stated frame budget, a discrete GPU keeps its native resolution, and a step of the scale
+  leaves no visible burst of noise.
 - Related: std.prism.034, std.prism.082
 
 ### std.prism.140 — Skip the emissive lighting where emitters do not matter

@@ -146,7 +146,14 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
 
     if not member.isTar and not member.isDebian
     {
-        let crc = Format.toString("%{X08}", member.crc32)
-        sheet.addReading("CRC-32", Format.toString("% %", crc.toString()[0 until 4], crc.toString()[4 to]))
+        if member.gzipMembers > 1
+        {
+            sheet.addReading("CRC-32", archiveStrings.ui_NotRecorded)
+        }
+        else
+        {
+            let crc = Format.toString("%{X08}", member.crc32)
+            sheet.addReading("CRC-32", Format.toString("% %", crc.toString()[0 until 4], crc.toString()[4 to]))
+        }
     }
 }

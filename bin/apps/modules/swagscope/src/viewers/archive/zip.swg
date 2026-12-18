@@ -27,7 +27,7 @@ struct ZipEntry
     uncompressedSize: u64     // Decoded member bytes.
     localOffset:      u64     // ZIP local header position in the immediate archive.
     dataOffset:       u64     // Payload position in the decoded TAR stream for TAR entries.
-    crc32:            u32     // Recorded checksum for ZIP and standalone GZIP.
+    crc32:            u32     // Recorded checksum for ZIP and single-member standalone GZIP.
     method:           u16     // ZIP codec number. TAR and compressed streams use the format flags below.
     flags:            u16
     unixMode:         u16     // POSIX mode recorded by the archive, including type bits when supplied.
@@ -37,12 +37,13 @@ struct ZipEntry
     tarLinkTarget:    String            // Target already read from the validated TAR header or PAX record.
     isTar:            bool              // Payload is a TAR member addressed by its decoded dataOffset.
     isGzip:           bool              // Payload must first be decoded from a GZIP stream.
+    gzipMembers:      u64               // Number of GZIP members in a standalone stream.
     isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
     isDebian:         bool              // Stored member of a read-only Debian package.
     codec:            u8                // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
     container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660.
     rarWindowBits:    u8                // Dictionary exponent for independently compressed RAR5 members.
-    sourceVersion:    File.Version      // Source revision for compressed TAR and Debian member offsets.
+    sourceVersion:    File.Version      // Source revision for compressed TAR, GZIP and Debian member offsets.
     modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
 }
 
@@ -280,7 +281,7 @@ impl Zip
         return result
     }
 
-    // Reads a ZIP central directory, TAR entries, or one bounded GZIP member.
+    // Reads a ZIP central directory, TAR entries, or a bounded GZIP stream.
     // TAR entries also support bounded whole-stream GZIP and Zstandard compression.
     //
     // The end record must close the file exactly. Multi-disk archives and directories beyond the
@@ -533,7 +534,7 @@ impl Zip
         {
             var file    = try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
             let version = catch file.version() orelse {}
-            if entry.isTar
+            if entry.isTar or entry.gzipMembers > 1
             {
                 try checkGzipVersion(entry.sourceVersion, version)
             }
@@ -550,7 +551,9 @@ impl Zip
                 fail Errors.InvalidFormatError{texts().err_GzipSize}
             }
 
-            if decoded.crc32 != entry.crc32 or decoded.sourceRange.length != entry.compressedSize
+            if decoded.crc32 != entry.crc32 or
+               decoded.packedSize != entry.compressedSize or
+               decoded.members != entry.gzipMembers
             {
                 fail Errors.InvalidFormatError{texts().err_GzipEntryChanged}
             }
@@ -823,11 +826,13 @@ impl Zip
 // The fixed values of the ZIP format, and the readers the loader is built from.
 private impl Zip
 {
-    const TarBlockSize       = 512_u64
-    const TarExtensionLimit  = 1024 * 1024_u64
-    const GzipHeaderLimit    = 1024 * 1024_u64
-    const GzipInputLimit     = PreviewLimit
-    const GzipWorkLimit      = GzipInputLimit + PreviewLimit
+    const TarBlockSize      = 512_u64
+    const TarExtensionLimit = 1024 * 1024_u64
+    const GzipHeaderLimit   = 1024 * 1024_u64
+    const GzipInputLimit    = PreviewLimit
+
+    // The expanding byte array can double in capacity and Inflate can reserve SIMD padding.
+    const GzipWorkLimit      = GzipInputLimit + 2 * (PreviewLimit + #sizeof(Math.Simd.U8x16))
     const ZstdTarInputLimit  = 64 * 1024 * 1024_u64
     const ZstdTarOutputLimit = 128 * 1024 * 1024_u64
 
@@ -838,6 +843,8 @@ private impl Zip
     struct GzipDocument
     {
         fileSize:    u64
+        packedSize:  u64
+        members:     u64
         bytes:       Array!{u8}
         name:        String
         sourceRange: MemberRange
@@ -1121,116 +1128,52 @@ private impl Zip
         return result
     }
 
-    // Reads one RFC 1952 member, including optional header fields and its CRC/size trailer.
+    // A standalone stream exposes its concatenated content. TAR offsets use that same stream.
     func decodeGzip(bytes: [..] const u8)->GzipDocument fail
     {
-        if bytes.count < 18 or bytes[0] != 0x1F or bytes[1] != 0x8B or bytes[2] != 8
+        if not bytes.count
         {
             fail Errors.InvalidFormatError{texts().err_GzipHeader}
         }
 
-        let flags = bytes[3]
-        if flags & 0xE0
-        {
-            fail Errors.InvalidFormatError{texts().err_GzipHeader}
-        }
-
-        let trailerAt = bytes.count - 8
-        var at        = 10_u64
+        var gzip:   Compress.Gzip
         var result: #returntype
-        if flags & 4
+        var offset: u64
+        while offset < bytes.count
         {
-            let extraSize = cast(u64, try readU16(bytes, at))
-            at += 2
-            if at > trailerAt or extraSize > trailerAt - at
+            try checkArchiveCancellation()
+            let encoded   = bytes[offset to]
+            let remaining = PreviewLimit - result.bytes.count
+            var failure: Swag.Error
+            let member    = catch gzip.decompressMember(ref result.bytes, encoded, remaining, GzipHeaderLimit) into failure orelse {}
+            if not failure.isEmpty()
             {
-                fail Errors.InvalidFormatError{texts().err_GzipHeader}
+                let error = failure.value()
+                if error is Errors.UnsupportedFormatError
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_GzipTooLarge}
+                }
+
+                fail Errors.InvalidFormatError{Errors.mkString(Format.toString(texts().err_GzipMember, result.members + 1, Errors.message(error)))}
             }
 
-            at += extraSize
-        }
-
-        if flags & 8
-        {
-            let nameAt = at
-            while at < Math.min(trailerAt, GzipHeaderLimit) and bytes[at]
+            if not offset
             {
-                at += 1
+                result.name = text(encoded[member.nameOffset until member.nameOffset + member.nameSize], false)
+                if member.encodedSize == bytes.count
+                {
+                    result.sourceRange = {offset: member.compressedOffset, length: member.compressedSize, known: true}
+                    result.crc32       = member.crc32
+                }
             }
 
-            if at == trailerAt or at == GzipHeaderLimit
-            {
-                fail Errors.InvalidFormatError{texts().err_GzipHeader}
-            }
-
-            result.name = text(bytes[nameAt until at], false)
-            at += 1
-        }
-
-        if flags & 16
-        {
-            while at < Math.min(trailerAt, GzipHeaderLimit) and bytes[at]
-            {
-                at += 1
-            }
-
-            if at == trailerAt or at == GzipHeaderLimit
-            {
-                fail Errors.InvalidFormatError{texts().err_GzipHeader}
-            }
-
-            at += 1
-        }
-
-        if flags & 2
-        {
-            if at > trailerAt or 2 > trailerAt - at
-            {
-                fail Errors.InvalidFormatError{texts().err_GzipHeader}
-            }
-
-            if cast(u16, Hash.Crc32.compute(bytes[0 until at]) & 0xFFFF) != (try readU16(bytes, at))
-            {
-                fail Errors.InvalidFormatError{texts().err_GzipHeader}
-            }
-
-            at += 2
-        }
-
-        if at >= trailerAt or at > GzipHeaderLimit
-        {
-            fail Errors.InvalidFormatError{texts().err_GzipHeader}
-        }
-
-        let packed       = bytes[at until trailerAt]
-        let expectedSize = cast(u64, try readU32(bytes, trailerAt + 4))
-
-        // The trailer can suggest an allocation without changing what the decoder accepts.
-        // At least two bits are needed to copy up to 258 bytes in DEFLATE (RFC 1951).
-        const MaxExpansion = 1_032_u64
-        if expectedSize <= PreviewLimit and packed.count >= (expectedSize + MaxExpansion - 1) / MaxExpansion
-        {
-            result.bytes.reserve(expectedSize)
+            result.members    += 1
+            result.packedSize += member.compressedSize
+            offset            += member.encodedSize
         }
 
         try checkArchiveCancellation()
-        var inflater: Compress.Inflate
-        try inflater.decompress(ref result.bytes, packed, maxOutputSize: PreviewLimit)
-        try checkArchiveCancellation()
-        let crc = try readU32(bytes, trailerAt)
-        if Hash.Crc32.compute(result.bytes.toSlice()) != crc
-        {
-            fail Errors.InvalidFormatError{texts().err_GzipChecksum}
-        }
-
-        if result.bytes.count != expectedSize
-        {
-            fail Errors.InvalidFormatError{texts().err_GzipSize}
-        }
-
-        result.sourceRange = {offset: at, length: packed.count, known: true}
-        result.crc32       = crc
-        result.fileSize    = bytes.count
+        result.fileSize = bytes.count
         return result
     }
 
@@ -1459,10 +1402,12 @@ private impl Zip
 
         var entry: ZipEntry
         entry.path             = #move path
-        entry.compressedSize   = decoded.sourceRange.length
+        entry.compressedSize   = decoded.packedSize
         entry.uncompressedSize = decoded.bytes.count
         entry.crc32            = decoded.crc32
         entry.isGzip           = true
+        entry.gzipMembers      = decoded.members
+        entry.sourceVersion    = version
         var result: #returntype
         result.compressedSize   = decoded.fileSize
         result.uncompressedSize = decoded.bytes.count

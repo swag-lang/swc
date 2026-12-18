@@ -60,6 +60,7 @@ struct ChartLabels
 
 struct ChartSeries
 {
+    family:     ChartFamily
     title:      String
     values:     Array!{String}
     numbers:    Array!{f64}
@@ -81,6 +82,7 @@ struct ChartSeries
 
 struct ChartAxis
 {
+    id:        u64  = Swag.U64.Max
     category:  bool
     position:  u8
     deleted:   bool
@@ -104,36 +106,56 @@ struct ChartAxis
     ink:       u32
 }
 
-// The authored content of one chart: its family, series, axes and text, resolved to colors.
-struct ChartModel
+private struct ChartGroup
 {
     family:     ChartFamily
     horizontal: bool
     grouping:   ChartGrouping
-    gap:        f64  = 150
-    overlap:    f64  = Swag.F64.NaN
-    firstAngle: f64
-    hole:       f64  = 50
-    markers:    bool = true
-    lines:      bool = true
-    title:      String
-    titleSize:  u32
-    titleBold:  bool = true
-    titleInk:   u32
-    legendInk:  u32
-    baseInk:    u32
     varyColors: bool
-    hasTitle:   bool
-    legend:     bool
-    legendAt:   u8   = 'r'_u8
-    legendSize: u32
-    baseSize:   u32
-    chartFill:  u32
-    plotFill:   u32
-    categories: Array!{String}
-    series:     Array!{ChartSeries}
-    axes:       Array!{ChartAxis}
+    axes:       Array!{u64}
     labels:     ChartLabels
+}
+
+// The authored content of one chart: its family, series, axes and text, resolved to colors.
+struct ChartModel
+{
+    family:          ChartFamily
+    horizontal:      bool
+    grouping:        ChartGrouping
+    gap:             f64  = 150
+    overlap:         f64  = Swag.F64.NaN
+    firstAngle:      f64
+    hole:            f64  = 50
+    markers:         bool = true
+    lines:           bool = true
+    title:           String
+    titleSize:       u32
+    titleBold:       bool = true
+    titleInk:        u32
+    legendInk:       u32
+    baseInk:         u32
+    varyColors:      bool
+    hasTitle:        bool
+    legend:          bool
+    legendAt:        u8   = 'r'_u8
+    legendSize:      u32
+    baseSize:        u32
+    chartFill:       u32
+    plotFill:        u32
+    categories:      Array!{String}
+    series:          Array!{ChartSeries}
+    axes:            Array!{ChartAxis}
+    labels:          ChartLabels
+    lineLabels:      ChartLabels
+    columnCount:     u64
+    categoryAxisId:  u64  = Swag.U64.Max
+    primaryAxisId:   u64  = Swag.U64.Max
+    secondaryAxisId: u64  = Swag.U64.Max
+}
+
+impl ChartModel
+{
+    mtd const hasSecondaryLine()->bool => .secondaryAxisId != Swag.U64.Max
 }
 
 // One bounded cached chart, keyed by its relationship on the slide.
@@ -163,19 +185,47 @@ private func sizeValue(token: *const Package.Token)->u32
     return catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
 }
 
+private func groupAxis(group: *const ChartGroup, axes: [..] const ChartAxis, category: bool)->maybe *const ChartAxis
+{
+    for id in group.axes where id != Swag.U64.Max
+    {
+        for ref axis in axes where axis.id == id and axis.category == category
+        {
+            return axis
+        }
+    }
+
+    return null
+}
+
+private func supportedValueAxis(axis: *const ChartAxis)->bool
+{
+    for number in [axis.minimum, axis.maximum, axis.unit] where not Math.isNaN(number)
+    {
+        if not Math.isFinite(number) or Math.abs(number) > 1e100
+        {
+            return false
+        }
+    }
+
+    return (Math.isNaN(axis.unit) or axis.unit > 0) and
+           (Math.isNaN(axis.minimum) or Math.isNaN(axis.maximum) or axis.minimum < axis.maximum)
+}
+
 impl SlideChart
 {
-    // Reads the cached series of one chart part. A chart that mixes families, or that uses a
-    // family or grouping this viewer does not draw, is not supported and keeps its reading text.
+    // Reads bounded cached series and accepts two families when clustered columns and a line share
+    // their category cache and use different value axes.
     func parse(source, relationshipId: string, theme: *const SlideTheme)->SlideChart fail
     {
         var result: #returntype
         result.relationshipId = relationshipId
         var model:      ChartModel
         var series:     Array!{ChartSeries}
+        var groups:     Array!{ChartGroup}
         var scan            = Package.Scanner.create(source)
         var token:      Package.Token
-        var mixed           = false
+        var inGroup         = false
         var unsupported     = false
         var inSeries        = false
         var inMarker        = false
@@ -238,8 +288,19 @@ impl SlideChart
                         family = .Scatter
                     }
 
-                    mixed        = mixed or (model.family != .None and model.family != family)
-                    model.family = family
+                    var group = ChartGroup{family: family}
+                    if not groups.isEmpty() and groups.back().family == family
+                    {
+                        // Plain charts already accept repeated groups of one family with shared settings.
+                        let previous = groups.backPtr()
+                        group.horizontal = previous.horizontal
+                        group.grouping   = previous.grouping
+                        group.varyColors = previous.varyColors
+                        group.labels     = previous.labels
+                    }
+
+                    groups.add(group)
+                    inGroup = not token.empty
                 }
                 else if token.isElement("radarChart") or
                         token.isElement("stockChart") or
@@ -291,6 +352,18 @@ impl SlideChart
                 {
                     model.axes.add({category: token.isElement("catAx") or token.isElement("dateAx")})
                     inAxis = not token.empty
+                }
+                else if token.isElement("axId")
+                {
+                    let id = catch StrConv.toU64(token.attribute("val") orelse "") orelse Swag.U64.Max
+                    if inAxis
+                    {
+                        model.axes.backPtr().id = id
+                    }
+                    else if inGroup and not inSeries and groups.back().axes.count < 3
+                    {
+                        groups.backPtr().axes.add(id)
+                    }
                 }
                 else if inAxis and not inAxisTitle and token.isElement("axPos")
                 {
@@ -347,7 +420,7 @@ impl SlideChart
                     model.axes.backPtr().format = String.from(token.attribute("formatCode") orelse "")
                     model.axes.backPtr().linked = (token.attribute("sourceLinked") orelse "0") == "1"
                 }
-                else if token.isElement("dLbls")
+                else if inGroup and token.isElement("dLbls")
                 {
                     inLabels = not token.empty
                     if inSeries
@@ -356,7 +429,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.present = true
+                        groups.backPtr().labels.present = true
                     }
                 }
                 else if inLabels and token.isElement("dLbl")
@@ -372,7 +445,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.hidden = hidden
+                        groups.backPtr().labels.hidden = hidden
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("showVal")
@@ -384,7 +457,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.value = flag
+                        groups.backPtr().labels.value = flag
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("showPercent")
@@ -396,7 +469,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.percent = flag
+                        groups.backPtr().labels.percent = flag
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("showCatName")
@@ -408,7 +481,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.category = flag
+                        groups.backPtr().labels.category = flag
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("showSerName")
@@ -420,7 +493,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.series = flag
+                        groups.backPtr().labels.series = flag
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("dLblPos")
@@ -431,7 +504,7 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.position = String.from(token.attribute("val") orelse "")
+                        groups.backPtr().labels.position = String.from(token.attribute("val") orelse "")
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("numFmt")
@@ -442,31 +515,31 @@ impl SlideChart
                     }
                     else
                     {
-                        model.labels.format = String.from(token.attribute("formatCode") orelse "")
+                        groups.backPtr().labels.format = String.from(token.attribute("formatCode") orelse "")
                     }
                 }
                 else if inLabels and not inLabel and token.isElement("separator")
                 {
                     inSeparator = not token.empty
                 }
-                else if token.isElement("barDir")
+                else if inGroup and token.isElement("barDir")
                 {
-                    model.horizontal = (token.attribute("val") orelse "col") == "bar"
+                    groups.backPtr().horizontal = (token.attribute("val") orelse "col") == "bar"
                 }
-                else if token.isElement("grouping") and not inSeries
+                else if inGroup and not inSeries and token.isElement("grouping")
                 {
                     let grouping = token.attribute("val") orelse "standard"
                     if grouping == "stacked"
                     {
-                        model.grouping = .Stacked
+                        groups.backPtr().grouping = .Stacked
                     }
                     else if grouping == "percentStacked"
                     {
-                        model.grouping = .Percent
+                        groups.backPtr().grouping = .Percent
                     }
                     else
                     {
-                        model.grouping = .Clustered
+                        groups.backPtr().grouping = .Clustered
                     }
                 }
                 else if token.isElement("gapWidth")
@@ -477,9 +550,9 @@ impl SlideChart
                 {
                     model.overlap = catch StrConv.toF64(token.attribute("val") orelse "") orelse Swag.F64.NaN
                 }
-                else if token.isElement("varyColors")
+                else if inGroup and token.isElement("varyColors")
                 {
-                    model.varyColors = booleanValue(ref token)
+                    groups.backPtr().varyColors = booleanValue(ref token)
                 }
                 else if token.isElement("firstSliceAng")
                 {
@@ -494,14 +567,14 @@ impl SlideChart
                     let style = token.attribute("val") orelse "lineMarker"
                     model.lines = style != "marker" and style != "none"
                 }
-                else if token.isElement("ser") and model.family != .None
+                else if inGroup and token.isElement("ser")
                 {
                     if series.count == ChartSeriesLimit
                     {
                         return {}
                     }
 
-                    series.add({})
+                    series.add({family: groups.back().family})
                     inSeries = not token.empty
                 }
                 else if token.isElement("marker") and not inSeries
@@ -661,7 +734,7 @@ impl SlideChart
                     }
                     else if inLabels
                     {
-                        model.labels.ink = color
+                        groups.backPtr().labels.ink = color
                     }
                     else if afterChart
                     {
@@ -701,7 +774,7 @@ impl SlideChart
                         }
                         else
                         {
-                            model.labels.size = size
+                            groups.backPtr().labels.size = size
                         }
                     }
                     else if afterChart and size
@@ -898,6 +971,15 @@ impl SlideChart
                 {
                     inAxis = false
                 }
+                else if token.isElement("barChart") or
+                        token.isElement("lineChart") or
+                        token.isElement("areaChart") or
+                        token.isElement("pieChart") or
+                        token.isElement("doughnutChart") or
+                        token.isElement("scatterChart")
+                {
+                    inGroup = false
+                }
                 else if token.isElement("plotArea")
                 {
                     inPlot = false
@@ -935,7 +1017,7 @@ impl SlideChart
                 }
                 else
                 {
-                    model.labels.separator += token.text
+                    groups.backPtr().labels.separator += token.text
                 }
             }
 
@@ -961,12 +1043,81 @@ impl SlideChart
             model.title = model.series[0].title
         }
 
-        let scatter = model.family == .Scatter
-        let pie     = model.family == .Pie or model.family == .Doughnut
-        if mixed or unsupported or model.family == .None or model.series.isEmpty()
+        if unsupported or groups.isEmpty() or model.series.isEmpty()
         {
             return result
         }
+
+        var primary = groups.backPtr()
+        var mixed   = false
+        for ref group in groups where group.family != primary.family
+        {
+            mixed = true
+            break
+        }
+
+        if mixed
+        {
+            if groups.count != 2
+            {
+                return result
+            }
+
+            let firstIsLine = groups[0].family == .Line
+            let line        = ref groups[firstIsLine ? 0 : 1]
+            primary = ref groups[firstIsLine ? 1 : 0]
+            if primary.family != .Bar or
+               primary.horizontal or
+               primary.grouping != .Clustered or
+               line.family != .Line or
+               line.grouping != .Clustered or
+               model.categories.count < 2 or
+               primary.axes.count != 2 or
+               line.axes.count != 2
+            {
+                return result
+            }
+
+            let category      = groupAxis(primary, model.axes.toSlice(), true)
+            let lineCategory  = groupAxis(line, model.axes.toSlice(), true)
+            let primaryAxis   = groupAxis(primary, model.axes.toSlice(), false)
+            let secondaryAxis = groupAxis(line, model.axes.toSlice(), false)
+            if not category or
+               not lineCategory or
+               not primaryAxis or
+               not secondaryAxis or
+               primaryAxis.id == secondaryAxis.id or
+               not supportedValueAxis(primaryAxis) or
+               not supportedValueAxis(secondaryAxis) or
+               category.reversed != lineCategory.reversed
+            {
+                return result
+            }
+
+            for item in model.series where item.family == .Bar
+            {
+                model.columnCount += 1
+            }
+
+            if not model.columnCount or model.columnCount == model.series.count
+            {
+                return result
+            }
+
+            model.categoryAxisId  = category.id
+            model.primaryAxisId   = primaryAxis.id
+            model.secondaryAxisId = secondaryAxis.id
+            model.lineLabels      = line.labels
+        }
+
+        model.family     = primary.family
+        model.horizontal = primary.horizontal
+        model.grouping   = primary.grouping
+        model.varyColors = primary.varyColors
+        model.labels     = primary.labels
+
+        let scatter = model.family == .Scatter
+        let pie     = model.family == .Pie or model.family == .Doughnut
 
         if not scatter and model.categories.isEmpty()
         {
@@ -1032,6 +1183,11 @@ impl SlideChart
         case .Doughnut: kind = "Doughnut"
         case .Scatter:  kind = "Scatter"
         default:        break
+        }
+
+        if model.hasSecondaryLine()
+        {
+            kind = "Column and line"
         }
 
         let pie = model.family == .Pie or model.family == .Doughnut

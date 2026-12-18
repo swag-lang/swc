@@ -67,16 +67,22 @@ func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const Render
 
 // What the last cut of a renderer drew, read back from its cut buffer: the draws of the first
 // lists, which end up holding every cluster drawn, those of the second lists, which the second
-// phase added, and the clusters the cut listed for the second phase to test; then the groups its
-// traversal visited, those it left hidden and those the second phase descended again.
+// phase added, those of the classic levels its gates chose, and the clusters the cut listed for
+// the second phase to test; then the groups its traversal visited, those it left hidden and those
+// the second phase descended again; then the gated views that hid groups and that the bounds of
+// their hidden groups decided, those they left undecided, and the hidden groups those descended.
 struct CutDraws
 {
-    drawn:   u64
-    second:  u64
-    tested:  u64
-    visited: u64
-    hidden:  u64
-    revived: u64
+    drawn:     u64
+    second:    u64
+    classic:   u64
+    tested:    u64
+    visited:   u64
+    hidden:    u64
+    revived:   u64
+    decided:   u64
+    undecided: u64
+    descended: u64
 }
 
 func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
@@ -103,8 +109,18 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     result.visited = words[GpuClusterCut.VisitedWord]
     result.hidden  = words[GpuClusterCut.HiddenWord]
     result.revived = words[GpuClusterCut.RevivedWord]
-    for bucket in culling.buckets where bucket.level == NoLevel
+    let block = cast(u64, cut.constants.seedBase)
+    result.decided   = words[block + GpuClusterCut.BoundDecidedWord]
+    result.undecided = words[block + GpuClusterCut.UndecidedWord]
+    result.descended = words[block + GpuClusterCut.DescendedWord]
+    for bucket in culling.buckets
     {
+        if bucket.level != NoLevel
+        {
+            result.classic += words[bucket.count]
+            continue
+        }
+
         result.drawn += words[bucket.count]
         if culling.occludes
         {
@@ -232,8 +248,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // the groups the first phase left hidden show against the pyramid of the frame that uncovers
 // them, which descends them and draws their clusters in its second phase, with the same pixels
 // again. The camera's views of these waves are gated, in every path, between their clusters and
-// their classic level: a gate weighs the whole wanted cut, so a gated view tests the clusters
-// alone, and the waves are measured again with their camera views always drawing clusters.
+// their classic level: the bounds of the indices below the hidden root settle the gate, which
+// makes the choice of the cut without occlusion, and the waves are measured again with their
+// camera views always drawing clusters.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -291,24 +308,19 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         let alone = readCutDraws(gpu, ref groups)
         world.setTransform(waves, Matrix4x4.createIdentity())
 
-        let expected = drawSettledClusters(gpu, ref plain, ref world, camera, target)
-        let tested   = drawSettledClusters(gpu, ref clusters, ref world, camera, target)
-        let full     = readCutDraws(gpu, ref clusters)
-        let image    = drawSettledClusters(gpu, ref groups, ref world, camera, target)
-        let kept     = readCutDraws(gpu, ref groups)
+        let expected   = drawSettledClusters(gpu, ref plain, ref world, camera, target)
+        let unoccluded = readCutDraws(gpu, ref plain)
+        let tested     = drawSettledClusters(gpu, ref clusters, ref world, camera, target)
+        let full       = readCutDraws(gpu, ref clusters)
+        let image      = drawSettledClusters(gpu, ref groups, ref world, camera, target)
+        let kept       = readCutDraws(gpu, ref groups)
         Swag.require(tested.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: the occlusion of clusters changes the pixels", label))
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: the occlusion of groups changes the pixels", label))
         Swag.require(full.hidden == 0 and full.visited > alone.visited + 1, label)
-        let hides = not gated
-        if hides
-        {
-            Swag.require(kept.visited == alone.visited + 1, Format.toString("%: the hidden waves visit more than their root", label))
-            Swag.require(kept.hidden == 1 and kept.second == 0 and kept.drawn <= full.drawn, label)
-        }
-        else
-        {
-            Swag.require(kept.hidden == 0 and kept.visited == full.visited, Format.toString("%: a gated cut hides groups", label))
-        }
+        Swag.require(kept.visited == alone.visited + 1, Format.toString("%: the hidden waves visit more than their root", label))
+        Swag.require(kept.hidden == 1 and kept.second == 0 and kept.drawn <= full.drawn, label)
+        Swag.require(kept.classic == unoccluded.classic and full.classic == unoccluded.classic, Format.toString("%: the gates choose otherwise", label))
+        Swag.require(not gated or (kept.decided == 1 and kept.undecided == 0), Format.toString("%: the bounds leave the hidden waves undecided", label))
 
         // The wide sheet moves away: the groups left hidden show.
         world.setTransform(wide, away)
@@ -318,10 +330,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         let moved     = expect gpu.readTarget(target)
         let uncovered = readCutDraws(gpu, ref groups)
         Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters of the groups the move uncovers are missing", label))
-        if hides
-        {
-            Swag.require(uncovered.revived > 0 and uncovered.second > 0, Format.toString("%: the second phase descends none of the groups the move uncovers", label))
-        }
+        Swag.require(uncovered.revived > 0 and uncovered.second > 0, Format.toString("%: the second phase descends none of the groups the move uncovers", label))
 
         Console.printf("group occlusion: %: the hidden waves visit % groups with the groups tested, % with the clusters alone, % left hidden; % groups visited in all, against %; once uncovered, % groups descended again and % clusters drawn by the second phase\n",
                        label,
@@ -333,4 +342,95 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                        uncovered.revived,
                        uncovered.second)
     }
+}
+
+// Gated views hide their groups exactly (std.prism.135): under the wide sheet, four waves of
+// different scales and depths, cut with four errors, choose between their clusters and their
+// classic level as the cut without occlusion does. Each hidden root adds bounds of the indices
+// its descent would draw, which settle most gates; a gate they leave undecided descends its hidden
+// groups before it decides. The classic draws, the pixels, and once the sheet moves away the
+// pixels again, are those of the cut without occlusion.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        Console.printf("gated group occlusion: no indirect draws with a count, nothing to compare\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 288, 0.025)
+    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
+    let away   = Matrix4x4.createTranslation({100, 0, 0})
+    let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
+    let places: [4] Matrix4x4 = [Matrix4x4.createIdentity(),
+                                 Matrix4x4.createTRS({0.2, -0.4, 0.1}, Quaternion.Identity, {0.5, 1, 0.5}),
+                                 Matrix4x4.createTRS({-0.2, -0.8, -0.1}, Quaternion.Identity, {0.25, 1, 0.25}),
+                                 Matrix4x4.createTRS({0, -1.2, 0}, Quaternion.Identity, {2, 1, 2})]
+
+    var decided, undecided, classic = 0_u64
+    let errors: [4] f32 = [0.25, 1, 4, 16]
+    for error in errors
+    {
+        var plain  = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, {})
+        var groups = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, {})
+        plain.setMeshLevelError(error)
+        groups.setMeshLevelError(error)
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        world.setTransform(world.instancesOf(0)[0], places[0])
+        for place in places[1 until places.count]
+        {
+            discard world.add(0, place)
+        }
+
+        let wide       = world.add(0, cover)
+        let expected   = drawSettledClusters(gpu, ref plain, ref world, camera, target)
+        let unoccluded = readCutDraws(gpu, ref plain)
+        let image      = drawSettledClusters(gpu, ref groups, ref world, camera, target)
+        let kept       = readCutDraws(gpu, ref groups)
+        let label      = Format.toString("error %", error)
+        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: hiding gated groups changes the pixels", label))
+        Swag.require(kept.classic == unoccluded.classic, Format.toString("%: the gates choose otherwise", label))
+        Swag.require(kept.decided + kept.undecided >= kept.hidden and kept.descended >= kept.undecided, label)
+        Swag.require(kept.visited < unoccluded.visited, Format.toString("%: hiding gated groups visits as many", label))
+        decided   += kept.decided
+        undecided += kept.undecided
+        classic   += kept.classic
+
+        // The wide sheet moves away: what the hidden groups held shows.
+        world.setTransform(wide, away)
+        expect plain.render(ref world, camera, target, {0, 0, 0, 1})
+        let movedExpected = expect gpu.readTarget(target)
+        let movedPlain    = readCutDraws(gpu, ref plain)
+        expect groups.render(ref world, camera, target, {0, 0, 0, 1})
+        let moved     = expect gpu.readTarget(target)
+        let uncovered = readCutDraws(gpu, ref groups)
+        Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the move uncovers fewer pixels", label))
+        Swag.require(uncovered.classic == movedPlain.classic, Format.toString("%: the gates of the uncovered waves choose otherwise", label))
+
+        Console.printf("gated group occlusion: %: % groups visited against %, % classic draws of %, % views decided by the bounds of their hidden groups, % undecided that descended % hidden groups; uncovered, % groups descended again and % clusters drawn by the second phase\n",
+                       label,
+                       kept.visited,
+                       unoccluded.visited,
+                       kept.classic,
+                       unoccluded.classic,
+                       kept.decided,
+                       kept.undecided,
+                       kept.descended,
+                       uncovered.revived,
+                       uncovered.second)
+    }
+
+    Swag.require(decided > 0 and undecided > 0 and classic > 0, "the waves cover neither both choices nor both ways of deciding")
 }

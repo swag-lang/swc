@@ -6783,30 +6783,50 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   that it visits with an error over the view's and that the frame before marked hidden; the second
   phase tests the reach of those groups against this frame's pyramid, writes their bits, and walks
   again from the groups it finds uncovered. A hidden group stays refined, so the cut outside its
-  reach is the binary cut of today. Only seeded camera views without a gate hide. Since the camera
-  gates of the visibility buffer (std.prism.098), every camera view of a primitive with resident
-  classic levels is gated, in every path, so hiding applies to primitives without them.
-  `GpuClusterCut.cameraGates` turns the gates off for a measurement. In `clusterocclusion.swg`
-  ("group occlusion"), with the gates off, waves under a wide sheet visit 1 group with the test
-  against 29 without (73 groups in all against 101), with the same pixels, in the forward,
-  screen-space, visibility-buffer and software-raster paths. Once the sheet moves away, the second
-  phase revives 1 group and draws 38 clusters, with the same pixels. With the gates on, every path
-  visits 29 groups both ways.
-  The instance culling tests the box of each cell of 64 consecutive slots before its slots
-  (`instancecull.comp`, `DrawTable.CellSlots`, `GpuCulling.cellCulling`). It uses the frustum, the
-  pyramid in the second phase, and the planes of each shadow view. In `gpuocclusion.swg` ("cell
-  culling"), a world of 2050 slots, with rows hidden by a wall and rows behind the camera, runs 12
-  frames while instances move between cells. Against the frustum: 24600 slot tests without cells,
-  13272 with. In two phases: 49200 without cells, 14832 with. Draws and pixels match at every
-  frame.
-- Next: let gated views hide groups. The gate weighs the indices of the whole wanted cut against
-  the classic level, and a hidden reach adds none, so a gated view still walks occluded
-  hierarchies. One exact way: count a bound of the indices under each hidden group, keep the choice
-  the bounds settle, and descend the hidden groups of the views they leave undecided. Nest the cells into a hierarchy
-  of boxes, so that a world whose slots do not follow its space, or one too large for a single
-  level, pays for the visible part only. The CPU-written views of the cut hide nothing yet either.
+  reach is the binary cut of today. Seeded camera views hide groups with or without a gate.
+  A gated view keeps the choice of the full cut: each mesh carries index bounds
+  (`GpuClusterCut.indexBounds`, header word 8), a step function of the error that bounds the
+  indices and clusters a hidden group would add to the cut. It holds because the build checks
+  that the products of a group never draw more indices than its children and that a source's
+  error never exceeds its group's, so the count under a hidden group falls as the error grows.
+  The first phase adds, per hidden group, the bound at the smallest error its widened reach can
+  show (high) and, when the reach lies inside every frustum plane, at the largest (low). The Gate
+  step then keeps the classic level when the wanted indices plus the low bounds exceed two thirds
+  of its indices, keeps the clusters when they plus the high bounds fit, and otherwise leaves the
+  view undecided: the `DescendStep` steps (`recordDescent`) walk the hidden groups of the
+  undecided views only, as an unoccluded traversal would, and the Gate step decides them on exact
+  counts. Clusters that the second phase revives for a gated view reserve run room one by one; a
+  cluster that finds none is dropped for that frame, and the asked room grows from the feedback.
+  In `clusterocclusion.swg` ("group occlusion"), waves under a wide sheet visit 1 group with the
+  test against 29 without (73 groups in all against 101), gates on or off, with the same pixels
+  and the same classic draws, in the forward, screen-space, visibility-buffer and software-raster
+  paths; once the sheet moves away, the second phase revives 1 group and draws 38 clusters.
+  "gated group occlusion" places four waves of different scales under the sheet at view errors
+  0.25, 1, 4 and 16: 91 groups visited against 162, 54 against 70, 30 against 38, 13 against 17;
+  the bounds decide 3, 2, 1 and 4 views and leave 1, 2, 3 and 0 undecided; classic draws (0, 0, 2,
+  2) and pixels match the unoccluded cut, before and after the sheet moves.
+  The instance culling walks a tree of boxes over the slots (`InstanceTree`,
+  `renderer/world/instancetree.swg`): leaves of 64 slots sorted in space by a median split along
+  the longest axis, nodes of 64 children, levels up to one root. The tree is refit from the dirty
+  culling records each upload, and rebuilt when a live slot lies outside it, the slot count
+  changes, or the leaves grow past twice their built area. `instancecull.comp` tests it top-down
+  by levels through indirect dispatches, against the frustum, the two-phase pyramid with one
+  visibility word per node after those of the slots, and the planes of each shadow view, before
+  any slot (`GpuCulling.treeCulling`). In `gpuocclusion.swg` ("tree culling"), 2050 slots added in
+  shuffled order, rows hidden by a wall and rows behind the camera, run 12 frames while instances
+  move: against the frustum, 24600 slot tests without the tree, 13248 slot and 396 node tests with;
+  in two phases, 49200 without, 14784 slot and 792 node tests with. Draws and pixels match at
+  every frame.
+- Next: undecided gated views still walk their hidden groups; tighter bounds (the reach's own
+  error range per child, or per-view bounds of the classic level) would decide more of them. The
+  CPU-written views of the cut (primitives the seeding leaves out) hide nothing yet: their
+  visibility in `GpuClusterCut.prepare` holds the bits of their clusters but none for their groups,
+  the queue keeps no room to descend their groups again in the second phase (`revisits` counts the
+  seeded pool only), and `loadHiding` in `clustercut.comp` limits hiding to seeded views. They are
+  never gated on the GPU, so hiding there needs those three changes and a test that forces
+  CPU-written camera views, not the bounds.
 - Done when: an occluded hierarchy visits only its root groups in every camera view, and a grid of
-  instances in any slot order costs the work of its visible cells, with the pixels of today's cut.
+  instances in any slot order costs the work of its visible nodes, with the pixels of today's cut.
 - Related: std.prism.094, std.prism.098
 
 ### std.prism.138 — Give the visibility buffer room for every visible triangle

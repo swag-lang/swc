@@ -89,7 +89,7 @@
 // a second list names as its first instance the place of the same cluster in the first list. A
 // hidden cluster lies behind depth already drawn, so leaving it out changes no pixel.
 //
-// The traversal of a seeded camera view that draws, and whose cut no gate weighs, tests the
+// The traversal of a seeded camera view that draws tests the
 // reach of its groups against the depth too, so that a hidden hierarchy stops its descent
 // (std.prism.135; `GroupOcclusion` in `push.occlusion`). Only a group that asks itself to be
 // refined is left hidden: it stays refined, so the cut outside its reach is the one a full
@@ -102,7 +102,10 @@
 // leaving hidden a group whose reach the pyramid hides, and testing each cluster it draws against
 // the pyramid before appending it to its bucket and to the bucket's second list. Header word 10
 // counts the groups left hidden at the end of the frame, word 11 those the second phase descended
-// again.
+// again. A gated view hides groups only when its mesh carries index bounds (header word 8); the
+// first phase adds the bounds of each group it leaves hidden to its resolved record (boundHidden),
+// the Gate step decides the views those bounds settle, and the steps marked `DescendStep` descend
+// the hidden groups of the views left undecided before the Gate step decides them exactly.
 //
 // A seeded caster decides in the frame between its clusters and its classic level, as the CPU
 // decides for a caster it cuts (Prism.Renderer.shadowMeshClusters, std.prism.098): the seeding of
@@ -187,11 +190,14 @@ const uint RevivedGroups   = 11u;
 // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
 const uint VisibilityHeader = 3u;
 
-// Words of a mesh header, a group record, a cluster record and a cut view (Prism.ClusterCutView).
-const uint MeshWords    = 8u;
+// Words of a mesh header, a group record, a cluster record and a cut view (Prism.ClusterCutView),
+// and of the bounds of the indices below a group (Prism.ClusterCutTables.indexBounds).
+const uint MeshWords    = 9u;
 const uint GroupWords   = 18u;
 const uint ClusterWords = 16u;
 const uint ViewWords    = 56u;
+const uint BoundWords   = 32u;
+const uint NoBounds     = 0xFFFFFFFFu;
 
 // The work block at `seedBase`: the number of seeds, the arguments of the setup dispatch, the
 // words of the value pool the seeded views took, the length of the work queue, the range and the
@@ -199,7 +205,9 @@ const uint ViewWords    = 56u;
 // residency pass, whether that pass removed a group, the arguments of the passes of one workgroup
 // per view, the views resolved, the seeds and words of the value pool the gated views asked for,
 // room or not (instancecull.comp), and the first entry of the queue the second phase of occlusion
-// queued, zero in the first phase; then the seeds, three words each: the instance slot, the
+// queued, zero in the first phase; the first entry of the queue the descent of the undecided gated
+// views queued, the hidden groups it queued again, the gated views that hid groups and that the
+// bounds decided, and those they left undecided; then the seeds, three words each: the instance slot, the
 // primitive times two, plus one when the instance mirrors it, and the view, zero for the camera
 // and v + 1 for shadow view v.
 const uint SeedHeader   = 32u;
@@ -218,6 +226,10 @@ const uint ViewTotal    = 23u;
 const uint GatedSeeds   = 24u;
 const uint GatedPool    = 25u;
 const uint PhaseBegin   = 26u;
+const uint DescendBegin = 27u;
+const uint Descended    = 28u;
+const uint BoundDecided = 29u;
+const uint Undecided    = 30u;
 
 // Words of the seeding of one primitive: the hierarchy it cuts (NoMesh when it is not seeded), its
 // first bucket unmirrored and mirrored (NoBucket when it does not draw), its view flags, the word
@@ -272,8 +284,12 @@ const uint ShadowRuns    = 24u;
 // visited groups, the first word of its visibility, whether it is valid, then for a seeded caster
 // the word of its gate record (NoGate otherwise), its limit, the indices its wanted cut draws, the
 // clusters its resident cut draws, the record of its shadow view, the classic level it draws
-// instead, the texels of its classic level's measure, and whether it draws its clusters.
-const uint ResolvedWords   = 68u;
+// instead, the texels of its classic level's measure, and its choice (`ChoiceClusters` or
+// `ChoiceClassic`, zero while undecided); then, for a gated camera view that hides groups, the sum
+// of the upper bounds of the indices below its hidden groups, the largest of their lower bounds,
+// the number of its hidden groups with `Unbounded` when one has no upper bound, and whether it
+// descends them (std.prism.135).
+const uint ResolvedWords   = 72u;
 const uint ResolvedVisited = 56u;
 const uint ResolvedBits    = 57u;
 const uint ResolvedValid   = 58u;
@@ -285,6 +301,14 @@ const uint ResolvedShadow  = 63u;
 const uint ResolvedLevel   = 64u;
 const uint ResolvedTexels  = 65u;
 const uint ResolvedChoice  = 66u;
+const uint ResolvedHigh    = 68u;
+const uint ResolvedLow     = 69u;
+const uint ResolvedHidden  = 70u;
+const uint ResolvedDescend = 71u;
+
+const uint ChoiceClusters = 1u;
+const uint ChoiceClassic  = 2u;
+const uint Unbounded      = 0x80000000u;
 
 // Words of a gate record before the levels: the number of levels, the finest resident one, the
 // first of its classic buckets in the classic run of a view (zero for the camera, whose classic
@@ -548,10 +572,16 @@ const uint StepGatedEmit  = 13u;
 const uint StepPhase      = 14u;     // The second phase of occlusion starts its own part of the queue.
 const uint StepTest       = 15u;     // The second phase tests the groups the first could have left hidden.
 const uint StepPhaseArgs  = 16u;     // The groups of a dispatch over the second phase's part of the queue.
+const uint StepDescend    = 17u;     // The descent of the undecided gated views starts its own part of the queue.
+const uint StepRequeue    = 18u;     // It queues again the hidden groups of those views.
+const uint StepDescendArgs = 19u;    // The groups of a dispatch over its part of the queue.
 
 // Marks a step of the second phase of occlusion (`push.step`), which works on the entries of the
-// queue from `PhaseBegin` on and reads the depth pyramid.
-const uint LateStep = 0x80u;
+// queue from `PhaseBegin` on and reads the depth pyramid, and a step of the descent of the gated
+// views whose hidden groups leave their choice undecided, which works on the entries from
+// `DescendBegin` on.
+const uint LateStep    = 0x80u;
+const uint DescendStep = 0x40u;
 
 // Marks of a queued group: its reach the view may need, so the groups that produced its children
 // are visited after it; its reach was hidden, so they were not; its reach is tested against the
@@ -563,8 +593,9 @@ const uint CandidateBit = 0x20000000u;
 const uint RevivedBit   = 0x10000000u;
 const uint GroupMask    = 0x0FFFFFFFu;
 
-// Whether the current dispatch is a step of the second phase.
-bool lateStep = false;
+// Whether the current dispatch is a step of the second phase, or of the descent.
+bool lateStep    = false;
+bool descendStep = false;
 
 const float RootPriority = 1e30;
 
@@ -595,6 +626,8 @@ uint  viewLevel;     // The classic level it draws when it does not draw its clu
 float viewTexels;    // The texels of its measure.
 bool  viewHides;     // Whether the traversal tests the reach of its groups against the depth pyramid.
 uint  viewGroupBits; // First word of the bit of each group whose reach the pyramid hid.
+bool  viewDescends;  // Whether a gated view descends the groups it left hidden, its choice undecided by their bounds.
+uint  viewChoice;    // The choice of a gated view, zero while undecided.
 
 shared uint removedGroups;
 
@@ -610,6 +643,7 @@ uint meshLevels;
 uint meshResidency;
 uint meshPlacements;
 uint meshClusterBits;
+uint meshBounds;
 uint viewValues;
 uint viewResident;
 uint viewStamps;
@@ -926,6 +960,10 @@ void storeView(uint record)
     WORD(push.outputs, record + ResolvedLevel)  = viewLevel;
     WORD(push.outputs, record + ResolvedTexels) = floatBitsToUint(viewTexels);
     WORD(push.outputs, record + ResolvedChoice) = 0u;
+    WORD(push.outputs, record + ResolvedHigh)    = 0u;
+    WORD(push.outputs, record + ResolvedLow)     = 0u;
+    WORD(push.outputs, record + ResolvedHidden)  = 0u;
+    WORD(push.outputs, record + ResolvedDescend) = 0u;
 }
 
 // Loads the fields of the mesh of the view and the areas of the view.
@@ -941,6 +979,7 @@ void loadMesh()
     meshResidency    = WORD(push.tables, mesh + 6u);
     meshPlacements   = WORD(push.tables, mesh + 7u);
     meshClusterBits  = meshPlacements + meshClusterCount * 2u;
+    meshBounds       = WORD(push.tables, mesh + 8u);
     viewValues       = viewRefine;
     viewResident     = viewRefine + meshGroupCount;
     viewStamps       = viewRefine + meshGroupCount * 2u;
@@ -949,13 +988,14 @@ void loadMesh()
 
 // Decides whether the traversal of view `view`, once loaded with its mesh, tests the reach of its
 // groups against the depth pyramid (std.prism.135): a seeded camera view that draws, with the
-// occlusion of groups, whose cut no gate weighs, since a gate weighs the indices of the whole
-// wanted cut. Its visibility holds, after the bit of each cluster, the bit of each group whose
-// reach the pyramid hid when last tested.
+// occlusion of groups. A gate weighs the indices of the whole wanted cut, so a gated view hides
+// groups only when its hierarchy bounds the indices below each group (`boundHidden`). Its
+// visibility holds, after the bit of each cluster, the bit of each group whose reach the pyramid
+// hid when last tested.
 void loadHiding(uint view)
 {
     viewHides     = (push.occlusion & GroupOcclusion) != 0u && view >= push.viewCount &&
-                    (viewFlags & (DrawFlag | ShadowFlag)) == DrawFlag && viewGate == NoGate;
+                    (viewFlags & (DrawFlag | ShadowFlag)) == DrawFlag && (viewGate == NoGate || meshBounds != NoBounds);
     viewGroupBits = viewBits + VisibilityHeader + (meshClusterCount + 31u) / 32u;
 }
 
@@ -987,6 +1027,8 @@ void loadView(uint view)
     viewDemand = WORD(push.outputs, record + 55u);
     viewBits   = WORD(push.outputs, record + ResolvedBits);
     viewGate   = WORD(push.outputs, record + ResolvedGate);
+    viewChoice   = WORD(push.outputs, record + ResolvedChoice);
+    viewDescends = WORD(push.outputs, record + ResolvedDescend) != 0u;
     loadMesh();
     loadHiding(view);
 }
@@ -1023,13 +1065,12 @@ vec3 placed(vec3 p)
     return result;
 }
 
-// The distance from the view of the nearest point of the box of `low` and `high` once placed, as
-// MeshClusterView.nearest.
-float nearestDistance(vec3 low, vec3 high)
+// The box that holds the corners of the box of `low` and `high` once placed.
+void placedBox(vec3 low, vec3 high, out vec3 boxLow, out vec3 boxHigh)
 {
     vec3 first = placed(low);
-    vec3 boxLow  = first;
-    vec3 boxHigh = first;
+    boxLow  = first;
+    boxHigh = first;
     for (uint corner = 1u; corner < 8u; ++corner)
     {
         vec3 point = placed(vec3((corner & 1u) != 0u ? high.x : low.x,
@@ -1038,6 +1079,14 @@ float nearestDistance(vec3 low, vec3 high)
         boxLow  = min(boxLow, point);
         boxHigh = max(boxHigh, point);
     }
+}
+
+// The distance from the view of the nearest point of the box of `low` and `high` once placed, as
+// MeshClusterView.nearest.
+float nearestDistance(vec3 low, vec3 high)
+{
+    vec3 boxLow, boxHigh;
+    placedBox(low, high, boxLow, boxHigh);
 
     if ((viewFlags & ShadowFlag) != 0u)
     {
@@ -1073,24 +1122,108 @@ float projectedError(uint group)
     return result;
 }
 
+// The reach of `group`, widened for the rounding of the boxes and distances of the groups below it.
+void widenedReach(uint group, out vec3 low, out vec3 high)
+{
+    uint record = meshGroups + group * GroupWords;
+    low  = vectorAt(record, 12u);
+    high = vectorAt(record, 15u);
+    vec3 margin = (high - low) * ReachMargin + max(abs(low), abs(high)) * ReachMargin + vec3(1e-6);
+    low  -= margin;
+    high += margin;
+}
+
 // Whether a group below `group`, or `group` itself, may ask to be refined: whether its reach,
 // widened for rounding, meets the view, and its error, at least that of every group below it,
 // covers more than the view allows at the nearest point of that reach. A group for which this is
 // false has nothing below it the cut refines.
 bool reachesView(uint group)
 {
-    uint record = meshGroups + group * GroupWords;
-    vec3 low    = vectorAt(record, 12u);
-    vec3 high   = vectorAt(record, 15u);
-    vec3 margin = (high - low) * ReachMargin + max(abs(low), abs(high)) * ReachMargin + vec3(1e-6);
-    low  -= margin;
-    high += margin;
+    vec3 low, high;
+    widenedReach(group, low, high);
     if (!meetsFrustum(low, high))
         return false;
 
     float nearest = nearestDistance(low, high) * (1.0 - ReachMargin);
-    float bound   = FLOAT(push.tables, record + 6u) * viewPixels * viewScale / max(nearest, 0.0001) * (1.0 + ReachMargin);
+    float bound   = FLOAT(push.tables, meshGroups + group * GroupWords + 6u) * viewPixels * viewScale / max(nearest, 0.0001) * (1.0 + ReachMargin);
     return bound > viewError;
+}
+
+// Adds to the record of gated view `view` the bounds of the indices that the wanted cut would draw
+// below `group`, which the traversal leaves hidden, with its parent in the descent of `group`
+// (std.prism.135). The gate then decides from them, or descends the hidden groups.
+//
+// Every group below `group` lies in its reach, and its error is at most that of the groups above
+// it. A group below asks to be refined only when its own error covers more than the view allows
+// at its nearest point, no nearer than the nearest point of the reach, and the cut refines a group
+// only when a group below it, or itself, asks: so every group the cut refines below `group` has an
+// error over `upper`, the error that covers what the view allows at the nearest point of the
+// reach. When the reach lies inside every plane of the view, every group below `group` with an
+// error over `lower`, the error that covers what the view allows at its farthest point, asks
+// itself to be refined, its descent from `group` reaches it, and every cluster below `group` is
+// in view: the cut refines every such group. With the indices that the cut refining the groups of
+// error over `e` draws below `group` never growing with `e` (Prism.ClusterCutTables.indexBounds),
+// the indices below `group` are at most those at `upper`, and at least those at `lower`. The
+// margins cover the rounding of the distances and errors, as in `reachesView`.
+//
+// The clusters the wanted cut draws below one hidden group may also be drawn below another hidden
+// group or below a group the view visits, so the upper bounds add up, and a lower bound holds for
+// the whole cut only on its own.
+void boundHidden(uint view, uint group)
+{
+    uint record = resolvedOf(view);
+    float pixels = viewPixels * viewScale;
+    if (!(pixels > 0.0))
+    {
+        atomicOr(WORD(push.outputs, record + ResolvedHidden), Unbounded);
+        return;
+    }
+
+    vec3 low, high, boxLow, boxHigh;
+    widenedReach(group, low, high);
+    placedBox(low, high, boxLow, boxHigh);
+    vec3  nearPoint = max(min(viewEye, boxHigh), boxLow);
+    vec3  farPoint  = max(abs(viewEye - boxLow), abs(viewEye - boxHigh));
+    float nearest   = scaledLength(nearPoint - viewEye);
+    float farthest  = scaledLength(farPoint);
+    float upper     = viewError * max(nearest * (1.0 - ReachMargin), 0.0001) / pixels * (1.0 - ReachMargin);
+    float lower     = viewError * max(farthest * (1.0 + ReachMargin), 0.0001) / pixels * (1.0 + ReachMargin);
+
+    // Whether the reach lies inside every plane of the view.
+    bool inside = true;
+    precise vec3 center  = low * 0.5 + high * 0.5;
+    precise vec3 extents = high * 0.5 - low * 0.5;
+    for (uint i = 0u; i < 6u; ++i)
+    {
+        vec4 plane = viewPlanes[i];
+        precise float radius = abs(plane.x) * extents.x + abs(plane.y) * extents.y + abs(plane.z) * extents.z;
+        precise float signed = plane.x * center.x + plane.y * center.y + plane.z * center.z - plane.w;
+        inside = inside && signed - radius > radius * ReachMargin;
+    }
+
+    // The value at the last breakpoint at most `upper`, and at the first at least `lower`.
+    uint bounds = meshBounds + group * BoundWords;
+    uint points = WORD(push.tables, bounds);
+    uint most   = WORD(push.tables, bounds + 1u);
+    uint least  = points == 0u ? most : WORD(push.tables, bounds + 1u + points * 2u);
+    for (uint point = 0u; point < points; ++point)
+    {
+        if (FLOAT(push.tables, bounds + 2u + point * 2u) <= upper)
+            most = WORD(push.tables, bounds + 3u + point * 2u);
+    }
+
+    for (uint point = points; point > 0u; --point)
+    {
+        if (FLOAT(push.tables, bounds + point * 2u) >= lower)
+            least = WORD(push.tables, bounds + 1u + point * 2u);
+    }
+
+    uint sum = atomicAdd(WORD(push.outputs, record + ResolvedHigh), most);
+    if (sum > 0xFFFFFFFFu - most || !(upper >= 0.0))
+        atomicOr(WORD(push.outputs, record + ResolvedHidden), Unbounded);
+    atomicAdd(WORD(push.outputs, record + ResolvedHidden), 1u);
+    if (inside)
+        atomicMax(WORD(push.outputs, record + ResolvedLow), least);
 }
 
 // Whether the first phase of this frame reads the bits of the frame before: their header names
@@ -1192,9 +1325,15 @@ void visit(uint view, uint group)
             value = projected;
     }
 
+    // A view that descends its hidden groups hides none of the groups below them.
     uint marks = expands ? ExpandBit : 0u;
     if (expands && value > 0.0 && viewHides)
-        marks = CandidateBit | (hides(group) ? HiddenBit : ExpandBit);
+    {
+        bool hidden = !viewDescends && hides(group);
+        marks = CandidateBit | (hidden ? HiddenBit : ExpandBit);
+        if (hidden && viewGate != NoGate && !lateStep)
+            boundHidden(view, group);
+    }
 
     WORD(push.outputs, viewValues + group) = floatBitsToUint(value);
     uint at = atomicAdd(WORD(push.outputs, resolvedOf(view) + ResolvedVisited), 1u);
@@ -1290,10 +1429,13 @@ uint queueLength()
     return min(WORD(push.outputs, blockWord(QueueLength)), WORD(push.views, push.frameTable + FrameQueueSize));
 }
 
-// The first entry of the part of the queue a step works on: that of the second phase in its steps.
+// The first entry of the part of the queue a step works on: that of the second phase in its steps,
+// that of the descent in its own.
 uint queueBegin()
 {
-    return lateStep ? WORD(push.outputs, blockWord(PhaseBegin)) : 0u;
+    if (lateStep)
+        return WORD(push.outputs, blockWord(PhaseBegin));
+    return descendStep ? WORD(push.outputs, blockWord(DescendBegin)) : 0u;
 }
 
 // Loads the view of queue entry `at` and returns its group, with its marks as queued; `NoGroup`
@@ -1325,13 +1467,18 @@ void setupView()
     uint record = resolvedOf(view);
     storeView(record);
     WORD(push.outputs, record + ResolvedVisited) = 0u;
+    viewDescends = false;
+    viewChoice   = 0u;
     if (!viewValid || (viewFlags & ClassicFlag) != 0u)
         return;
 
     loadMesh();
     loadHiding(view);
-    uint root  = meshGroupCount - 1u;
-    uint marks = viewHides ? CandidateBit | (hides(root) ? HiddenBit : ExpandBit) : ExpandBit;
+    uint root   = meshGroupCount - 1u;
+    bool hidden = viewHides && hides(root);
+    uint marks  = viewHides ? CandidateBit | (hidden ? HiddenBit : ExpandBit) : ExpandBit;
+    if (hidden && viewGate != NoGate)
+        boundHidden(view, root);
     WORD(push.outputs, viewStamps + root) = push.cutStamp;
     WORD(push.outputs, viewValues + root) = floatBitsToUint(RootPriority);
     WORD(push.outputs, viewList)          = root;
@@ -1343,6 +1490,8 @@ void setupView()
 // part of the queue that it could leave hidden, keeps the result for the next frame, and queues
 // again each group the first phase left hidden whose reach shows, so that the second phase
 // descends it: what the first phase leaves out on the frame before's word, the second draws.
+// A gated view that descended its hidden groups in the first phase has none left, and one that
+// draws its classic level descends none.
 void testGroups()
 {
     uint at    = gl_GlobalInvocationID.x;
@@ -1353,7 +1502,7 @@ void testGroups()
     uint group  = entry & GroupMask;
     bool hidden = reachHidden(group);
     keepHidden(group, hidden);
-    if ((entry & HiddenBit) == 0u)
+    if ((entry & HiddenBit) == 0u || viewDescends)
         return;
 
     if (hidden)
@@ -1362,9 +1511,29 @@ void testGroups()
         return;
     }
 
+    if (viewGate != NoGate && viewChoice != ChoiceClusters)
+        return;
+
     uint queue = WORD(push.views, push.frameTable + FrameQueue);
     atomicAdd(WORD(push.outputs, RevivedGroups), 1u);
     enqueue(WORD(push.outputs, queue + at * 2u), group | ExpandBit | RevivedBit);
+}
+
+// The descent of the gated views whose hidden groups leave their choice undecided queues again
+// each group they left hidden, after the first phase's part of the queue, so that its waves visit
+// the groups below it and its emit counts the indices and clusters they draw. The entry left
+// hidden only asks for its children, as before; the one queued again draws them once the view
+// keeps its clusters.
+void requeueHidden()
+{
+    uint at    = gl_GlobalInvocationID.x;
+    uint entry = loadEntry(at, WORD(push.outputs, blockWord(DescendBegin)));
+    if (entry == NoGroup || !viewValid || !viewDescends || (entry & HiddenBit) == 0u)
+        return;
+
+    uint queue = WORD(push.views, push.frameTable + FrameQueue);
+    atomicAdd(WORD(push.outputs, blockWord(Descended)), 1u);
+    enqueue(WORD(push.outputs, queue + at * 2u), (entry & GroupMask) | ExpandBit | RevivedBit);
 }
 
 // Each queued group of the current wave whose reach the view may need visits the groups that
@@ -1478,6 +1647,56 @@ void convergeView()
     }
 }
 
+// Reserves `count` draws in the run of buckets counted at output word `run`, whose buckets each
+// hold `room` draws, and reports whether they fit; the feedback word `asked` keeps the most draws
+// the run was asked for, room or not.
+bool reserveRun(uint run, uint count, uint room, uint asked)
+{
+    uint taken = atomicAdd(WORD(push.outputs, run), 0u);
+    for (;;)
+    {
+        atomicMax(WORD(push.outputs, asked), taken + count);
+        if (taken + count > room)
+            return false;
+
+        uint seen = atomicCompSwap(WORD(push.outputs, run), taken, taken + count);
+        if (seen == taken)
+            return true;
+
+        taken = seen;
+    }
+
+    return false;
+}
+
+// The output word that counts the run of buckets of the primitive of gated view `view`, whose
+// resolved record is at `record` and gate record at `gate`, in its view, and the first of its
+// classic buckets: in its shadow view for a caster, among the camera's buckets of its primitive
+// and mirroring otherwise.
+uvec2 gateRun(uint view, uint record, uint gate)
+{
+    if ((WORD(push.outputs, record + 51u) & ShadowFlag) != 0u)
+    {
+        uint shadow = WORD(push.outputs, record + ResolvedShadow);
+        return uvec2(WORD(push.views, shadow + ShadowRuns) + WORD(push.views, gate + GateOrdinal),
+                     WORD(push.views, shadow + ShadowClassic) + WORD(push.views, gate + GateClassic));
+    }
+
+    uvec3 pair     = seedOf(view - push.viewCount);
+    uint  mirrored = pair.y & 1u;
+    return uvec2(WORD(push.views, push.frameTable + FrameCameraRuns) + WORD(push.views, gate + GateOrdinal) * 2u + mirrored,
+                 WORD(push.views, push.seedTable + (pair.y >> 1u) * PrimitiveWords + PrimitiveLevels + mirrored));
+}
+
+// Reserves room for one more cluster of gated view `view`, which keeps its clusters, in the run of
+// its primitive.
+bool reserveRoom(uint view)
+{
+    uint gate = viewGate;
+    uint run  = gateRun(view, resolvedOf(view), gate).x;
+    return reserveRun(run, 1u, WORD(push.views, gate + GateRoom), WORD(push.views, gate + GateFeedback) + FeedbackRun);
+}
+
 // The children of a refined group: the clusters the view needs, as MeshClusterDag.demand lists
 // them, each raised to the value of its group (every child of the root, those the wanted cut
 // draws, those the resident cut draws, and every child of each group the wanted cut refines and
@@ -1502,9 +1721,20 @@ void emitClusters(bool gated)
     if (value == 0.0)
         return;
 
+    // A gated view counts its cut first and lists its clusters once the gate keeps them: in the
+    // gated emit, and in the second phase for the groups it descends there. A view that draws its
+    // classic level lists none.
+    bool gatedView = viewGate != NoGate;
+    if ((gated || lateStep) && gatedView && viewChoice != ChoiceClusters)
+        return;
+    if (gated && !gatedView)
+        return;
+
+    bool counts = !gated;
+    bool lists  = !gatedView || gated || lateStep;
     if ((queued & HiddenBit) != 0u)
     {
-        if (!gated && (viewFlags & ResidentFlag) != 0u && viewDemand != NoDemand)
+        if (lists && (viewFlags & ResidentFlag) != 0u && viewDemand != NoDemand)
         {
             uint record = meshGroups + group * GroupWords;
             uint first  = WORD(push.tables, record + 10u);
@@ -1519,12 +1749,6 @@ void emitClusters(bool gated)
     uint queue = WORD(push.views, push.frameTable + FrameQueue);
     uint view  = WORD(push.outputs, queue + at * 2u);
     uint root  = meshGroupCount - 1u;
-
-    // A caster gated in this frame waits for the gate's choice.
-    bool counts = !gated;
-    bool lists  = viewGate == NoGate || gated;
-    if (gated && (viewGate == NoGate || WORD(push.outputs, resolvedOf(view) + ResolvedChoice) == 0u))
-        return;
 
     // The visibility bits of the view hold the frame before's when their header names the same
     // instance and mesh, stamped by the frame before.
@@ -1595,10 +1819,12 @@ void emitClusters(bool gated)
                 continue;
             }
 
-            // The second phase's own traversal tests its clusters here.
+            // The second phase's own traversal tests its clusters here. A gated view reserves room
+            // for each in the run of its primitive, which the gate reserved for the clusters of
+            // the first phase alone; one that finds none leaves it out and asks for more room.
             if (lateStep)
             {
-                if (!occluded(vectorAt(entry, 0u), vectorAt(entry, 3u), viewRows))
+                if (!occluded(vectorAt(entry, 0u), vectorAt(entry, 3u), viewRows) && (!gatedView || reserveRoom(view)))
                 {
                     uint count = WORD(push.tables, entry + 8u);
                     atomicOr(WORD(push.visibility, bits + cluster / 32u), 1u << (cluster % 32u));
@@ -1685,35 +1911,22 @@ void clearBits()
     }
 }
 
-// Reserves `count` draws in the run of buckets counted at output word `run`, whose buckets each
-// hold `room` draws, and reports whether they fit; the feedback word `asked` keeps the most draws
-// the run was asked for, room or not.
-bool reserveRun(uint run, uint count, uint room, uint asked)
-{
-    uint taken = atomicAdd(WORD(push.outputs, run), 0u);
-    for (;;)
-    {
-        atomicMax(WORD(push.outputs, asked), taken + count);
-        if (taken + count > room)
-            return false;
-
-        uint seen = atomicCompSwap(WORD(push.outputs, run), taken, taken + count);
-        if (seen == taken)
-            return true;
-
-        taken = seen;
-    }
-
-    return false;
-}
-
 // Decides for gated seeded view `gl_GlobalInvocationID.x`, a caster or a camera view, between its
 // clusters and its classic level: its clusters when its wanted cut draws no more indices than its
 // limit and the run of buckets of its primitive in its view has room for every cluster its
 // resident cut draws, its classic level otherwise, appended here to the bucket of that level: in
 // the classic run of a shadow view, moved away from the light by the level's error, or among the
 // camera's classic buckets of its primitive and mirroring.
-void gateView()
+//
+// A camera view that left groups hidden counts only the indices of the groups it visited; the
+// bounds of the indices below its hidden groups (`boundHidden`) settle the choice when the wanted
+// cut draws more than the limit even at their least, or no more at their most: the same choice as
+// a traversal that hides nothing. A view they leave undecided descends its hidden groups (the
+// steps marked `DescendStep`), and the gate decides it again with `final` from its whole cut.
+// The gate reserves room for the clusters the first phase draws: the second phase reserves its
+// own for the clusters of the hidden groups it finds visible, and the groups it leaves hidden
+// take none, so whenever every cut of a frame without hidden groups has room, this one has too.
+void gateView(bool final)
 {
     uint view  = gl_GlobalInvocationID.x;
     uint total = push.viewCount + min(WORD(push.outputs, blockWord(0u)), push.seedCapacity);
@@ -1722,36 +1935,52 @@ void gateView()
 
     uint record = resolvedOf(view);
     uint gate   = WORD(push.outputs, record + ResolvedGate);
-    if (WORD(push.outputs, record + ResolvedValid) == 0u || gate == NoGate)
+    if (WORD(push.outputs, record + ResolvedValid) == 0u || gate == NoGate || WORD(push.outputs, record + ResolvedChoice) != 0u)
         return;
 
     // The run of buckets of its primitive and the first of its classic buckets.
-    uint flags    = WORD(push.outputs, record + 51u);
-    bool caster   = (flags & ShadowFlag) != 0u;
-    uint feedback = WORD(push.views, gate + GateFeedback);
-    uint run      = 0u;
-    uint classic  = 0u;
-    if (caster)
-    {
-        uint shadow = WORD(push.outputs, record + ResolvedShadow);
-        run     = WORD(push.views, shadow + ShadowRuns) + WORD(push.views, gate + GateOrdinal);
-        classic = WORD(push.views, shadow + ShadowClassic) + WORD(push.views, gate + GateClassic);
-    }
-    else
-    {
-        uvec3 pair     = seedOf(view - push.viewCount);
-        uint  mirrored = pair.y & 1u;
-        run     = WORD(push.views, push.frameTable + FrameCameraRuns) + WORD(push.views, gate + GateOrdinal) * 2u + mirrored;
-        classic = WORD(push.views, push.seedTable + (pair.y >> 1u) * PrimitiveWords + PrimitiveLevels + mirrored);
-    }
+    uint  flags    = WORD(push.outputs, record + 51u);
+    bool  caster   = (flags & ShadowFlag) != 0u;
+    uint  feedback = WORD(push.views, gate + GateFeedback);
+    uvec2 runs     = gateRun(view, record, gate);
+    uint  run      = runs.x;
+    uint  classic  = runs.y;
 
     bool pooled  = (flags & ClassicFlag) == 0u;
-    bool cheaper = pooled && WORD(push.outputs, record + ResolvedWanted) <= WORD(push.outputs, record + ResolvedLimit);
+    uint wanted  = WORD(push.outputs, record + ResolvedWanted);
+    uint limit   = WORD(push.outputs, record + ResolvedLimit);
+    uint hidden  = WORD(push.outputs, record + ResolvedHidden);
+    bool cheaper = pooled && wanted <= limit;
+    if (pooled && hidden != 0u && !final)
+    {
+        uint least = max(wanted, WORD(push.outputs, record + ResolvedLow));
+        uint most  = WORD(push.outputs, record + ResolvedHigh);
+        bool known = (hidden & Unbounded) == 0u && most <= 0xFFFFFFFFu - wanted;
+        if (least > limit)
+        {
+            cheaper = false;
+        }
+        else if (known && wanted + most <= limit)
+        {
+            cheaper = true;
+        }
+        else
+        {
+            WORD(push.outputs, record + ResolvedDescend) = 1u;
+            atomicAdd(WORD(push.outputs, blockWord(Undecided)), 1u);
+            return;
+        }
+
+        atomicAdd(WORD(push.outputs, blockWord(BoundDecided)), 1u);
+    }
+
     if (cheaper && reserveRun(run, WORD(push.outputs, record + ResolvedDrawn), WORD(push.views, gate + GateRoom), feedback + FeedbackRun))
     {
-        WORD(push.outputs, record + ResolvedChoice) = 1u;
+        WORD(push.outputs, record + ResolvedChoice) = ChoiceClusters;
         return;
     }
+
+    WORD(push.outputs, record + ResolvedChoice) = ChoiceClassic;
 
     // The classic level, a caster moved away from the light by its error in world units, as
     // Prism.Renderer.shadowLevel moves it.
@@ -1771,10 +2000,11 @@ void gateView()
 
 void main()
 {
-    uint step     = push.step & 0x7Fu;
+    uint step     = push.step & 0x3Fu;
     uint argument = push.step >> 8u;
     bool first    = gl_GlobalInvocationID.x == 0u;
     lateStep      = (push.step & LateStep) != 0u;
+    descendStep   = (push.step & DescendStep) != 0u;
     switch (step)
     {
     case StepSetup:
@@ -1799,7 +2029,7 @@ void main()
         {
             uint length = queueLength();
             writeArguments(QueueArgs, length);
-            WORD(push.outputs, 2u) = length;
+            WORD(push.outputs, 2u) = length - WORD(push.outputs, blockWord(Descended));
             WORD(push.outputs, SeedsTaken)      = WORD(push.outputs, blockWord(GatedSeeds));
             WORD(push.outputs, CameraPoolTaken) = WORD(push.outputs, blockWord(GatedPool));
             WORD(push.outputs, blockWord(ViewTotal)) = push.viewCount + min(WORD(push.outputs, blockWord(0u)), push.seedCapacity);
@@ -1846,7 +2076,7 @@ void main()
         clearBits();
         break;
     case StepGate:
-        gateView();
+        gateView(argument != 0u);
         break;
     case StepGatedEmit:
         emitClusters(true);
@@ -1868,8 +2098,24 @@ void main()
         {
             uint length = queueLength();
             writeArguments(QueueArgs, length - WORD(push.outputs, blockWord(PhaseBegin)));
-            WORD(push.outputs, 2u) = length - WORD(push.outputs, RevivedGroups);
+            WORD(push.outputs, 2u) = length - WORD(push.outputs, RevivedGroups) - WORD(push.outputs, blockWord(Descended));
         }
+        break;
+    case StepDescend:
+        // The descent queues after what the first phase queued.
+        if (first)
+        {
+            uint length = queueLength();
+            WORD(push.outputs, blockWord(DescendBegin)) = length;
+            WORD(push.outputs, blockWord(WaveEnd))      = length;
+        }
+        break;
+    case StepRequeue:
+        requeueHidden();
+        break;
+    case StepDescendArgs:
+        if (first)
+            writeArguments(QueueArgs, queueLength() - WORD(push.outputs, blockWord(DescendBegin)));
         break;
     }
 }

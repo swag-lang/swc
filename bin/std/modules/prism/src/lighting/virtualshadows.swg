@@ -27,6 +27,10 @@ public struct VirtualShadowStats
         casterDraws:  u32     // Caster instances and cluster draws the slots drew: those whose box reaches the page.
         viewDraws:    u32     // Those every slot would draw without the culling: every caster of its view, in every slot.
         shortSlots:   u32     // Slots whose casters the instance pool could not hold, whose pages wait for a later frame.
+
+        // The casters drawn apart from the still ones over the static depths of their pages.
+        movingInstances: u32     // Instances of the world that moved or deformed since they were added.
+        movingSlots:     u32     // Page slots the frame gave to the moving casters alone.
     }
 }
 
@@ -241,6 +245,7 @@ struct VirtualShadowMaps
     boxes:    Array!{WorldBox}
     moving:   Array!{bool}     // Per instance slot, whether its casters were drawn apart from the still ones.
     layered:  bool             // Whether the pages keep the depths of their still casters apart: the world has moving instances.
+    movingCount: u32           // Moving instances of the world at the last update.
     changes:  Array!{u32}
     geometry: Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamed: Array!{u32}     // Instances whose streamed geometry changed since then.
@@ -903,7 +908,11 @@ impl VirtualShadowMaps
         }
 
         .planSlots(camera, slotLimit(settings.virtual))
-        .current = {poolPages: .pages, slots: .slots}
+        .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount}
+        for group in .groups
+        {
+            .current.movingSlots += group.movingCount
+        }
         for ref light in .lights where light.active
         {
             light.primed    = true
@@ -1224,12 +1233,13 @@ private impl VirtualShadowMaps
         .changes.clear()
         let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
         .cursor = world.changeCursor()
-        .layered = false
+        .movingCount = 0
         for moving in world.moving where moving
         {
-            .layered = true
-            break
+            .movingCount += 1
         }
+
+        .layered = .movingCount != 0
 
         if not known
         {

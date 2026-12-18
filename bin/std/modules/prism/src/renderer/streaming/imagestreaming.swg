@@ -221,7 +221,7 @@ internal impl ImageStreaming
         result.cache       = cache
         result.onDemand    = onDemand
         result.source      = Streaming.FileSource.create()
-        result.loader      = Streaming.Loader.create({maxReadsInFlight: 32})
+        result.loader      = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal})     // The frame samples what its decodes deliver, as `MeshStreaming.loaderOf` explains.
         result.compression = features.preferredTextureCompression()
         if cache and vulkanBc7 and features.samplesFormat(.Bc7)
         {

@@ -604,9 +604,10 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
     var onGpu = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, virtual: true)
     onGpu.viewState.gpuCulling.startCasters = 0
 
-    // The first frame read back where seeded casters found no room for their clusters.
+    // The first frame read back where seeded casters found no room for their clusters: the cook
+    // runs beside the frames, and under load the casters can take many frames to be seeded.
     var short, classic = 0_u32
-    for 64
+    for 1024
     {
         expect onGpu.render(ref waves.world, waves.camera, target, {0, 0, 0, 1})
         if onGpu.viewState.gpuCulling.overflowCasters

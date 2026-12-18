@@ -6742,3 +6742,64 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the street shows the sun and its shadows as the reference pictures of the scene do,
   or each lead is explained.
 - Related: std.prism.131
+
+### std.prism.134 — Rasterize masked clusters in software
+
+- Evidence: masked primitives are cooked into clusters (`meshstreaming.swg`, only skinned, morphed
+  and transparent primitives stay unpaged), but the software raster leaves them out: "Masked draws
+  keep the hardware: their coverage needs their material's alpha" (`visibilityraster.swg`), so
+  every small triangle of foliage and fences goes through the hardware visibility pass.
+- Next: evaluate the alpha of a masked material inside the software raster, as Nanite's
+  programmable raster does: the raster samples the material's base color alpha at the pixel center
+  through its texture coordinates and keeps the pixel only past the cutoff. Bin the masked clusters
+  apart from the opaque ones so that the opaque raster pays nothing.
+- Done when: a masked cluster scene rasterizes its small triangles in compute with the same pixels
+  as the hardware visibility pass, and a counter shows them out of the hardware tail.
+- Related: std.prism.093, std.prism.098
+
+### std.prism.135 — Cull instances and cluster groups hierarchically
+
+- Evidence: the instance culling runs one invocation per instance slot (`instancecull.comp`), with
+  the frustum and the two-phase depth pyramid, over every slot of the world. The traversal of the
+  cluster hierarchy culls a group by the frustum and its error only (`clustercut.comp`); the depth
+  pyramid tests only the clusters listed at the end, so an occluded hierarchy is walked down to its
+  leaves before its clusters are dropped.
+- Next: test the reach of each group against the depth pyramid during the traversal, so that an
+  occluded group stops its descent, with the second phase retesting what the first dropped. Then
+  group instances into a hierarchy of boxes culled before the instances, so that a large world
+  pays for the visible part of it.
+- Done when: an occluded hierarchy visits only its root groups, the culled instances of a large
+  grid cost the work of its visible cells, and the pixels stay those of today's cut.
+- Related: std.prism.094, std.prism.098
+
+### std.prism.136 — Choose the hardware or software raster per cluster
+
+- Evidence: the software raster bins triangle by triangle: a triangle whose pixel box passes
+  `smallPixels` (32), or that crosses the view edge or the near plane, goes to the hardware tail
+  (`visibilityraster.comp`). Every triangle of a large cluster is classified on its own.
+- Next: decide per cluster from its projected size (edge length in pixels from its bounds and
+  error), sending clusters of small triangles to the compute raster whole and large ones to the
+  mesh stages, and keep the per-triangle tail only for the triangles that clip.
+- Done when: a scene mixing near and far clusters sends each cluster to one raster, a counter
+  shows the split, and the pixels equal today's.
+- Related: std.prism.093, std.prism.134
+
+### std.prism.137 — Quantize every attribute of the cluster pages
+
+- Evidence: normals and tangents are octahedral on 12 bits and the first texture coordinate set
+  is quantized (`clusterpage.swg`, `clusterpage.glsl`), but further coordinate sets and vertex
+  colors stay 32-bit floats in the pages.
+- Next: quantize the further sets like the first, and colors to 8 or 16 bits a channel by their
+  range, with a test of the decoded error.
+- Done when: a page with two coordinate sets and colors is smaller by their share and decodes
+  within the stated error.
+- Related: std.prism.099
+
+### std.prism.138 — Give the visibility buffer room for every visible triangle
+
+- Evidence: visibility identifiers hold 31 bits (`visibilitybuffer.swg`); a frame past that limit
+  falls back to the per-draw path (std.prism.098).
+- Next: measure when a dense scene reaches the limit, then widen the identifier (64-bit payload
+  with depth) or page the identifiers by bucket.
+- Done when: a scene past today's limit stays on the visibility buffer with the same pixels.
+- Related: std.prism.093, std.prism.098

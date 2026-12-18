@@ -51,7 +51,7 @@ impl ScreenContactShadows
         }
 
         let source = ScreenContactShadows.source()
-        .pipeline = try device.createComputePipeline({shaders: {glslCompute: source}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        .pipeline = try device.createComputePipeline({shaders: {glslCompute: source, name: "contactshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         .prepared = true
     }
 

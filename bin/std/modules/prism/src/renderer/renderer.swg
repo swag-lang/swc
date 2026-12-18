@@ -280,9 +280,9 @@ impl Renderer
         // Without storage textures, the device's blits build the levels of the transmission copy.
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, DownsampleShader)},
+            result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, DownsampleShader), name: "downsample.comp"},
                                                                           pushConstantBytes: cast(u32, #sizeof(DownsampleConstants))})
-            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, TransmissionRefreshShader)},
+            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, TransmissionRefreshShader), name: "transmissionrefresh.comp"},
                                                                                    pushConstantBytes: cast(u32, #sizeof(TransmissionRefreshConstants))})
         }
 

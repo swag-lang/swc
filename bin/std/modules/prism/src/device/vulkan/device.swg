@@ -119,7 +119,7 @@ struct VulkanDevice
     instance:                  VkInstance
     vki:                       InstanceTable
     messenger:                 VkDebugUtilsMessengerEXT
-    debugNames:                bool     // Whether the instance has VK_EXT_debug_utils, which names the shader modules.
+    debugNames:                bool     // Whether the instance has VK_EXT_debug_utils, which labels GPU objects and graph passes.
     physical:                  VkPhysicalDevice
     device:                    VkDevice
     vkd:                       DeviceTable

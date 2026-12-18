@@ -44,7 +44,7 @@ internal impl Renderer
 
         if not .streamDepth.isValid()
         {
-            .streamDepth = try .device.createComputePipeline({shaders: {glslCompute: cast(string, StreamingOcclusion.Source)},
+            .streamDepth = try .device.createComputePipeline({shaders: {glslCompute: cast(string, StreamingOcclusion.Source), name: "streamingdepth.comp"},
                                                               pushConstantBytes: cast(u32, #sizeof(StreamingDepthConstants))})
         }
 

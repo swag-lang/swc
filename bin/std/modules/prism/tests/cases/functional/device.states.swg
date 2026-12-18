@@ -12,7 +12,7 @@ using Core, Core.Math
     let source         = expect gpu.createTarget({width: 4, height: 4, sampled: true})
     let target         = expect gpu.createTarget({width: 4, height: 4})
     let entry          = expect gpu.createTargetDescriptor(source)
-    let pipeline       = expect gpu.createPipeline({shaders: {"vertex", "fragment"}, pushConstantBytes: cast(u32, #sizeof(u32))})
+    let pipeline       = expect gpu.createPipeline({shaders: {"vertex", "fragment", name: "test.device.states"}, pushConstantBytes: cast(u32, #sizeof(u32))})
     let slots: [1] RecordedSlot = [{kind: .Texture, offset: 0}]
     device.declareSlots(pipeline, slots)
 

@@ -294,19 +294,20 @@ impl EnvironmentBaker
     // Starts building the pipelines of the passes of a baker on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
     {
+        const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
         let passes: [5] string = [cast(string, EquirectShader), cast(string, SpecularShader), cast(string, IrradianceShader), cast(string, SheenShader), cast(string, BrdfShader)]
         for index in passes.count
         {
             let withIbl = index == 2
             let source  = passSource(passes[index], withIbl)
-            device.preparePipeline(passDesc(source))
+            device.preparePipeline(passDesc(source, names[index]))
         }
     }
 
     // Returns the description of a filter pass of fragment stage `source`.
-    func passDesc(source: string)->PipelineDesc
+    func passDesc(source: string, name: string = "environment")->PipelineDesc
     {
-        return {shaders: {cast(string, VertexShader), source},
+        return {shaders: {cast(string, VertexShader), source, name: name},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(FilterConstants))}
@@ -332,10 +333,10 @@ impl EnvironmentBaker
         result.cache.cook      = options.cache
         result.environmentSeed = sourcesHash(identity, filterSources)
 
-        result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false)
-        result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false)
-        result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true)
-        result.sheenPipeline      = try result.createPass(cast(string, SheenShader), withIbl: false)
+        result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false, name: "equirect.frag")
+        result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false, name: "specular.frag")
+        result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true, name: "irradiance.frag")
+        result.sheenPipeline      = try result.createPass(cast(string, SheenShader), withIbl: false, name: "charlie.frag")
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
@@ -708,7 +709,7 @@ internal impl EnvironmentBaker
         }
 
         .brdfTable = try .device.createTexture(desc, [])
-        let pipeline = try .createPass(cast(string, BrdfShader), withIbl: false)
+        let pipeline = try .createPass(cast(string, BrdfShader), withIbl: false, name: "brdf.frag")
         defer .device.destroyPipeline(pipeline)
         .commands.clear()
         drawInto(ref .commands, .brdfTable)
@@ -854,9 +855,9 @@ private impl EnvironmentBaker
     }
 
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
-    mtd createPass(fragment: string, withIbl: bool)->PipelineHandle fail
+    mtd createPass(fragment: string, withIbl: bool, name: string = "environment")->PipelineHandle fail
     {
         let source = passSource(fragment, withIbl)
-        return try .device.createPipeline(passDesc(source))
+        return try .device.createPipeline(passDesc(source, name))
     }
 }

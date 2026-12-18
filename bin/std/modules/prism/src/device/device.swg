@@ -520,7 +520,18 @@ struct ShaderSources
         glslCompute:  string = ""     // Compute stage of a compute pipeline.
         glslTask:     string = ""     // Task stage of a mesh pipeline, empty for none.
         glslMesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
-        name:         string = ""     // Name given to every stage of the pipeline, for debuggers and validation; empty for none.
+        name:         string = ""     // Name given to every stage of the pipeline, for debuggers and validation. Required when creating a pipeline.
+    }
+}
+
+internal impl ShaderSources
+{
+    mtd const checkName() fail
+    {
+        if not .name.count
+        {
+            fail Errors.BadParameterError{"a pipeline requires a shader name"}
+        }
     }
 }
 

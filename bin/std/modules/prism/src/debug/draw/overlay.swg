@@ -589,6 +589,7 @@ private impl Overlay
     const CullShader = #include("shaders/cull.comp")
 
     // Vertex and fragment shaders of each kind of record.
+    const DebugShaderNames: [6] string = ["lines", "points", "rects", "glyphs", "wire", "solid"]
     const VertexShaders:   [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert"), #include("shaders/wire.vert"), #include("shaders/solid.vert")]
     const FragmentShaders: [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag"), #include("shaders/lines.frag"), #include("shaders/solid.frag")]
 
@@ -608,7 +609,7 @@ private impl Overlay
         .cullable = features.compute
         if .cullable
         {
-            .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
+            .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader, name: "cull.comp"}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
         }
 
         for kind in KindCount
@@ -619,7 +620,7 @@ private impl Overlay
             fragment += FragmentShaders[kind]
             for depth in 3
             {
-                var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment)},
+                var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment), name: DebugShaderNames[kind]},
                                         cullMode: .None,
                                         depthWrite: false,
                                         depthCompare: .LessEqual,

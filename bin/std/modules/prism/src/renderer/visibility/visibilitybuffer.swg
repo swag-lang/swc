@@ -389,6 +389,7 @@ impl Renderer
             draw.instance   = bucket.position
             draw.firstEntry = bucket.entry
             draw.capacity   = bucket.capacity
+            draw.secondList = bucket.secondPosition
 
             // The first list of a bucket the resolve shades is rasterized in software, its large
             // triangles through the hardware tail, as the triangles of a CPU draw. A bucket of

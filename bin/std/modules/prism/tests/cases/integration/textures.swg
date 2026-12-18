@@ -83,7 +83,7 @@ const SampleFragment = """
     let cube = expect gpu.createTexture({width: 8, height: 8, format: .Rgba16Float, dimension: .Cube, renderable: true}, [])
     defer gpu.destroyTexture(cube)
 
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FaceFragment}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false})
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, FaceFragment, name: "test.FaceFragment"}, pushConstantBytes: cast(u32, #sizeof(Vector4)), cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList
@@ -160,7 +160,7 @@ const SampleFragment = """
         gpu.destroyTexture(image)
     }
 
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment}, pushConstantBytes: cast(u32, #sizeof(SampleConstants)), cullMode: .None, depthTest: false})
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment, name: "test.SampleFragment"}, pushConstantBytes: cast(u32, #sizeof(SampleConstants)), cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
 
     func sampleRow(gpu: IDevice, pipeline: PipelineHandle, image: Descriptor, output: TextureHandle, sampler: Descriptor)->[4] f32

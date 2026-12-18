@@ -154,7 +154,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     let shadowMap = expect gpu.createTexture({width: 4, height: 4, format: .Depth32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(shadowMap)
-    let depthPipeline = expect gpu.createPipeline({shaders: {CoverVertex, EmptyFragment},
+    let depthPipeline = expect gpu.createPipeline({shaders: {CoverVertex, EmptyFragment, name: "test.EmptyFragment"},
                                                    pushConstantBytes: cast(u32, #sizeof(f32)),
                                                    cullMode: .None,
                                                    attachments: {noColor: true, samples: 1},
@@ -195,7 +195,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
         gpu.destroySampler(sampler)
     }
 
-    let comparePipeline = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment},
+    let comparePipeline = expect gpu.createPipeline({shaders: {FullVertex, CompareFragment, name: "test.CompareFragment"},
                                                      pushConstantBytes: cast(u32, #sizeof(CompareConstants)),
                                                      cullMode: .None,
                                                      depthTest: false})

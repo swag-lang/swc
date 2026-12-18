@@ -246,7 +246,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     source += EnvironmentPush
     source += Environment.glslSource()
     source += ProbeFragment
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
@@ -678,7 +678,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     source += EnvironmentPush
     source += Environment.glslSource()
     source += SheenFurnaceFragment
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
@@ -727,7 +727,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
                             distributionGgxAnisotropic(0.0, 0.0, 0.0, a, a));
         }
         """
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source}, cullMode: .None, depthTest: false})
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"}, cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 5, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)

@@ -961,6 +961,7 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createComputePipeline(desc: Prism.ComputePipelineDesc)->Prism.PipelineHandle fail
     {
+        try desc.shaders.checkName()
         if not .featureSet.compute
         {
             fail Swag.SystemError{"the recording device has no compute"}
@@ -1409,6 +1410,7 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
+        try desc.shaders.checkName()
         let meshed = desc.shaders.glslMesh.count > 0
         Swag.require((desc.shaders.glslVertex.count > 0 or meshed) and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
         Swag.require(not meshed or (.featureSet.meshShaders and not desc.shaders.glslVertex.count and not desc.attributes.count), "a mesh pipeline is created without mesh shaders, or with a vertex stage")

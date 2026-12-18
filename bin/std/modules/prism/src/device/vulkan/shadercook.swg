@@ -304,7 +304,7 @@ public impl VulkanDevice
     // creation reports the error.
     mtd preparePipeline(desc: PipelineDesc)
     {
-        if not desc.shaders.glslVertex.count or not desc.shaders.glslFragment.count
+        if not desc.shaders.name.count or not desc.shaders.glslVertex.count or not desc.shaders.glslFragment.count
         {
             return
         }
@@ -316,7 +316,7 @@ public impl VulkanDevice
 
         var vertex   = vulkanSource(desc.shaders.glslVertex, .prelude)
         var fragment = vulkanSource(desc.shaders.glslFragment, .prelude)
-        let key      = preparedKey(vertex, fragment)
+        let key      = preparedKey(vertex, fragment, desc.shaders.name)
         if .findPrepared(false, key, state)
         {
             return
@@ -334,13 +334,13 @@ public impl VulkanDevice
     // later, as [[Prism.VulkanDevice.preparePipeline]] does for a graphics pipeline.
     mtd prepareComputePipeline(desc: ComputePipelineDesc)
     {
-        if not desc.shaders.glslCompute.count or not .caps.compute
+        if not desc.shaders.name.count or not desc.shaders.glslCompute.count or not .caps.compute
         {
             return
         }
 
         var compute = vulkanSource(desc.shaders.glslCompute, .prelude)
-        let key     = preparedKey(compute, "")
+        let key     = preparedKey(compute, "", desc.shaders.name)
         if .findPrepared(true, key, null)
         {
             return
@@ -385,12 +385,13 @@ impl VulkanDevice
         }
 
         try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
+        .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result.pipeline), name)
         result.live = true
         return result
     }
 
     // Returns the key of prepared stages: a hash of their text, as the device compiles it.
-    func preparedKey(first, second: string)->u64 => Hash.xxHash64(second, Hash.xxHash64(first))
+    func preparedKey(first, second, name: string)->u64 => Hash.xxHash64(name, Hash.xxHash64(second, Hash.xxHash64(first)))
 
     // Returns a new prepared pipeline, which the caller fills before it queues it.
     mtd newPrepared(compute: bool, key: u64)->*VulkanPreparedPipeline
@@ -614,6 +615,7 @@ impl VulkanDevice
         with pipeline
         {
             .live            = true
+            .name            = state.name
             .cullMode        = state.cullMode
             .frontFace       = state.frontFace
             .depthTest       = state.depthTest
@@ -712,6 +714,7 @@ impl VulkanDevice
     // Reserves a handle whose shaders and stated attachment variant are built by the cook thread.
     mtd queueMaterialPipeline(desc: PipelineDesc)->PipelineHandle fail
     {
+        try desc.shaders.checkName()
         var state = try .pipelineState(desc)
         Swag.assert(state.variants.count == 1)
         let vertex   = try .stageText(desc.shaders.glslVertex)

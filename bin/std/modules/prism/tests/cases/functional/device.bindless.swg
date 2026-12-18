@@ -58,11 +58,11 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
     let filter          = expect gpu.createSamplerDescriptor(sampler)
     let storage         = expect gpu.createBufferDescriptor(values, 0, 64)
 
-    let draw = expect gpu.createPipeline({shaders: {"vertex", "fragment"},
+    let draw = expect gpu.createPipeline({shaders: {"vertex", "fragment", name: "test.device.bindless"},
                                           pushConstantBytes: cast(u32, #sizeof(BindlessConstants)),
                                           attachments: {color: .Rgba8, samples: 1}})
     let slots: [1] RecordedSlot = [{kind: .Buffer, offset: 8}]
-    let fill = expect gpu.createComputePipeline({shaders: {glslCompute: "compute"}, pushConstantBytes: cast(u32, #sizeof(BindlessConstants))})
+    let fill = expect gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.bindless"}, pushConstantBytes: cast(u32, #sizeof(BindlessConstants))})
     device.declareSlots(draw, BindlessSlots)
     device.declareSlots(fill, slots)
 
@@ -113,6 +113,6 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
     var error: Swag.Error
     discard catch gpu.createBufferDescriptor(buffer, 0, 16) into error
     Swag.require(Errors.message(error.value()) == "the recording device has no storage buffers")
-    discard catch gpu.createComputePipeline({shaders: {glslCompute: "compute"}}) into error
+    discard catch gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.bindless"}}) into error
     Swag.require(Errors.message(error.value()) == "the recording device has no compute")
 }

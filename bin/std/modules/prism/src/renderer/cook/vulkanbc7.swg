@@ -79,7 +79,7 @@ impl VulkanBc7Encoder
         let device    = try VulkanDevice.open({cacheDirectory: directory, validation: .validation, shaderFallbacks: false})
         defer #fail VulkanDevice.close(device)
         let gpu: IDevice = device
-        let pipeline     = try gpu.createComputePipeline({shaders: {glslCompute: cast(string, Source)}, pushConstantBytes: cast(u32, #sizeof(VulkanBc7Constants))})
+        let pipeline     = try gpu.createComputePipeline({shaders: {glslCompute: cast(string, Source), name: "texturecook.bc7.comp"}, pushConstantBytes: cast(u32, #sizeof(VulkanBc7Constants))})
         .pipeline = pipeline
         .device   = device
     }

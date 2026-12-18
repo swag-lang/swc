@@ -80,7 +80,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     let samplerEntry       = expect gpu.createSamplerDescriptor(sampler)
     let target             = expect gpu.createTarget({width: 8, height: 8})
 
-    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment},
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, SampleFragment, name: "test.SampleFragment"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(ExplicitConstants)),
@@ -138,7 +138,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     if not gpu.features().compute
     {
         var error: Swag.Error
-        discard catch gpu.createComputePipeline({shaders: {glslCompute: FillCompute}}) into error
+        discard catch gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}}) into error
         Swag.require(error.value() != null)
         return
     }
@@ -149,7 +149,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     let indirect        = expect gpu.createBuffer(BufferDesc{size: 12, usage: .Indirect}, Swag.makeSlice(cast([*] const u8, ref groups[0]), 12))
     let entry           = expect gpu.createBufferDescriptor(values, 0, 0)
     let timer           = expect gpu.createQueryPool(2)
-    let fill            = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
+    let fill            = expect gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}, pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
 
     with var handover = Barrier.ofBuffer(indirect, .AnyRead, .AnyRead)
     {

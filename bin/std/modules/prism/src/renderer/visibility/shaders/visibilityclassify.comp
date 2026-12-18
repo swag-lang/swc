@@ -52,7 +52,7 @@ void main()
     if (word < push.tiles * push.maskWords)
         WORDS(push.masks)[word] = 0u;
 
-    if (word < 2u && push.counters != 0u)
+    if (word < 3u && push.counters != 0u)
         WORDS(push.counters)[word] = 0u;
 
     if (word < push.groups)
@@ -71,28 +71,26 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // index of its draw. The second lists of occlusion repeat the identifiers of the first ones, past
 // their entries; the table of blocks gives the bucket of the first identifier of each block of
 // VisibilityLookupBlock, from which the search walks the few buckets that start in the block.
-// An identifier past the entries of both lists, or past the capacity of its bucket, names no
-// record: VisibilityNoRecord, and nothing is read for it.
-const uint VisibilityNoRecord = 0xffffffffu;
-
 uint culledDraw(uint entry, out uint instance, out uint firstIndex)
 {
-    instance   = 0u;
-    firstIndex = 0u;
     uint listed = entry >= push.entries ? entry - push.entries : entry;
     if (listed >= push.entries || push.buckets == 0u)
-        return VisibilityNoRecord;
+        return VisibilityEmpty;
 
-    uint bucket = min(WORDS(push.blocks)[listed / VisibilityLookupBlock], push.buckets - 1u);
+    uint bucket = WORDS(push.blocks)[listed / VisibilityLookupBlock];
+    if (bucket >= push.buckets)
+        return VisibilityEmpty;
+
     while (bucket + 1u < push.buckets && DRAWS[push.cpuDraws + bucket + 1u].firstEntry <= listed)
         ++bucket;
 
-    VisibilityDraw draw = DRAWS[push.cpuDraws + bucket];
-    if (listed < draw.firstEntry || listed - draw.firstEntry >= draw.capacity)
-        return VisibilityNoRecord;
+    VisibilityDraw draw   = DRAWS[push.cpuDraws + bucket];
+    uint           index  = listed - draw.firstEntry;
+    bool           second = entry != listed;
+    if (index >= draw.capacity || (second && (draw.commands != 0u || draw.secondList == 0u)))
+        return VisibilityEmpty;
 
-    uint index = entry - draw.firstEntry;
-    instance   = WORDS(push.culled)[draw.instance + index];
+    instance   = WORDS(push.culled)[(second ? draw.secondList : draw.instance) + index];
     firstIndex = draw.commands != 0u ? WORDS(push.culled)[draw.commands + index * 5u + 3u] : draw.firstIndex;
     return push.cpuDraws + bucket;
 }
@@ -143,14 +141,21 @@ void main()
         front    = (stored.x & 1u) != 0u;
     }
 
-    uint record     = VisibilityNoRecord;
-    uint instance   = 0u;
-    uint firstIndex = 0u;
     if (covered)
     {
+        uint record;
+        uint instance;
+        uint firstIndex = 0u;
         if (position >= push.cpuDraws)
         {
             record = culledDraw(position - push.cpuDraws, instance, firstIndex);
+            if (record == VisibilityEmpty)
+            {
+                if (push.counters != 0u)
+                    atomicAdd(WORDS(push.counters)[2], 1u);
+                prismBuffer(prismVisibilityDecoded, push.decoded).pixels[index] = result;
+                return;
+            }
         }
         else
         {
@@ -159,14 +164,16 @@ void main()
             firstIndex = DRAWS[position].firstIndex;
         }
 
-        // A stale or corrupt name shades nothing rather than read or write past its buffers.
-        if (record == VisibilityNoRecord || DRAWS[record].group > push.groups)
-            covered = false;
-    }
-
-    if (covered)
-    {
+        // A record whose permutation passes the resolve groups would set a bit past the tile's mask.
         uint group = DRAWS[record].group;
+        if (group > push.groups)
+        {
+            if (push.counters != 0u)
+                atomicAdd(WORDS(push.counters)[2], 1u);
+            prismBuffer(prismVisibilityDecoded, push.decoded).pixels[index] = result;
+            return;
+        }
+
         if (push.counters != 0u)
             atomicAdd(WORDS(push.counters)[group != 0u ? 0u : 1u], 1u);
 

@@ -46,7 +46,7 @@ impl IRenderPass for PaintPass
 // Creates the pipeline of `PaintFragment`, drawing into a 16-bit float target.
 func paintPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {cast(string, PostProcess.FullScreenShader), PaintFragment},
+    return expect gpu.createPipeline({shaders: {cast(string, PostProcess.FullScreenShader), PaintFragment, name: "test.PaintFragment"},
                                       cullMode: .None,
                                       depthTest: false,
                                       attachments: {color: .Rgba16Float, samples: 1},

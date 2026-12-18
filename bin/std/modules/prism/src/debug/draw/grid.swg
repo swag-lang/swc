@@ -132,7 +132,7 @@ impl IRenderOverlay for Grid
 
         if not .pipeline.isValid()
         {
-            .pipeline = try device.createPipeline({shaders: {cast(string, GridVertexShader), cast(string, GridFragmentShader)},
+            .pipeline = try device.createPipeline({shaders: {cast(string, GridVertexShader), cast(string, GridFragmentShader), name: "grid.frag"},
                                                    cullMode: .None,
                                                    depthTest: true,
                                                    depthWrite: false,

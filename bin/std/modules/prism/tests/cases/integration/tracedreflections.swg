@@ -26,7 +26,7 @@ using Core, Core.Math
             imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
         }
         """
-    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code},
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.tracedreflections"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])

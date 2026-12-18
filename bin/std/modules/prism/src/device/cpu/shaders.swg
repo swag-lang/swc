@@ -297,6 +297,7 @@ impl CpuDevice
     // Compiles the stages of a graphics pipeline and creates it.
     mtd createGraphics(desc: PipelineDesc)->PipelineHandle fail
     {
+        try desc.shaders.checkName()
         if desc.pushConstantBytes > MaxPushConstantBytes
         {
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
@@ -354,6 +355,7 @@ impl CpuDevice
     // Compiles the stage of a compute pipeline and creates it.
     mtd createCompute(desc: ComputePipelineDesc)->PipelineHandle fail
     {
+        try desc.shaders.checkName()
         if desc.pushConstantBytes > MaxPushConstantBytes
         {
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}

@@ -106,7 +106,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     if not features.meshShaders
     {
         var error: Swag.Error
-        discard catch gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment}}) into error
+        discard catch gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"}}) into error
         Swag.require(error.value() != null)
         return
     }
@@ -126,12 +126,12 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     let entry = expect gpu.createBufferDescriptor(positions, 0, 0)
     defer gpu.destroyDescriptor(entry)
 
-    let triangle = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment},
+    let triangle = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"},
                                               cullMode: .None,
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
     defer gpu.destroyPipeline(triangle)
-    let bands = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: MeshColorFragment},
+    let bands = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"},
                                            cullMode: .None,
                                            depthTest: false,
                                            pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
@@ -139,7 +139,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
 
     // A mesh pipeline reads no vertex attribute.
     var refused: Swag.Error
-    discard catch gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment},
+    discard catch gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"},
                                       attributes: [VertexAttribute{location: 0, format: .Float3}]}) into refused
     Swag.require(refused.value() != null)
 
@@ -850,19 +850,19 @@ const FacingFragment = """
     {
         for cullMode in [CullMode.None, .Back]
         {
-            let vertexed = expect gpu.createPipeline({shaders: {glslVertex: FacingVertex, glslFragment: FacingFragment},
+            let vertexed = expect gpu.createPipeline({shaders: {glslVertex: FacingVertex, glslFragment: FacingFragment, name: "test.FacingFragment"},
                                                       cullMode: cullMode,
                                                       frontFace: frontFace,
                                                       depthTest: false,
                                                       pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
             defer gpu.destroyPipeline(vertexed)
-            let meshed = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: FacingFragment},
+            let meshed = expect gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: FacingFragment, name: "test.FacingFragment"},
                                                     cullMode: cullMode,
                                                     frontFace: frontFace,
                                                     depthTest: false,
                                                     pushConstantBytes: cast(u32, #sizeof(MeshTestConstants))})
             defer gpu.destroyPipeline(meshed)
-            let tasked = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: FacingFragment},
+            let tasked = expect gpu.createPipeline({shaders: {glslTask: BandsTask, glslMesh: BandsMesh, glslFragment: FacingFragment, name: "test.FacingFragment"},
                                                     cullMode: cullMode,
                                                     frontFace: frontFace,
                                                     depthTest: false,

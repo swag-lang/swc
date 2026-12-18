@@ -34,7 +34,8 @@ struct VisibilityTileConstants
 struct VisibilityTileCounters
 {
     resolved: u32     // Pixels a resolve shades,
-    forward:  u32     // and those the forward pass shades over the buffer's depth.
+    forward:  u32     // those the forward pass shades over the buffer's depth,
+    rejected: u32     // and pixels whose culled identifier names no entry of its bucket.
 }
 
 // The buffers of the classification of one frame, as its passes declare them.

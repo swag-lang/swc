@@ -484,6 +484,7 @@ impl IDevice for VulkanDevice
 
     mtd impl createPipeline(desc: PipelineDesc)->PipelineHandle fail
     {
+        try desc.shaders.checkName()
         if desc.pushConstantBytes > MaxPushConstantBytes
         {
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
@@ -506,7 +507,7 @@ impl IDevice for VulkanDevice
         let fragmentSource = .stageSource(fragmentText, .Fragment, "fragment")
 
         // A pipeline prepared from the same stages and state was built off this thread.
-        var prepared = .takePrepared(false, preparedKey(vertexText, fragmentText), ref state)
+        var prepared = .takePrepared(false, preparedKey(vertexText, fragmentText, desc.shaders.name), ref state)
         if prepared.found
         {
             return .addPipeline(#move prepared.pipeline)
@@ -563,6 +564,7 @@ impl IDevice for VulkanDevice
 
     mtd impl createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
     {
+        try desc.shaders.checkName()
         if desc.pushConstantBytes > MaxPushConstantBytes
         {
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
@@ -570,7 +572,7 @@ impl IDevice for VulkanDevice
 
         // A pipeline prepared from the same stage was built off this thread.
         let text     = try .stageText(desc.shaders.glslCompute)
-        var prepared = .takePrepared(true, preparedKey(text, ""), null)
+        var prepared = .takePrepared(true, preparedKey(text, "", desc.shaders.name), null)
         if prepared.found
         {
             return .addPipeline(#move prepared.pipeline)

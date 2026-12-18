@@ -18,7 +18,7 @@ const FetchFragment = """
 // Creates the pipeline that copies a texture into a texture pass.
 func fetchPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment}, pushConstantBytes: cast(u32, #sizeof(u32)), cullMode: .None, depthTest: false})
+    return expect gpu.createPipeline({shaders: {FullScreenVertex, FetchFragment, name: "test.FetchFragment"}, pushConstantBytes: cast(u32, #sizeof(u32)), cullMode: .None, depthTest: false})
 }
 
 // Copies the first level of `texture` into `output` with `pipeline` and reads it back.

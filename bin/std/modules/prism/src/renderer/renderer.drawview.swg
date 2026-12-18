@@ -531,7 +531,7 @@ internal impl Renderer
                 // some of its buckets; the culling of the shadow views runs within it when it
                 // seeds the cut.
                 var shadowCut: GraphResource
-                if me.gpuCulling.clusters and not me.gpuCulling.shadowBuckets.isEmpty()
+                if me.gpuCulling.clusters and (me.viewState.shadowCulling.seedsCut or not me.gpuCulling.shadowBuckets.isEmpty())
                 {
                     shadowCut = me.declareClusterCut(graph, recorders)
                 }

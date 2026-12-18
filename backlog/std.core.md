@@ -345,8 +345,9 @@ acting on an entry that proposes a boundary change.
 
 ### std.core.062 — Stream gzip and Zstandard between bounded byte sources and sinks
 
-- Evidence: Core's gzip reader verifies concatenated members and Zstandard supports concatenated
-  and skippable frames. Both public paths take a complete input slice and accumulate output.
+- Evidence: Core's gzip reader verifies concatenated members and exposes each member's encoded
+  boundaries and checksum. Zstandard supports concatenated and skippable frames. Both readers
+  take an input slice and accumulate output.
   [Zstandard streaming API](https://github.com/facebook/zstd/blob/dev/lib/zstd.h)
 - Next: expose incremental input and output with member/frame boundaries, sizes, checksum
   results, output/window ceilings and cancellation. Reuse the same decoder state in the slice APIs.

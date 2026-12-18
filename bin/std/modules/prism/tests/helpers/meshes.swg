@@ -128,7 +128,8 @@ func writeSpheresDocument(files: *DocumentFiles, count: u32, levels: u32)->Strin
 // `cells` squares, its height rippled by waves of `height` units, with its normals, in one buffer
 // file; returns its path. Its levels of detail flatten the waves, so a coarse level lies above
 // the valleys of the finest one. A nonzero `triangles` keeps that many of its first triangles.
-func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangles: u32 = 0)->String
+// Its mesh lists the square as `primitives` primitives, each streamed on its own.
+func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangles: u32 = 0, primitives: u32 = 1)->String
 {
     const Frequency = 6_f32
     let side = cells + 1
@@ -177,7 +178,14 @@ func writeWavesDocument(files: *DocumentFiles, cells: u32, height: f32, triangle
 
     let count = side * side
     var json  = String.from("{\"asset\": {\"version\": \"2.0\"}, \"scenes\": [{\"nodes\": [0]}], \"nodes\": [{\"mesh\": 0}], ")
-    json += "\"meshes\": [{\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1}, \"indices\": 2}]}], "
+    json += "\"meshes\": [{\"primitives\": ["
+    for primitive in primitives
+    {
+        json += primitive ? ", " : ""
+        json += "{\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1}, \"indices\": 2}"
+    }
+
+    json += "]}], "
     json += Format.toString("\"accessors\": [{\"bufferView\": 0, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\", \"min\": [-1, %, -1], \"max\": [1, %, 1]}, ", count, -height, height)
     json += Format.toString("{\"bufferView\": 1, \"componentType\": 5126, \"count\": %, \"type\": \"VEC3\"}, ", count)
     json += Format.toString("{\"bufferView\": 2, \"componentType\": 5125, \"count\": %, \"type\": \"SCALAR\"}], ", indices.count)

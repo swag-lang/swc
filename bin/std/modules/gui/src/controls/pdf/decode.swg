@@ -215,18 +215,21 @@ private func prepareFormSyntax(bytes: [..] const u8)->FormSyntax
         }
 
         let token = readContentOperator(ref content)
-        if token.count
+        // Unexpected delimiters must go through the interpreter's error recovery.
+        if not token.count
         {
-            if token == "BI" or result.commands.count == 64
-            {
-                return {}
-            }
-
-            let size  = cast(u32, token.count)
-            let count = cast(u32, result.operands.count) - first
-            result.commands.add({offset: cast(u32, content.pos) - size, size: size, first: first, count: count})
-            first += count
+            return {}
         }
+
+        if token == "BI" or result.commands.count == 64
+        {
+            return {}
+        }
+
+        let size  = cast(u32, token.count)
+        let count = cast(u32, result.operands.count) - first
+        result.commands.add({offset: cast(u32, content.pos) - size, size: size, first: first, count: count})
+        first += count
     }
 
     return #move result
@@ -1028,10 +1031,9 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: *co
 }
 
 // Paints the support of one axial or radial shading dictionary under `ctm` as a gradient mark.
-private func appendShadingItem(parser: *PdfParser, page: *Page, state: *const GraphicsState, resourcesId: u32, shadingNode: u32, ctm: Transform2, depth: u32)
+private func appendShadingItem(parser: *PdfParser, page: *Page, state: *const GraphicsState, resourcesId: u32, shadingNode: u32, name: string, ctm: Transform2, depth: u32)
 {
-    // The painter cannot combine a gradient brush with a soft mask texture on one path.
-    if state.softMask.isActive() or not state.fillAlpha or page.axialShadings.count >= Swag.U32.Max
+    if not state.fillAlpha
     {
         return
     }
@@ -1043,8 +1045,27 @@ private func appendShadingItem(parser: *PdfParser, page: *Page, state: *const Gr
     }
 
     var shading = #move readGradientShadingNode(parser, resourcesId, shadingNode, ctm, {page.width, page.height}, clip)
+    if parser.keepPartial and shading.message.count
+    {
+        page.addOmission(.Shading, name, shading.cause, shading.message, clip)
+    }
+
     if not shading.path.count()
     {
+        return
+    }
+
+    // The painter cannot combine a gradient brush with a soft mask texture on one path.
+    if state.softMask.isActive() or page.axialShadings.count >= Swag.U32.Max
+    {
+        if parser.keepPartial
+        {
+            var bounds = shading.path.controlBounds()
+            bounds.intersect(clip)
+            let message = state.softMask.isActive() ? "PDF shading with a soft mask is unsupported" : "PDF shading resource limit exceeded"
+            page.addOmission(.Shading, name, .Unsupported, message, bounds)
+        }
+
         return
     }
 
@@ -1064,7 +1085,7 @@ private func appendGradientShading(parser: *PdfParser, page: *Page, state: *cons
         return
     }
 
-    appendShadingItem(parser, page, state, resourcesId, parser.dict(parser.dict(resourcesId, "Shading"), name), state.ctm, depth)
+    appendShadingItem(parser, page, state, resourcesId, parser.dict(parser.dict(resourcesId, "Shading"), name), name, state.ctm, depth)
 }
 
 // Reads a pattern's `/Matrix` and composes it with the coordinate system the pattern was
@@ -1123,12 +1144,13 @@ private func appendShadingPattern(parser: *PdfParser, page: *Page, resourcesId: 
     var matrix: Transform2
     if not patternMatrix(parser, id, base, ref matrix)
     {
+        reportPatternOmission(parser, page, state, path, .Damaged, "PDF shading pattern matrix is invalid")
         return
     }
 
     var local = deref state
     clipToPatternShape(page, ref local, path, evenOdd)
-    appendShadingItem(parser, page, ref local, resourcesId, parser.dict(id, "Shading"), matrix, depth)
+    appendShadingItem(parser, page, ref local, resourcesId, parser.dict(id, "Shading"), "", matrix, depth)
 }
 
 // Fills `path` with the color one cell of a tiling pattern averages to, over the share of its area
@@ -1217,6 +1239,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
     let paintType = parser.integer(parser.dict(id, "PaintType"))
     if (paintType != 1 and paintType != 2) or not parser.nodes[id].stream.count
     {
+        reportPatternOmission(parser, page, state, path, .Damaged, "PDF tiling pattern paint type or stream is missing")
         return
     }
 
@@ -1228,6 +1251,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
     let box = parser.dict(id, "BBox")
     if box == InvalidNode or parser.nodes[box].kind != .Array or parser.nodes[box].values.count != 4
     {
+        reportPatternOmission(parser, page, state, path, .Damaged, "PDF tiling pattern bounding box is invalid")
         return
     }
 
@@ -1237,6 +1261,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
         edges[index] = parser.number(value, Swag.F64.NaN)
         if not Math.isFinite(edges[index])
         {
+            reportPatternOmission(parser, page, state, path, .Damaged, "PDF tiling pattern bounding box is invalid")
             return
         }
     }
@@ -1247,6 +1272,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
     let top    = Math.max(edges[1], edges[3])
     if right <= left or top <= bottom
     {
+        reportPatternOmission(parser, page, state, path, .Damaged, "PDF tiling pattern bounding box is empty")
         return
     }
 
@@ -1267,6 +1293,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
        not Math.isFinite(yStep) or
        not patternMatrix(parser, id, base, ref matrix)
     {
+        reportPatternOmission(parser, page, state, path, .Damaged, "PDF tiling pattern steps or matrix are invalid")
         return
     }
 
@@ -1319,7 +1346,7 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
         // Too many tiles to replay: the shape takes the color the cell averages to.
         var outcome: Swag.Error
         catch { discard try appendAveragedTiling(parser, page, resourcesId, state, path, evenOdd, paintType, left, bottom, right, top, xStep, yStep, depth) } into outcome
-        try omitOrRaise(parser, page, .Form, "pattern", ref outcome)
+        try omitOrRaise(parser, page, .Pattern, "", ref outcome, path.controlBounds())
         return
     }
 
@@ -1407,7 +1434,36 @@ private func appendTilingPattern(parser: *PdfParser, page: *Page, resourcesId: u
         }
     }
 
-    try omitOrRaise(parser, page, .Form, "pattern", ref outcome)
+    try omitOrRaise(parser, page, .Pattern, "", ref outcome, path.controlBounds())
+}
+
+private func resolveFillPattern(parser: *PdfParser, page: *Page, resourcesId: u32, name: string, visible: bool)->u32
+{
+    let id = parser.dict(parser.dict(resourcesId, "Pattern"), name)
+    if parser.keepPartial and visible and id == InvalidNode
+    {
+        page.addOmission(.Pattern, name, .Damaged, "PDF fill pattern resource is missing or invalid")
+    }
+
+    return id
+}
+
+private func reportPatternOmission(parser: *PdfParser, page: *Page, state: *const GraphicsState, path: *const LinePathList, cause: PageOmissionCause, message: string)
+{
+    if parser.keepPartial and state.fillAlpha
+    {
+        var bounds = path.controlBounds()
+        if state.hasClip
+        {
+            bounds.intersect(state.clip)
+        }
+
+        bounds.intersect({0, 0, page.width, page.height})
+        if not bounds.isEmpty()
+        {
+            page.addOmission(.Pattern, "", cause, message, bounds)
+        }
+    }
 }
 
 // Fills `path` with the pattern the fill color space selected, whichever kind it is.
@@ -1423,9 +1479,16 @@ private func appendPatternFill(parser: *PdfParser, page: *Page, resourcesId: u32
     {
         appendShadingPattern(parser, page, resourcesId, state, base, path, evenOdd, depth)
     }
-    else if kind == 1 and not (opaqueBase and appendRectangularTiling(parser, page, state, base, path, cache, remaining))
+    else if kind == 1
     {
-        try appendTilingPattern(parser, page, resourcesId, state, base, path, evenOdd, remaining, depth)
+        if not (opaqueBase and appendRectangularTiling(parser, page, state, base, path, cache, remaining))
+        {
+            try appendTilingPattern(parser, page, resourcesId, state, base, path, evenOdd, remaining, depth)
+        }
+    }
+    else
+    {
+        reportPatternOmission(parser, page, state, path, .Damaged, "PDF pattern type is invalid")
     }
 }
 
@@ -2237,6 +2300,27 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     // Type 3 glyph programs supply their own paint. Only mode 3 suppresses them (ISO 32000-1, 9.3.6).
     let type3        = font and font.type3CharProcs != InvalidNode
     let renderMode   = type3 and state.renderMode != 3 ? 0 : state.renderMode
+    if parser.keepPartial and decode == .Complete and bytes.count and renderMode != 3 and renderMode != 7
+    {
+        let name = state.fontName.toString()
+        if name.count and (not font or (not type3 and not font.hasStandard and font.program == .None))
+        {
+            var reported = false
+            for omission in page.omissions where omission.kind == .Font and omission.name == name
+            {
+                reported = true
+                break
+            }
+
+            if not reported
+            {
+                let cause   = font ? PageOmissionCause.Unsupported : .Damaged
+                let message = font ? "PDF font has no embedded visual program and uses a substitute" : "PDF text refers to an unavailable font"
+                page.addOmission(.Font, name, cause, message)
+            }
+        }
+    }
+
     var paintedType3 = false
     if decode == .Complete and type3 and renderMode == 0 and item.textCodes.count
     {
@@ -2421,7 +2505,7 @@ private func formBounds(parser: *PdfParser, page: *const Page, formId: u32, stat
 //
 // `resourcesId` is what the form inherits when it declares no resources of its own; a form
 // reached outside a content stream, such as the group behind a soft mask, inherits nothing.
-private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, formId: u32, depth: u32, decode: PageDecode) fail
+private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, formId: u32, depth: u32, decode: PageDecode, alphaMaskRoot = false) fail
 {
     if depth >= MaxFormDepth
     {
@@ -2444,6 +2528,8 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     // be able to remove the mask the page put the whole group behind.
     let group      = parser.dict(formId, "Group")
     let isGroup    = parser.name(parser.dict(group, "S")) == "Transparency"
+    let isolated   = isGroup and parser.boolean(parser.dict(group, "I"))
+    let knockout   = isGroup and parser.boolean(parser.dict(group, "K"))
     var outerMask: SoftMaskRef
     var outerAlpha = 1.0_f32
     if isGroup
@@ -2453,6 +2539,11 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
         formState.softMask    = {}
         formState.fillAlpha   = 1
         formState.strokeAlpha = 1
+    }
+
+    if isolated or alphaMaskRoot
+    {
+        formState.blend = .Alpha
     }
 
     let ownResources = parser.dict(formId, "Resources")
@@ -2474,10 +2565,182 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
         try parseContent(parser, page, resources, bytes, decode, ref formState, depth + 1)
     }
 
-    if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)
+    if decode != .Complete or not isGroup or first == page.items.count
+    {
+        return
+    }
+
+    if knockout and parser.keepPartial
+    {
+        page.addOmission(.Form, "", .Unsupported, "PDF knockout group is rendered with ordinary overlap", box.bounds)
+    }
+
+    var needsIsolatedSurface = outerMask.isActive() or outerAlpha < 1 or state.blend != .Alpha
+    if isolated and not alphaMaskRoot and not needsIsolatedSurface
+    {
+        // With only normal source-over and no outer compositing state, drawing the group's
+        // marks into the page directly is equivalent. Keep its vectors and text at full detail.
+        for index in first until page.items.count
+        {
+            if page.itemAt(index).blend != .Alpha
+            {
+                needsIsolatedSurface = true
+                break
+            }
+        }
+    }
+
+    if isolated and not alphaMaskRoot and needsIsolatedSurface
+    {
+        let colorSpace = parser.dictRaw(group, "CS")
+        if colorSpace == InvalidNode or parser.name(colorSpace) == "DeviceRGB"
+        {
+            var outcome: Swag.Error
+            catch { try compositeIsolatedForm(parser, page, first, ref formState, state.blend, ref outerMask, outerAlpha, depth) } into outcome
+            try omitOrRaise(parser, page, .Form, "", ref outcome, box.bounds)
+            if outcome.isEmpty()
+            {
+                return
+            }
+        }
+        else if parser.keepPartial
+        {
+            page.addOmission(.Form, "", .Unsupported, "PDF isolated group blending color space is unsupported", box.bounds)
+        }
+    }
+
+    if outerMask.isActive() or outerAlpha < 1
     {
         applyGroupTransparency(parser, page, first, ref outerMask, outerAlpha, depth)
     }
+}
+
+// Retains the group's lexical text for selection while replacing its visible marks with one
+// image. Opacity, blend mode and the outer mask then apply once to the finished group.
+private func compositeIsolatedForm(parser: *PdfParser, page: *Page, first: u64, formState: *const GraphicsState, blend: BlendingMode, mask: *const SoftMaskRef, alpha: f32, depth: u32) fail
+{
+    var region = Math.Rectangle{0, 0, page.width, page.height}
+    if formState.hasClip
+    {
+        region.intersect(formState.clip)
+    }
+
+    // Only bounds known by the item are used to tighten the raster. Text needs the full clip
+    // because a substitute font can extend outside an authored advance or text matrix.
+    var painted: Math.Rectangle
+    for index in first until page.items.count
+    {
+        let item = page.itemAt(index)
+        if item.kind == .Text and item.invisibleText
+        {
+            continue
+        }
+
+        if not item.paintBoxKnown
+        {
+            painted = region
+            break
+        }
+
+        let box = item.paintBounds()
+        if painted.isEmpty()
+        {
+            painted = box
+        }
+        else
+        {
+            let left = Math.min(painted.x, box.x)
+            let top  = Math.min(painted.y, box.y)
+            painted  = {left, top, Math.max(painted.right(), box.right()) - left, Math.max(painted.bottom(), box.bottom()) - top}
+        }
+    }
+
+    // Leave room around the marks for a partial edge at the selected sampling rate.
+    if not painted.isEmpty()
+    {
+        painted.inflate(1)
+    }
+
+    region.intersect(painted)
+    if alpha > 0 and not region.isEmpty()
+    {
+        const SampleScale   = 2.0_f32
+        const MaxSide       = 2_048_s32
+        const MaxPagePixels = 16 * 1024 * 1024_u64
+        const MaxPageGroups = 256_u32
+        const MaxPageMarks  = 131_072_u64
+
+        with var options: RenderOptions
+        {
+            .scale        = Math.min(SampleScale, cast(f32, MaxSide - 1) / Math.max(region.width, region.height))
+            .background   = Color.fromArgb(Argb.Zero)
+            .sourceRect   = region
+            .maxDimension = MaxSide
+        }
+
+        let bounds = try checkRasterBounds(page.width, page.height, options)
+        let pixels = cast(u64, bounds.width) * cast(u64, bounds.height)
+        let marks  = page.items.count - first
+        if parser.isolatedGroupCount >= MaxPageGroups or pixels > MaxPagePixels - parser.isolatedGroupPixels or
+           marks > MaxPageMarks - parser.isolatedGroupMarks
+        {
+            fail UnsupportedFormatError{"PDF isolated group raster budget exceeded"}
+        }
+
+        parser.isolatedGroupPixels += pixels
+        parser.isolatedGroupCount  += 1
+        parser.isolatedGroupMarks  += marks
+        var image = #move try renderPageRaster(page, options, bounds, isolatedLayer: true, firstItem: first)
+        if not image.isValid()
+        {
+            fail InvalidFormatError{"PDF isolated group could not be rasterized"}
+        }
+
+        var composite = #move Item.createImage()
+        composite.image     = #move ImageReference.create(#move image)
+        composite.transform = {bounds.width / options.scale, 0, 0, bounds.height / options.scale, region.x, region.y}
+        composite.fillColor = dimmed(Color.fromArgb(Argb.White), alpha)
+        composite.blend     = blend
+        if mask.isActive()
+        {
+            applyItemSoftMask(parser, page, mask, ref composite, depth)
+        }
+
+        // Add last so the source marks remain intact until the composite is ready.
+        page.appendItem(#move composite)
+    }
+
+    // Stable compaction keeps the original text paint order and placement, and keeps any links
+    // the page carries independently of its drawing marks.
+    var kept = first
+    let hasImage = alpha > 0 and not region.isEmpty()
+    let last = page.items.count - cast(u64, hasImage)
+    for index in first until last
+    {
+        let item = page.itemAt(index)
+        if item.kind == .Text
+        {
+            item.invisibleText = true
+            if kept != index
+            {
+                swap(page.itemAt(kept), item)
+            }
+
+            kept += 1
+        }
+    }
+
+    if hasImage
+    {
+        if kept != last
+        {
+            swap(page.itemAt(kept), page.itemAt(last))
+        }
+
+        kept += 1
+    }
+
+    page.removeItemTail(kept)
 }
 
 private enum XObjectKind
@@ -2573,7 +2836,7 @@ private func omitOrRaise(parser: *PdfParser, page: *Page, kind: PageOmissionKind
         return
     }
 
-    if not parser.keepPartial
+    if not parser.keepPartial or outcome.value() is DecodeCancelledError
     {
         try outcome.raise()
     }
@@ -3004,7 +3267,7 @@ private func applyExtGStateBlend(parser: *PdfParser, state: *GraphicsState, blen
 
 // A graphics state dictionary changes only the parameters it carries. Visiting its entries
 // once keeps frequent alpha-only states from looking up each absent stroke attribute.
-private func applyExtGState(parser: *PdfParser, page: *const Page, resourcesId: u32, state: *GraphicsState, name: string, decode: PageDecode)
+private func applyExtGState(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, name: string, decode: PageDecode, visible: bool)
 {
     let states = parser.dict(resourcesId, "ExtGState")
     let entry  = parser.dict(states, name)
@@ -3047,9 +3310,15 @@ private func applyExtGState(parser: *PdfParser, page: *const Page, resourcesId: 
         case "SMask":
 
             // The mask uses the transform in force at this operator.
-            if parser.resolve(raw) != InvalidNode
+            let id = parser.resolve(raw)
+            if id != InvalidNode
             {
                 state.softMask = readSoftMask(parser, entry, state.ctm)
+            }
+
+            if parser.keepPartial and decode == .Complete and visible and (id == InvalidNode or (not state.softMask.isActive() and parser.name(id) != "None"))
+            {
+                page.addOmission(.SoftMask, name, .Damaged, "PDF soft mask group is missing or invalid")
             }
 
         case "LC":
@@ -3128,7 +3397,9 @@ private func softMaskGroup(parser: *PdfParser, page: *const Page, mask: *const S
 
     var groupState: GraphicsState
     groupState.ctm = transform
-    try appendForm(parser, ref group.page, InvalidNode, ref groupState, mask.groupId, depth + 1, .Complete)
+    // An alpha mask's root is isolated by definition. It can paint directly into the mask
+    // surface since that surface starts transparent and is used only for coverage.
+    try appendForm(parser, ref group.page, InvalidNode, ref groupState, mask.groupId, depth + 1, .Complete, alphaMaskRoot: mask.kind == .Alpha)
 
     parser.softMaskCache.add(key, #move group)
     return ref parser.softMaskCache.tryFind(key)!.value
@@ -3377,12 +3648,23 @@ private func maskItem(parser: *PdfParser, page: *Page, mask: *const SoftMaskRef,
 //
 // Constant alpha reaches the mark through its own colour, a blend mode travels to the painter,
 // and a soft mask becomes the coverage the mark is multiplied by.
+private func applyItemSoftMask(parser: *PdfParser, page: *Page, mask: *const SoftMaskRef, item: *Item, depth: u32)
+{
+    var outcome: Swag.Error
+    catch { try maskItem(parser, page, mask, item, depth) } into outcome
+    if parser.keepPartial and not outcome.isEmpty() and not (outcome.value() is DecodeCancelledError)
+    {
+        item.refreshPaintBounds()
+        page.addOmission(.SoftMask, "", ref outcome, item.maskRegion().rect)
+    }
+}
+
 private func appendPaintedItem(parser: *PdfParser, page: *Page, state: *const GraphicsState, item: #move Item, depth: u32, decode: PageDecode)
 {
     item.blend = state.blend
     if decode == .Complete and state.softMask.isActive()
     {
-        catch maskItem(parser, page, ref state.softMask, ref item, depth)
+        applyItemSoftMask(parser, page, ref state.softMask, ref item, depth)
     }
 
     page.appendItem(#move item)
@@ -3410,7 +3692,7 @@ private func applyGroupTransparency(parser: *PdfParser, page: *Page, first: u64,
 
         if mask.isActive()
         {
-            catch maskItem(parser, page, mask, item, depth)
+            applyItemSoftMask(parser, page, mask, item, depth)
         }
     }
 }
@@ -3455,6 +3737,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
 
     while content.pos < bytes.count
     {
+        try checkDecodeCancellation()
         #static if Replay
         {
             if instruction == commands.count
@@ -3498,6 +3781,25 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             if content.pos == start
             {
                 content.pos += 1
+                if c == '>' and content.pos < bytes.count and bytes[content.pos] == '>'
+                {
+                    content.pos += 1
+                }
+
+                // A top-level delimiter has a known end. Drop its operands, which otherwise
+                // could turn a later operator with missing operands into a paint command.
+                if parser.keepPartial
+                {
+                    if not hiddenDepth
+                    {
+                        let token = Swag.makeString(bytes.buffer + start, content.pos - start)
+                        page.addOmission(.Content, token, .Damaged, "Unexpected delimiter in PDF content stream")
+                    }
+
+                    operands.clear()
+                    content.nodes.clear()
+                }
+
                 continue
             }
 
@@ -3570,7 +3872,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "gs":
             if ops.count
             {
-                applyExtGState(parser, page, resourcesId, ref state, content.name(ops[ops.count - 1].node), decode)
+                applyExtGState(parser, page, resourcesId, ref state, content.name(ops[ops.count - 1].node), decode, visible)
             }
 
         case "g":
@@ -3675,7 +3977,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 if count == state.patternComponents and ops.count == cast(u64, count) + 1
                 {
                     let name = content.name(ops[ops.count - 1].node)
-                    state.fillPattern = parser.dict(parser.dict(resourcesId, "Pattern"), name)
+                    state.fillPattern = resolveFillPattern(parser, page, resourcesId, name, visible)
                     if state.fillPattern != InvalidNode
                     {
                         state.fillColor = count == 1 ? grayColor(values[0]) : rgbColor(values[0], values[1], values[2])
@@ -3691,7 +3993,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 if ops.count == 1
                 {
                     let name = content.name(ops[0].node)
-                    state.fillPattern = parser.dict(parser.dict(resourcesId, "Pattern"), name)
+                    state.fillPattern = resolveFillPattern(parser, page, resourcesId, name, visible)
                 }
 
                 break
@@ -3843,6 +4145,11 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             textClip.reset()
 
         case "ET":
+            if parser.keepPartial and paint == .Complete and textClip.incomplete
+            {
+                page.addOmission(.TextClip, "", .Unsupported, "PDF text clipping outlines could not be resolved")
+            }
+
             textClip.apply(page, ref state)
 
         case "Tf":
@@ -4023,6 +4330,8 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             content.nodes.clear()
         }
     }
+
+    try checkDecodeCancellation()
 }
 
 private func parseContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: [..] const u8, decode: PageDecode, initialState: maybe *const GraphicsState = null, depth = 0_u32) fail
@@ -4040,6 +4349,7 @@ private func decodeFonts(parser: *PdfParser, page: *Page, resourcesId: u32, deco
 
     for name, raw in parser.nodes[fontsId].entries
     {
+        try checkDecodeCancellation()
         let fontId = parser.resolve(raw)
         if fontId == InvalidNode
         {
@@ -4450,6 +4760,7 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
 
 internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDecode, sources: [..] const PageSource = [], destinations: maybe *DestinationResolver = null)->Page fail
 {
+    try checkDecodeCancellation()
     parser.readOptionalContent()
     let pageId           = source.objectId
     let resolved         = try pageBox(parser, pageId, source.mediaBoxId, source.cropBoxId, source.rotate)
@@ -4473,6 +4784,9 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     parser.type3StencilBytes = 0
     parser.type3PlacedBytes  = 0
     parser.type3Bytes        = 0
+    parser.isolatedGroupPixels = 0
+    parser.isolatedGroupCount  = 0
+    parser.isolatedGroupMarks  = 0
     var pageState: GraphicsState
     pageState.ctm = Transform2.createTranslation(-x0, -y0)
     switch normalizedRotate
@@ -4524,6 +4838,7 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
             }
 
             // Marks painted before the failing operator stay on the page.
+            try checkDecodeCancellation()
             try parseContent(parser, ref result, resources, contentBytes, decode, ref pageState)
         } into contentOutcome
         try omitOrRaise(parser, ref result, .Content, "", ref contentOutcome)
@@ -4538,11 +4853,13 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
         result.setLinks(decodePageLinks(parser, pageId, resolved, sources, destinations))
     }
 
+    try checkDecodeCancellation()
     return result
 }
 
 private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId, inheritedResources, inheritedMediaBox, inheritedCropBox: u32, inheritedRotate: s64, depth: u32) fail
 {
+    try checkDecodeCancellation()
     if depth >= 64
     {
         fail UnsupportedFormatError{"PDF page tree nesting exceeds the supported depth"}
@@ -4643,16 +4960,19 @@ private func resolvedInfo(parser: *PdfParser, infoRaw: u32)->u32
     return info
 }
 
-internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Array!{PageSource}, password: [..] const u8 = [], authenticated: maybe *const PdfParser = null) fail
+internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Array!{PageSource}, password: [..] const u8 = [], authenticated: maybe *const ReaderAuthentication = null) fail
 {
+    try checkDecodeCancellation()
     try parser.locateHeader()
 
     // The file's own cross-reference chain says where every object is, so opening costs the
     // chain and the page tree rather than the whole file. A chain that is missing or damaged
     // falls back to the scan, which is the only thing that can read such a file at all.
-    if not parser.readXrefChain()
+    let hasIndex = parser.readXrefChain()
+    try checkDecodeCancellation()
+    if not hasIndex
     {
-        try parser.scanObjects()
+        try parser.scanObjects(cancellable: true)
     }
 
     try parser.initializeEncryption(password, authenticated)
@@ -4670,7 +4990,8 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
        (parser.trailerInfo != InvalidNode and info == InvalidNode)
     {
         // The search needs every object, which is exactly what the scan produces.
-        parser.ensureScanned()
+        parser.ensureScanned(cancellable: true)
+        try checkDecodeCancellation()
         if catalog == InvalidNode
         {
             catalog = resolvedCatalog(parser, parser.trailerRoot)
@@ -4689,6 +5010,7 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
 
         for nodeId in scanned
         {
+            try checkDecodeCancellation()
             let id = parser.resolve(nodeId)
             if id == InvalidNode or parser.nodes[id].kind != .Dictionary
             {

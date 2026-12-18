@@ -1029,27 +1029,27 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     view.resize(640, 420)
     view.applyLayout()
     expect view.open(guiTestFixturePath("llvm-polly-kernelgen-ncar-2012-slides.pdf"))
-    Swag.require(not view.documentText.started)
+    Swag.require(not view.documentText.isStarted())
 
     var matches: Array!{PdfTextMatch}
     var page = 0_u64
     discard view.collectTextMatches("polly", {}, ref page, ref matches)
-    Swag.require(view.documentText.started)
+    Swag.require(view.documentText.isStarted())
     view.close()
-    Swag.require(not view.documentText.started and view.pageCount() == 0)
+    Swag.require(not view.documentText.isStarted() and view.pageCount() == 0)
 
     let fileName = pdfViewFixture()
     defer discard catch File.delete(fileName)
     expect view.open(fileName.toString())
-    Swag.require(not view.documentText.started)
+    Swag.require(not view.documentText.isStarted())
     let found = view.findTextMatches("page")
-    Swag.require(view.documentText.started and view.documentText.isComplete())
+    Swag.require(view.documentText.isStarted() and view.documentText.isComplete())
     Swag.require(found.count == 1 and found[0].pageIndex == 1 and found[0].byteOffset == 7)
     Swag.require(view.findText("viewer") and view.pageIndex == 0 and view.selectedText() == "viewer")
 
     // Showing another page keeps the extracted text: the second search costs no decode.
     view.showPage(1)
-    Swag.require(view.documentText.started)
+    Swag.require(view.documentText.isStarted())
     Swag.require(view.findTextMatches("PDF").count == 1)
 
     // Extraction can start without a search, and says when it is done.
@@ -1058,11 +1058,70 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     var extracted = 0
     view.sigTextExtracted += func|counter = ref extracted|(_) { deref counter += 1 }
     view.extractText()
-    Swag.require(view.documentText.started)
+    Swag.require(view.documentText.isStarted())
     view.documentText.wait()
-    host.pump()
+    host.runFrames(2)
     let coverage = view.textCoverage()
     Swag.require(extracted == 1 and coverage.complete and coverage.pictures == 0 and coverage.unreadable == 0, Format.toString("% % % %", extracted, coverage.complete, coverage.pictures, coverage.unreadable))
+}
+
+// A running page worker keeps the old snapshot while a close and replacement publish a new page.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    var entered, release, finished: Sync.Event
+    entered.init()
+    release.init()
+    finished.init()
+    let fileName = pdfViewFixture()
+    defer discard catch File.delete(fileName)
+    let original = expect File.readAllBytes(fileName)
+    let expected = original.toSlice()
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 450)
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 420)
+    view.applyLayout()
+    expect view.open(fileName)
+    let worker = unwrap view.cache.loader
+    worker.loadIndex = 0
+    worker.loading   = true
+    worker.task.submit(func|worker, ref entered, ref release, ref finished, expected|()
+    {
+        entered.signal()
+        defer finished.signal()
+        Swag.require(expect release.waitFor(Time.Duration.fromSeconds(5)))
+        let snapshot = worker.source.snapshot.bytes()
+        Swag.require(snapshot.count == expected.count and Memory.compare(snapshot.buffer, expected.buffer, expected.count) == 0)
+        worker.loadPage = Page.create(12, 12)
+    })
+    defer release.signal()
+    Swag.require(expect entered.waitFor(Time.Duration.fromSeconds(5)))
+
+    view.close()
+    Swag.require(worker.task.isPending() and worker.task.isCancelled())
+    Swag.require(view.pageCount() == 0 and not view.cache.isLoading())
+
+    var replacement = Document.create()
+    var first       = Page.create(180, 95)
+    first.addText("Replacement", 18, 12, 14, Color.fromArgb(Argb.Black))
+    replacement.addPage(#move first)
+    expect replacement.save(fileName)
+    expect view.open(fileName)
+    release.signal()
+    Swag.require(expect finished.waitFor(Time.Duration.fromSeconds(5)))
+    worker.task.wait()
+    settlePdfView(ref host, view)
+    let page = unwrap view.cache.resident(0)
+    Swag.require(view.pageCount() == 1 and page.page.width == 180 and page.page.height == 95)
+    Swag.require(view.findText("Replacement") and view.selectedText() == "Replacement")
+    view.app().runFrame()
+    Swag.require(view.app().retiredPdfWorkers.isEmpty())
 }
 
 // The context menu reaches the same selection commands the keyboard binds.

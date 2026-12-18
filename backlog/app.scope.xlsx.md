@@ -207,16 +207,19 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   repeated headers, authored margins and scope shown, and unsupported print settings are explained.
 - Related: app.scope.xlsx.026, app.scope.viewers.002
 
-### app.scope.xlsx.029 — Open selected worksheets within a bounded workbook budget
+### app.scope.xlsx.029 — Stream cross-sheet ranges and reuse shared workbook metadata
 
-- Evidence: grids paint visible rows, but `Workbook.load` parses and keeps the model for every
-  sheet, then binds validation, references and drawings before delivery. Large or graphic-heavy
-  unselected sheets therefore delay the first sheet; switching prepares another view of already
-  retained data.
-- Next: separate workbook part, style and sheet discovery from worksheet decoding. Keep a
-  bounded active-sheet cache and schedule cross-sheet work for features that actually use it.
-- Done when: opening the active sheet can complete before unrelated sheets are decoded; search,
-  saved links, filters and chart references can load needed sheets within cancellable budgets.
+- Evidence: a deferred open projects the ranges needed by the active sheet's charts, sparklines
+  and validation lists. Only the requested cells enter the temporary source model, up to 512 ranges,
+  16,384 cells and 8 MiB of projected cells. The source worksheet stays deferred and chart caches
+  supply saved values when its cells are unavailable. The package reader still validates and
+  inflates each referenced part in full, capped at 64 MiB per part and 128 MiB combined packed and
+  expanded bytes per open. Each deferred load still rereads the shared strings and styles.
+- Next: reuse the immutable workbook index, styles and shared strings across loads of the same
+  revision. Stream and validate referenced ZIP/XML parts so a small range can be read even when the
+  full XML member exceeds the current byte limit.
+- Done when: a small referenced range can be bound under a fixed working-memory budget regardless
+  of full member size, and independent heavy worksheets stay outside the load.
 - Related: app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.xlsx.030 — Finish combined chart groups and verify them on the published dashboard

@@ -170,6 +170,7 @@ cross-reference table and a trailer, with no timestamps, so rerunning it reprodu
 
 | Local file | Coverage | SHA-256 |
 | --- | --- | --- |
+| `pdf-isolated-groups.pdf` | One 200 × 160 pt page with two translucent fills, a translucent stroke, an inner blend, outer opacity and blend, an alpha mask, nested isolation, a clip, Helvetica text and a URI link. Pixel samples in `pdf.transparencygroup.swg` use `pdftoppm -r 72 -singlefile` (Poppler 26.05.0). | `c81ac9a22fb6d8162f7570640ee343bd1a5f9377f9aa6c48cc6e0a2f258abdcb` |
 | `partial-decode.pdf` | Two 240 × 220 pt pages. Page 1 mixes two filled rectangles and two Helvetica lines with an image using the unknown filter `/SwagUnknownDecode`, an image whose Flate stream is corrupt, and a form XObject whose Flate stream is corrupt. Page 2 holds one text line. | `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5` |
 | `partial-content-stream.pdf` | Two 220 × 160 pt pages. The first page places an invalid line-cap operand between two Helvetica lines and follows that stream with damaged Flate data. The second page holds one text line. | `25c8ec6f61ec2714a1f8b16c8c4374237839768e7d9e7d1f226faea81bba3c1c` |
 | `synthetic-optional-content.pdf` | One 220 × 160 pt page with two default-state groups, nested marked content, an `AllOn` membership, a hidden form, hidden text within a line and stored invisible OCR text. Paint and extraction were checked with Poppler. | `b5e67eead935dddf0e65ecbf72685b66c3a8fc7f018e70d69397b49d3360fc2c` |

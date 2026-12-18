@@ -523,7 +523,10 @@ func requireCutAndCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer, mesh: u3
     let resolved = drawSettled(gpu, ref visible, ref world, camera, target)
     requireCutAndCulled(gpu, ref visible, waves.mesh, "visibility buffer")
     Swag.require(livePasses(ref visible, "visibility") == 1 and livePasses(ref visible, "depth prepass") == 0)
-    for bucket in visible.viewState.gpuCulling.buckets
+
+    // The classic levels the camera's gates choose are shaded by the forward pass, as the CPU's
+    // draws of a level are.
+    for bucket in visible.viewState.gpuCulling.buckets where bucket.level == Prism.NoLevel
     {
         Swag.require(bucket.resolve != Prism.PipelineCache.Missing, "a bucket is not resolved")
     }

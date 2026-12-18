@@ -128,9 +128,15 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.010 — Render combo charts, per-point labels and workbook-backed data
 
-- Evidence: cached column, horizontal bar, stacked and percent-stacked, line (smoothed), standard and stacked area, XY scatter, pie and doughnut charts render with authored or theme series colors, axes with 1/2/5 steps, gridlines, number formats, legends, titles and data labels, rasterized to an image with an exact value table in reading view. Layout follows LibreOffice 24.2 measurements (`chart-families.pptx`, `chart-variants.pptx`). Mixed families (bar plus line, secondary axes), radar, stock, bubble, surface, 3D and of-pie charts, multi-series doughnuts, and non-positive pie values stay simplified.
-- Next: add combo charts with a secondary value axis, per-point data labels (`c:dLbl`), rotated axis titles, trendlines and error bars, and series that exist only in the embedded workbook. Impress ignores the authored title run size and shrinks data labels, so those two are not copied.
-- Done when: combo charts and per-point labels render with bounded parsing, while unsupported chart forms retain readable values and are reported as simplified.
+- Evidence: cached clustered columns and a line with a secondary value axis share category slots and use
+  their own authored ranges, units and number formats (`chart-secondary-axis.pptx`). The test holds out-of-range
+  values in the reading view while clipping the drawn marks. Other mixed families, stacked columns with a line,
+  combos on one value axis, radar, stock, bubble, surface, 3D and of-pie charts, multi-series doughnuts and
+  non-positive pie values stay simplified. Impress ignores the authored title run size and shrinks data labels.
+- Next: add per-point data labels (`c:dLbl`), rotated axis titles, trendlines and error bars, and series that
+  exist only in the embedded workbook. Qualify additional combination families with authored slide fixtures.
+- Done when: supported group combinations and per-point labels render with bounded parsing, while unsupported
+  chart forms retain readable values and are reported as simplified.
 - Related: app.scope.pptx.008
 
 ### app.scope.pptx.011 — Preserve authored slide identities, sections and hidden slides

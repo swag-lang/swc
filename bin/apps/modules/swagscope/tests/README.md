@@ -257,6 +257,12 @@ audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is c
 repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
 without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
 
+`webm/vp9-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
+[`bin/std/modules/video/tests/README.md`](../../../../std/modules/video/tests/README.md).
+Its playable Opus tracks and unsupported VP9 picture test the sound fallback when the Tracks
+element starts beyond the initial probe. SHA-256:
+`cf2f0c5b9e9e610274fce41aa95af13061e6fd7588d4c7ec826237c20e41e37a`.
+
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
 repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7f3c5b9737f4d6733`
@@ -389,6 +395,16 @@ content is fictional, has no external resources and is covered by this repositor
 is the reference, except that it ignores the authored title size and draws marker-only series in a light blue.
 
 - SHA-256: `9669d06fb6c67b197be1731d908a47e5c0a3b30e42a93bc28943a88b22479291`
+
+`pptx/chart-secondary-axis.pptx` is an original 16:9 Blank slide generated with python-pptx 1.0.2
+and fixed ZIP timestamps. Its clustered Orders columns use a 0 to 4,000 value axis at intervals of
+1,000. Its Margin line shares the four category slots and uses a separate 20% to 80% axis at
+20-point intervals. The category and value axis IDs are stored on each chart group. The final
+column (4,100) and line point (85%) exceed the visible range. The file has only cached values,
+without an embedded workbook or external assets. LibreOffice Impress PDF export clips both marks
+at their authored limits and prints both sets of tick labels.
+
+- SHA-256: `3f87174ec3c7b7c991981256585ea129399799cac14f574fb82bfca230b5cbb5`
 
 `pptx/table-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML tables.
 A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, one raw `p:graphicFrame` per
@@ -1062,7 +1078,7 @@ deterministic Python 3 script wrote them with the standard `bz2`, `lzma`, `zlib`
 `iso/field-kit.iso` carries a primary tree with `;1` names plus a Joliet tree; `cab/field-kit.cab` is stored and
 `cab/field-kit-mszip.cab` adds a 90,000-byte `data/big.txt` so the deflate window crosses 32 KiB blocks;
 `rar/field-kit.rar` (RAR5) and `rar/field-kit-v4.rar` store every member, and `rar/field-kit-packed.rar` marks one RAR5
-member as compressed (method 3, payload not decodable) to exercise the unsupported-method report. All are covered by this
+member as compressed (method 3, payload not decodable) to exercise malformed compressed data. All are covered by this
 repository's licence and contain no third-party material.
 
 - SHA-256 `7z/field-kit-bzip2.7z`: `299eab57474a15e8f586572700c9e59cef5108d23648878b55be805f04f222ff`
@@ -1078,6 +1094,24 @@ repository's licence and contain no third-party material.
 - SHA-256 `rar/field-kit.rar`: `4e0c696d0b81be184b855b24362b496f27ad0dd3539d200061e198017bf0243b`
 - SHA-256 `xz/field-kit.tar.xz`: `c3b4764bc75df7a41e3cae47c8d744673b4ad1dea54d4dde03732a72deb2d062`
 - SHA-256 `xz/field-notes.txt.xz`: `ed9db6133aa8134c186e206f166a26ecaea9a7d07f9ef5ea8ea9df8117ae8cc3`
+
+RAR 7.01 wrote the synthetic `rar/repeated-notes.rar`, `rar/branch-code.rar` and `rar/delta-columns.rar`
+fixtures with a 128 KiB dictionary and CRC-32. The first repeats a single 26-byte note 8,192 times,
+the second reuses the 4,096-byte code below with forced x86 branch filtering (`-mce+`), and the third
+stores three interleaved byte ramps with forced delta filtering (`-mc3d+`). UNRAR 6.21 extracted
+all three members byte for byte. `rar/wrong-checksum.rar` flips the note's recorded member CRC and
+recalculates the enclosing header CRC. `rar/solid.rar` and `rar/encrypted-member.rar` cover the unsupported
+solid and password-protected cases. `rar/arm-blocks.rar` has one handwritten ARM filter block and one
+block that reuses its Huffman codes. UNRAR confirms the four restored instructions and four trailing
+bytes. All seven contain original synthetic content under this repository's licence.
+
+- SHA-256 `rar/arm-blocks.rar`: `1f62c8073545602914c9f7f2e3224a26f205b9c0911708a9b9a717e6a5b5a7e2`
+- SHA-256 `rar/repeated-notes.rar`: `68d4a3d65ddc295c9274ca0905ee111865dc36d4006f95f1accf89833d590e9e`
+- SHA-256 `rar/branch-code.rar`: `677e17af7b2ca46d3950a5cdde8db2553669b776bee583ed365aa6ce19ced2b2`
+- SHA-256 `rar/delta-columns.rar`: `ee7fd2a8bfe8f9f9f181dc35c6cdcb6a28d866d9f4a5ad6c9f6f31fed746a6d2`
+- SHA-256 `rar/wrong-checksum.rar`: `e2d58c23d512608535ee15af58455b9b86061e29f522077782ec44d142f0ea9d`
+- SHA-256 `rar/solid.rar`: `91c4521538feceaf65079a7b562a332467b92b8bc5a94e5142b49d7aa59f43ce`
+- SHA-256 `rar/encrypted-member.rar`: `0ea563f0d0ed12c37216a08bafe18282f296e1e44a186a847a99c0dc31e23855`
 
 Further fixtures extend the field kit. `7z/code-*.7z` and `xz/code-*.xz` hold 4,096 bytes of synthetic x86-like
 code (256 blocks with CALL and JMP operands) behind BCJ, ARM and delta filters (py7zr 1.1.4 and Python `lzma`;

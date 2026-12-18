@@ -31,13 +31,52 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// Opens the recording with the audio module, or else through the container demuxer that carries
-// its first audio track.
-private func openSound(fileName: string)->SoundFile fail
+private func isMatroskaMovie(fileName: string)->bool => Path.hasExtension(fileName, ".mkv") or Path.hasExtension(fileName, ".webm")
+
+private func hasEbmlHeader(head: [..] const u8)->bool => head.count >= 4 and Slice.equals(head[until 4], [0x1A_u8, 0x45, 0xDF, 0xA3])
+
+// Checks whether a movie container can be opened as sound. A late track table is read only
+// by callers that run the file classification off the UI thread.
+func hasMatroskaSound(fileName: string, head: [..] const u8, readLateTracks: bool)->bool
 {
-    if not Path.hasExtension(fileName, ".m4a") and
-       not Path.hasExtension(fileName, ".m4b") and
-       not Path.hasExtension(fileName, ".mka")
+    if not isMatroskaMovie(fileName) or not hasEbmlHeader(head)
+    {
+        return false
+    }
+
+    let support = Video.Matroska.probeTrackSupport(head)
+    if support != .Unknown or not readLateTracks
+    {
+        return support == .Sound
+    }
+
+    return (catch Video.Matroska.readTrackSupport(fileName) orelse .Unknown) == .Sound
+}
+
+private struct MovieSound
+{
+    unavailablePictureCodec: String
+    tracks:                  Array!{SoundFile}
+}
+
+// Opens the recording with the audio module or its container demuxer. The interactive movie
+// fallback also keeps the alternate tracks so the reader can choose what to hear.
+private func openSound(fileName: string, movie: maybe *MovieSound = null)->SoundFile fail
+{
+    if isMatroskaMovie(fileName)
+    {
+        // A native sound file may have reached this viewer through signature detection.
+        var source = try File.openReadLive(fileName)
+        var head: [4] u8
+        let count = try source.read(head)
+        if not hasEbmlHeader(head[until count])
+        {
+            return try SoundFile.load(fileName, preloadData: false)
+        }
+    }
+    else if not Path.hasExtension(fileName, ".m4a") and
+            not Path.hasExtension(fileName, ".m4b") and
+            not Path.hasExtension(fileName, ".mka")
     {
         return try SoundFile.load(fileName, preloadData: false)
     }
@@ -47,6 +86,19 @@ private func openSound(fileName: string)->SoundFile fail
     if not track
     {
         fail BadParameterError{"The file holds no audio track."}
+    }
+
+    if movie
+    {
+        movie.unavailablePictureCodec = reader.streamInfo().unavailablePictureCodec
+        if not movie.unavailablePictureCodec.isEmpty() and reader.audioTrackCount() > 1
+        {
+            movie.tracks.reserve(reader.audioTrackCount())
+            for index in reader.audioTrackCount()
+            {
+                movie.tracks.add(deref unwrap reader.audioTrack(index))
+            }
+        }
     }
 
     return deref track
@@ -832,6 +884,7 @@ struct SoundOpenResult
     coverImage:      Image
     landmarks:       Array!{Landmark}
     landmarkWarning: bool
+    movie:           MovieSound
 }
 
 #[Swag.ReflectPublic]
@@ -862,6 +915,9 @@ struct Panel
     openTask:     Swag.Task!{SoundOpenResult}
     openFinished: bool
     opened:       bool
+    movie:        MovieSound
+    audioTrack:   u32
+    pendingTrack: u64 = Swag.U64.Max
 
     waveformTask:          Swag.Task
     waveformDetailTask:    Swag.Task!{WaveformDetail}
@@ -954,6 +1010,7 @@ impl Panel
         .coverImage      = #move opened.coverImage
         .landmarks       = #move opened.landmarks
         .landmarkWarning = opened.landmarkWarning
+        .movie           = #move opened.movie
         .duration        = .sound.durationInSeconds()
         .validateSidecarLandmarks()
         if .coverImage.isValid() and not .thumbnail
@@ -990,6 +1047,7 @@ impl Panel
         }
 
         .refreshDetails()
+        .fitTransport()
         .services.loadingChanged(me)
     }
 
@@ -1001,6 +1059,10 @@ impl Panel
                                    .sound.sampleRateHz(),
                                    channelCountText(.sound.numChannels()),
                                    .sound.sampleStorageBits())
+        if not .movie.unavailablePictureCodec.isEmpty()
+        {
+            .details = Format.toString("% · %", Format.toString(texts().ui_PictureUnavailable, .movie.unavailablePictureCodec), .details)
+        }
 
         // An adjusted rate and a looped passage are part of what the reader hears, so the summary
         // declares them.
@@ -1364,7 +1426,7 @@ impl Panel
     // Keeps one small range in flight. A result for an old range cannot replace the visible one.
     mtd syncWaveformDetail()
     {
-        if .retireRequested
+        if .retireRequested or .pendingTrack != Swag.U64.Max
         {
             return
         }
@@ -1473,25 +1535,137 @@ impl Panel
 
         catch
         {
-            if .fileVersion.sameFile(.fileVersion)
-            {
-                .voice = try Voice.createForVersion(ref .sound, .fileVersion)
-            }
-            else
-            {
-                .voice = try Voice.create(ref .sound)
-            }
-
-            catch .voice.setVolume(.muted or .sceneSilent ? 0 : .volume)
-            if .playbackRate != 1
-            {
-                catch .voice.setFrequencyRatio(cast(f32, .playbackRate))
-            }
-
+            let track = .movie.tracks.isEmpty() ? ref .sound : ref .movie.tracks[.audioTrack]
+            .voice = try .createTrackVoice(track)
             return true
         }
 
         return false
+    }
+
+    private mtd createTrackVoice(track: *const SoundFile)->*Voice fail
+    {
+        let result = .fileVersion.sameFile(.fileVersion) ? try Voice.createForVersion(track, .fileVersion) : try Voice.create(track)
+        catch result.setVolume(.muted or .sceneSilent ? 0 : .volume)
+        if .playbackRate != 1
+        {
+            catch result.setFrequencyRatio(cast(f32, .playbackRate))
+        }
+
+        return result
+    }
+
+    // Let waveform workers release the current sound and its samples before replacing either.
+    mtd requestAudioTrack(index: u64)
+    {
+        if index >= .movie.tracks.count or (index == .audioTrack and .pendingTrack == Swag.U64.Max)
+        {
+            return
+        }
+
+        .pendingTrack = index
+        .waveformTask.cancel()
+        .waveformDetailTask.cancel()
+        discard .completeAudioTrackSelection()
+    }
+
+    private mtd completeAudioTrackSelection()->bool
+    {
+        if .pendingTrack == Swag.U64.Max or .waveformTask.isPending() or .waveformDetailTask.isPending()
+        {
+            return false
+        }
+
+        let index = cast(u32, .pendingTrack)
+        .pendingTrack = Swag.U64.Max
+        var failure: Swag.Error
+        if index != .audioTrack
+        {
+            catch .applyAudioTrack(index) into failure
+        }
+
+        if .waveformDetailTask.isDone()
+        {
+            discard catch .waveformDetailTask.take()
+        }
+
+        .publishWaveform(0)
+        .waveform.readyCount   = 0
+        .waveform.inspection   = {}
+        .waveform.detail       = {}
+        .waveformDetailRequest = {}
+        .levelsRead            = false
+        .levelsShown           = false
+        .startWaveform()
+        .waveform.invalidate()
+        .services.informationChanged(me)
+        let surface = .surface
+        let error   = failure.value()
+        if surface and error != null
+        {
+            MessageDlg.error(surface, Viewer.failureText(error), options: {title: Film.texts().cmd_AudioTrack})
+        }
+
+        return true
+    }
+
+    // Keep the old track until the replacement's device setup and seek have succeeded.
+    private mtd applyAudioTrack(index: u32) fail
+    {
+        let track       = ref .movie.tracks[index]
+        let duration    = track.durationInSeconds()
+        let position    = Math.clamp(.playbackPosition(), 0, duration)
+        let shouldPlay  = .playing and not .sceneSilent and position < duration
+        let oldVoice    = .voice
+        var nextVoice: maybe *Voice
+        var paused: bool
+        defer #fail
+        {
+            nextVoice?.destroy()
+            if paused
+            {
+                catch oldVoice!.play()
+            }
+        }
+
+        if oldVoice or shouldPlay
+        {
+            nextVoice = try .createTrackVoice(track)
+            let frame = cast(u64, Math.round(cast(f64, position) * cast(f64, track.sampleRateHz())))
+            try nextVoice.seekSampleFrame(frame)
+            if shouldPlay
+            {
+                if oldVoice
+                {
+                    try oldVoice.pause()
+                    paused = true
+                }
+
+                try nextVoice.play()
+            }
+        }
+
+        oldVoice?.destroy()
+        .voice             = nextVoice
+        .sound             = deref track
+        .audioTrack        = index
+        .duration          = duration
+        .elapsed           = position
+        .silentOrigin      = position
+        .playing           = .playing and position < duration
+        .waveform.duration = duration
+        .silentClock.restart()
+        .timeline.setBounds(0, duration, Math.min(0.01_f32, duration / 100))
+        if .loopStart >= duration or .loopEnd > duration
+        {
+            .clearLoop()
+        }
+        else
+        {
+            .refreshDetails()
+        }
+
+        .refreshTransport()
     }
 
     mtd seekSeconds(seconds: f32, remember = true)
@@ -1881,6 +2055,11 @@ impl Panel
         entries.add(strings.cmd_GoToBeginning, .GoTo, func|view = me|() { view.goToBeginning() }, disabled: not .canGoToBeginning(), defaultKey: {key: .Home}, bindId: "scope.sound.goToBeginning")
 
         entries.add(strings.cmd_GoToSampleFrame, .GoTo, func|view = me|() { view.promptGoToSampleFrame() }, disabled: not .canGoToSampleFrame(), bindId: "scope.sound.goToSampleFrame")
+        if .movie.tracks.count > 1
+        {
+            entries.add(Film.texts().cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showAudioTracks() }, bindId: "scope.sound.audioTrack")
+        }
+
         if .waveform.canSeparate
         {
             entries.add(.waveform.channelCommand(), .AudioTracks, func|view = me|() { view.waveform.toggleChannels() }, bindId: "scope.sound.waveformChannels")
@@ -2293,6 +2472,11 @@ impl IWnd for Panel
             return
         }
 
+        if .completeAudioTrackSelection()
+        {
+            return
+        }
+
         .syncWaveform()
         .syncWaveformDetail()
         if not .playing or (not .voice and not .sceneSilent)
@@ -2574,7 +2758,7 @@ impl Panel
         let action  = themeActionButtonSize(.themeMetrics())
         let pair    = action + .playModeButton.position.width + .playModeButton.margin.x
         let sound   = pair + .muteButton.position.width + .muteButton.margin.x
-        let options = .compactTransport or width < sound
+        let options = .compactTransport or width < sound or .movie.tracks.count > 1
         .optionsButton.show(options)
         .playModeButton.show(not options)
         .timeLabel.show(.compactTransport ? width >= 440 : width >= sound + .timeLabel.position.width + .timeLabel.margin.x)
@@ -2592,6 +2776,14 @@ impl Panel
                                             {
                                                 let text = appStrings()
                                                 let size = themeRowIconSize(view.themeMetrics())
+                                                if view.movie.tracks.count > 1
+                                                {
+                                                    page.addLink(Film.texts().ui_OptionAudio,
+                                                                 Film.audioTrackName(view.audioTrack, ref view.sound),
+                                                                 func|view|(tracks) { view.describeAudioTracks(tracks) },
+                                                                 view.theme().icon(.AudioTracks, size))
+                                                }
+
                                                 page.addAction(text.cmd_Stop,
                                                                func|view|() { view.sendCommandEvent("scope.sound.stop") },
                                                                disabled: not view.stopButton.isEnabled(),
@@ -2610,6 +2802,24 @@ impl Panel
                                             },
                                             owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)
+    }
+
+    private mtd showAudioTracks()
+    {
+        let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeAudioTracks(page) }, owner: me)
+        sheet.doModal(.optionsButton, autoDestroy: true)
+    }
+
+    mtd describeAudioTracks(page: *OptionSheet.Page)
+    {
+        let selected = .pendingTrack == Swag.U64.Max ? .audioTrack : .pendingTrack
+        for ref track, index in .movie.tracks
+        {
+            page.addChoice(Film.audioTrackTitle(cast(u32, index), track),
+                           index == selected,
+                           func|view = me, index|() { view.requestAudioTrack(index) },
+                           note: Film.audioTrackLanguage(track))
+        }
     }
 
     // Builds the sound panel: commands, transport bar and waveform view, then opens the file in
@@ -2667,7 +2877,7 @@ impl Panel
             }
 
             let before = catch File.version(view.openFileName) orelse {}
-            opened.sound = try openSound(view.openFileName)
+            opened.sound = try openSound(view.openFileName, ref opened.movie)
             let after = catch File.version(view.openFileName) orelse {}
             if before.sameVersion(after)
             {
@@ -2706,6 +2916,17 @@ impl Panel
         data.add(.SampleRate, Format.toString("% Hz", .sound.sampleRateHz()))
         data.add(.Channels, channelsText(cast(u32, .sound.numChannels())))
         data.add(.SampleSize, Format.toString("% bit", .sound.sampleStorageBits()))
+
+        if .movie.tracks.count > 1
+        {
+            data.add(.Track, Film.audioTrackName(.audioTrack, ref .sound))
+        }
+
+        if not .movie.unavailablePictureCodec.isEmpty()
+        {
+            data.add(.Video, group: true)
+            data.add(.Codec, Format.toString(texts().ui_PictureUnavailable, .movie.unavailablePictureCodec))
+        }
 
         // What the tags of the file say of the recording, as they spell it.
         if .openFinished and not .tags.isEmpty()

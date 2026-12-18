@@ -97,13 +97,18 @@ err_DebianReadOnly    l’extraction des membres du paquet Debian est indisponib
 err_TempWrite          le fichier d'aperçu temporaire n'a pas été écrit entièrement
 err_GzipHeader L'en-tête GZIP est invalide ou tronqué
 err_GzipTooLarge Le flux GZIP est trop volumineux pour être ouvert sans risque
-err_GzipChecksum La somme de contrôle GZIP ne correspond pas au contenu
+err_GzipMember Le membre GZIP % est invalide (%)
 err_GzipEntryChanged    l'entrée GZIP a changé depuis la lecture de la liste
 err_ArchiveChanged      l'archive a changé depuis la lecture de la liste
-err_GzipSize La taille du contenu GZIP ne correspond pas à celle annoncée en fin de flux
+err_GzipSize La taille GZIP décompressée diffère de celle du contenu répertorié
 err_ZstdTarExpected Le flux Zstandard décompressé n’a pas d’en-tête TAR pris en charge
 err_ZstdTarTooLarge Le flux TAR Zstandard dépasse la limite de 64 Mio en entrée
 err_ForeignHeader L’en-tête de l’archive est endommagé ou incohérent
+err_ForeignChecksum La somme de contrôle du membre de l’archive ne correspond pas
+err_RarEncrypted Ce membre RAR est chiffré
+err_RarTooLarge Ce membre RAR dépasse la taille maximale prise en charge
+err_RarData Le membre RAR est endommagé ou incomplet
+err_RarSolid Les membres RAR des archives solides ne sont pas pris en charge
 err_ForeignMethod Ce membre utilise une méthode que Swag Scope ne sait pas décoder
 err_ForeignEncrypted Cette archive est chiffrée
 err_ForeignMultiPart Les archives en plusieurs parties ne sont pas prises en charge

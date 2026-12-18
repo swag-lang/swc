@@ -211,7 +211,7 @@ internal struct Reader
     externalRelationships:     Array!{Package.ExternalRelationship}
     sectionLayout:             PageLayout
     sectionHtml:               String
-    footnoteHtml:              String
+    bodyBlockEnds:             Array!{u64}
     sectionBreak:              String
     paragraph:                 String
     run:                       String
@@ -1581,33 +1581,52 @@ private impl Reader
     mtd flushSectionWithFootnotes(noteCount: u64, keepSectionEnd = false)
     {
         .closeLists()
-        .appendFootnotePage(noteCount)
-        if .sectionHtml.count or .footnoteHtml.count
+        let notes = .collectPageFootnotes(noteCount)
+        if .sectionHtml.count or notes.count
         {
-            .pageIndex        += 1
-            .sectionPageIndex += 1
-            let pageStyle = .sectionLayout.css(true)
-            .document.html += "<div class=\"docx-section\" style=\"position:relative;"
-            Package.appendHtmlEscaped(ref .document.html, pageStyle)
-            .document.html += "\">"
-            .document.html += Format.toString("<!--swagscope:docx-header:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
-            .document.html += "<div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\">"
-            if Utf8.contains(.sectionHtml, "{{SWAGSCOPE_MARGIN_TOP}}")
+            .recordBodyBlock()
+            let separator = .footnotes.continuationRule()
+            let plan      = planFootnotePages(.sectionHtml,
+                                              .bodyBlockEnds.toSlice(),
+                                              notes.toSlice(),
+                                              ref .sectionLayout,
+                                              .document.usePaperColors,
+                                              separator)
+            if plan.pages.count
             {
-                let numbers: Globalization.NumberFormatInfo
-                let top = .sectionLayout.marginMask & 1 ? .sectionLayout.marginTop : 1440
-                .sectionHtml.replace("{{SWAGSCOPE_MARGIN_TOP}}", Format.toString("%px", numbers.format(cast(f64, top) / 15, 2)))
-            }
+                for page, index in plan.pages
+                {
+                    if index
+                    {
+                        .document.html += "<hr>"
+                    }
 
-            .document.html += .sectionHtml
-            .document.html += "</div>"
-            if .footnoteHtml.count
+                    let footnotes = renderPageFootnotes(notes.toSlice(), plan.parts[page.noteStart until page.noteEnd], separator)
+                    .writeReadingPage(.sectionHtml[page.bodyStart until page.bodyEnd], footnotes)
+                }
+
+                .document.footnotesSimplified = .document.footnotesSimplified or plan.oversized
+            }
+            else
             {
-                .document.html += .footnoteHtml
-            }
+                var footnotes: String
+                for note in notes
+                {
+                    if footnotes.isEmpty()
+                    {
+                        footnotes += "<aside class=\"docx-footnotes\"><hr>"
+                    }
 
-            .document.html += Format.toString("<!--swagscope:docx-footer:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
-            .document.html += "</div>"
+                    footnotes += Format.toString("<div id=\"docx-footnote-%\">%</div>", note.id, note.html)
+                }
+
+                if footnotes.count
+                {
+                    footnotes += "</aside>"
+                }
+
+                .writeReadingPage(.sectionHtml, footnotes)
+            }
         }
 
         .document.pageWidth    = .sectionLayout.width
@@ -1618,7 +1637,7 @@ private impl Reader
         .document.marginLeft   = .sectionLayout.marginLeft
         .document.marginMask   = .sectionLayout.marginMask
         .sectionHtml.clear()
-        .footnoteHtml.clear()
+        .bodyBlockEnds.clear()
         .sectionHasVisibleContent = false
         if .paragraphEndsSection and .sectionBreak != "continuous" and not keepSectionEnd
         {
@@ -1632,15 +1651,39 @@ private impl Reader
         }
     }
 
-    mtd appendFootnotePage(noteCount: u64)
+    mtd writeReadingPage(body, footnotes: string)
     {
-        let count = Math.min(noteCount, .pageFootnoteIds.count - .pageFootnoteCursor)
-        if not count
+        .pageIndex        += 1
+        .sectionPageIndex += 1
+        let pageStyle = .sectionLayout.css(true)
+        .document.html += "<div class=\"docx-section\" style=\"position:relative;"
+        Package.appendHtmlEscaped(ref .document.html, pageStyle)
+        .document.html += "\">"
+        .document.html += Format.toString("<!--swagscope:docx-header:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
+        .document.html += "<div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\">"
+        if Utf8.contains(body, "{{SWAGSCOPE_MARGIN_TOP}}")
         {
-            return
+            var positioned = String.from(body)
+            let numbers: Globalization.NumberFormatInfo
+            let top = .sectionLayout.marginMask & 1 ? .sectionLayout.marginTop : 1440
+            positioned.replace("{{SWAGSCOPE_MARGIN_TOP}}", Format.toString("%px", numbers.format(cast(f64, top) / 15, 2)))
+            .document.html += positioned
+        }
+        else
+        {
+            .document.html += body
         }
 
-        var started = false
+        .document.html += "</div>"
+        .document.html += footnotes
+        .document.html += Format.toString("<!--swagscope:docx-footer:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
+        .document.html += "</div>"
+    }
+
+    mtd collectPageFootnotes(noteCount: u64)->Array!{PageFootnote}
+    {
+        var result: #returntype
+        let count = Math.min(noteCount, .pageFootnoteIds.count - .pageFootnoteCursor)
         for index in 0 until count
         {
             discard index
@@ -1663,12 +1706,6 @@ private impl Reader
             {
                 .document.footnotesSimplified = true
                 continue
-            }
-
-            if not started
-            {
-                .footnoteHtml += "<aside class=\"docx-footnotes\"><hr>"
-                started       = true
             }
 
             .renderedFootnoteIds.add(id)
@@ -1699,28 +1736,21 @@ private impl Reader
                 noteHtml += note.html[tagEnd + 1 to]
             }
 
-            .footnoteHtml += Format.toString("<div id=\"docx-footnote-%\">", id)
             let lastParagraphClose = Utf8.lastIndexOf(noteHtml.toString(), "</p>")
             let returnPlaceholder  = Format.toString("<!--swagscope:docx-footnote-returns:%-->", id)
             if lastParagraphClose == Swag.U64.Max
             {
-                .footnoteHtml += noteHtml
-                .footnoteHtml += returnPlaceholder
+                noteHtml += returnPlaceholder
             }
             else
             {
-                .footnoteHtml += noteHtml[0 until lastParagraphClose]
-                .footnoteHtml += returnPlaceholder
-                .footnoteHtml += noteHtml[lastParagraphClose to]
+                noteHtml.insert(lastParagraphClose, returnPlaceholder)
             }
 
-            .footnoteHtml += "</div>"
+            result.add({id, #move noteHtml})
         }
 
-        if started
-        {
-            .footnoteHtml += "</aside>"
-        }
+        return result
     }
 
     internal mtd resolveFootnoteReturns()
@@ -2936,7 +2966,7 @@ private impl Reader
         }
         else if not .tableDepth and leadingBreak
         {
-            if .sectionHasVisibleContent or .footnoteHtml.count
+            if .sectionHasVisibleContent
             {
                 let pageFootnotes = .pageBreakFootnoteCounts[0] - .pageFootnoteCursor
                 if isList
@@ -3150,7 +3180,7 @@ private impl Reader
         {
             var at             = 0_u64
             var breakIndex     = 0_u64
-            var priorFootnotes = 0_u64
+            var priorFootnotes = .pageFootnoteCursor
             let resumeList     = isList
             while breakAt != Swag.U64.Max
             {
@@ -3256,6 +3286,21 @@ private impl Reader
         .sectionHtml += "</"
         .sectionHtml += tag
         .sectionHtml += ">"
+        if not .tableDepth and .openListLevels.isEmpty()
+        {
+            .recordBodyBlock()
+        }
+    }
+
+    mtd recordBodyBlock()
+    {
+        let end = .sectionHtml.count
+        if end and
+           .bodyBlockEnds.count < MaxFootnoteBodyBlocks and
+           (.bodyBlockEnds.isEmpty() or end > .bodyBlockEnds.back())
+        {
+            .bodyBlockEnds.add(end)
+        }
     }
 
     mtd closeListLevel()
@@ -3374,9 +3419,19 @@ private impl Reader
 
     mtd closeLists()
     {
+        if .openListLevels.isEmpty()
+        {
+            return
+        }
+
         while .openListLevels.count
         {
             .closeListLevel()
+        }
+
+        if not .tableDepth
+        {
+            .recordBodyBlock()
         }
     }
 
@@ -4094,7 +4149,7 @@ private impl Reader
         {
             // A cached break at the start of an otherwise empty page after a section
             // boundary is stale layout metadata; Word already reset the page there.
-            if not .paragraphHasText and not .sectionHasVisibleContent and not .footnoteHtml.count
+            if not .paragraphHasText and not .sectionHasVisibleContent
             {
                 return
             }
@@ -4314,6 +4369,10 @@ private impl Reader
             if .tableDepth
             {
                 .tableDepth -= 1
+                if not .tableDepth
+                {
+                    .recordBodyBlock()
+                }
             }
         }
     }

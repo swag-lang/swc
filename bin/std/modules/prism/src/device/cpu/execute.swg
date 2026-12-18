@@ -574,6 +574,18 @@ impl CpuEncoder
             try .requireOutsidePass("a copy runs inside a pass")
             try .copyBufferToTexture(command)
 
+        case .SetRegion:
+            if not .pass.active
+            {
+                fail Errors.BadParameterError{"a region is set outside a pass"}
+            }
+
+            let left   = Math.min(command.region.x, .pass.width)
+            let top    = Math.min(command.region.y, .pass.height)
+            let right  = Math.min(left + command.region.width, .pass.width)
+            let bottom = Math.min(top + command.region.height, .pass.height)
+            .pass.region = {left, top, right - left, bottom - top}
+
         case .WriteTimestamp:
             try .requireOutsidePass("a timestamp is written inside a pass")
             let pool = try device.queryPool(command.pool)

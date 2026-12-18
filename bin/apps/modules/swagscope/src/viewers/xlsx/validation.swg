@@ -5,9 +5,11 @@ using Core, Gui, Pixel
 
 struct ValidationList
 {
-    ranges: Array!{MergedCells}
-    source: String
-    vector: WorksheetVector
+    ranges:      Array!{MergedCells}
+    source:      String
+    vector:      WorksheetVector
+    savedRange:  bool
+    savedValues: Array!{String}
 }
 
 func readValidationList(scan: *Package.Scanner, token: *const Package.Token)->ValidationList
@@ -121,13 +123,24 @@ private func tableValidationVector(reference: string, sheets: [..] const Sheet)-
     {
         for ref table in sheet.structuredTables where Utf8.compare(table.name, tableName, .UnicodeNoCase) == 0
         {
-            for ref column, offset in table.columnNames where Utf8.compare(column.toString(), columnName, .UnicodeNoCase) == 0
+            let vector = tableValidationColumn(table, index, columnName)
+            if vector.sheet < sheets.count
             {
-                let first = table.range.first.row + table.headerRows
-                let end   = table.range.last.row + 1 - table.totalRows
-                return {sheet: index, first: {first, table.range.first.column + cast(u32, offset)}, rows: end - first, cols: 1}
+                return vector
             }
         }
+    }
+
+    return {}
+}
+
+func tableValidationColumn(table: *const StructuredTable, index: u64, columnName: string)->WorksheetVector
+{
+    for ref column, offset in table.columnNames where Utf8.compare(column.toString(), columnName, .UnicodeNoCase) == 0
+    {
+        let first = table.range.first.row + table.headerRows
+        let end   = table.range.last.row + 1 - table.totalRows
+        return {sheet: index, first: {first, table.range.first.column + cast(u32, offset)}, rows: end - first, cols: 1}
     }
 
     return {}
@@ -177,12 +190,102 @@ impl Workbook
         let stored = .sheets.toSlice()
         for ref sheet, index in .sheets
         {
-            for ref validation in sheet.validationLists where not validation.source.isEmpty() and validation.source[0] != '"'_u8
+            for ref validation in sheet.validationLists where validation.vector.sheet >= .sheets.count and
+                    not validation.source.isEmpty() and validation.source[0] != '"'_u8
             {
                 validation.vector = validationVector(validation.source, stored, index, names)
             }
         }
     }
+
+    // The projected source is temporary. Keep the validation choices with the owner so
+    // opening a different worksheet cannot replace the cells its list relies on.
+    mtd cacheReferenceValidation(index: u64, planned: *const WorksheetRequests, loaded: [..] const u64, budget: *u64)
+    {
+        let sheet = ref .sheets[index]
+        for ref rule in sheet.validationLists where not Swag.isCancelled() and
+                rule.vector.sheet < .sheets.count and rule.vector.sheet != index
+        {
+            let vector = rule.vector
+            rule.vector = {}
+            if not vector.rows
+            {
+                rule.savedRange = true
+                continue
+            }
+
+            if not planned.has(vector) or not Slice.contains(loaded, vector.sheet)
+            {
+                continue
+            }
+
+            var bytes = 0_u64
+            let copied = visitValidationCells(ref .sheets[vector.sheet], vector, func|rule, budget, bytes = ref bytes|(cell)->bool
+            {
+                let size = cell.text.count + 2 * #sizeof(String)
+                if size > deref budget - deref bytes or Swag.isCancelled()
+                {
+                    return false
+                }
+
+                deref bytes += size
+                rule.savedValues.add(String.from(cell.text))
+                return true
+            })
+
+            if copied
+            {
+                rule.savedRange = true
+                deref budget -= bytes
+                sheet.cacheBytes += bytes
+            }
+            else
+            {
+                rule.savedValues = {}
+            }
+        }
+    }
+}
+
+private func visitValidationCells(sheet: *const Sheet, vector: WorksheetVector, visit: func||(*const Cell)->bool)->bool
+{
+    if vector.rows > 1
+    {
+        let end = vector.first.row + vector.rows
+        for index in sheet.findRow(vector.first.row) until sheet.rows.count
+        {
+            let row = ref sheet.rows[index]
+            if row.index >= end
+            {
+                break
+            }
+
+            for ref cell in row.cells where cell.column == vector.first.column and not cell.covered
+            {
+                if not visit(cell)
+                {
+                    return false
+                }
+
+                break
+            }
+        }
+    }
+    else if vector.rows
+    {
+        for index in vector.cols
+        {
+            if let cell = sheet.cellAt(vector.address(index)) where not cell.covered
+            {
+                if not visit(cell)
+                {
+                    return false
+                }
+            }
+        }
+    }
+
+    return true
 }
 
 impl Sheet
@@ -274,57 +377,40 @@ impl Grid
         return .localToSurface(Math.Point{Math.max(data.x, button.x), Math.max(data.y, button.bottom() + 1)})
     }
 
-    private mtd appendValidationValue(popup: *PopupListCtrl, cell: *const Cell, current: string)
+    private mtd appendValidationValue(popup: *PopupListCtrl, value, current: string)
     {
-        if cell.covered
-        {
-            return
-        }
-
         let saved = cast(u32, popup.items.count)
-        popup.addItem(cell.text.count ? cell.text : texts().ui_FilterBlank)
-        if popup.selectedIndex == Swag.U32.Max and current == cell.text
+        popup.addItem(value.count ? value : texts().ui_FilterBlank)
+        if popup.selectedIndex == Swag.U32.Max and current == value
         {
             popup.setSelectedIndex(saved)
         }
     }
 
-    private mtd showValidationRange(vector: WorksheetVector)
+    private mtd showValidationRange(rule: *const ValidationList)
     {
-        let sheet   = ref .validationSheets[vector.sheet]
         let active  = .sheet!.cellAt(.selected)
         let current = active ? active.text : ""
         let popup   = PopupListCtrl.create(me)
         popup.fitVertically     = true
         popup.markSelectionOnly = true
 
-        if vector.rows > 1
+        if rule.savedRange
         {
-            let end = vector.first.row + vector.rows
-            for index in sheet.findRow(vector.first.row) until sheet.rows.count
+            for ref value in rule.savedValues
             {
-                let row = ref sheet.rows[index]
-                if row.index >= end
-                {
-                    break
-                }
-
-                for ref cell in row.cells where cell.column == vector.first.column
-                {
-                    .appendValidationValue(popup, cell, current)
-                    break
-                }
+                .appendValidationValue(popup, value.toString(), current)
             }
         }
-        else if vector.rows
+        else
         {
-            for index in 0 until vector.cols
+            let vector = rule.vector
+            let sheet  = ref .validationSheets[vector.sheet]
+            discard visitValidationCells(sheet, vector, func|grid = me, popup, current|(cell)->bool
             {
-                if let cell = sheet.cellAt(vector.address(index))
-                {
-                    .appendValidationValue(popup, cell, current)
-                }
-            }
+                grid.appendValidationValue(popup, cell.text, current)
+                return true
+            })
         }
 
         let at = .validationAnchor()
@@ -363,9 +449,9 @@ impl Grid
             return
         }
 
-        if rule.vector.sheet < .validationSheets.count
+        if rule.savedRange or rule.vector.sheet < .validationSheets.count
         {
-            .showValidationRange(rule.vector)
+            .showValidationRange(rule)
             return
         }
 

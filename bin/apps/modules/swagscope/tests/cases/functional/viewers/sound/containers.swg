@@ -33,3 +33,51 @@ using Core, Gui, Audio, Viewers
         Swag.require(view.sound.sampleFrameCount() > 20000)
     }
 }
+
+// Opening a WebM with an unsupported picture track selects Sound even when Tracks follows
+// the bounded probe prefix, and keeps the reason for the audio-only presentation visible.
+#test
+{
+    let path = scopeTestFixturePath("webm/vp9-opus-late-tracks.webm")
+    let registry = createViewerPluginRegistry()
+    Swag.require(registry.choices(scopeTestFixturePath("mkv/ffmpeg-h264-two-aac.mkv"))[0].key == "video")
+    Swag.require(registry.choices(path)[0].key == "video")
+
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    with let window = ViewerWindow.create(ref host.surfaceWnd, registry)
+    {
+        .resize(960, 680)
+        .openFile(path, remember: false)
+    }
+
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.choices[window.activeChoiceIndex].key == "sound")
+    let view = assume cast(*Sound.Panel, unwrap window.currentView)
+    waitForSoundOpen(ref host, view)
+    Swag.require(view.playButton.isEnabled() and view.sound.sampleRateHz() == 48000)
+    Swag.require(view.sound.language() == "eng" and view.sound.sampleFrameCount() > 16000)
+    Swag.require(Utf8.contains(view.details.toString(), Format.toString(Sound.texts().ui_PictureUnavailable, "V_VP9").toString()))
+    Swag.require(view.optionsButton.isLocallyVisible())
+    var tracks: OptionSheet.Page
+    view.describeAudioTracks(ref tracks)
+    Swag.require(tracks.rows.count == 2 and tracks.rows[0].checked and not tracks.rows[1].checked)
+
+    view.seekSeconds(0.1)
+    view.requestAudioTrack(1)
+    view.waveformTask.wait()
+    host.fireTimer(view.timer)
+    Swag.require(view.sound.language() == "fra")
+    Swag.require(Math.abs(view.playbackPosition() - 0.1) < 0.001)
+
+    view.requestPlaybackToggle()
+    Swag.require(view.playing and view.voice != null and view.voice.isPlaying())
+    view.requestAudioTrack(0)
+    view.waveformTask.wait()
+    host.fireTimer(view.timer)
+    Swag.require(view.sound.language() == "eng")
+    Swag.require(view.playing and view.voice != null and view.voice.isPlaying())
+    Swag.require(Math.abs(view.playbackPosition() - 0.1) < 0.001)
+}

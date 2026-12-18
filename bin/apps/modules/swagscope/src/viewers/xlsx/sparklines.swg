@@ -79,6 +79,11 @@ struct Sparkline
     private range:  SparklineRange
 }
 
+impl Sparkline
+{
+    mtd const sourceReference()->string => .source.toString()
+}
+
 private func sparklineEnabled(token: *const Package.Token, key: string)->bool
 {
     let value = token.attribute(key)
@@ -294,7 +299,8 @@ impl Sheet
 
 private func sparklineHidden(sheet: *const Sheet, address: Address)->bool
 {
-    if address.column < sheet.columns.count and sheet.columns[address.column].hidden
+    if sheet.referenceHiddenColumns.contains(address.column) or
+       (address.column < sheet.columns.count and sheet.columns[address.column].hidden)
     {
         return true
     }
@@ -315,12 +321,13 @@ impl Workbook
                 let reference = catch worksheetVector(Latin1.trim(spark.source), sheets, sheetIndex) orelse {}
                 spark.source = {}
                 let bytes = cast(u64, reference.count()) * #sizeof(f64)
-                if not bytes or bytes > deref budget
+                if not bytes or bytes > deref budget or not sheets[reference.sheet].referenceAvailable(reference)
                 {
                     continue
                 }
 
                 deref budget -= bytes
+                sheet.cacheBytes += bytes
                 let group  = ref sheet.sparklineGroups[spark.group]
                 let source = ref sheets[reference.sheet]
                 spark.values.reserve(reference.count())

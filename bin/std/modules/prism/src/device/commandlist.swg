@@ -31,6 +31,7 @@ enum CommandKind
     DrawMeshTasks
     DrawMeshTasksIndirect
     DrawMeshTasksIndirectCount
+    SetRegion
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -302,6 +303,14 @@ impl CommandList
     mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1, keep = false)
     {
         .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, region: region, clearDepth: clearDepth, keep: keep})
+    }
+
+    // Bounds the draws that follow, inside a pass, to `region` of its target: the viewport and
+    // the scissor, as the region of a depth pass sets them. The depths outside it are untouched,
+    // so one pass can draw several tiles of its target in turn.
+    mtd setRegion(region: PassRegion)
+    {
+        .commands.add(Command{kind: .SetRegion, region: region})
     }
 
     // Rebuilds every mip level of `texture` below the first by downsampling the first.

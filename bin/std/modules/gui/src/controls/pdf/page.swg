@@ -125,11 +125,17 @@ impl Page
     internal mtd addOmission(kind: PageOmissionKind, name: string, outcome: *const Swag.Error, bounds: Math.Rectangle)
     {
         let error = outcome.value()
+        let cause = error is Core.Errors.UnsupportedFormatError ? PageOmissionCause.Unsupported : .Damaged
+        .addOmission(kind, name, cause, Errors.message(error), bounds)
+    }
+
+    internal mtd addOmission(kind: PageOmissionKind, name: string, cause: PageOmissionCause, message: string, bounds = Math.Rectangle{})
+    {
         var entry: PageOmission
         entry.kind    = kind
-        entry.cause   = error is Core.Errors.UnsupportedFormatError ? .Unsupported : .Damaged
+        entry.cause   = cause
         entry.name    = name
-        entry.message = Errors.message(error)
+        entry.message = message
         if validLinkBounds(bounds)
         {
             entry.bounds = bounds
@@ -368,14 +374,15 @@ impl Page
     // frame does — a viewer that has just decoded a page, or one whose view has just been
     // resized — can pay it away from the frame, and on a worker.
     //
-    // It reads and writes the page, so it must not run while the page is being drawn.
+    // It reads and writes the page, so it must not run while the page is being drawn. A cancelled
+    // calling task may stop preparation early; a later preparation can complete the caches.
     //
     // ```swag
     // page.prepare(2.0)
     // ```
     mtd prepare(scale: f32)
     {
-        if scale <= 0 or not Math.isFinite(scale)
+        if scale <= 0 or not Math.isFinite(scale) or Swag.isCancelled()
         {
             return
         }
@@ -389,8 +396,18 @@ impl Page
         {
             for index in .clipPaths.count
             {
+                if Swag.isCancelled()
+                {
+                    return
+                }
+
                 .prepareClipPath(index, scale, ref preparer)
             }
+        }
+
+        if Swag.isCancelled()
+        {
+            return
         }
 
         if workers > 1 and .items.count >= ParallelItemThreshold
@@ -401,6 +418,11 @@ impl Page
         {
             for index in .items.count
             {
+                if Swag.isCancelled()
+                {
+                    return
+                }
+
                 .prepareItem(index, scale, ref preparer)
             }
         }
@@ -452,6 +474,11 @@ internal impl Page
         groupOf.resize(.clipPaths.count)
         for clip, index in .clipPaths
         {
+            if Swag.isCancelled()
+            {
+                return false
+            }
+
             let parent = (unwrap clip).parent
             var group: u64
             if parent == InvalidClipPath
@@ -479,10 +506,15 @@ internal impl Page
         parallel for |page, ordered, scale, jobs| job in jobs
         {
             var scratch: Pixel.FillPreparer
-            for var index = job; index < ordered.count; index += jobs
+            for var index = job; index < ordered.count and not Swag.isCancelled(); index += jobs
             {
                 for clip in ordered[index]
                 {
+                    if Swag.isCancelled()
+                    {
+                        break
+                    }
+
                     page.prepareClipPath(clip, scale, ref scratch)
                 }
             }
@@ -506,11 +538,16 @@ internal impl Page
             {
                 var scratch: Pixel.FillPreparer
                 var batch = job
-                while batch < batches
+                while batch < batches and not Swag.isCancelled()
                 {
                     let first = batch * Batch
                     for index in first until Math.min(first + Batch, count)
                     {
+                        if Swag.isCancelled()
+                        {
+                            return
+                        }
+
                         page.prepareItem(index, scale, ref scratch)
                     }
 
@@ -535,6 +572,20 @@ internal impl Page
         for ref link in .links where link.uri.capacity > StringSmallSize
         {
             result += link.uri.capacity
+        }
+
+        result += .omissions.capacity * #sizeof(PageOmission)
+        for ref omission in .omissions
+        {
+            if omission.name.capacity > StringSmallSize
+            {
+                result += omission.name.capacity
+            }
+
+            if omission.message.capacity > StringSmallSize
+            {
+                result += omission.message.capacity
+            }
         }
 
         for item in .items
@@ -607,6 +658,12 @@ internal impl Page
         }
 
         .items.add(#move item)
+    }
+
+    // Removes the items after a retained prefix, preserving the page's auxiliary resources.
+    mtd removeItemTail(count: u64)
+    {
+        .items.resize(count)
     }
 
     // Normalizes the outline to page units once for each scale and orientation in use.

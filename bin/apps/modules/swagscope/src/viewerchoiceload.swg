@@ -57,7 +57,7 @@ impl ViewerChoiceLoad
             operation.result.exists           = operation.result.isDirectory or File.exists(operation.result.absoluteFileName)
             if operation.result.exists and not operation.result.isDirectory
             {
-                operation.result.choices  = operation.index!.choices(operation.result.absoluteFileName)
+                operation.result.choices  = operation.index!.choices(operation.result.absoluteFileName, readLateMatroskaTracks: operation.includeNeighbors)
                 operation.result.observed = ViewerFileWatch.observe(operation.result.absoluteFileName)
                 if operation.result.observed.availability == .Present
                 {

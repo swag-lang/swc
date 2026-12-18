@@ -128,3 +128,35 @@ const ReferenceText = "RFC 1952 test payload\n"
         Swag.require(Slice.equals(fallback.toSlice(), serial.toSlice()))
     }
 }
+
+// A member read reports the exact encoded span, with metadata relative to the supplied slice.
+#test
+{
+    var gzip:    Gzip
+    let last = expect gzip.compress("tail")
+    var members: Array!{u8}
+    members.add(ReferenceMember)
+    members.add(last.toSlice())
+
+    var result: Array!{u8}
+    let first = expect gzip.decompressMember(ref result, members.toSlice(), maxHeaderSize: 35)
+    Swag.require(first.encodedSize == ReferenceMember.count)
+    Swag.require(first.compressedOffset == 35 and first.compressedSize + 43 == first.encodedSize)
+    Swag.require(first.nameOffset == 18 and first.nameSize == 6 and first.crc32 == 0x577B_C025)
+    Swag.require(Slice.equals(members.toSlice()[first.nameOffset until first.nameOffset + first.nameSize], cast([..] const u8, "sample")))
+
+    let rest = expect gzip.decompressMember(ref result, members.toSlice()[first.encodedSize to], maxOutputSize: 4)
+    Swag.require(rest.encodedSize == last.count and rest.compressedOffset == 10 and rest.nameSize == 0)
+    Swag.require(Slice.equals(result.toSlice(), cast([..] const u8, "RFC 1952 test payload\ntail")))
+
+    var headerError: Swag.Error
+    discard catch gzip.decompressMember(ref result, members.toSlice(), maxHeaderSize: 34) into headerError
+    Swag.require(headerError.value() is Errors.InvalidFormatError)
+    Swag.require(result.count == ReferenceText.count + 4)
+
+    members[members.count - 8] ^= 1
+    var checksumError: Swag.Error
+    discard catch gzip.decompressMember(ref result, members.toSlice()[first.encodedSize to]) into checksumError
+    Swag.require(checksumError.value() is Errors.InvalidFormatError)
+    Swag.require(Slice.equals(result.toSlice(), cast([..] const u8, "RFC 1952 test payload\ntail")))
+}

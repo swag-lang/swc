@@ -157,9 +157,9 @@ PRISM_BUFFER(ClusterCutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClust
 // the list the second phase of occlusion tests, the groups the traversal visited, the clusters
 // the normal cones left out, the most groups a dispatch of the cut took, and the frames whose
 // residency passes needed a workgroup per view; then the words of the value pool the seeded
-// casters asked for, the seeds the instance culling appended, and the words of the value pool
-// the camera's seeded views asked for, each of which may exceed its room; then the instances
-// that found no seed and drew their classic level (instancecull.comp).
+// casters asked for, the seeds the instance culling appended for gated views, and the words of
+// the value pool the camera's gated views asked for, each of which may exceed its room; then the
+// instances that found no seed and drew their classic level (instancecull.comp).
 const uint HeaderWords     = 12u;
 const uint ShadowPoolTaken = 6u;
 const uint SeedsTaken      = 7u;
@@ -178,7 +178,8 @@ const uint ViewWords    = 56u;
 // words of the value pool the seeded views took, the length of the work queue, the range and the
 // arguments of the current wave, the arguments of a dispatch over the whole queue and of a
 // residency pass, whether that pass removed a group, the arguments of the passes of one workgroup
-// per view, and the views resolved; then the seeds, three words each: the instance slot, the
+// per view, the views resolved, and the seeds and words of the value pool the gated views asked
+// for, room or not (instancecull.comp); then the seeds, three words each: the instance slot, the
 // primitive times two, plus one when the instance mirrors it, and the view, zero for the camera
 // and v + 1 for shadow view v.
 const uint SeedHeader   = 32u;
@@ -194,6 +195,8 @@ const uint PassArgs     = 14u;
 const uint Removed      = 17u;
 const uint ConvergeArgs = 20u;
 const uint ViewTotal    = 23u;
+const uint GatedSeeds   = 24u;
+const uint GatedPool    = 25u;
 
 // Words of the seeding of one primitive: the hierarchy it cuts (NoMesh when it is not seeded), its
 // first bucket unmirrored and mirrored (NoBucket when it does not draw), its view flags, the word
@@ -212,8 +215,10 @@ const uint PrimitiveLevels = 9u;
 // instance slot), the records of the seeded shadow views, where the resolved views and the work
 // queue lie in the output, the entries the queue holds, the value pool of the seeded casters
 // (first word and capacity), the word of the output where the room the camera's gated primitives
-// reserved in their runs is counted, two words per primitive (unmirrored, then mirrored), and the
-// seeding of each primitive and the bucket table, as instancecull.comp reads them.
+// reserved in their runs is counted, two words per primitive (unmirrored, then mirrored), the
+// seeding of each primitive and the bucket table, as instancecull.comp reads them, then the seeds
+// and the words of the camera's value pool the gated views may take: the rest is the room of the
+// views of the primitives that are not gated.
 const uint FrameRows        = 8u;
 const uint FrameLodEye      = 24u;
 const uint FramePixels      = 27u;
@@ -229,6 +234,8 @@ const uint FrameQueueSize   = 36u;
 const uint FrameCasterPool  = 37u;
 const uint FrameCasterWords = 38u;
 const uint FrameCameraRuns  = 39u;
+const uint FrameGatedSeeds  = 42u;
+const uint FrameGatedPool   = 43u;
 
 // Words of the record of a seeded shadow view: the rows of its transform from world to clip, the
 // clip w of a world point (Prism.MeshClusterView.depth), the texels a world unit covers where that
@@ -759,11 +766,23 @@ void loadSeededView(uint seed)
     }
     else
     {
-        // A gated instance that finds no room draws its classic level.
-        taken = atomicAdd(WORD(push.outputs, blockWord(PoolTaken)), groups);
-        room  = taken + groups <= WORD(push.views, push.frameTable + FramePoolWords);
-        if (!room && WORD(push.views, entry + PrimitiveCamera) == NoGate)
-            return;
+        // A gated instance takes words within the room of the gated views, counting what they
+        // ask for, and one that finds no room draws its classic level; the rest of the pool holds
+        // every view of the primitives that are not gated.
+        if (WORD(push.views, entry + PrimitiveCamera) != NoGate)
+        {
+            uint asked = atomicAdd(WORD(push.outputs, blockWord(GatedPool)), groups);
+            room = asked + groups <= WORD(push.views, push.frameTable + FrameGatedPool);
+            if (room)
+                taken = atomicAdd(WORD(push.outputs, blockWord(PoolTaken)), groups);
+        }
+        else
+        {
+            taken = atomicAdd(WORD(push.outputs, blockWord(PoolTaken)), groups);
+            room  = taken + groups <= WORD(push.views, push.frameTable + FramePoolWords);
+            if (!room)
+                return;
+        }
     }
 
     vec4 model[4];
@@ -1590,8 +1609,8 @@ void main()
             uint length = queueLength();
             writeArguments(QueueArgs, length);
             WORD(push.outputs, 2u) = length;
-            WORD(push.outputs, SeedsTaken)      = WORD(push.outputs, blockWord(0u));
-            WORD(push.outputs, CameraPoolTaken) = WORD(push.outputs, blockWord(PoolTaken));
+            WORD(push.outputs, SeedsTaken)      = WORD(push.outputs, blockWord(GatedSeeds));
+            WORD(push.outputs, CameraPoolTaken) = WORD(push.outputs, blockWord(GatedPool));
             WORD(push.outputs, blockWord(ViewTotal)) = push.viewCount + min(WORD(push.outputs, blockWord(0u)), push.seedCapacity);
         }
         break;

@@ -531,7 +531,7 @@ internal impl PdfView
         swap(ref .reader, reader)
         .hasDocument = true
         .buildLayout()
-        .cache.open(ref .reader, .app().renderer)
+        .cache.open(ref .reader, .app())
         .pageIndex = 0
         .reportedPaintError = false
         .placeDocument()
@@ -810,6 +810,15 @@ internal impl PdfView
     // Publishes a page a worker finished decoding.
     mtd adoptPage()
     {
+        if not .cache.isLoading()
+        {
+            return
+        }
+
+        let range    = .visibleRange()
+        let keepFrom = range.first ? range.first - 1 : 0
+        let keepTo   = Math.min(range.last + 1, .pageSizes.count - 1)
+        .cache.cancelOutside(keepFrom, keepTo)
         let entry = .cache.adopt()
         if not entry
         {
@@ -1186,7 +1195,7 @@ internal impl PdfView
             return entry.text()
         }
 
-        if .documentText.started and index < .documentText.readyCount()
+        if .documentText.isStarted() and index < .documentText.readyCount()
         {
             return .documentText.pageText(index)
         }
@@ -1341,12 +1350,13 @@ impl IWnd for PdfView
 {
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .cache.cancelLoad()
+        .stopDocumentText()
         .closeRegionCopy()
         .raster.stop()
         .stopPrepare()
         .stopZoomPreview()
-        .documentText.stop()
-        .cache.close(.app().renderer)
+        .cache.close(.app())
     }
 
     // Publishes PDF worker results on the GUI thread.
@@ -1358,16 +1368,16 @@ impl IWnd for PdfView
             return
         }
 
-        // An extraction stopped by a closed document can still report; only the current one counts.
-        if evt.task != ref .documentText.task or
-           evt.submission != .documentText.task.currentSubmission() or
-           not .documentText.isComplete()
-        {
-            evt.accepted = false
-            return
-        }
+        evt.accepted = false
+    }
 
-        .sigTextExtracted.call(me)
+    mtd impl onFrameEvent(_: *FrameEvent)
+    {
+        if .documentText.isComplete()
+        {
+            .app().unregisterFrameEvent(me)
+            .sigTextExtracted.call(me)
+        }
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)
@@ -1908,13 +1918,14 @@ impl PdfView
             .canvas.clearOmissionTip()
         }
 
+        .cache.cancelLoad()
+        .stopDocumentText()
         .closeRegionCopy()
         .raster.stop()
         .stopPrepare()
         .stopPollTimer()
         .stopZoomPreview()
-        .documentText.stop()
-        .cache.close(.app().renderer)
+        .cache.close(.app())
         Swag.drop(ref .reader, 1)
         Swag.init(ref .reader, 1)
         .pageSizes.clear()
@@ -1975,7 +1986,7 @@ impl PdfView
         }
 
         result.complete = true
-        for index in .documentText.pages.count
+        for index in .documentText.pageCount()
         {
             if .documentText.pageFailed(index)
             {
@@ -2676,12 +2687,22 @@ impl PdfView
     // Starts extracting the document's text for search, once per document.
     internal mtd ensureDocumentText()
     {
-        if .documentText.started or not .hasDocument
+        if .documentText.isStarted() or not .hasDocument
         {
             return
         }
 
-        .documentText.start(ref .reader, me)
+        .documentText.start(ref .reader)
+        .app().registerFrameEvent(me)
+    }
+
+    internal mtd stopDocumentText()
+    {
+        if .documentText.isStarted()
+        {
+            .app().unregisterFrameEvent(me)
+            .documentText.stop(.app())
+        }
     }
 
     // Selects the word around one position of the document, the double-click gesture.

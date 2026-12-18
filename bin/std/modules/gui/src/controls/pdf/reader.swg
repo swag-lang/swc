@@ -52,6 +52,20 @@ struct PasswordError
     public rejected:   bool     // True when a supplied password did not authenticate.
 }
 
+// A PDF read stopped because its calling task was cancelled ([[Swag.isCancelled]]).
+struct DecodeCancelledError
+{
+    public using base: Swag.BaseError     // Embedded base state.
+}
+
+internal func checkDecodeCancellation(enabled = true) fail
+{
+    if enabled and Swag.isCancelled()
+    {
+        fail DecodeCancelledError{"PDF decoding was cancelled"}
+    }
+}
+
 private struct ReaderSnapshotStorage
 {
     allocator:  maybe Swag.IAllocator
@@ -97,6 +111,43 @@ internal impl ReaderSnapshot
     mtd const bytes()->[..] const u8 => .storage!.region.bytes()
 }
 
+// Owns the authentication needed to reopen the same snapshot independently.
+internal struct ReaderAuthentication
+{
+    encryptionRevision:  s64
+    encryptionKey:       [32] u8
+    encryptionKeyLength: u64
+    encryptionMethod:    String
+    stringEncryption:    String
+    encryptMetadata:     bool
+}
+
+internal impl ReaderAuthentication
+{
+    mtd opDrop() { Crypto.secureClear(.encryptionKey) }
+}
+
+// A reader's immutable inputs. A worker can keep these after the view releases its reader.
+internal struct ReaderSource
+{
+    snapshot:       ReaderSnapshot
+    fileName:       String
+    authentication: ReaderAuthentication
+}
+
+internal impl ReaderSource
+{
+    mtd const open()->Reader fail
+    {
+        var result: #returntype
+        result.sourceFileName = .fileName
+        result.snapshot       = .snapshot
+        result.parser.bytes   = result.snapshot.bytes()
+        try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources, authenticated: ref .authentication)
+        return result
+    }
+}
+
 // Owns a mapped PDF snapshot and decodes its pages on demand.
 //
 // Opening indexes the object and page trees but does not decompress page content, images, or
@@ -132,7 +183,8 @@ impl Reader
     // encryption fails with [[Core.Errors.UnsupportedFormatError]]. The reader keeps only the
     // derived document key; embedded executable content is ignored.
     // `snapshotProgress` observes just the copy and may stop it with
-    // [[Core.File.SnapshotCopyCancelledError]] before indexing.
+    // [[Core.File.SnapshotCopyCancelledError]] before indexing. A cancelled calling task may fail
+    // with [[Gui.Pdf.DecodeCancelledError]] during indexing.
     func open(fileName: string, snapshotProgress: maybe File.SnapshotCopyProgress = null, password: [..] const u8 = [])->Reader fail
     {
         var file   = #move try File.MappedFile.openSnapshot(fileName, progress: snapshotProgress)
@@ -149,14 +201,23 @@ impl Reader
     //
     // The returned reader owns its snapshot reference and mutable parser state. It reuses any
     // authentication already established and never reopens the source path or borrows a password.
+    // A cancelled calling task may fail with [[Gui.Pdf.DecodeCancelledError]].
     mtd const fork()->Reader fail
     {
-        var result: #returntype
-        result.sourceFileName = .sourceFileName
-        result.snapshot       = .snapshot
-        result.parser.bytes   = result.snapshot.bytes()
-        try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources, authenticated: ref .parser)
-        return result
+        let source = .source()
+        return try source.open()
+    }
+
+    internal mtd const source()->ReaderSource
+    {
+        var authentication: ReaderAuthentication
+        authentication.encryptionRevision  = .parser.encryptionRevision
+        authentication.encryptionKey       = .parser.encryptionKey
+        authentication.encryptionKeyLength = .parser.encryptionKeyLength
+        authentication.encryptionMethod    = .parser.encryptionMethod
+        authentication.stringEncryption    = .parser.stringEncryption
+        authentication.encryptMetadata     = .parser.encryptMetadata
+        return {.snapshot, .sourceFileName, #move authentication}
     }
 
     // Returns the path the document was opened from.
@@ -229,8 +290,10 @@ impl Reader
     // `allowPartial` keeps the readable part of a page: an image, form, font, annotation
     // appearance or stretch of content stream that cannot be decoded is skipped and described in
     // [[Gui.Pdf.Page.omissions]] instead of failing the page. A page whose geometry cannot be
-    // resolved still fails. Without it the first such failure is reported.
-    // An out-of-range index reports [[Core.Errors.BadParameterError]].
+    // resolved still fails. Without it the first decoding failure is reported. Partial reads
+    // also diagnose visual fallbacks such as a substitute font or an unsupported shading.
+    // An out-of-range index reports [[Core.Errors.BadParameterError]]. A cancelled calling task
+    // fails with [[Gui.Pdf.DecodeCancelledError]], including when partial pages are allowed.
     mtd loadPage(index: u64, includeLinks = false, allowPartial = false)->Page fail
     {
         if index >= .sources.count
@@ -432,7 +495,8 @@ impl Reader
     // Optional content follows the document's default screen configuration. With
     // `allowPartial`, readable text can be returned from a page with damaged content; a
     // damaged page with no recoverable text still fails.
-    // An out-of-range index reports [[Core.Errors.BadParameterError]].
+    // An out-of-range index reports [[Core.Errors.BadParameterError]]. A cancelled calling task
+    // fails with [[Gui.Pdf.DecodeCancelledError]].
     mtd loadPageText(index: u64, allowPartial = false)->String fail
     {
         if index >= .sources.count
@@ -446,6 +510,7 @@ impl Reader
 
         var page = #move try decodePage(ref .parser, .sources[index], .TextOnly)
         var text = TextIndex.build(ref page, includeRuns: false)
+        try checkDecodeCancellation()
         if text.text.isEmpty() and not page.omissions.isEmpty()
         {
             fail Errors.InvalidFormatError{Errors.mkString(page.omissions[0].message.toString())}

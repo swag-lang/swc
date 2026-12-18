@@ -358,6 +358,27 @@ internal impl Renderer
                                                 cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
                 }
             }
+
+            // Then every slot draws the moving casters of its level over the still ones, which a
+            // moving slot takes from the static pool.
+            let pages = ref passes.movingPages
+            pages.renderer = me
+            pages.world    = d.world
+            pages.draws.clear()
+            for group in virtual.groups where group.view < d.shadowViews
+            {
+                let view = ref .shadows.views[group.view]
+                if view.dynamicKeys.isEmpty()
+                {
+                    continue
+                }
+
+                for index in group.count + group.movingCount
+                {
+                    let slot = index < group.count ? group.first + index : group.movingFirst + index - group.count
+                    pages.draws.add(ShadowPageDraw{keys: view.dynamicKeys.toSlice(), slot: slot, record: virtual.recordEntries[slot].index})
+                }
+            }
         }
 
         let filterPasses = ref passes.filterPasses
@@ -882,6 +903,32 @@ internal impl Renderer
                     recorders.add(pass)
                 }
 
+                // The still casters of the full slots are drawn: their depths go to the static
+                // pool, and the moving slots start from theirs. Then every slot draws its moving
+                // casters, in one pass.
+                if virtual.keepsStatic()
+                {
+                    me.declareStaticCopies(d, base, state, staging)
+                }
+
+                let pages = ref passes.movingPages
+                if pages.draws.count
+                {
+                    pages.staging = staging
+                    for ref draw in pages.draws
+                    {
+                        draw.gate = virtual.slotGates[draw.slot]
+                    }
+
+                    let moving = .addPass("virtual shadow moving pages")
+                    readViewTextures(graph, moving, d.inputs.toSlice())
+                    readCulledDraws(graph, moving, slotDraws)
+                    .read(moving, records)
+                    .use(moving, staging, .DepthTarget)
+                    .splitPass(moving, cast(u32, pages.draws.count))
+                    recorders.add(ref passes.movingPages)
+                }
+
                 let copy = .addPass("virtual shadow copy")
                 .read(copy, state)
                 .read(copy, staging)
@@ -898,6 +945,36 @@ internal impl Renderer
             passes.virtualReadback       = base
             passes.virtualReadback.stage = .Readback
             recorders.add(ref passes.virtualReadback)
+        }
+    }
+
+    // Declares the copies of the static depths of the page slots: the still casters the full slots
+    // drew to the static pool, then those of the page of each moving slot to its staging tile.
+    mtd declareStaticCopies(d: *ViewDraw, base: VirtualPagePass, state, staging: GraphResource)
+    {
+        let passes    = unwrap d.passes
+        let recorders = ref passes.recorders
+        let virtual   = ref .shadows.virtual
+        with let graph = ref .graph
+        {
+            let pool = .importTexture("virtual shadow static pool", virtual.staticPool, .ShaderRead)
+            let save = .addPass("virtual shadow static save")
+            .read(save, state)
+            .read(save, staging)
+            .use(save, pool, .DepthTarget)
+            passes.virtualSave       = base
+            passes.virtualSave.stage = .SaveStatic
+            passes.virtualSave.pool  = pool
+            recorders.add(ref passes.virtualSave)
+
+            let load = .addPass("virtual shadow static load")
+            .read(load, state)
+            .read(load, pool)
+            .use(load, staging, .DepthTarget)
+            passes.virtualLoad                = base
+            passes.virtualLoad.stage          = .LoadStatic
+            passes.virtualLoad.stagingTexture = staging
+            recorders.add(ref passes.virtualLoad)
         }
     }
 

@@ -11,7 +11,8 @@ struct VirtualSlotGate
     keyBytes:    u64     // Byte of the arguments of the slot's first caster key,
     filterBytes: u64     // of its first light-filtering caster key,
     bucketBytes: u64     // of its first bucket culled on the GPU,
-    countBytes:  u64     // and of the count of its first bucket of the cut.
+    countBytes:  u64     // of the count of its first bucket of the cut,
+    movingBytes: u64     // and of its first caster key of a moving instance.
 }
 
 impl VirtualSlotGate
@@ -29,6 +30,9 @@ impl VirtualSlotGate
 
     // Returns the counts of the buckets of the cut of the slot's view from bucket `first` on.
     mtd const counts(first: u64)->DrawGate => .isValid() ? {.buffer, .countBytes + first * #sizeof(u32), .entry} : {}
+
+    // Returns the arguments of the caster keys of the moving instances of the slot from key `first` on.
+    mtd const moving(first: u64)->DrawGate => .isValid() ? {.buffer, .movingBytes + first * DrawGate.ArgumentBytes, .entry} : {}
 }
 
 // The culling of the casters of each page slot of the virtual shadow maps on the GPU, against the
@@ -58,7 +62,7 @@ impl VirtualShadowMaps
 {
     const InitialPool   = 4096_u32
     const CullHeader    = 16_u32     // Words of the header of the table.
-    const CullSlotWords = 10_u32     // Words of the record of a slot in the table.
+    const CullSlotWords = 12_u32     // Words of the record of a slot in the table.
     const TemplateWords = 12_u32     // Words of a template: five of arguments, one unused, the center and half extents of a box.
     const NoView        = Swag.U32.Max
 
@@ -155,6 +159,7 @@ impl Renderer
         {
             var keys:     [..] const u64 = []
             var filters:  [..] const u64 = []
+            var moving:   [..] const u64 = []
             var clusters: [..] const ShadowClusterBucket = []
             var culled:   ShadowCulledDraws
             if group.view < d.shadowViews
@@ -162,6 +167,7 @@ impl Renderer
                 let view = ref .shadows.views[group.view]
                 keys     = view.keys.toSlice()
                 filters  = view.filterKeys.toSlice()
+                moving   = view.dynamicKeys.toSlice()
                 culled   = culling.drawsOf(group.view)
                 clusters = .shadowClustersOf(group.view)
             }
@@ -170,6 +176,8 @@ impl Renderer
             .addSlotTemplates(d.world, keys, ref templates)
             let filterFirst = cast(u32, templates.count / VirtualShadowMaps.TemplateWords)
             .addSlotTemplates(d.world, filters, ref templates)
+            let movingFirst = cast(u32, templates.count / VirtualShadowMaps.TemplateWords)
+            .addSlotTemplates(d.world, moving, ref templates)
             let countFirst = cast(u32, counts.count / 2)
             for bucket in clusters
             {
@@ -189,24 +197,33 @@ impl Renderer
                 result.cut = .gpuCulling.captured().entry
             }
 
-            for slot in group.first until group.first + group.count
+            // A moving slot draws the casters of the moving instances alone, over the static
+            // depths of its page.
+            for index in group.count + group.movingCount
             {
-                let at = cast(u64, VirtualShadowMaps.CullHeader + buckets + slot * VirtualShadowMaps.CullSlotWords)
-                words[at]     = keyFirst
-                words[at + 1] = cast(u32, keys.count)
-                words[at + 2] = filterFirst
-                words[at + 3] = cast(u32, filters.count)
-                words[at + 4] = culledOnGpu ? culled.arguments : VirtualShadowMaps.NoView
-                words[at + 5] = culled.position
-                words[at + 6] = countFirst
-                words[at + 7] = cast(u32, clusters.count)
-                words[at + 8] = output
+                let full = index < group.count
+                let slot = full ? group.first + index : group.movingFirst + index - group.count
+                let at   = cast(u64, VirtualShadowMaps.CullHeader + buckets + slot * VirtualShadowMaps.CullSlotWords)
                 let gate = ref virtual.slotGates[slot]
+                let base = (full ? keys.count + filters.count : 0) * 5
+                words[at]      = keyFirst
+                words[at + 1]  = full ? cast(u32, keys.count) : 0
+                words[at + 2]  = filterFirst
+                words[at + 3]  = full ? cast(u32, filters.count) : 0
+                words[at + 4]  = full and culledOnGpu ? culled.arguments : VirtualShadowMaps.NoView
+                words[at + 5]  = culled.position
+                words[at + 6]  = countFirst
+                words[at + 7]  = full ? cast(u32, clusters.count) : 0
+                words[at + 8]  = output
+                words[at + 9]  = movingFirst
+                words[at + 10] = cast(u32, moving.count)
+                words[at + 11] = output + cast(u32, base) + buckets * 5 + words[at + 7]
                 gate.keyBytes    = cast(u64, output) * #sizeof(u32)
-                gate.filterBytes = gate.keyBytes + keys.count * DrawGate.ArgumentBytes
-                gate.bucketBytes = gate.filterBytes + filters.count * DrawGate.ArgumentBytes
+                gate.filterBytes = gate.keyBytes + cast(u64, words[at + 1]) * DrawGate.ArgumentBytes
+                gate.bucketBytes = gate.filterBytes + cast(u64, words[at + 3]) * DrawGate.ArgumentBytes
                 gate.countBytes  = gate.bucketBytes + buckets * DrawGate.ArgumentBytes
-                output           += cast(u32, (keys.count + filters.count + buckets) * 5 + clusters.count)
+                gate.movingBytes = cast(u64, words[at + 11]) * #sizeof(u32)
+                output           = words[at + 11] + cast(u32, moving.count) * 5
             }
         }
 

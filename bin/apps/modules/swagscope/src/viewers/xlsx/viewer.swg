@@ -41,6 +41,11 @@ struct Panel
 
     workbook:         Workbook
     load:             Viewer.BackgroundLoad!{Workbook}
+    sheetLoad:        Viewer.BackgroundLoad!{Workbook}
+    sheetLoadIndex:   u64 = Swag.U64.Max
+    pendingSheet:     u64 = Swag.U64.Max
+    pendingSelection: WorksheetSelection
+    cacheAccess:      u64
     pivotLoad:        Viewer.BackgroundLoad!{PivotCacheTotals}
     pivotLoadSheet:   u64
     pivotLoadIndex:   u64
@@ -69,6 +74,14 @@ struct Panel
     }
 }
 
+private struct WorksheetSelection
+{
+    first:   Address
+    last:    Address
+    named:   bool
+    present: bool
+}
+
 private impl IWnd for Panel
 {
     mtd impl onCommandEvent(evt: *CommandEvent)
@@ -90,13 +103,25 @@ private impl IWnd for Panel
             return
         }
 
+        if .sheetLoad.claim(evt)
+        {
+            .finishSheetLoad()
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
             return
         }
 
+        let cancelled = .load.task.isCancelled()
         .failure = .load.finishDiagnostic(ref .workbook)
+        if cancelled
+        {
+            return
+        }
+
         if .failure.kind != .None
         {
             .services.failed(me, ref .failure)
@@ -144,8 +169,9 @@ private impl Panel
     internal mtd retire()->bool
     {
         let workbookReady = .load.retire()
+        let sheetsReady   = .sheetLoad.retire()
         let pivotReady    = .pivotLoad.retire()
-        return workbookReady and pivotReady
+        return workbookReady and sheetsReady and pivotReady
     }
 
     mtd refreshNavigation()
@@ -233,13 +259,61 @@ private impl Panel
         .refreshNavigation()
     }
 
-    internal mtd showSheet(index: u64)
+    internal mtd showSheet(index: u64) => .requestSheet(index, {})
+
+    internal mtd showCells(index: u64, first, last: Address, named = false)
+    {
+        .requestSheet(index, WorksheetSelection{first, last, named, true})
+    }
+
+    mtd requestSheet(index: u64, selection: WorksheetSelection)
     {
         if index >= .workbook.sheets.count or (.workbook.sheets[index].hidden and not .showHidden)
         {
             return
         }
 
+        // The request may be passed from .pendingSelection, which is cleared before activation.
+        let requested = WorksheetSelection{selection.first, selection.last, selection.named, selection.present}
+        let abandoned = .pendingSheet < .workbook.sheets.count and .pendingSheet != index
+        .pendingSheet     = Swag.U64.Max
+        .pendingSelection = {}
+        if not .workbook.sheetReady(index)
+        {
+            .pendingSheet     = index
+            .pendingSelection = requested
+            if .sheetLoad.started and .sheetLoadIndex != index
+            {
+                .sheetLoad.task.cancel()
+            }
+            else if not .sheetLoad.started
+            {
+                .startSheetLoad(index)
+            }
+
+            .services.showDetails(me, texts().ui_Preparing)
+            return
+        }
+
+        if abandoned and .sheetLoad.started
+        {
+            .sheetLoad.task.cancel()
+        }
+
+        .activateSheet(index)
+        if requested.present and (not requested.named or .namedRangeVisible(ref .workbook.sheets[index], requested.first, requested.last))
+        {
+            .revealCell(requested.first)
+            if requested.first != requested.last
+            {
+                .grid?.selectAddress(requested.last, reveal: false, extend: true)
+            }
+        }
+    }
+
+    mtd activateSheet(index: u64)
+    {
+        .touchSheet(index)
         if index != .sheet or (not .view and not .grid)
         {
             .sheet = index
@@ -257,6 +331,99 @@ private impl Panel
         }
 
         .refreshNavigation()
+    }
+
+    mtd startSheetLoad(index: u64)
+    {
+        let fileName = .load.fileName.toString()
+        let version  = ref .workbook.sourceVersion
+        .sheetLoadIndex = index
+        .sheetLoad.start(func|fileName, version, index|()->Workbook fail
+        {
+            try checkWorkbookVersion(fileName, deref version)
+            return try Workbook.load(fileName, requested: index)
+        }, me)
+    }
+
+    mtd finishSheetLoad()
+    {
+        let index = .sheetLoadIndex
+        let cancelled = .sheetLoad.task.isCancelled()
+        var result: Workbook
+        let failure = .sheetLoad.finishDiagnostic(ref result)
+        if not cancelled and failure.kind == .None and .workbook.sourceVersion.sameVersion(result.sourceVersion)
+        {
+            for state, position in result.loads where state == .Ready
+            {
+                let previous = ref .workbook.sheets[position]
+                .workbook.cells -= previous.cells
+                .workbook.omittedFormats -= previous.omittedFormats
+                deref previous = #move result.sheets[position]
+                .workbook.loads[position] = state
+                .workbook.cells += previous.cells
+                .workbook.omittedFormats += previous.omittedFormats
+                .touchSheet(position)
+            }
+        }
+        else if not cancelled
+        {
+            .workbook.loads[index] = .Unavailable
+            if .pendingSheet == index
+            {
+                .pendingSheet     = Swag.U64.Max
+                .pendingSelection = {}
+                let message = failure.text()
+                .services.showDetails(me, failure.kind == .None ? texts().err_Changed : message.toString())
+            }
+        }
+
+        if .pendingSheet < .workbook.sheets.count
+        {
+            .requestSheet(.pendingSheet, .pendingSelection)
+        }
+
+        .evictSheets(index)
+    }
+
+    mtd touchSheet(index: u64)
+    {
+        .cacheAccess += 1
+        .workbook.sheets[index].cacheAccess = .cacheAccess
+    }
+
+    mtd evictSheets(recent: u64)
+    {
+        var retained = 0_u64
+        for ref sheet in .workbook.sheets
+        {
+            retained += sheet.cacheBytes
+        }
+
+        while retained > .workbook.cacheBudget
+        {
+            var oldest = Swag.U64.Max
+            for ref sheet, index in .workbook.sheets where sheet.cacheBytes and
+                    index != .sheet and index != recent and index != .pendingSheet and
+                    (not .pivotLoad.started or index != .pivotLoadSheet)
+            {
+                if oldest == Swag.U64.Max or sheet.cacheAccess < .workbook.sheets[oldest].cacheAccess
+                {
+                    oldest = index
+                }
+            }
+
+            if oldest == Swag.U64.Max
+            {
+                return
+            }
+
+            let sheet = ref .workbook.sheets[oldest]
+            retained -= sheet.cacheBytes
+            .workbook.cells -= sheet.cells
+            .workbook.omittedFormats -= sheet.omittedFormats
+            deref sheet = Sheet{name: sheet.name, hidden: sheet.hidden, chartSheet: sheet.chartSheet}
+            .workbook.loads[oldest] = .Deferred
+        }
     }
 
     mtd clearSheet()
@@ -280,7 +447,7 @@ private impl Panel
         {
             var style = HtmlStyle.theme()
             style.maxContentWidth = 680
-            with .view = HtmlView.createText(me, sheet.readingHtml(.showHiddenRanges, .workbook.richText.toSlice()), style)
+            with .view = HtmlView.createText(me, sheet.readingHtml(.showHiddenRanges, .workbook.sheetRichText(.sheet)), style)
             {
                 .dockStyle = .Center
                 .margin    = {.themeMetrics().floating_Inset, 0, .themeMetrics().floating_Inset, 0}
@@ -297,7 +464,7 @@ private impl Panel
             .fitGridMargins()
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
             .grid.validationSheets = .workbook.sheets.toSlice()
-            .grid.richText         = .workbook.richText.toSlice()
+            .grid.richText         = .workbook.sheetRichText(.sheet)
             .grid.sigDocumentLink  += func|view = me|(_, link, external)
             {
                 if external
@@ -373,7 +540,8 @@ private impl Panel
 
     internal mtd turn(direction: s32)
     {
-        for index, position in .visible where index == .sheet
+        let current = .pendingSheet < .workbook.sheets.count ? .pendingSheet : .sheet
+        for index, position in .visible where index == current
         {
             if direction < 0 and position > 0
             {
@@ -432,8 +600,19 @@ private impl Panel
         while sheetIndex < .workbook.sheets.count
         {
             let sheet = ref .workbook.sheets[sheetIndex]
-            if .showHidden or not sheet.hidden
+            if (.showHidden or not sheet.hidden) and (.workbook.loads.isEmpty() or .workbook.loads[sheetIndex] != .Unavailable)
             {
+                if not .workbook.sheetReady(sheetIndex)
+                {
+                    deref progress = (sheetIndex << 32) | rowIndex
+                    if not .sheetLoad.started
+                    {
+                        .startSheetLoad(sheetIndex)
+                    }
+
+                    return false
+                }
+
                 // Notes follow the rows of their sheet in saved order.
                 while rowIndex < sheet.rows.count + sheet.notes.count
                 {
@@ -529,8 +708,18 @@ private impl Panel
 
         let address = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
         let sheet   = ref .workbook.sheets[match.major]
-        if (sheet.hidden and not .showHidden) or
-           (not sheet.cellAt(address) and not sheet.noteAt(address)) or
+        if sheet.hidden and not .showHidden
+        {
+            return false
+        }
+
+        if not .workbook.sheetReady(match.major)
+        {
+            .showCells(match.major, address, address)
+            return true
+        }
+
+        if (not sheet.cellAt(address) and not sheet.noteAt(address)) or
            not .addressIsShown(sheet, address)
         {
             return false
@@ -664,18 +853,19 @@ private impl Panel
         let first = try .parseAbsoluteCellAddress(target.address[until Math.min(colon, target.address.count)])
         let last  = colon == Swag.U64.Max ? first : try .parseAbsoluteCellAddress(target.address[colon + 1 to])
         let sheet = ref .workbook.sheets[target.sheet]
-        if sheet.chartSheet or
-           last.row < first.row or
-           last.column < first.column or
-           last.row >= sheet.rowCount or
-           last.column >= sheet.columns.count or
-           not .namedEndpointVisible(sheet, first) or
-           not .namedEndpointVisible(sheet, last)
+        if sheet.chartSheet or last.row < first.row or last.column < first.column or
+           (.workbook.sheetReady(target.sheet) and not .namedRangeVisible(sheet, first, last))
         {
             fail Errors.InvalidFormatError{}
         }
 
         return {sheet: target.sheet, first: first, last: last, name: name.name.toString()}
+    }
+
+    mtd const namedRangeVisible(sheet: *const Sheet, first, last: Address)->bool
+    {
+        return last.row < sheet.rowCount and last.column < sheet.columns.count and
+               .namedEndpointVisible(sheet, first) and .namedEndpointVisible(sheet, last)
     }
 
     internal mtd setPivotGroup(sheetIndex, pivotIndex: u64, group: u32)
@@ -1063,7 +1253,7 @@ private impl Panel
 
 func createViewer(host: Viewer.Host)
 {
-    createWorkbookViewer(host, ref Workbook.load)
+    createWorkbookViewer(host, func(fileName: string)->Workbook fail => try Workbook.load(fileName, prioritizeActive: true))
 }
 
 impl Panel

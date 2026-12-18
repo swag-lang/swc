@@ -204,6 +204,12 @@ struct Sheet
     structuredTables:      Array!{StructuredTable}
     validationLists:       Array!{ValidationList}
     richCells:             Array!{RichCellReference}
+    viewerRichText:        Array!{CellRichText}
+    referenceOnly:        bool
+    referenceRanges:      Array!{WorksheetVector}
+    referenceHiddenColumns: HashSet!{u32}
+    cacheBytes:            u64
+    cacheAccess:           u64
     defaultRowHeight:      f32  = 20
     rowCount:              u32
     cells:                 u64

@@ -728,6 +728,18 @@ impl VulkanEncoder
 
             vkd.vkCmdCopyBufferToImage(.commands, source.buffer, texture.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
 
+        case .SetRegion:
+            if not .inPass
+            {
+                fail Errors.BadParameterError{"a region is set outside a pass"}
+            }
+
+            let region   = command.region
+            var area     = VkRect2D{{cast(s32, region.x), cast(s32, region.y)}, {region.width, region.height}}
+            var viewport = VkViewport{cast(f32, region.x), cast(f32, region.y), cast(f32, region.width), cast(f32, region.height), 0, 1}
+            vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
+            vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
+
         case .WriteTimestamp:
             try .requireBetweenPasses("a timestamp is written between the parts of a split pass")
             if not device.queues[.queueIndex].timestampMask

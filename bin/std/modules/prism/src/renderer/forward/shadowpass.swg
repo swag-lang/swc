@@ -21,9 +21,7 @@ using Core, Core.Math
 // frame record the GPU wrote for it, `record`, which places the page the slot draws. With GPU
 // culling of the slots ([[Renderer.planVirtualSlotDraws]]), `slotGate` names the indirect draws the GPU culled
 // for the page: each caster key, each bucket of the view and each count of the cut draws through
-// them, so an empty slot, and a caster away from the page, draws nothing. A pass of the moving
-// casters of a slot (`moving`) draws them over the depths its tile already holds, those of the
-// still casters of its page.
+// them, so an empty slot, and a caster away from the page, draws nothing.
 //
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
@@ -44,7 +42,6 @@ struct ShadowPass
     group:      u32 = VirtualShadowMaps.NoGroup         // For a page slot, its group ([[VirtualShadowMaps.groups]]),
     pageSlot:   u32                                     // its slot,
     slotGate:   VirtualSlotGate                         // and its draws culled on the GPU, when they are.
-    moving:     bool                                    // Whether it draws the moving casters of the slot over its tile.
 }
 
 impl ShadowPass
@@ -60,7 +57,7 @@ impl IRenderPass for ShadowPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size}, keep: .moving)
+        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
         let record = .pageRecord != NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
         let keys   = .keys.count
         let first  = Math.min(cast(u64, items.first), keys)
@@ -68,7 +65,7 @@ impl IRenderPass for ShadowPass
         let gate   = ref .slotGate
         if gate.isValid()
         {
-            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: .moving ? gate.moving(first) : gate.keys(first))
+            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: gate.keys(first))
         }
         else
         {
@@ -87,6 +84,44 @@ impl IRenderPass for ShadowPass
             let start   = Math.max(cast(u64, items.first), culled) - culled
             let buckets = .clusters[start until end - culled]
             recordShadowClusterDraws(.renderer, .cut, buckets, commands, record, gate.counts(start))
+        }
+
+        commands.endPass()
+    }
+}
+
+// The casters of the moving instances of one page slot of the virtual shadow maps, which it
+// draws over the depths its staging tile already holds: those of the still casters of its page.
+struct ShadowPageDraw
+{
+    keys:   [..] const u64      // The moving casters of the slot's view, sorted.
+    slot:   u32                 // The page slot.
+    record: u32                 // Buffer table entry of the frame record the GPU wrote for the slot.
+    gate:   VirtualSlotGate     // The draws the GPU culled for the slot's page.
+}
+
+// Draws the moving casters of every page slot of the virtual shadow maps in one pass over the
+// staging texture, `staging`, one tile after the other ([[ShadowPageDraw]]): a pass a slot costs
+// more than the few casters each draws. One item a slot, so that the pass can split across jobs.
+struct ShadowPagesPass
+{
+    renderer: *const Renderer
+    world:    *const RenderWorld
+    draws:    Array!{ShadowPageDraw}
+    staging:  GraphResource
+}
+
+impl IRenderPass for ShadowPagesPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        commands.beginDepthPass({graph.texture(.staging)}, {}, keep: true)
+        for index in items.first until items.first + items.count
+        {
+            let draw = ref .draws[index]
+            let tile = VirtualShadowMaps.stagingTile(draw.slot)
+            commands.setRegion({tile.x, tile.y, tile.size, tile.size})
+            recordDraws(.renderer, .world, draw.keys, .Shadow, commands, draw.record, gate: draw.gate.moving(0))
         }
 
         commands.endPass()

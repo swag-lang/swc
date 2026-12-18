@@ -361,7 +361,11 @@ internal impl Renderer
 
             // Then every slot draws the moving casters of its level over the still ones, which a
             // moving slot takes from the static pool.
-            for group, groupIndex in virtual.groups where group.view < d.shadowViews
+            let pages = ref passes.movingPages
+            pages.renderer = me
+            pages.world    = d.world
+            pages.draws.clear()
+            for group in virtual.groups where group.view < d.shadowViews
             {
                 let view = ref .shadows.views[group.view]
                 if view.dynamicKeys.isEmpty()
@@ -372,8 +376,7 @@ internal impl Renderer
                 for index in group.count + group.movingCount
                 {
                     let slot = index < group.count ? group.first + index : group.movingFirst + index - group.count
-                    shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.dynamicKeys.toSlice(), slots: view.dynamicSlots, tile: VirtualShadowMaps.stagingTile(slot), paged: true,
-                                                frame: d.frame, pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot, moving: true})
+                    pages.draws.add(ShadowPageDraw{keys: view.dynamicKeys.toSlice(), slot: slot, record: virtual.recordEntries[slot].index})
                 }
             }
         }
@@ -881,17 +884,8 @@ internal impl Renderer
             if frame.stats.slots
             {
                 let staging = .importTexture("virtual shadow staging", virtual.staging, .ShaderRead)
-                var saved   = not virtual.keepsStatic()
                 for ref pass in passes.shadowPasses where pass.group != VirtualShadowMaps.NoGroup
                 {
-                    // The still casters of the full slots are drawn: their depths go to the
-                    // static pool, and the moving slots start from theirs.
-                    if pass.moving and not saved
-                    {
-                        me.declareStaticCopies(d, base, state, staging)
-                        saved = true
-                    }
-
                     pass.atlas    = staging
                     pass.slotGate = virtual.slotGates[pass.pageSlot]
                     let shadow = .addPass("virtual shadow page")
@@ -909,9 +903,30 @@ internal impl Renderer
                     recorders.add(pass)
                 }
 
-                if not saved
+                // The still casters of the full slots are drawn: their depths go to the static
+                // pool, and the moving slots start from theirs. Then every slot draws its moving
+                // casters, in one pass.
+                if virtual.keepsStatic()
                 {
                     me.declareStaticCopies(d, base, state, staging)
+                }
+
+                let pages = ref passes.movingPages
+                if pages.draws.count
+                {
+                    pages.staging = staging
+                    for ref draw in pages.draws
+                    {
+                        draw.gate = virtual.slotGates[draw.slot]
+                    }
+
+                    let moving = .addPass("virtual shadow moving pages")
+                    readViewTextures(graph, moving, d.inputs.toSlice())
+                    readCulledDraws(graph, moving, slotDraws)
+                    .read(moving, records)
+                    .use(moving, staging, .DepthTarget)
+                    .splitPass(moving, cast(u32, pages.draws.count))
+                    recorders.add(ref passes.movingPages)
                 }
 
                 let copy = .addPass("virtual shadow copy")

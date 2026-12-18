@@ -244,6 +244,7 @@ internal struct ViewPasses
     virtualReadback:      VirtualPagePass
     virtualFilterCopies:  [2] VirtualPagePass
     shadowPasses:         Array!{ShadowPass}
+    movingPages:          ShadowPagesPass     // The moving casters of every page slot of the virtual shadow maps.
     filterPasses:         Array!{ShadowFilterPass}
     filterTargets:        Array!{GraphResource}
 }

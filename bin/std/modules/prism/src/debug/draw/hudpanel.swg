@@ -254,8 +254,8 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let lines         = content.lines[cast(u32, HudAnchor.TopRight)].toSlice()
     let warnings      = content.warnings.toSlice()
     let size          = style.size
-    let padX          = style.padding.x
-    let padY          = style.padding.y
+    let padX          = style.padding.x * 0.75
+    let padY          = style.padding.y * 0.75
     let textHeight    = hudTextHeight(size)
     let iconSize      = Math.min(textHeight, size + padY * 0.5)
     let rowHeight     = textHeight + style.gap
@@ -264,7 +264,7 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     let bandPadX      = padX * 1.25
     let bandPadY      = padY * 1.1
     let bandHeight    = bandText + bandPadY * 2
-    let width         = Math.min(placement.width, style.logWidth)
+    let width         = Math.min(placement.width, style.logWidth * 0.78)
     let ellipsisWidth = measureText("...", {size: size, padding: 0}).x
     if width < bandPadX * 2 + bandText + style.gap * 1.5 + ellipsisWidth or placement.height < bandHeight
     {

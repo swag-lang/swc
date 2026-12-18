@@ -136,7 +136,6 @@ internal struct ViewHudState
     settings:      ViewHud
     nextRateAt:    u64     // Monotonic milliseconds before the frame rate is read again.
     rateShown:     bool
-    headingShown:  bool
     owner:         ViewBadges     // The badges of the owner, taken with their revision.
     ownerRevision: u64
     shown:         ViewBadges         // What the top-left panel shows.
@@ -227,13 +226,6 @@ internal impl ViewHudState
         {
             hud.remove(.BottomLeft, FrameRateKey)
             .rateShown = false
-        }
-
-        let showHeading = visible and (.settings.memory or .settings.resolution)
-        if showHeading != .headingShown
-        {
-            hud.setHeading(showHeading ? "Statistics" : "")
-            .headingShown = showHeading
         }
 
         if not rendered or

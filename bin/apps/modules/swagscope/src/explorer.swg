@@ -295,6 +295,8 @@ struct Explorer
     previewAspect:         f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
     listingBoardValue:     ExplorerBoard         = .Grid
     extraction:            ArchiveExtraction
+    verification:          Viewers.Archive.ZipVerification
+    verificationReady:     bool
     cacheClear:            ExplorerCacheClear
     clearingCaches:        bool
     cacheRoot:             String
@@ -3247,6 +3249,7 @@ impl Explorer
            (.load.started and file == .load.path) or
            (.window.choiceLoad.started and file == .window.choiceLoad.fileName) or
            (.extraction.started and file == .extraction.archiveFile) or
+           (.verification.started and file == .verification.fileName) or
            (information.started and file == information.archivePath)
         {
             return true
@@ -3797,6 +3800,13 @@ impl IWnd for Explorer
             return
         }
 
+        if .verification.claim(evt)
+        {
+            .finishArchiveVerification()
+            .releasePreviews()
+            return
+        }
+
         if .extraction.claim(evt)
         {
             .finishExtraction()
@@ -3855,8 +3865,9 @@ impl IWnd for Explorer
             }
 
             .failure.hide()
-            .listing               = #move listing
-            .folder                = .requestedFolder
+            .listing = #move listing
+            .forgetStaleVerification()
+            .folder = .requestedFolder
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
@@ -4061,6 +4072,8 @@ impl IWnd for Explorer
         .load.wait()
         .details.wait()
         .extraction.wait()
+        .verification.task.cancel()
+        .verification.wait()
 
         for preview in .previews
         {

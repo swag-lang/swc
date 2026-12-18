@@ -29,6 +29,7 @@ struct ViewerInformation
     selectedChoice:      ViewerPluginChoice
     isArchive:           bool
     archive:             Viewers.Archive.Zip
+    archiveVerification: Viewers.Archive.MemberVerification
     album:               bool
     preview:             ExplorerPreview
     settings:            String
@@ -79,12 +80,14 @@ impl ViewerInformation
         {
             let entry = ref explorer.entries[explorer.selected]
             .select(entry, localFile: not explorer.listing.isArchive)
+            .archiveVerification = explorer.archiveMemberVerification(entry.archiveIndex)
         }
         else
         {
-            .hasSubject        = false
-            .entry             = {}
-            .selectedFileFacts = {}
+            .hasSubject          = false
+            .entry               = {}
+            .selectedFileFacts   = {}
+            .archiveVerification = {}
             .stop()
         }
 
@@ -121,9 +124,10 @@ impl ViewerInformation
         .select(ref entry, localFile: false)
         .location = Path.directoryName(path) orelse ""
         Path.normalize(ref .location)
-        .locationName = ViewerHome.folderText(path)
-        .isArchive    = false
-        .album        = false
+        .locationName        = ViewerHome.folderText(path)
+        .isArchive           = false
+        .archiveVerification = {}
+        .album               = false
     }
 
     private mtd select(selection: *const ExplorerEntry, localFile = true)
@@ -945,8 +949,21 @@ impl ViewerInformation
         {
             let child  = .matchesCurrentFile() ? .window.explorer?.tryFindArchiveChild(.window.currentFile) : null
             let member = child ? ref child.member : ref .archive.entries[entry.archiveIndex]
-            let range  = child ? child.packedRange : .extractedRange
+            var range  = child ? child.packedRange : .extractedRange
+            if not range.known and .archiveVerification.range.known
+            {
+                range = .archiveVerification.range
+            }
+
             Viewers.Archive.describeMember(sheet, member, range, .linkTarget, debianVersion: .archive.debianVersion)
+            if .archiveVerification.state != .None
+            {
+                sheet.addReading(Viewers.Archive.texts().ui_ColVerification, Viewers.Archive.verificationText(.archiveVerification.state), mono: false)
+                if not .archiveVerification.detail.isEmpty()
+                {
+                    sheet.addNote(.archiveVerification.detail)
+                }
+            }
         }
 
         sheet.addSection(appStrings().explore_FileProperties)

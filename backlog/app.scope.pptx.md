@@ -126,17 +126,20 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   variants keep readable text and are named.
 - Related: app.scope.pptx.008
 
-### app.scope.pptx.010 — Render combo charts, per-point labels and workbook-backed data
+### app.scope.pptx.010 — Extend combination charts and workbook-backed data
 
 - Evidence: cached clustered columns and a line with a secondary value axis share category slots and use
   their own authored ranges, units and number formats (`chart-secondary-axis.pptx`). The test holds out-of-range
   values in the reading view while clipping the drawn marks. Other mixed families, stacked columns with a line,
   combos on one value axis, radar, stock, bubble, surface, 3D and of-pie charts, multi-series doughnuts and
-  non-positive pie values stay simplified. Impress ignores the authored title run size and shrinks data labels.
-- Next: add per-point data labels (`c:dLbl`), rotated axis titles, trendlines and error bars, and series that
-  exist only in the embedded workbook. Qualify additional combination families with authored slide fixtures.
-- Done when: supported group combinations and per-point labels render with bounded parsing, while unsupported
-  chart forms retain readable values and are reported as simplified.
+  non-positive pie values stay simplified. `chart-point-labels.pptx` exercises rich text, format,
+  placement and deletion overrides against the two-axis chart's defaults. A focused test also
+  covers cached linked label text. Freely positioned text and leader lines still lack display
+  support. Impress ignores the authored title run size and shrinks data labels.
+- Next: add rotated axis titles, trendlines and error bars, and series that exist only in the
+  embedded workbook. Qualify additional combination families with authored slide fixtures.
+- Done when: the additional chart forms render within the input limits, and unsupported variants
+  keep readable values and are reported as simplified.
 - Related: app.scope.pptx.008
 
 ### app.scope.pptx.011 — Preserve authored slide identities, sections and hidden slides

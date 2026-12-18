@@ -406,6 +406,17 @@ at their authored limits and prints both sets of tick labels.
 
 - SHA-256: `3f87174ec3c7b7c991981256585ea129399799cac14f574fb82bfca230b5cbb5`
 
+`pptx/chart-point-labels.pptx` is an original variant of the two-axis chart, with its final marks
+inside both scales and fixed ZIP timestamps. The Orders labels show the cached values in whole
+units. Margin defaults to a whole percent label above each mark. The North point replaces that
+label with two rich-text lines at its left, West deletes only the label, and South places a
+one-decimal percentage below its mark. East retains the default. LibreOfficeDev 26.8 renders
+the custom text to the left of North, masks the West label and formats South as `65.0%` below
+its point. It places East to the right of its point and adds category and series names to South
+and East. The XML sets East's default position to top and disables those name switches.
+
+- SHA-256: `73e54d0b7fcea7c562ce481e2d344e1c95d7c27c7433b178260efc30012a3c80`
+
 `pptx/table-layout.pptx` is a generated five-slide 16:9 deck (12192000 x 6858000 EMU) for DrawingML tables.
 A deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, one raw `p:graphicFrame` per
 table with `a:tbl` written in pixels times 9525, fixed core properties, `ppt/tableStyles.xml` replaced by one

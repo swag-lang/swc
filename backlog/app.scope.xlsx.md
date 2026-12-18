@@ -196,15 +196,16 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   identify their sheet and address, and navigation neither evaluates formulas nor opens linked workbooks.
 - Related: app.scope.xlsx.026
 
-### app.scope.xlsx.028 — Preview and print saved worksheet ranges
+### app.scope.xlsx.028 — Expand worksheet print ranges and page settings
 
-- Evidence: the generic print path rasterizes the visible viewer subtree. `readDefinedNames`
-  does not expose saved print areas or titles. [Apache POI's workbook model](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xssf/usermodel/XSSFWorkbook.java)
-  exposes print areas, and Calc's workbook view treats scaling and repeat rows as print settings.
-- Next: parse print areas, row/column titles and common page settings, then hand a bounded range
-  to the common pagination path when available.
-- Done when: a saved or explicitly selected sheet range can preview across multiple pages with
-  repeated headers, authored margins and scope shown, and unsupported print settings are explained.
+- Evidence: the active worksheet's page source applies one saved rectangular print area and up to
+  39 saved title rows in preview and PDF output. Disjoint areas and column titles fall back to the
+  visible grid behavior. The grid still uses uniform cells and standard margins, and print scope
+  cannot be overridden with the current cell selection.
+- Next: support disjoint areas, repeated columns and common page settings, including authored
+  margins, orientation, scaling and saved breaks. Allow the current selection as an explicit scope.
+- Done when: a saved or selected range can preview across multiple pages with repeated headers,
+  authored settings and effective scope shown, and unsupported settings are explained.
 - Related: app.scope.xlsx.026, app.scope.viewers.002
 
 ### app.scope.xlsx.029 — Stream cross-sheet ranges and reuse shared workbook metadata

@@ -176,10 +176,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 ### std.gui.pdf.014 — Decode additional PDF JBIG2 dictionaries and regions
 
 - Evidence: current references cover bounded MMR and arithmetic generic regions, template 0 and
-  2 symbol dictionaries, and MMR halftones with OR composition. Other dictionary and placement
-  forms can be isolated against those controls.
-- Next: add Huffman coding, refinements, arithmetic halftones and remaining composition modes,
-  template 1 and 3 dictionaries, and right-corner or transposed text placement.
+  2 arithmetic dictionaries, and MMR halftones with OR composition. Standard Huffman tables now
+  cover direct symbols in raw or MMR collective bitmaps and horizontal text with left-reference
+  corners, including local and global dictionaries in the same strip.
+- Next: add explicit Huffman tables and refinements, arithmetic halftones and remaining
+  composition modes, template 1 and 3 dictionaries, and right-corner or transposed text placement.
 - Done when: independent public references cover these regions, shared dictionary combinations,
   and bounded rejection of unsupported inputs.
 - Related: std.gui.pdf.002, std.gui.pdf.015

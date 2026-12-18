@@ -54,3 +54,43 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     Swag.require(window.searchTimer == null)
 }
+
+func worksheetPrintTestPackage()->String
+{
+    const Workbook = """
+        <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
+          <sheet name='Other' id='a'/><sheet name="Team, O'Brien" id='b'/>
+        </sheets><definedNames>
+          <definedName name='_xlnm.Print_Area' localSheetId='0'>Other!$A$1:$A$2,Other!$H$6:$H$7</definedName>
+          <definedName name='_xlnm.Print_Titles' localSheetId='0'>Other!$A$1:$A$2</definedName>
+          <definedName name='_xlnm.Print_Area' localSheetId='1'>'Team, O''Brien'!$B$3:$D$84</definedName>
+          <definedName name='_xlnm.Print_Titles' localSheetId='1'>'Team, O''Brien'!$A:$A,'Team, O''Brien'!$1:$2</definedName>
+        </definedNames></workbook>"""
+    const Relations = """
+        <Relationships>
+          <Relationship Id='a' Type='local/worksheet' Target='worksheets/other.xml'/>
+          <Relationship Id='b' Type='local/worksheet' Target='worksheets/print.xml'/>
+        </Relationships>"""
+    const Other = """
+        <worksheet><sheetData><row r='7'><c r='H7' t='inlineStr'><is><t>Other sheet</t></is></c></row></sheetData></worksheet>"""
+    const Sheet = """
+        <worksheet><cols><col min='3' max='3' hidden='1'/></cols><sheetData>
+          <row r='1'><c r='B1' t='inlineStr'><is><t>Team title</t></is></c></row>
+          <row r='2' hidden='1'><c r='B2' t='inlineStr'><is><t>Hidden title</t></is></c></row>
+          <row r='3'><c r='A3' t='inlineStr'><is><t>Before area</t></is></c>
+            <c r='B3' t='inlineStr'><is><t>First body entry</t></is></c>
+            <c r='C3' t='inlineStr'><is><t>Hidden column</t></is></c></row>
+          <row r='42'><c r='D42' t='inlineStr'><is><t>Second page body</t></is></c></row>
+          <row r='84'><c r='B84' t='inlineStr'><is><t>Last body entry</t></is></c></row>
+          <row r='85'><c r='B85' t='inlineStr'><is><t>After area</t></is></c></row>
+          <row r='125'><c r='B125' t='inlineStr'><is><t>Outside area on page four</t></is></c></row>
+        </sheetData></worksheet>"""
+    let bytes = storedZipBytes([
+        {name: "xl/workbook.xml", bytes: cast([..] const u8, Workbook)},
+        {name: "xl/_rels/workbook.xml.rels", bytes: cast([..] const u8, Relations)},
+        {name: "xl/worksheets/other.xml", bytes: cast([..] const u8, Other)},
+        {name: "xl/worksheets/print.xml", bytes: cast([..] const u8, Sheet)}])
+    let path = Gui.Testing.tempFilePath("scope-xlsx-print-area-", ".xlsx")
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    return path
+}

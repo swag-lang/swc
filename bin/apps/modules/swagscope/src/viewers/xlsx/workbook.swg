@@ -1107,6 +1107,11 @@ impl Workbook
         {
             let stored = result.sheets.toSlice()
             let sheet  = ref result.sheets[index]
+            if not sheet.chartSheet
+            {
+                sheet.printSettings = readWorksheetPrintSettings(result.definedNames.toSlice(), index, sheet.name)
+            }
+
             if not reference.dataBars.isEmpty()
             {
                 sheet.dataBars = resolveDataBars(reference.dataBars.toSlice(), result.definedNames.toSlice(), stored, index)

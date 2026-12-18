@@ -165,12 +165,13 @@ and the test user password is `scope-test`. The fixtures share the repository's 
 ## Repository-authored PDF fixtures
 
 These files are original to this repository and covered by its licence. Each is written by a short
-Python script (standard library only) that emits objects in numeric order, a classic
+Python script that emits objects in numeric order, a classic
 cross-reference table and a trailer, with no timestamps, so rerunning it reproduces the bytes.
 
 | Local file | Coverage | SHA-256 |
 | --- | --- | --- |
 | `pdf-isolated-groups.pdf` | One 200 × 160 pt page with two translucent fills, a translucent stroke, an inner blend, outer opacity and blend, an alpha mask, nested isolation, a clip, Helvetica text and a URI link. Pixel samples in `pdf.transparencygroup.swg` use `pdftoppm -r 72 -singlefile` (Poppler 26.05.0). | `c81ac9a22fb6d8162f7570640ee343bd1a5f9377f9aa6c48cc6e0a2f258abdcb` |
+| `jbig2-huffman-dictionaries.pdf` | One 37 × 20 sample scan. A single text region uses a raw collective bitmap in `/JBIG2Globals` and an MMR collective bitmap in the local dictionary, including non-byte-aligned symbol boundaries. An original Python generator uses Pillow only for Group 4 compression. The image checksum in `pdf.jbig2.huffman.swg` comes from `pdfimages -png` (Poppler 26.05.0). | `30ab8a4e278c49f19d10a946855a729ca7e302ba23a12b89c3db9ed6a3541625` |
 | `partial-decode.pdf` | Two 240 × 220 pt pages. Page 1 mixes two filled rectangles and two Helvetica lines with an image using the unknown filter `/SwagUnknownDecode`, an image whose Flate stream is corrupt, and a form XObject whose Flate stream is corrupt. Page 2 holds one text line. | `b8dbec733ab542afbdb153a98520e85af178145f8ee111f641decee59d7ccfd5` |
 | `partial-content-stream.pdf` | Two 220 × 160 pt pages. The first page places an invalid line-cap operand between two Helvetica lines and follows that stream with damaged Flate data. The second page holds one text line. | `25c8ec6f61ec2714a1f8b16c8c4374237839768e7d9e7d1f226faea81bba3c1c` |
 | `synthetic-optional-content.pdf` | One 220 × 160 pt page with two default-state groups, nested marked content, an `AllOn` membership, a hidden form, hidden text within a line and stored invisible OCR text. Paint and extraction were checked with Poppler. | `b5e67eead935dddf0e65ecbf72685b66c3a8fc7f018e70d69397b49d3360fc2c` |

@@ -2,6 +2,19 @@
 
 ui_Name              Archive
 ui_ColName           Nom
+ui_ColVerification Vérification
+cmd_TestArchive Tester l’archive
+cmd_CancelArchiveTest Annuler le test de l’archive
+ui_VerifyRunning Test de l’archive…
+ui_VerifyCancelled Test de l’archive annulé
+ui_VerifySummary % vérifiées · % non vérifiées
+ui_VerifySuccess Vérifiée
+ui_VerifyDamaged Endommagée
+ui_VerifyUnsupported Non prise en charge
+ui_VerifyUnreadable Illisible
+ui_VerifyLimit Ignorée
+ui_VerifyLimitDetail Le test de l’archive a atteint sa limite totale d’octets.
+err_VerifyPackedSize La longueur du flux Deflate ne correspond pas au répertoire ZIP
 ui_ColSize           Taille
 ui_Empty             Cette archive ne contient aucun fichier.
 ui_Select            Sélectionnez un fichier pour afficher son aperçu.

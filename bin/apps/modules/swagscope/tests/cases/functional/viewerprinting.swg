@@ -180,6 +180,34 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     requirePrintPreviewRange(ref host)
 }
 
+// The workbook's saved print area supplies both Ctrl+P preview and PDF export.
+#test
+{
+    let path = worksheetPrintTestPackage()
+    defer discard catch File.delete(path)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView is Viewers.Xlsx.Panel)
+
+    let baseName = unwrap Path.fileNameWithoutExtension(unwrap Path.fileName(path))
+    let target   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("%.pdf", baseName))
+    discard catch File.delete(target)
+    defer discard catch File.delete(target)
+    selectPdfPrintDestination(ref host)
+    host.clickModalButtonWhenShown("gui.print.preview", maxFrames: 600)
+    host.thenClickModalButton(Dialog.BtnOk)
+    host.thenAcceptModalFileDialog(target)
+    host.shortcut(.P, .Control)
+    host.pump()
+    Swag.require(host.autoHandled, host.autoFailure)
+
+    let pdf = expect Pdf.Reader.open(target)
+    Swag.require(pdf.pageCount() == 3)
+}
+
 // Snapshot the rows and columns the common XLSX/ODS grid actually shows. The print workers can
 // render any tile using an owned copy, even after the sheet and its borrowed cell text disappear.
 #test

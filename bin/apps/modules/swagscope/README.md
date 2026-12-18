@@ -196,8 +196,9 @@ are also available.
   one to read that page. The grid adapts to the width of the pane. Supported Standard security
   handlers include RC4, AES-128 and AES-256. A password-protected document asks for its user
   password. Cancel leaves it locked with an **Open Protected PDF** action to try again.
-  Bounded isolated transparency groups are composited before page painting. Annotation appearances
-  are painted, and the information sheet inventories annotations, form fields and values, attachments, layers,
+  Bounded isolated transparency groups are composited before page painting, and supported JBIG2
+  Huffman text regions can use shared and local symbol dictionaries. Annotation appearances are
+  painted, and the information sheet inventories annotations, form fields and values, attachments, layers,
   signature fields and restrictions. Attachments and page images can be extracted, a region can
   be copied as a picture, and a presentation mode and link history are available. Embedded actions
   and scripts are ignored rather than executed.
@@ -236,8 +237,9 @@ are also available.
   simplification notice; unsupported pictures are named and external image relationships are not
   loaded. Per-section page geometry is kept, and first, even and default headers and footers
   are rendered on each page. Long footnotes can continue at measured line boundaries, with body
-  blocks reflowed to keep note references and text in reading order. Supported continuation captions
-  appear before the continued text. Tracked changes show their
+  blocks reflowed to keep note references and text in reading order. A continuation can share a page
+  with the body after an authored break when the page geometry matches. Supported continuation
+  captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
   return to their authored ranges. Multi-column sections, odd/even section starts, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
@@ -280,8 +282,10 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Formulas are not calculated, and defined names, print areas and titles, and
-  formula search are not reproduced.
+  supported. Print preview and PDF output use one saved rectangular print area and repeat up to
+  39 saved title rows. The print grid uses uniform cells and standard margins. Disjoint areas
+  use the whole visible sheet, and repeated columns and saved page setup are omitted. Formulas
+  are not calculated, and formula search is not reproduced.
 - `OpenDocument Spreadsheet` opens ODS in the same native grid, sheet outline and text mode.
   Saved display strings retain the producer's number/date formatting; when only a typed value is
   present, its stored value is shown with a number-format limitation notice. Cached formula
@@ -323,6 +327,7 @@ are also available.
   and basic theme colors and text sizes. Cached bar, column, line, standard area and positive
   single-series pie charts render with direct RGB colors on bar, column, line and area series.
   Cached combo charts can plot clustered columns and a line group on separate value axes.
+  Individual chart points can override saved label text, visibility, format and supported positions.
   The optional outline switches between searchable titles and a responsive slide gallery. Decks
   without titles open the gallery directly. The wheel browses thumbnails and a click selects a
   slide in the current reading mode. Arrows and Page Up/Down navigate slides, and the lens
@@ -417,6 +422,9 @@ are also available.
   weights; the information sheet gives a member's sizes, compression and CRC-32, and opens it.
   Opening an entry asynchronously prepares a bounded temporary
   copy, verifies its declared size and CRC-32, and opens it through the ordinary viewer registry.
+  In Explorer, **Test Archive** checks stored and Deflate ZIP members in bounded chunks. A summary
+  reports the outcome, and the selected member's information shows its status and any error. The
+  test can be cancelled during a check.
   Closing the viewer returns to the archive. Stored and Deflate entries are decoded; encrypted entries,
   multi-disk archives, unsupported compression methods, oversized directories, and previews above
   256 MiB stop with an exact explanation. Nested archives use the same navigation history and

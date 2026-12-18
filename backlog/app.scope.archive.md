@@ -27,17 +27,18 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   available before beginning extraction.
 - Related: app.scope.archive.002, app.scope.viewers.020, std.core.062
 
-### app.scope.archive.002 — ZIP reading lacks a complete variant and integrity contract
+### app.scope.archive.002 — Reconcile ZIP metadata and unsupported variants
 
-- Evidence: ZIP verification inflates a whole member into memory and cannot observe cancellation
-  during the inflater call. The generated ZipCrypto fixture verifies rejection before plaintext
-  output. Split archives and unsupported methods already have separate rejection paths.
-- Next: add incremental verification with aggregate resource limits and a cancellable Test Archive
-  report. Decide whether to support ZipCrypto and AES in Swag.
-- Done when: a full-archive check reports per-entry failures with cancellation and aggregate
-  resource bounds, identifies unsupported and encrypted variants precisely, and preserves member
-  provenance. Include a variant matrix for data descriptors, central/local header reconciliation
-  and supported methods.
+- Evidence: Test Archive checks stored and Deflate payloads by CRC-32 and decoded length with
+  fixed-size scratch buffers. The report follows each directory entry, including repeated names,
+  marks unreadable, unsupported, damaged and over-budget entries, and can be cancelled during
+  decompression. The check uses the preview per-entry size limit and a 1 GiB packed-plus-unpacked
+  limit for the archive. ZipCrypto, split archives and unsupported methods have separate rejection paths.
+- Next: reconcile local and central metadata and test signed and unsigned data descriptors,
+  including ZIP64. Decide whether Swag should support ZipCrypto and AES.
+- Done when: a variant matrix covers descriptor layouts, local/central conflicts, encryption and
+  supported methods. Each conflict or unsupported variant is diagnosed before reporting verified
+  content or publishing extraction output.
 - Related: app.scope.viewers.020, app.scope.viewers.009
 
 ### app.scope.archive.003 — Reuse expanded TAR.GZ content across Archive reads
@@ -56,12 +57,12 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 - Evidence: Explorer Details reads exact packed and unpacked bytes, compression methods and
   recorded POSIX permissions from member metadata. The archive information sheet exposes those
-  values at compact widths. The embedded Archive tree shows name and size. Its CRC field is the
-  value stored in the container; listing a member establishes no verification outcome.
+  values at compact widths. Explorer's Test Archive command adds the ZIP verification outcome
+  to the selected member's information. The CRC-32 field describes the value stored in the container.
   [Libexpat 2.7.3 release ZIP](https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_7_3)
-- Next: extend the embedded tree with sortable metadata and surface per-member encryption,
-  readability and integrity state. Preserve each member's identity while filtering or inspecting
-  archives with repeated paths.
+- Next: show verification state in the Explorer listing, cover integrity-capable non-ZIP containers,
+  and show per-member encryption and readability before verification. Preserve each member's
+  identity while filtering or inspecting archives with repeated paths.
 - Done when: both listings distinguish recorded values, unavailable metadata and verified
   outcomes. Unsupported and failed entries can be filtered, and repeated member paths remain
   separately identifiable in selection, preview and explicit extraction.

@@ -212,6 +212,7 @@ internal struct Reader
     sectionLayout:             PageLayout
     sectionHtml:               String
     bodyBlockEnds:             Array!{u64}
+    footnoteContinuation:     FootnoteContinuation
     sectionBreak:              String
     paragraph:                 String
     run:                       String
@@ -1581,52 +1582,21 @@ private impl Reader
     mtd flushSectionWithFootnotes(noteCount: u64, keepSectionEnd = false)
     {
         .closeLists()
-        let notes = .collectPageFootnotes(noteCount)
-        if .sectionHtml.count or notes.count
+        let freshNotes = .collectPageFootnotes(noteCount)
+        if not .footnoteContinuation.parts.isEmpty() and
+           not .footnoteContinuation.matches(ref .sectionLayout, .document.usePaperColors)
         {
-            .recordBodyBlock()
-            let separator = .footnotes.continuationRule()
-            let plan      = planFootnotePages(.sectionHtml,
-                                              .bodyBlockEnds.toSlice(),
-                                              notes.toSlice(),
-                                              ref .sectionLayout,
-                                              .document.usePaperColors,
-                                              separator)
-            if plan.pages.count
-            {
-                for page, index in plan.pages
-                {
-                    if index
+            .drainFootnoteContinuation()
+            if .sectionHtml.count or freshNotes.count
                     {
                         .document.html += "<hr>"
                     }
-
-                    let footnotes = renderPageFootnotes(notes.toSlice(), plan.parts[page.noteStart until page.noteEnd], separator)
-                    .writeReadingPage(.sectionHtml[page.bodyStart until page.bodyEnd], footnotes)
                 }
 
-                .document.footnotesSimplified = .document.footnotesSimplified or plan.oversized
-            }
-            else
+        if .sectionHtml.count or freshNotes.count or not .footnoteContinuation.parts.isEmpty()
             {
-                var footnotes: String
-                for note in notes
-                {
-                    if footnotes.isEmpty()
-                    {
-                        footnotes += "<aside class=\"docx-footnotes\"><hr>"
-                    }
-
-                    footnotes += Format.toString("<div id=\"docx-footnote-%\">%</div>", note.id, note.html)
-                }
-
-                if footnotes.count
-                {
-                    footnotes += "</aside>"
-                }
-
-                .writeReadingPage(.sectionHtml, footnotes)
-            }
+            .recordBodyBlock()
+            .writeFootnoteRegion(freshNotes.toSlice(), keepSectionEnd)
         }
 
         .document.pageWidth    = .sectionLayout.width
@@ -1649,6 +1619,107 @@ private impl Reader
             .sectionBreak         = "nextPage"
             .paragraphEndsSection = false
         }
+    }
+
+    mtd writeFootnoteRegion(freshNotes: [..] const PageFootnote, carryPastBreak: bool)
+    {
+        var notes = .footnoteContinuation.notes
+        for ref note in freshNotes
+        {
+            notes.add(deref note)
+        }
+
+        var plan = planFootnotePages(.sectionHtml,
+                                     .bodyBlockEnds.toSlice(),
+                                     notes.toSlice(),
+                                     ref .sectionLayout,
+                                     .document.usePaperColors,
+                                     .footnotes.continuationRule(),
+                                     ref .footnoteContinuation,
+                                     carryPastBreak)
+        if plan.pages.isEmpty()
+        {
+            if not .footnoteContinuation.parts.isEmpty()
+            {
+                .drainFootnoteContinuation()
+                if .sectionHtml.count or freshNotes.count
+                {
+                    .document.html += "<hr>"
+                }
+            }
+
+            var footnotes: String
+            for ref note in freshNotes
+            {
+                if footnotes.isEmpty()
+                {
+                    footnotes += "<aside class=\"docx-footnotes\"><hr>"
+                }
+
+                footnotes += Format.toString("<div id=\"docx-footnote-%\">%</div>", note.id, note.html)
+            }
+
+            if footnotes.count
+            {
+                footnotes += "</aside>"
+            }
+
+            if .sectionHtml.count or footnotes.count
+            {
+                .writeReadingPage(.sectionHtml, footnotes)
+            }
+
+            return
+        }
+
+        .writeFootnotePages(.sectionHtml, notes.toSlice(), ref plan)
+        .footnoteContinuation = {}
+        let next = plan.pages.back().noteEnd
+        if next < plan.parts.count
+        {
+            let firstNote = plan.parts[next].note
+            .footnoteContinuation.layout = .sectionLayout
+            .footnoteContinuation.paper  = .document.usePaperColors
+            .footnoteContinuation.rules  = plan.rules
+            for index in firstNote until notes.count
+            {
+                .footnoteContinuation.notes.add(#move notes[index])
+            }
+
+            for index in next until plan.parts.count
+            {
+                plan.parts[index].note -= firstNote
+                .footnoteContinuation.parts.add(#move plan.parts[index])
+                .footnoteContinuation.heights.add(plan.heights[index])
+            }
+        }
+    }
+
+    mtd writeFootnotePages(body: string, notes: [..] const PageFootnote, plan: *const FootnotePagePlan)
+    {
+        let separator = .footnotes.continuationRule()
+        for page, index in plan.pages
+        {
+            if index
+            {
+                .document.html += "<hr>"
+            }
+
+            let footnotes = renderPageFootnotes(notes, plan.parts[page.noteStart until page.noteEnd], separator)
+            .writeReadingPage(body[page.bodyStart until page.bodyEnd], footnotes)
+        }
+
+        .document.footnotesSimplified = .document.footnotesSimplified or plan.oversized
+    }
+
+    mtd drainFootnoteContinuation()
+    {
+        let layout = .sectionLayout
+        .sectionLayout = .footnoteContinuation.layout
+        let plan = .footnoteContinuation.drain()
+        .writeFootnotePages("", .footnoteContinuation.notes.toSlice(), ref plan)
+        .footnoteContinuation = {}
+        .sectionLayout        = layout
     }
 
     mtd writeReadingPage(body, footnotes: string)
@@ -2953,6 +3024,8 @@ private impl Reader
 
         // A leading break belongs before the row or list marker that owns the paragraph.
         let leadingBreak = Utf8.startsWith(.paragraph, PageBreakMarker) and .pageBreakFootnoteCounts.count == 1
+        let notePageBefore = .paragraphFormat.pageBefore == .On and
+                             (.paragraphFootnoteStart > .pageFootnoteCursor or not .footnoteContinuation.parts.isEmpty())
         if .tableDepth == 1 and
            .rowLeadingParagraph and
            (leadingBreak or .paragraphFormat.pageBefore == .On)
@@ -2964,11 +3037,12 @@ private impl Reader
                 .pageBreakFootnoteCounts.clear()
             }
         }
-        else if not .tableDepth and leadingBreak
+        else if not .tableDepth and (leadingBreak or notePageBefore)
         {
             if .sectionHasVisibleContent
             {
-                let pageFootnotes = .pageBreakFootnoteCounts[0] - .pageFootnoteCursor
+                let noteEnd       = leadingBreak ? .pageBreakFootnoteCounts[0] : .paragraphFootnoteStart
+                let pageFootnotes = noteEnd - .pageFootnoteCursor
                 if isList
                 {
                     .rememberListContinuation()
@@ -2983,14 +3057,20 @@ private impl Reader
                 }
             }
 
+            if leadingBreak
+            {
             .paragraph.remove(0, PageBreakMarker.count)
             .pageBreakFootnoteCounts.clear()
+            }
         }
 
         if .paragraphFormat.pageBefore == .On and not .tableDepth
         {
+            if not notePageBefore
+            {
             .closeLists()
             .sectionHtml += "<hr>"
+            }
         }
         else if .paragraphFormat.pageBefore == .On and (.tableDepth != 1 or not .rowLeadingParagraph)
         {

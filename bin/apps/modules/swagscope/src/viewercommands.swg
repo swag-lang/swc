@@ -88,6 +88,8 @@ namespace ViewerCommands
     const OpenChosen        = "scope.explore.openChosen"
     const ExtractAll        = "scope.explore.extractAll"
     const ExtractChosen     = "scope.explore.extractChosen"
+    const TestArchive       = "scope.archive.testArchive"
+    const CancelArchiveTest = "scope.archive.cancelArchiveTest"
     const AlbumPlay         = "scope.explore.album.play"
     const AlbumShuffle      = "scope.explore.album.shuffle"
     const ArtworkOnline     = "scope.explore.artwork.online"
@@ -259,6 +261,7 @@ impl ViewerWindow
                           ViewerCommands.FilterArchives, ViewerCommands.FilterFolders, ViewerCommands.OnlineMovies,
                           ViewerCommands.OnlineMusic, ViewerCommands.ChooseMusic, ViewerCommands.OpenChosen,
                           ViewerCommands.ExtractAll, ViewerCommands.ExtractChosen,
+                          ViewerCommands.TestArchive, ViewerCommands.CancelArchiveTest,
                           ViewerCommands.AlbumPlay, ViewerCommands.AlbumShuffle],
                          inMenu: false)
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Modes, inMenu: false)
@@ -1455,6 +1458,18 @@ impl ViewerWindow
             hidden   = not exploring
             disabled = not exploring or .explorer!.selected >= .explorer.entries.count
 
+        case ViewerCommands.TestArchive:
+            name     = Viewers.Archive.texts().cmd_TestArchive
+            icon     = .commandGlyph(.Search)
+            hidden   = not exploring or not .explorer!.listing.archive.hasZipDirectory
+            disabled = hidden or .explorer!.verification.started or .explorer!.load.started
+
+        case ViewerCommands.CancelArchiveTest:
+            name     = Viewers.Archive.texts().cmd_CancelArchiveTest
+            icon     = .commandGlyph(.Stop)
+            hidden   = not exploring or not .explorer!.verification.started
+            disabled = hidden or .explorer!.verification.task.isCancelled()
+
         case ViewerCommands.ExtractAll:
             name   = texts.cmd_ExtractAll
             icon   = .commandGlyph(.Download)
@@ -2024,6 +2039,12 @@ impl ViewerWindow
 
         case ViewerCommands.OpenChosen:
             explorer.openSelection()
+
+        case ViewerCommands.TestArchive:
+            explorer.startArchiveVerification()
+
+        case ViewerCommands.CancelArchiveTest:
+            explorer.verification.task.cancel()
 
         case ViewerCommands.ExtractAll:
             explorer.chooseExtraction(all: true)

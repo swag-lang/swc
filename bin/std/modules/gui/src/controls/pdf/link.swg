@@ -35,9 +35,13 @@ enum PageOmissionKind
     Image           // An image XObject that could not be decoded.
     InlineImage     // An inline image that could not be decoded.
     Form            // A form XObject whose content could not be read.
-    Font            // A font resource that could not be loaded; its text is absent.
+    Font            // A font resource that could not be loaded or used as authored.
     Content         // A malformed or unsupported operation or stretch of the page content stream.
     Annotation      // An annotation appearance that could not be painted.
+    Shading         // A gradient or mesh that could not be painted.
+    Pattern         // A repeating or shaded paint that could not be applied.
+    SoftMask        // Transparency coverage that could not be applied.
+    TextClip        // A clip from text outlines that could not be built.
 }
 
 // Tells whether an omitted construct is unsupported or damaged.

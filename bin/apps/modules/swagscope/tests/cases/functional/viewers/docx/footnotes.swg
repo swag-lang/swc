@@ -130,18 +130,18 @@ using Core, Viewers
     Swag.require(not Utf8.contains(document.details(), "footnote placement or formatting simplified"))
 }
 
-// A cached break inside a paragraph assigns following footnotes to the next page.
+// Each cached break inside a paragraph assigns following footnotes to the next page.
 #test
 {
     var entries: [3] ZipFixtureEntry
     entries[0].name = "word/document.xml"
-    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Opening </w:t><w:footnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:t>Before break </w:t><w:footnoteReference w:id="2"/><w:br w:type="page"/><w:lastRenderedPageBreak/></w:r><w:r><w:t>After break </w:t><w:footnoteReference w:id="3"/></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>""")
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Opening </w:t><w:footnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:t>Before break </w:t><w:footnoteReference w:id="2"/><w:br w:type="page"/><w:lastRenderedPageBreak/></w:r><w:r><w:t>After break </w:t><w:footnoteReference w:id="3"/></w:r></w:p><w:p><w:r><w:t>Before second break</w:t><w:lastRenderedPageBreak/><w:t>After second break</w:t><w:footnoteReference w:id="4"/></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>""")
     entries[0].packed = entries[0].plain
     entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
     entries[1].packed = entries[1].plain
     entries[2].name   = "word/footnotes.xml"
-    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>Note one</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Note two</w:t></w:r></w:p></w:footnote><w:footnote w:id="3"><w:p><w:r><w:t>Note three</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>Note one</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Note two</w:t></w:r></w:p></w:footnote><w:footnote w:id="3"><w:p><w:r><w:t>Note three</w:t></w:r></w:p></w:footnote><w:footnote w:id="4"><w:p><w:r><w:t>Note four</w:t></w:r></w:p></w:footnote></w:footnotes>""")
     entries[2].packed = entries[2].plain
     let path = Gui.Testing.tempFilePath("scope-word-page-footnotes-", ".docx")
     defer discard catch File.delete(path)
@@ -152,7 +152,10 @@ using Core, Viewers
     let first    = Utf8.indexOf(html, "Note one")
     let second   = Utf8.indexOf(html, "Note two")
     let third    = Utf8.indexOf(html, "Note three")
-    Swag.require(split != Swag.U64.Max and first < split and second < split and third > split, html)
+    let splitAgain = Utf8.indexOf(html, "After second break")
+    let fourth     = Utf8.indexOf(html, "Note four")
+    Swag.require(first < split and second < split and split < third and
+                 third < splitAgain and splitAgain < fourth and fourth < html.count, html)
     Swag.require(not document.footnotesSimplified)
 }
 
@@ -180,6 +183,59 @@ using Core, Viewers
     let second   = Utf8.indexOf(html, "Second row note")
     Swag.require(second < html.count and first < another and another < split and split < second, html)
     Swag.require(not document.footnotesSimplified)
+}
+
+// A long footnote continues in order while body paragraphs and a nearby short note reflow.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>""")
+    for line in 1 until 36
+    {
+        entries[0].plain.add(Format.toString("<w:p><w:r><w:t>Body paragraph %</w:t></w:r>", line))
+        if line == 24 or line == 25
+        {
+            entries[0].plain.add(Format.toString("<w:r><w:footnoteReference w:id=\"%\"/></w:r>", line - 23))
+        }
+
+        entries[0].plain.add("</w:p>")
+    }
+
+    entries[0].plain.add("""<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote><w:footnote w:id="1">""")
+    for line in 1 until 47
+    {
+        entries[2].plain.add(Format.toString("<w:p><w:r><w:t>Long note paragraph %.</w:t></w:r></w:p>", line))
+    }
+
+    entries[2].plain.add("""</w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Adjacent short note.</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-footnote-continuation-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    let firstBreak = Utf8.indexOf(html, "</aside></div><hr>")
+    let firstNote = Utf8.indexOf(html, "Long note paragraph 1.")
+    let continuation = Utf8.indexOf(html, "class=\"docx-footnote-continuation\"")
+    let lastNote = Utf8.indexOf(html, "Long note paragraph 46.")
+    let shortNote = Utf8.indexOf(html, "Adjacent short note.")
+    let lastBody = Utf8.indexOf(html, "Body paragraph 35")
+    Swag.require(firstNote < firstBreak and firstBreak < continuation and continuation < lastNote, html)
+    Swag.require(lastNote < shortNote and shortNote < html.count and firstBreak < lastBody and lastBody < html.count, html)
+    Swag.require(Utf8.contains(html, "href=\"#docx-footnote-1\">1") and
+                 Utf8.contains(html, "href=\"#docx-footnote-ref-1\"") and
+                 Utf8.contains(html, "href=\"#docx-footnote-ref-2\""),
+                 html)
+    let firstId = Utf8.indexOf(html, "id=\"docx-footnote-1\"")
+    Swag.require(firstId < firstNote and Utf8.indexOf(html, "id=\"docx-footnote-1\"", firstId + 1) >= html.count, html)
+    Swag.require(not document.footnotesSimplified, document.details())
 }
 
 // Notes in a list item follow an authored page break without crossing onto the wrong page.

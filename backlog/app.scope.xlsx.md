@@ -207,16 +207,17 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   repeated headers, authored margins and scope shown, and unsupported print settings are explained.
 - Related: app.scope.xlsx.026, app.scope.viewers.002
 
-### app.scope.xlsx.029 — Open selected worksheets within a bounded workbook budget
+### app.scope.xlsx.029 — Bound cross-sheet range reads independently of their worksheet size
 
-- Evidence: grids paint visible rows, but `Workbook.load` parses and keeps the model for every
-  sheet, then binds validation, references and drawings before delivery. Large or graphic-heavy
-  unselected sheets therefore delay the first sheet; switching prepares another view of already
-  retained data.
-- Next: separate workbook part, style and sheet discovery from worksheet decoding. Keep a
-  bounded active-sheet cache and schedule cross-sheet work for features that actually use it.
-- Done when: opening the active sheet can complete before unrelated sheets are decoded; search,
-  saved links, filters and chart references can load needed sheets within cancellable budgets.
+- Evidence: the workbook viewer can open the active sheet before unrelated worksheets and loads
+  deferred sheets when selected or searched. A chart, sparkline or validation list may only need
+  a few cells from a different worksheet, but its source sheet's rows and geometry are still
+  decoded to bind the reference. Each deferred load also rereads the shared strings and styles.
+- Next: reuse the immutable workbook index and shared parts across loads of the same revision.
+  Add a cancellable range read for saved chart and validation references, keeping the cached
+  values as a fallback when a referenced range cannot be read.
+- Done when: a small referenced range can be bound under a fixed working budget even when its
+  source sheet is too large to retain, and independent heavy worksheets stay outside the load.
 - Related: app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.xlsx.030 — Finish combined chart groups and verify them on the published dashboard

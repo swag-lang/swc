@@ -244,10 +244,10 @@ impl ViewerPluginRegistry
 
     // Returns every viewer available for `fileName` in selection order.
     //
-    // The name is asked first, then the content, then the fallbacks. Reading the head is what
-    // makes an extensionless note, a renamed archive or a Markdown page reach the viewer that can
-    // show it, and it costs one open shared by every probe.
-    mtd const choices(fileName: string)->Array!{ViewerPluginChoice}
+    // A movie container with playable sound alone goes to the sound viewer. For other files the
+    // name is asked first, then the content, then the fallbacks. Reading the head is what makes
+    // an extensionless note, a renamed archive or a Markdown page reach the viewer that can show it.
+    mtd const choices(fileName: string, readLateMatroskaTracks = false)->Array!{ViewerPluginChoice}
     {
         var result:  #returntype
         var matched: Array!{bool}
@@ -257,7 +257,19 @@ impl ViewerPluginRegistry
         let head    = readProbeHead(fileName)
         var content = Viewer.ProbeContent{fileName: fileName, head: head.toSlice(), claimedText: true}
 
-        for plugin, index in .plugins where plugin.matchNames
+        if Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
+        {
+            for plugin, index in .plugins where plugin.key == "sound"
+            {
+                result.add(ViewerPluginChoice{index, plugin.key, .Content})
+                matched[index]      = true
+                content.claimed     = true
+                content.claimedText = false
+                break
+            }
+        }
+
+        for plugin, index in .plugins where plugin.matchNames and not matched[index]
         {
             let selector = key.matchingSelector(plugin, wildcard: false)
             if not selector.count

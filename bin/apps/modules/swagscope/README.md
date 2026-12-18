@@ -235,9 +235,10 @@ are also available.
   unavailable fonts use the GUI's fallback. Broken optional parts keep prose readable with a
   simplification notice; unsupported pictures are named and external image relationships are not
   loaded. Per-section page geometry is kept, and first, even and default headers and footers
-  are rendered on each page. Tracked changes show their markup or their accepted projection, with
-  next and previous change navigation, and comments return to their authored ranges. Multi-column
-  sections, odd/even section starts, automatic footnote overflow, revisions inside headers,
+  are rendered on each page. Long footnotes can continue at paragraph boundaries, with body
+  blocks reflowed to keep note references and text in reading order. Tracked changes show their
+  markup or their accepted projection, with next and previous change navigation, and comments
+  return to their authored ranges. Multi-column sections, odd/even section starts, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
@@ -256,7 +257,8 @@ are also available.
   paragraph spacing/indents. Unsupported style references are reported. Windows-1250, 1251, 1252
   and 1253 text is supported, including a font-local code page; named styles and lists, headers,
   footers, notes, fields, page geometry, complex tables and EMF/WMF pictures are not reproduced.
-- `Workbook` opens one XLSX sheet at a time, respecting the saved active sheet. Arrows,
+- `Workbook` opens the saved active XLSX sheet first. In large workbooks it loads other sheets
+  when selected or when their content is needed by references or search. Arrows,
   Ctrl+Page Up/Down and the filterable outline switch sheets in workbook order. Hidden and
   very-hidden sheets require the explicit Show Hidden Sheets command. It presents shared or inline text, numbers,
   booleans and cached formula values at their row and column coordinates, with visible headings.
@@ -381,8 +383,11 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), FLAC, MP3, AAC, AC-3, E-AC-3, DTS,
-  Ogg FLAC, Ogg Vorbis, and Opus files, and plays the first audio track of audio-only MPEG-4 (`.m4a`,
-  `.m4b`) and Matroska (`.mka`) through the video demuxers. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and artwork are shown. Its transport provides the same
+  Ogg FLAC, Ogg Vorbis, and Opus files, and plays audio-only MPEG-4 (`.m4a`, `.m4b`) and Matroska
+  (`.mka`) through the video demuxers. A Matroska or WebM file with a decodable sound track and
+  an unsupported picture track opens in Sound, which names the unavailable picture codec and
+  offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
+  artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
   complete payload, and a low-priority worker builds the waveform from bounded blocks.
@@ -399,11 +404,12 @@ are also available.
 - `Archive` opens ZIP and ZIP64 containers, including JAR, APK, EPUB, office and package formats,
   as well as TAR (ustar and PAX, with link targets), GZIP, `.tar.gz`, `.tar.zst`, `.tar.bz2` and `.tar.xz` (up to 64 MiB of
   input), standalone `.zst`, `.bz2` and `.xz` files, 7z (LZMA, LZMA2, Deflate, bzip2 and stored folders behind BCJ and delta
-  filters, including encoded headers), RAR and RAR5 (listing; stored members are read, compressed members report that the
-  method is unsupported), CAB (stored, MSZIP and LZX folders; Quantum is listed only), ISO 9660 with Joliet or Rock Ridge names,
+  filters, including encoded headers), RAR4 (stored members), RAR5 (stored and independently compressed
+  members in single-volume, unencrypted, non-solid archives), CAB (stored, MSZIP and LZX folders),
+  ISO 9660 with Joliet or Rock Ridge names,
   cpio (newc and odc), and the outer members of Debian `.deb` packages, in the common folder explorer, as quiet rows: glyph, name, a thin Arc bar of how well the member
   packed, its size and date in mono. EPUB, CBZ, DOCX, ODT, XLSX, ODS, PPTX and ODP offer their reading viewers first;
-  Archive remains available to inspect their package members. The count in the bottom line adds the packed and extracted
+  Archive remains available to inspect their package members. CAB Quantum entries are listed. The count in the bottom line adds the packed and extracted
   weights; the information sheet gives a member's sizes, compression and CRC-32, and opens it.
   Opening an entry asynchronously prepares a bounded temporary
   copy, verifies its declared size and CRC-32, and opens it through the ordinary viewer registry.

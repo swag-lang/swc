@@ -36,6 +36,7 @@ ui_Embedded            intégré au média
 word_Track             Piste %
 word_Marker            Repère %
 ui_NoEngine      Lecture indisponible
+ui_PictureUnavailable Image indisponible (%)
 
 cmd_SeparateWaveforms Afficher les formes d’onde séparées
 cmd_CombineWaveform Afficher la forme d’onde combinée

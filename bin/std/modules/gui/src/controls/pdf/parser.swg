@@ -190,7 +190,7 @@ private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, 
 impl PdfParser
 {
     // Initializes the standard handler from the user credential or the key for the same snapshot.
-    mtd initializeEncryption(password: [..] const u8, authenticated: maybe *const PdfParser) fail
+    mtd initializeEncryption(password: [..] const u8, authenticated: maybe *const ReaderAuthentication) fail
     {
         if not .isEncrypted
         {
@@ -1111,7 +1111,7 @@ impl PdfParser
     // This is the repair path, not the primary one: it costs the whole file and cannot tell
     // `5 0 obj` from `5 1 obj`. It runs once, when the cross-reference chain is missing,
     // damaged, or points somewhere an object is not.
-    mtd scanObjects() fail
+    mtd scanObjects(cancellable = false) fail
     {
         // An object the index already produced is the one the file's own trailer chose. Every
         // other number keeps the last definition the scan meets, which is the only ordering a
@@ -1124,8 +1124,15 @@ impl PdfParser
 
         .hasScanned = true
         .pos        = 0
+        var nextCancellationCheck = 0_u64
         while .pos < .bytes.count
         {
+            if cancellable and .pos >= nextCancellationCheck
+            {
+                try checkDecodeCancellation()
+                nextCancellationCheck = .pos + 4096
+            }
+
             let start        = .pos
             var objectNumber = 0_u64
             var generation   = 0_u64
@@ -1161,14 +1168,14 @@ impl PdfParser
     }
 
     // Runs the repair scan once, and only once.
-    mtd ensureScanned()
+    mtd ensureScanned(cancellable = false)
     {
         if .hasScanned
         {
             return
         }
 
-        catch .scanObjects()
+        catch .scanObjects(cancellable)
         .hasScanned = true
     }
 
@@ -1189,7 +1196,7 @@ impl PdfParser
         var visited: Array!{u64}
         for 64
         {
-            if next >= .bytes.count
+            if Swag.isCancelled() or next >= .bytes.count
             {
                 break
             }
@@ -1331,6 +1338,11 @@ impl PdfParser
 
             for i in count
             {
+                if (i & 255) == 0 and Swag.isCancelled()
+                {
+                    return result
+                }
+
                 var position, generation: u64
                 var kind: u8
                 if not .readClassicXrefRow(ref position, ref generation, ref kind)
@@ -1480,6 +1492,11 @@ impl PdfParser
             range += 2
             for i in entryCount
             {
+                if (i & 255) == 0 and Swag.isCancelled()
+                {
+                    return result
+                }
+
                 if cursor + entryBytes > data.count
                 {
                     break
@@ -1932,7 +1949,9 @@ impl PdfParser
 
         var decodeErrorOutcome: Swag.Error
         var decoded: #decltype(expect .decodeStream(streamId))
-        catch { decoded = try .decodeStream(streamId) } into decodeErrorOutcome
+        // Object resolution must finish independently of cancellation. Otherwise a valid
+        // compressed object may look missing and trigger repair of the shared parser state.
+        catch { decoded = try .decodeStream(streamId, cancellable: false) } into decodeErrorOutcome
         let decodeError = decodeErrorOutcome.value()
         if decodeError != null or cast(u64, first) > decoded.count
         {
@@ -2204,10 +2223,10 @@ impl PdfParser
     //
     // With `stopAtImageCodec`, a trailing image codec is left untouched and its input
     // bytes are returned, which is what imageCodec names.
-    mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64, maxOutputSize = Swag.U64.Max)->Array!{u8} fail
+    mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64, maxOutputSize = Swag.U64.Max, cancellable = true)->Array!{u8} fail
     {
         var result: #returntype
-        let input = try .decodeStreamView(nodeId, ref result, stopAtImageCodec, outputHint, maxOutputSize: maxOutputSize)
+        let input = try .decodeStreamView(nodeId, ref result, stopAtImageCodec, outputHint, maxOutputSize: maxOutputSize, cancellable: cancellable)
         if not result.count
         {
             result.add(input)
@@ -2305,8 +2324,9 @@ impl PdfParser
     // Returns a slice of the input or the caller's decoded buffer. The buffer stays
     // empty when the payload can be borrowed from the document or active inline image.
     // A finite byte limit uses only raw or single-filter Flate streams.
-    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64, maxOutputSize = Swag.U64.Max)->[..] const u8 fail
+    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64, maxOutputSize = Swag.U64.Max, cancellable = true)->[..] const u8 fail
     {
+        try checkDecodeCancellation(cancellable)
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
         {
@@ -2348,6 +2368,7 @@ impl PdfParser
 
         for index in count
         {
+            try checkDecodeCancellation(cancellable)
             let filter     = index ? rest[index - 1] : chain.first
             let parameters = .filterParameters(id, index)
             var decoded: Array!{u8}
@@ -2429,6 +2450,7 @@ impl PdfParser
             input       = owned.toSlice()
         }
 
+        try checkDecodeCancellation(cancellable)
         return input
     }
 

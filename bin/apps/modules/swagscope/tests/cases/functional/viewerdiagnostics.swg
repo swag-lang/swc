@@ -28,6 +28,20 @@ using Core, Gui, Viewers
     Swag.require(missing.kind == .Missing and limit.kind == .Limit and unreadable.kind == .Unreadable)
 }
 
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 600)
+    defer host.shutdown()
+
+    let reason = "vkQueueSubmit2 returned VkResult.VK_ERROR_DEVICE_LOST"
+    let failure = Viewer.FailureDiagnostic.fromRenderFailure(reason)
+    let view = ViewerErrorView.fromDiagnostic(ref host.surfaceWnd, failure.text(), ref failure)
+    Swag.require(failure.kind == .Rendering)
+    Swag.require(view.summaryLabel.text() == appStrings().ui_ViewerRenderError)
+    Swag.require(view.reasonLabel.text() == reason)
+}
+
 // The PDF worker's diagnostic survives both hosts and the main window still offers the byte viewer.
 #test
 {

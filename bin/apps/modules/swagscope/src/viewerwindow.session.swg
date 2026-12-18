@@ -930,7 +930,7 @@ impl ViewerWindow
             instance.destroyWindows()
             deref instance = {}
 
-            let errorView = ViewerErrorView.create(.documentPanel, message)
+            let errorView = ViewerErrorView.fromDiagnostic(.documentPanel, message, ref owned)
             errorView.dockStyle        = .Center
             instance.view              = errorView
             instance.failureReason     = #move message

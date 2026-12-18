@@ -419,6 +419,7 @@ struct AppStrings
     ui_Unsupported:                     string = "No viewer can show this file."                                     // No viewer claimed the file.
     ui_OpenStopped:                     string = "The file could not be shown."                                      // A viewer refused the file it claimed.
     ui_ViewerError:                     string = "This viewer could not decode the file."                            // Heading above a viewer's exact decoder error.
+    ui_ViewerRenderError:               string = "A graphics error stopped 3D rendering."                            // Heading above a 3D render failure.
     ui_ViewAsChoice:                    string = "View as %"                                                         // Action under a viewer's failure showing the file in another viewer, named after it.
     ui_DefaultViewerChoice:             string = "% (Default)"                                                       // First viewer in the selector, restoring the file kind's original reader.
     ui_FailureNotFound:                 string = "The file could not be found."                                      // A file that is gone, above the technical detail.

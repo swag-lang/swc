@@ -103,6 +103,7 @@ ui_PreparingFirstFrame Préparation de la première image…
 ui_Unsupported  Aucune visionneuse ne peut afficher ce fichier.
 ui_OpenStopped  Le fichier n'a pas pu être affiché.
 ui_ViewerError  Cette visionneuse n'a pas pu décoder le fichier.
+ui_ViewerRenderError  Une erreur graphique a interrompu le rendu 3D.
 ui_FailureNotFound    Le fichier est introuvable.
 ui_FailureUnreadable  Le fichier n'a pas pu être lu.
 ui_FailureFormat      Le fichier contient des données invalides ou incomplètes.

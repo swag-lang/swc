@@ -87,6 +87,7 @@ internal struct ViewActivityLog
     pending:              ViewActivity
     hud:                  maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
     logs:                 bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
+    streaming:            bool
     bc1:                  u32
     bc5:                  u32
     accelerationRestored: bool
@@ -105,7 +106,7 @@ internal impl ViewActivityLog
     {
         if .logs and .hud
         {
-            logViewCooks(.hud, ref .group, .cooks, .activePipeline(), failedPipeline)
+            logViewCooks(.hud, ref .group, .cooks, .activePipeline(), failedPipeline, .streaming)
         }
     }
 }
@@ -231,24 +232,22 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
     }
 }
 
-// Forgets the cooks still queued once the streaming has nothing left to read or decode: their
-// requests were released before they began.
-internal func settleViewCooks(log: *ViewActivityLog, streamingIdle: bool)
+// Updates the streaming indication and forgets cooks whose requests were released before decoding.
+internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool, streaming = false)
 {
-    if not streamingIdle
-    {
-        return
-    }
-
     Sync.scopedLock(ref log.mutex)
-    var dropped = false
-    for ref count in log.cooks where count.queued
+    var changed = log.streaming != streaming
+    log.streaming = streaming
+    if loadersIdle
     {
-        count.queued = 0
-        dropped      = true
+        for ref count in log.cooks where count.queued
+        {
+            count.queued = 0
+            changed      = true
+        }
     }
 
-    if dropped
+    if changed
     {
         log.showCooks()
     }
@@ -260,6 +259,7 @@ internal func resetViewCooks(log: *ViewActivityLog)
     Sync.scopedLock(ref log.mutex)
     log.bc1 = 0
     log.bc5 = 0
+    log.streaming = false
     log.accelerationRestored = false
     for index in log.cooks.count
     {

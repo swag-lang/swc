@@ -1129,19 +1129,3 @@ internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
     deref swapped = shaders.swappedPipelines
     return changed
 }
-
-// Returns whether the streaming loaders of `renderer` have nothing left to read or decode.
-internal func streamingIdle(renderer: *Renderer)->bool
-{
-    if let images = renderer.imageStreaming where not images.loader.isIdle()
-    {
-        return false
-    }
-
-    if let meshes = renderer.meshStreaming where not meshes.loader.isIdle()
-    {
-        return false
-    }
-
-    return true
-}

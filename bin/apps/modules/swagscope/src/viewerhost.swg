@@ -106,7 +106,7 @@ impl ViewerSession
         deref me           = {}
         .failureReason     = #move reason
         .failureDiagnostic = #move diagnostic
-        .view              = ViewerErrorView.create(parent, .failureReason)
+        .view              = ViewerErrorView.fromDiagnostic(parent, .failureReason, ref .failureDiagnostic)
     }
 
     // Destroys every window the host created for this session, the document view last.

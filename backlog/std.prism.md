@@ -4815,6 +4815,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: a GPU hang, a driver reset or a removed device ends the Vulkan device with no record
   of the pass or draw that faulted, and the view cannot continue.
+- Evidence: on Windows Release at `3758a2402c`, the Bistro exterior loses the Intel Arc device
+  (`32.0.101.9261`, `LiveKernelEvent 141`). A copy with corrected Draco accessor counts still
+  loses the device, including with CPU readback instead of shared Vulkan/OpenGL frames. Disabling
+  software rasterization alone or mesh shaders alone also reproduces the failure. Disabling the
+  visibility buffer alone completed one 60-second run with 752 frames. The submission reporting
+  the loss does not identify which visibility pass stalled.
 - Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
   `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
   `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world

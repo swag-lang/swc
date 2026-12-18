@@ -242,13 +242,46 @@ using Core, Core.Math
     settleViewCooks(ref activity, true)
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
-    // A new scene starts over. Its failure leaves a line that can be closed.
-    resetViewCooks(ref activity)
-    reportViewCook(ref activity, .Meshes, .Started)
-    reportViewCook(ref activity, .Meshes, .Failed)
-    Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
+    // Each category retains its total across preparation batches until a new scene starts.
+    let labels: [ViewCookKinds] string = ["Shaders", "Environment", "Meshes", "Textures", "Pipelines"]
+    for kind in ViewCook
+    {
+        resetViewCooks(ref activity)
+        for 2
+        {
+            reportViewCook(ref activity, kind, .Started)
+            reportViewCook(ref activity, kind, .Failed)
+        }
+
+        Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
+        let line = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0]
+        Swag.require(line.category == labels[cast(u32, kind)] and line.closable and line.runs[0].text == "2 failed")
+    }
+}
+
+// Streaming shares the preparation heading while a cook is active and leaves no line at rest.
+#test
+{
+    var hud: DebugDraw.Hud
+    var activity = ViewActivityLog{hud: ref hud}
     let lines = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
-    Swag.require(lines[0].category == "Meshes" and lines[0].closable)
+
+    settleViewCooks(ref activity, false, streaming: true)
+    Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].runs[0].text == "Streaming")
+    reportViewCook(ref activity, .Textures, .Started)
+    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title == "Preparation / Streaming")
+
+    settleViewCooks(ref activity, false)
+    Swag.require(lines.isEmpty() and hud.groups[0].title == "Preparation")
+    settleViewCooks(ref activity, false, streaming: true)
+    reportViewCook(ref activity, .Textures, .Finished)
+    Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].runs[0].text == "Streaming")
+
+    settleViewCooks(ref activity, true)
+    Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
+    settleViewCooks(ref activity, false, streaming: true)
+    resetViewCooks(ref activity)
+    Swag.require(lines.isEmpty())
 }
 
 // Pipeline creation keeps its own activity and name even when it reads a cached shader.
@@ -280,6 +313,9 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and
                  lines.count == 1 and
                  lines[0].expires == DebugDraw.Hud.Forever)
+    let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
+    endViewPipeline(ref view.activity, secondFailure, false)
+    Swag.require(lines.count == 1 and lines[0].category == "Pipelines" and lines[0].runs[0].text == "2 failed")
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.

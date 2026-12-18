@@ -12,6 +12,7 @@ enum FailureKind
     InvalidContent     // The input content could not be decoded as specified.
     Limit              // The operation reached a supported resource or size limit.
     Unreadable         // Another system or decoder failure stopped the read.
+    Rendering          // The graphics backend could not render the scene.
 }
 
 // Owns a viewer failure category and the detail supplied by the reader or operating system.
@@ -59,6 +60,11 @@ impl FailureDiagnostic
         return result
     }
 
+    internal func fromRenderFailure(reason: string)->FailureDiagnostic
+    {
+        return {kind: .Rendering, detail: String.from(reason)}
+    }
+
     // Formats the failure for the current display language.
     //
     // The localized statement precedes the original detail in a separate paragraph. A successful
@@ -74,6 +80,7 @@ impl FailureDiagnostic
         case .InvalidContent: result = appStrings().ui_FailureFormat
         case .Limit:          result = appStrings().ui_FailureLimit
         case .Unreadable:     result = appStrings().ui_FailureUnreadable
+        case .Rendering:      result = appStrings().ui_ViewerRenderError
         }
 
         if not .detail.isEmpty()

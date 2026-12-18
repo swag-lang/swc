@@ -396,7 +396,7 @@ impl ViewerReadingLine
     }
 }
 
-enum ScopeErrorSource { Viewer, Folder }
+enum ScopeErrorSource { Viewer, Folder, Rendering }
 
 // Application-owned presentation for a viewer or folder failure.
 //
@@ -745,6 +745,17 @@ impl ViewerErrorView
     const DotGap     = 10.0
     const MaxViewers = 2_u64     // Other viewers offered at most, beside the file's own application.
 
+    // Presents a viewer's diagnostic, with a rendering heading for a graphics failure.
+    func fromDiagnostic(parent: *Wnd, reason: string, diagnostic: *const Viewer.FailureDiagnostic)->*ViewerErrorView
+    {
+        if diagnostic.kind == .Rendering
+        {
+            return create(parent, diagnostic.detail, .Rendering)
+        }
+
+        return create(parent, reason)
+    }
+
     // Creates a failure surface with the heading for the affected viewer or folder.
     func create(parent: *Wnd, reason: string, source = ScopeErrorSource.Viewer)->*ViewerErrorView
     {
@@ -902,7 +913,12 @@ impl ViewerErrorView
 
     private mtd summaryText()->string
     {
-        return .source == .Folder ? appStrings().explore_ReadFailed : appStrings().ui_ViewerError
+        switch #complete .source
+        {
+        case .Viewer:    return appStrings().ui_ViewerError
+        case .Folder:    return appStrings().explore_ReadFailed
+        case .Rendering: return appStrings().ui_ViewerRenderError
+        }
     }
 
     mtd refreshTheme()

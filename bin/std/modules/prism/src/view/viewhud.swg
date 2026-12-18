@@ -385,9 +385,10 @@ internal const PrepareGroup = "prepare"
 // The log group of the work that prepares the scene, while it lasts.
 internal struct ViewPrepareGroup
 {
-    open: bool
-    base: [ViewCookKinds] ViewCookCount     // Counts when each row began.
-    last: [ViewCookKinds] ViewCookCount     // Counts when the log last updated.
+    open:      bool
+    streaming: bool
+    base:      [ViewCookKinds] ViewCookCount     // Counts when each row began.
+    last:      [ViewCookKinds] ViewCookCount     // Counts when the log last updated.
 }
 
 internal impl ViewPrepareGroup
@@ -402,13 +403,15 @@ internal impl ViewPrepareGroup
                 hud.removeGroup(PrepareGroup)
             }
 
+            hud.remove(.BottomRight, PrepareGroup)
             for kind in ViewCook
             {
                 hud.remove(.BottomRight, cookKey(kind))
             }
         }
 
-        .open = false
+        .open      = false
+        .streaming = false
         for index in .base.count
         {
             .base[index] = {}
@@ -418,7 +421,7 @@ internal impl ViewPrepareGroup
 }
 
 // Shows each kind while it has queued or active work. Failures leave a dismissible warning.
-internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string)
+internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string, streaming: bool)
 {
     var busy = false
     for count in cooks where count.queued or count.cooking
@@ -427,16 +430,29 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         break
     }
 
-    if busy and not group.open
+    if busy and (not group.open or streaming != group.streaming)
     {
-        hud.openGroup(PrepareGroup, "Preparation")
+        hud.openGroup(PrepareGroup, streaming ? "Preparation / Streaming" : "Preparation")
     }
     else if not busy and group.open
     {
         hud.removeGroup(PrepareGroup)
     }
 
-    group.open = busy
+    if not busy and (group.open or streaming != group.streaming)
+    {
+        if streaming
+        {
+            hud.set(.BottomRight, PrepareGroup, "Streaming", DebugDraw.Hud.Forever)
+        }
+        else
+        {
+            hud.remove(.BottomRight, PrepareGroup)
+        }
+    }
+
+    group.open      = busy
+    group.streaming = streaming
     for kind in ViewCook
     {
         let index = cast(u32, kind)
@@ -465,8 +481,8 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
 
         if count.failed > last.failed
         {
-            let label = kind == .Pipelines and failedPipeline.count ? failedPipeline : cookName(kind)
-            let runs: [1] DebugDraw.HudRun = [{Format.toString("% failed", count.failed - last.failed), .Bold}]
+            let label = kind == .Pipelines and count.failed == 1 and failedPipeline.count ? failedPipeline : cookName(kind)
+            let runs: [1] DebugDraw.HudRun = [{Format.toString("% failed", count.failed), .Bold}]
             hud.set(.BottomRight, key, DebugDraw.HudMessage{category: label, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
         }
 

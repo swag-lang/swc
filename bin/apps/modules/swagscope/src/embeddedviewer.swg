@@ -430,7 +430,7 @@ private impl EmbeddedViewer
             deref instance             = {}
             instance.failureReason     = reason
             instance.failureDiagnostic = #move owned
-            instance.view              = ViewerErrorView.create(.document, reason)
+            instance.view              = ViewerErrorView.fromDiagnostic(.document, reason, ref instance.failureDiagnostic)
             instance.view.dockStyle    = .Center
             if index == .activeIndex
             {

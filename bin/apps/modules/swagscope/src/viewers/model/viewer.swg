@@ -968,7 +968,7 @@ impl ModelView
             {
                 .inFlight  = false
                 .preparing = false
-                .failure   = Viewer.FailureDiagnostic.fromError(Swag.SystemError{Errors.mkString(reason)})
+                .failure   = Viewer.FailureDiagnostic.fromRenderFailure(reason)
                 .reportFailure()
                 return
             }

@@ -6785,17 +6785,35 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.135 — Cull instances and cluster groups hierarchically
 
-- Evidence: the instance culling runs one invocation per instance slot (`instancecull.comp`), with
-  the frustum and the two-phase depth pyramid, over every slot of the world. The traversal of the
-  cluster hierarchy culls a group by the frustum and its error only (`clustercut.comp`); the depth
-  pyramid tests only the clusters listed at the end, so an occluded hierarchy is walked down to its
-  leaves before its clusters are dropped.
-- Next: test the reach of each group against the depth pyramid during the traversal, so that an
-  occluded group stops its descent, with the second phase retesting what the first dropped. Then
-  group instances into a hierarchy of boxes culled before the instances, so that a large world
-  pays for the visible part of it.
-- Done when: an occluded hierarchy visits only its root groups, the culled instances of a large
-  grid cost the work of its visible cells, and the pixels stay those of today's cut.
+- Evidence: the GPU cut tests the reach of each group against the depth pyramid during the
+  traversal (`clustercut.comp`, `GpuClusterCut.groupOcclusion`). The first phase hides a group
+  that it visits with an error over the view's and that the frame before marked hidden; the second
+  phase tests the reach of those groups against this frame's pyramid, writes their bits, and walks
+  again from the groups it finds uncovered. A hidden group stays refined, so the cut outside its
+  reach is the binary cut of today. Only seeded camera views without a gate hide. Since the camera
+  gates of the visibility buffer (std.prism.098), every camera view of a primitive with resident
+  classic levels is gated, in every path, so hiding applies to primitives without them.
+  `GpuClusterCut.cameraGates` turns the gates off for a measurement. In `clusterocclusion.swg`
+  ("group occlusion"), with the gates off, waves under a wide sheet visit 1 group with the test
+  against 29 without (73 groups in all against 101), with the same pixels, in the forward,
+  screen-space, visibility-buffer and software-raster paths. Once the sheet moves away, the second
+  phase revives 1 group and draws 38 clusters, with the same pixels. With the gates on, every path
+  visits 29 groups both ways.
+  The instance culling tests the box of each cell of 64 consecutive slots before its slots
+  (`instancecull.comp`, `DrawTable.CellSlots`, `GpuCulling.cellCulling`). It uses the frustum, the
+  pyramid in the second phase, and the planes of each shadow view. In `gpuocclusion.swg` ("cell
+  culling"), a world of 2050 slots, with rows hidden by a wall and rows behind the camera, runs 12
+  frames while instances move between cells. Against the frustum: 24600 slot tests without cells,
+  13272 with. In two phases: 49200 without cells, 14832 with. Draws and pixels match at every
+  frame.
+- Next: let gated views hide groups. The gate weighs the indices of the whole wanted cut against
+  the classic level, and a hidden reach adds none, so a gated view still walks occluded
+  hierarchies. One exact way: count a bound of the indices under each hidden group, keep the choice
+  the bounds settle, and descend the hidden groups of the views they leave undecided. Nest the cells into a hierarchy
+  of boxes, so that a world whose slots do not follow its space, or one too large for a single
+  level, pays for the visible part only. The CPU-written views of the cut hide nothing yet either.
+- Done when: an occluded hierarchy visits only its root groups in every camera view, and a grid of
+  instances in any slot order costs the work of its visible cells, with the pixels of today's cut.
 - Related: std.prism.094, std.prism.098
 
 ### std.prism.136 — Choose the hardware or software raster per cluster

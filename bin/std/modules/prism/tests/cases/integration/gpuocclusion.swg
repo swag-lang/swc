@@ -362,3 +362,144 @@ func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
         compareVisibilityOcclusion(device, false, true)
     }
 }
+
+// Returns word `word` of the culled buffer of the last frame of `renderer`.
+func culledWord(gpu: Prism.IDevice, renderer: *Prism.Renderer, word: u32)->u32
+{
+    let culled   = renderer.gpuCulling.captured()
+    let readback = expect gpu.createBuffer(Prism.BufferDesc{size: 4, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: Prism.CommandList
+    commands.barrier(Prism.Barrier.ofBuffer(culled.buffer, .AnyRead, .CopySource))
+    commands.copyBuffer(culled.buffer, cast(u64, word) * 4, readback, 0, 4)
+    commands.barrier(Prism.Barrier.ofBuffer(culled.buffer, .CopySource, .AnyRead))
+    let lists: [1] *const Prism.CommandList = [ref commands]
+    let ticket = expect gpu.submit(Prism.SubmitDesc{lists: lists})
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, 4)
+    let bytes = expect gpu.mapBuffer(readback)
+    return cast([*] const u32, bytes.buffer)[0]
+}
+
+// Renders a wall, rows of small cubes behind it and blocks of them behind the camera, added row
+// by row so that each cell of slots holds one row, with the instances culled on the GPU with and
+// without the test of their cells, against the frustum alone or in two phases with `occlusion`.
+// Requires the same draws and the same image at every frame, while instances move between cells
+// and in front of the wall, and fewer slot tests with the cells; prints the tests of each.
+func compareCellCulling(gpu: Prism.IDevice, occlusion: bool)
+{
+    var scene = screenCube()
+    var plain = occlusionRenderer(gpu, ref scene, true, occlusion, false, 1)
+    var cells = occlusionRenderer(gpu, ref scene, true, occlusion, false, 1)
+    plain.viewState.gpuCulling.cellCulling = false
+    let renderers: [2] *Prism.Renderer = [ref plain, ref cells]
+    let target = expect gpu.createTarget({width: 192, height: 128})
+    defer gpu.destroyTarget(target)
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var hidden: Array!{Prism.InstanceHandle}
+    var behind: Array!{Prism.InstanceHandle}
+    for row in 16
+    {
+        for column in 64
+        {
+            let place = Vector3{cast(f32, column) * 0.18 - 5.7, cast(f32, row % 3) - 1, cast(f32, row) * -1.5 - 1}
+            hidden.add(world.add(0, Matrix4x4.createScale({0.15, 0.15, 0.15}).multiplied(Matrix4x4.createTranslation(place))))
+        }
+    }
+
+    for row in 16
+    {
+        for column in 64
+        {
+            let place = Vector3{cast(f32, column) * 0.5 - 16, cast(f32, row % 4) - 2, cast(f32, row) * 2 + 40}
+            behind.add(world.add(0, Matrix4x4.createScale({0.4, 0.4, 0.4}).multiplied(Matrix4x4.createTranslation(place))))
+        }
+    }
+
+    // The wall fills the view, so that the coarse levels of the pyramid hold its depth too.
+    discard world.add(0, Matrix4x4.createScale({60, 40, 0.5}).multiplied(Matrix4x4.createTranslation({0, 0, 3})))
+    let camera = Prism.OrbitCamera{target: {0, 0, 0}, distance: 22, pitch: Angle.fromDegrees(8), sceneRadius: 80}
+
+    var plainTests = 0_u64
+    var cellTests  = 0_u64
+    var drawn      = 0_u64
+    var frames     = 0_u64
+    for step in 4
+    {
+        switch step
+        {
+        // A row behind the camera moves in front of the wall, which grows its cell's box and
+        // brings its instances into view.
+        case 1:
+            for column in 64
+            {
+                world.setTransform(behind[column], Matrix4x4.createScale({0.3, 0.3, 0.3}).multiplied(Matrix4x4.createTranslation({cast(f32, column) * 0.2 - 6.3, -2.5, 6})))
+            }
+
+        // One cube behind the wall comes out in front of it, one of the moved row goes back
+        // behind the camera, and the rest of the moved row leaves.
+        case 2:
+            world.setTransform(hidden[200], Matrix4x4.createTranslation({2, 2.5, 6}))
+            world.setTransform(behind[3], Matrix4x4.createTranslation({0, 0, 50}))
+            for column in 10 until 64
+            {
+                world.remove(behind[column])
+            }
+
+        // A cube behind the camera takes a slot in a cell whose other slots lie behind the wall.
+        case 3:
+            world.setTransform(hidden[300], Matrix4x4.createTranslation({0, 0, 60}))
+            world.setTransform(hidden[301], Matrix4x4.createTranslation({-2, 2.5, 6}))
+
+        default:
+            break
+        }
+
+        for frame in 3
+        {
+            let label = Format.toString("occlusion %, step %, frame %", occlusion, step, frame)
+            var images: [2] Pixel.Image
+            var tests:  [2] u32
+            var draws:  [2] Array!{u64}
+            for index in 2
+            {
+                expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
+                images[index] = expect gpu.readTarget(target)
+                Swag.require(renderers[index].gpuCulling.occludes == occlusion, label)
+                tests[index] = culledWord(gpu, renderers[index], renderers[index].gpuCulling.pass.constants.tested)
+                draws[index] = readCulled(gpu, renderers[index]).drawn
+            }
+
+            Swag.require(draws[0].count == draws[1].count, Format.toString("%: % draws without cells, % with", label, draws[0].count, draws[1].count))
+            for item, index in draws[0]
+            {
+                Swag.require(item == draws[1][index], Format.toString("%: draw % of instance % differs", label, index, item >> 32))
+            }
+
+            let differing = differentPixels(images[0], images[1])
+            Swag.require(differing == 0, Format.toString("%: % pixels differ", label, differing))
+            Swag.require(tests[1] < tests[0], Format.toString("%: % slot tests without cells, % with", label, tests[0], tests[1]))
+            plainTests += tests[0]
+            cellTests  += tests[1]
+            drawn      += draws[0].count
+            frames     += 1
+        }
+    }
+
+    Console.printf("cell culling, occlusion %: % slots, % frames, % slot tests without cells, % with, % draws, identical pixels\n", occlusion, world.slotCount(), frames, plainTests, cellTests, drawn)
+}
+
+// Testing the box of each cell of slots before its slots draws the same instances and the same
+// image as testing every slot, against the frustum alone and in two phases, while instances move
+// in and out of view and from behind the wall, and tests fewer slots.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    compareCellCulling(device, false)
+    compareCellCulling(device, true)
+}

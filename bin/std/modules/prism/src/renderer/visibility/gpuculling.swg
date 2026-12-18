@@ -1638,6 +1638,11 @@ impl Renderer
             graph.write(pass, culling.cutPass.output)
             graph.read(pass, culling.cutPass.visibility)
             graph.write(pass, culling.cutPass.visibility)
+            if culling.cut.hides
+            {
+                graph.use(pass, culling.cutPass.readback, .CopyDest)
+            }
+
             recorders.add(ref culling.cutOcclusion)
         }
 

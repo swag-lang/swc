@@ -1749,6 +1749,7 @@ struct ClusterCutPass
     cut:        maybe *const GpuClusterCut
     output:     GraphResource     // The cut buffer, imported.
     visibility: GraphResource     // The visibility of the views, imported, with occlusion.
+    readback:   GraphResource     // The feedback buffer, also written by the late traversal when it revisits hidden groups.
     stage:      ClusterCutStage
 }
 
@@ -3151,10 +3152,11 @@ impl Renderer
             return culling.cutPass.output
         }
 
-        culling.cutDeclared    = true
-        culling.cutPass.cut    = ref culling.cut
-        culling.cutPass.output = graph.importBuffer("cluster cut", culling.cut.output())
-        culling.cutPass.stage  = .Whole
+        culling.cutDeclared      = true
+        culling.cutPass.cut      = ref culling.cut
+        culling.cutPass.output   = graph.importBuffer("cluster cut", culling.cut.output())
+        culling.cutPass.readback = graph.importBuffer("cluster feedback", culling.cut.frames[culling.cut.current].readback, .CopyDest)
+        culling.cutPass.stage    = .Whole
 
         // Seeded views come from the instance culling of the camera and of the shadow views,
         // between the reset of the cut and its traversal (std.prism.098).
@@ -3177,6 +3179,7 @@ impl Renderer
 
         let pass = graph.addPass("cluster cut", .Compute)
         graph.write(pass, culling.cutPass.output)
+        graph.use(pass, culling.cutPass.readback, .CopyDest)
         culling.cutPass.visibility = {}
         if culling.occludes
         {

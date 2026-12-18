@@ -4821,6 +4821,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   software rasterization alone or mesh shaders alone also reproduces the failure. Disabling the
   visibility buffer alone completed one 60-second run with 752 frames. The submission reporting
   the loss does not identify which visibility pass stalled.
+- Evidence: on Windows Release at `f28626b316`, the corrected Bistro completed 65 seconds and
+  1,051 frames with shadows disabled and the visibility buffer enabled. Disabling GPU shadow
+  culling, GPU instance culling or transient allocation aliasing individually still reproduced the
+  failure. The earlier bisect and cascade-only reproduction are recorded in `22dbff4e63`.
+- Fixed a separate synchronization hazard reported by Vulkan validation: cluster traversal and
+  late occlusion traversal wrote the same readback buffer without a transfer write dependency.
+  Both passes now declare the feedback buffer to the render graph. The three Vulkan tests in
+  `clusterocclusion.swg` passed with synchronization validation enabled. The Bistro still lost the
+  device after the fix, with no further feedback-buffer hazard reported.
 - Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
   `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
   `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world

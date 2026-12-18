@@ -5985,6 +5985,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   over 8 rooms stays within the spread between runs (4.95 to 5.11), and a wall seen in a glossy
   one trades a fine mottle (p99 2.9 codes in RelayGold) for slow patches the size of a cell (2.3).
   The mottle comes from the one emissive sample of `traceMeshIrradiance` at each reflected hit.
+- Evidence: that sample is now kept among 16 points drawn by power instead of 4, at reflected hits
+  only: the strips nearest to a hit were seldom among four. The deviation of the worst pixels
+  (p99 over 16 still frames) falls from 2.5 to 1.4 codes in RelayGold, 1.8 to 1.3 in RelaySilver
+  and 2.6 to 1.4 in RelayDark, for 0.03 to 0.08 ms in the reflection passes. 32 points give 1.2.
+  The same 16 points at gather hits cost 0.17 ms and change nothing there: the cells average.
+  Uplink and Arcade do not change: their flicker is not at reflected hits.
 - Evidence: 64 frames a cell instead of 24 changes neither the error nor the noise (0.038 against
   0.039).
 - Next: the cells flicker themselves: one emissive sample and one bounce a frame. Give each cell a

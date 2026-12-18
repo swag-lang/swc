@@ -18,6 +18,10 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Largest light the half floats of the radiance image hold.
 const float HalfMax = 60000.0;
 
+// Points drawn on the emitters at a hit. The image shows a glossy reflection of the hit without
+// averaging it with others.
+const uint HitEmitterDraws = 16u;
+
 void main()
 {
     TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(passTables.w);
@@ -97,7 +101,7 @@ void main()
         if (traceEmittersLit() && s.metallic < 1.0)
         {
             TraceRandom random = traceRandom(uvec2(cell), frame, 8u);
-            radiance += s.baseColor * ((1.0 - s.metallic) / TracePi) * traceMeshIrradiance(s.position, s.geometric, s.normal, random);
+            radiance += s.baseColor * ((1.0 - s.metallic) / TracePi) * traceMeshIrradiance(s.position, s.geometric, s.normal, HitEmitterDraws, random);
         }
     }
 

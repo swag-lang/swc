@@ -1344,15 +1344,16 @@ bool traceEmittersLit()
 }
 
 // Irradiance the emissive triangles send to a point of normal `normal`, through one shadow ray.
-// Draw a few points by power and keep one in proportion to its unshadowed light.
-vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, inout TraceRandom random)
+// Draw `draws` points by power and keep one in proportion to its unshadowed light. A draw costs no
+// ray: a hit whose light is averaged with many others needs few, one that the image shows alone
+// needs more, or the strips nearest to it are seldom among them.
+vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws, inout TraceRandom random)
 {
-    const uint Draws = 4u;
     vec3  chosen    = vec3(0.0);
     vec3  point     = vec3(0.0);
     float target    = 0.0;
     float sum       = 0.0;
-    for (uint i = 0u; i < Draws; i++)
+    for (uint i = 0u; i < draws; i++)
     {
         vec3 weights;
         uint light = traceChooseEmissive(random, weights);
@@ -1391,7 +1392,7 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, inout Trace
 
     if (target <= 0.0 || !traceMeshVisible(position, geometric, point))
         return vec3(0.0);
-    return chosen * (sum / (target * float(Draws)));
+    return chosen * (sum / (target * float(draws)));
 }
 
 // Returns the primary ray through the given pixel coordinates.

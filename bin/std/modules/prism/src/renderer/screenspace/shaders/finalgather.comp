@@ -45,7 +45,7 @@ vec3 gatherDirect(TraceSurface s, inout TraceRandom random)
     }
 
     if (traceEmittersLit())
-        incident += traceMeshIrradiance(s.position, s.geometric, s.normal, random) * intensity;
+        incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random) * intensity;
     return incident;
 }
 

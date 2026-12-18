@@ -3962,6 +3962,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   forward pass falls from 219 to 274 ms to 16 to 28 ms but the visibility pass takes 246 to
   347 ms against 162 to 199 ms for the depth prepass; ClearCoatCarPaint 39.0 to 40.9 ms against
   42.2 to 44.8 ms. Lavapipe numbers only, noisy under load; no GPU measurement yet.
+- Evidence: on a streamed scene the resolve of the visibility buffer takes only draws without
+  levels (`level == NoLevel`, `renderer.draws.swg`), so the Bistro exterior draws its levels and
+  cluster pages three times, in the G-buffer, the visibility pass and the forward pass, which
+  shades them again (15.6 ms of forward, 5.2 of visibility). Counting the draws left to the forward
+  pass decides between turning the visibility buffer off for such scenes and resolving them.
 - Next: use the Vitrine overlap and dense Bistro views to limit depth, shading and storage
   to occupied tiles where useful. Exercise near-coplanar layers, opaque blockers and occlusion
   at the glass silhouette. Check what happens when
@@ -6803,3 +6808,62 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with depth) or page the identifiers by bucket.
 - Done when: a scene past today's limit stays on the visibility buffer with the same pixels.
 - Related: std.prism.093, std.prism.098
+
+### std.prism.139 — Pick a render scale for a weak GPU
+
+- Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope renders the
+  Bistro exterior at its full 1280x800 on the integrated Arc, about 85 to 95 ms a frame at rest.
+  No quality level turns the dynamic resolution on, and nothing picks a level from the kind of
+  GPU: the device only prefers a discrete one. About 70 ms of that frame scales with the pixels
+  (forward, final gather, emissive samples, traced reflections, histories, anti-aliasing).
+- Next: classify the device (integrated, shared memory, `deviceLocal` heap size) and give a weak
+  one a render scale of about 0.67 through the temporal upscaler, with the dynamic resolution
+  aiming at a frame budget, then measure the Bistro at rest and in motion.
+- Done when: the Bistro exterior at High on the Arc renders below its window size by default and
+  holds a stated frame budget, and a discrete GPU keeps its native resolution.
+- Related: std.prism.034, std.prism.082
+
+### std.prism.140 — Skip the emissive lighting where emitters do not matter
+
+- Evidence: the emissive ReSTIR runs as soon as a surface emits (`renderer.lighting.swg`), at full
+  render resolution, with a camera ray for metals and materials the G-buffer does not cover. On the
+  Bistro at noon it costs 12.1 ms of samples and 2.5 ms of filtering, though the sun and the
+  exposure probably make the garlands negligible (not checked in the debug view).
+- Next: measure the share of the emissive term in the final image at noon, then skip the effect,
+  or the tiles, whose emitted power at the frame's exposure falls under a threshold (a grid of
+  the emitters' reach per tile), and offer a half-resolution mode.
+- Done when: the Bistro at noon spends under 2 ms on emissive lighting with no visible change, and
+  the same scene at night keeps its garlands.
+- Related: std.prism.107
+
+### std.prism.141 — Stop redoing the work of a still, converged frame
+
+- Evidence: with the clip paused and the camera still, every frame of the Bistro exterior repeats
+  work that cannot change the image: the adaptive final gather traces every tile, sky included,
+  each frame (15.7 ms), its cell refresh dispatches a fixed `GatherClaims / 64` groups
+  (`screenspace.swg`), the page marks run again (1.2 ms), and the lit scene copy rebuilds its
+  whole mip chain at full resolution (2.4 ms, `transparentpass.swg`). The traced reflections visit
+  every tile (9.5 ms of trace).
+- Next: once a history is long, refresh a share of its tiles per frame (one in two, then one in
+  four) for the final gather and the traced reflections; skip the sky and empty tiles through an
+  indirect list; skip the marks when the depth, the camera and the windows have not moved; limit
+  the lit copy to the mips the frame reads, at half resolution.
+- Done when: a still converged Bistro frame costs under half of today's 85 ms on the Arc with no
+  visible change, and moving the camera brings the full rates back the next frame.
+- Related: std.prism.120, std.prism.125
+
+### std.prism.142 — Keep and stagger the classic shadow maps
+
+- Evidence: `retainShadows` is false while the mesh or image streaming has active elements
+  (`renderer.frame.swg`), which stays true for a streamed scene, and any pose change drops the
+  whole atlas (`viewworlds.swg`). Every cascade follows the camera each frame and no local light
+  slows its updates with distance. At Medium the Bistro redraws its 7.2 ms of shadows each frame
+  at rest.
+- Next: invalidate on the residency events of the streaming, as the virtual pages do, rather than
+  on its activity; invalidate a view by the boxes of the instances that moved; update the far
+  cascades in turn (the first each frame, the second every other frame, the last two every fourth,
+  each read with the matrix it was drawn with); lower the update rate of local light shadows with
+  their distance and size on screen.
+- Done when: the Bistro at Medium draws no shadow view at rest, and in motion its cascade cost
+  falls by half with no visible lag of the near cascade.
+- Related: std.prism.022, std.prism.131

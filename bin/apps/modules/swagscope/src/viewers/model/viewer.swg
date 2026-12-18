@@ -57,32 +57,12 @@ private const DefaultRenderOptions: Prism.RenderOptions = #run
     return options
 }
 
-// The general options edit this saved profile. Each new view starts with its own copy.
+// The renderer settings new views start with: the factory ones when Scope starts, which the
+// general options may change until it quits. Scope saves no render state between two runs, so
+// every run renders as its tests do. Each new view starts with its own copy.
 var g_RendererDefaults: Prism.ViewOptions = {options: DefaultRenderOptions}
 
-func serializeRendererDefaults(serializer: *Serialization.Serializer)
-{
-    let options = ref g_RendererDefaults.options
-    catch serializer.serialize("ViewerWindow.renderer", options)
-
-    var hasFilmDefaults = not serializer.isReading()
-    catch serializer.serialize("ViewerWindow.rendererFilmDefaults", ref hasFilmDefaults)
-    if not hasFilmDefaults
-    {
-        useFilmDefaults(options)
-    }
-
-    // Older profiles saved the former one-meter default alongside explicit settings.
-    // Once migrated, a newly saved one-meter setting is an explicit choice.
-    var hasAdaptiveProbeDefault = not serializer.isReading()
-    catch serializer.serialize("ViewerWindow.rendererAdaptiveProbeDefault", ref hasAdaptiveProbeDefault)
-    if not hasAdaptiveProbeDefault and options.globalIllumination.probeSpacing == 1
-    {
-        options.globalIllumination.probeSpacing = 0
-    }
-}
-
-// Upgrades the two display settings that older versions controlled on behalf of the reader.
+// Sets the two display settings Scope chooses for the reader.
 private func useFilmDefaults(options: *Prism.RenderOptions)
 {
     options.render.toneMapper = .Aces
@@ -91,8 +71,9 @@ private func useFilmDefaults(options: *Prism.RenderOptions)
 
 private var g_RendererDefaultsReady: bool
 
-// What the model viewer keeps between two runs of Scope: the settings each model opens with,
-// the sky that lights it, and the skies chosen lately, most recent first.
+// What the model viewer keeps while Scope runs: the settings each model opens with, the sky
+// that lights it, and the skies chosen lately, most recent first. Only the recent skies are saved
+// between two runs: every run starts from the factory settings and the built-in sky.
 //
 // Every model opened writes its viewer settings back, so the next one opens as the reader left the last.
 struct ModelMemory

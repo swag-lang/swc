@@ -92,36 +92,58 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     expect serializer.end()
 }
 
-// Only the old factory spacing is migrated. A fixed value written by this version survives.
+// Scope saves no render state: the renderer settings, the model settings and the sky of an older
+// profile are ignored, and a save writes none of them, so every run starts from the factory ones.
 #test
 {
     using Viewers.Model
 
-    let previous = g_RendererDefaults.options
-    defer g_RendererDefaults.options = previous
+    let previous       = g_RendererDefaults.options
+    let previousMemory = g_ModelMemory
+    defer
+    {
+        g_RendererDefaults.options = previous
+        g_ModelMemory              = previousMemory
+    }
+
+    g_ModelMemory = {}
     var host: Testing.HeadlessHost
     host.setup(640, 480)
     defer host.shutdown()
-    let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    var options = previous
-    options.globalIllumination.probeSpacing = 1
-    options.shadows.normalOffset = 1.5
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
+    var options = previous
+    options.globalIllumination.probeSpacing = 0.75
+    options.shadows.normalOffset = 1.5
     let legacy = saveLegacyRendererState(options)
     loadViewerState(window, cast([..] const u8, legacy.toString()))
-    Swag.check(g_RendererDefaults.globalIllumination.probeSpacing == 0)
-    Swag.check(g_RendererDefaults.shadows.normalOffset == 1.5)
+    Swag.require(g_RendererDefaults.globalIllumination.probeSpacing == previous.globalIllumination.probeSpacing)
+    Swag.require(g_RendererDefaults.shadows.normalOffset == previous.shadows.normalOffset)
 
-    options.globalIllumination.probeSpacing = 0.75
-    let custom = saveLegacyRendererState(options)
-    loadViewerState(window, cast([..] const u8, custom.toString()))
-    Swag.check(g_RendererDefaults.globalIllumination.probeSpacing == 0.75)
+    var settings = ViewerSettings{exposureStops: -6, wireframeVisible: true}
+    var sky      = String.from("C:/skies/old.hdr")
+    var fields: Serialization.Value
+    var writer: Serialization.Serializer
+    expect writer.startNamed(ref fields, true)
+    expect writer.beginSection(.Unordered)
+    expect writer.serialize("ViewerWindow.model", ref settings)
+    expect writer.serialize("ViewerWindow.modelSky", ref sky)
+    expect writer.endSection()
+    expect writer.end()
+    let wire = encodeTestState(fields)
+    loadViewerState(window, cast(string, wire.toSlice()))
+    Swag.require(not g_ModelMemory.settings.wireframeVisible and g_ModelMemory.settings.exposureStops == 0)
+    Swag.require(g_ModelMemory.sky.isEmpty())
 
-    g_RendererDefaults.globalIllumination.probeSpacing = 1
-    let current = saveViewerState(window)
-    g_RendererDefaults.globalIllumination.probeSpacing = 0
-    loadViewerState(window, cast([..] const u8, current.toString()))
-    Swag.check(g_RendererDefaults.globalIllumination.probeSpacing == 1)
+    g_RendererDefaults.globalIllumination.probeSpacing = 0.75
+    g_ModelMemory.settings = settings
+    g_ModelMemory.sky      = String.from("C:/skies/new.hdr")
+    let saved = saveViewerState(window)
+    g_RendererDefaults.options = previous
+    g_ModelMemory = {}
+    loadViewerState(window, saved.toSlice())
+    Swag.require(g_RendererDefaults.globalIllumination.probeSpacing == previous.globalIllumination.probeSpacing)
+    Swag.require(not g_ModelMemory.settings.wireframeVisible and g_ModelMemory.sky.isEmpty())
 }
 
 // The Markdown scale round-trips with the window preferences and rejects out-of-range state.
@@ -212,40 +234,6 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     Midi.g_ViewerSettings = {}
     loadViewerState(window, damaged.toSlice())
     Swag.require(Midi.g_ViewerSettings.pitchLabelMode == .MidiNumber and Midi.g_ViewerSettings.keyboardWidthMode == 2)
-}
-
-// Model settings from older profiles survive the next save and a fresh load.
-#test
-{
-    let previous = Model.g_ModelMemory
-    defer Model.g_ModelMemory = previous
-    Model.g_ModelMemory = {}
-    var host: Testing.HeadlessHost
-    host.setup(880, 560)
-    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-
-    var legacy = Model.ViewerSettings{solarSky: false, solarMinute: 0, exposureStops: -6, gridVisible: false,
-                                      wireframeVisible: true}
-    var fields: Serialization.Value
-    var writer: Serialization.Serializer
-    var tabWidth = 8_s32
-    expect writer.startNamed(ref fields, true)
-    expect writer.beginSection(.Unordered)
-    expect writer.serialize("ViewerWindow.model", ref legacy)
-    expect writer.serialize("ViewerWindow.model.gridVisible", ref legacy.gridVisible)
-    expect writer.serialize("ViewerWindow.textTabWidth", ref tabWidth)
-    expect writer.endSection()
-    expect writer.end()
-    let wire = encodeTestState(fields)
-    loadViewerState(window, cast(string, wire.toSlice()))
-    Swag.require(window.textTabWidth == 8)
-    Swag.require(Model.g_ModelMemory.settings.wireframeVisible and Model.g_ModelMemory.settings.exposureStops == -6)
-    Model.g_ModelMemory.settings.exposureStops = 2
-    let saved = saveViewerState(window)
-    Model.g_ModelMemory = {}
-    loadViewerState(window, saved.toSlice())
-    Swag.require(Model.g_ModelMemory.settings.wireframeVisible and Model.g_ModelMemory.settings.exposureStops == 2)
-    Swag.require(Model.g_ModelMemory.settings.solarMinute == 0)
 }
 
 // The window canonicalizes what it opens, so the fixture is spelled the way it will be read

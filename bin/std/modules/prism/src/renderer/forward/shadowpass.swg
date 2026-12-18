@@ -90,6 +90,44 @@ impl IRenderPass for ShadowPass
     }
 }
 
+// The casters of the moving instances of one page slot of the virtual shadow maps, which it
+// draws over the depths its staging tile already holds: those of the still casters of its page.
+struct ShadowPageDraw
+{
+    keys:   [..] const u64      // The moving casters of the slot's view, sorted.
+    slot:   u32                 // The page slot.
+    record: u32                 // Buffer table entry of the frame record the GPU wrote for the slot.
+    gate:   VirtualSlotGate     // The draws the GPU culled for the slot's page.
+}
+
+// Draws the moving casters of every page slot of the virtual shadow maps in one pass over the
+// staging texture, `staging`, one tile after the other ([[ShadowPageDraw]]): a pass a slot costs
+// more than the few casters each draws. One item a slot, so that the pass can split across jobs.
+struct ShadowPagesPass
+{
+    renderer: *const Renderer
+    world:    *const RenderWorld
+    draws:    Array!{ShadowPageDraw}
+    staging:  GraphResource
+}
+
+impl IRenderPass for ShadowPagesPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        commands.beginDepthPass({graph.texture(.staging)}, {}, keep: true)
+        for index in items.first until items.first + items.count
+        {
+            let draw = ref .draws[index]
+            let tile = VirtualShadowMaps.stagingTile(draw.slot)
+            commands.setRegion({tile.x, tile.y, tile.size, tile.size})
+            recordDraws(.renderer, .world, draw.keys, .Shadow, commands, draw.record, gate: draw.gate.moving(0))
+        }
+
+        commands.endPass()
+    }
+}
+
 // Thin casters have their own depth test. An opaque blocker at any distance still shadows
 // the receiver through the regular depth atlas.
 //

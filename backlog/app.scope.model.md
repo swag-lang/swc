@@ -166,3 +166,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Next: capture a stack and the active model paths if the failure recurs with a cold thumbnail
   cache, then reduce the trigger to an Explorer regression or a Prism device test.
 - Done when: a reproducer identifies the failing code and a test exercises the corrected path.
+
+### app.scope.model.012 — Stop rendering a still model view
+
+- Evidence: the model viewer asks for a frame as soon as the last one returns, with no condition
+  (`viewers/model/viewer.swg`, `tickFrame` then `requestFrame`). A paused clip under a still camera
+  burns its whole GPU frame forever, 85 to 95 ms on the Arc for the Bistro exterior, on a GPU that
+  shares memory and power with the rest of the machine.
+- Next: stop, or drop to a few frames a second, after enough frames with no change of camera,
+  world, settings or streaming (`streamingIdle`) to cover the longest history the renderer keeps
+  (the jitter cycle and the temporal filters), and restart on any change.
+- Done when: an idle model view leaves the GPU idle, and the first interaction draws its frame
+  with no visible delay.
+- Related: std.prism.141

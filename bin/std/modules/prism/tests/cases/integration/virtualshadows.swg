@@ -300,6 +300,60 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     Swag.require(frames < 8 and virtual.virtualShadowStats().drawn == 0, "the frames after the move keep drawing pages")
 }
 
+// A box that keeps moving draws alone over the static depths of its pages: past its first move,
+// which redraws its pages whole, each move takes moving slots, which start from the depths of the
+// still casters the static pool kept. The settled image is the one a fresh renderer draws of the
+// box at its last place.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not gpu.features().sampledDepth
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+    defer gpu.destroyTarget(target)
+    var scene = virtualShadowScene()
+    let camera = virtualShadowCamera()
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var virtual = virtualShadowRenderer(gpu, ref scene, true)
+    discard settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+
+    let box        = world.instanceOf(2)
+    var movingSlots = 0_u32
+    for step in 4
+    {
+        world.setTransform(box, Matrix4x4.createTranslation({0.1 * cast(f32, step + 1), 0, 0}))
+        let moved = renderVirtualFrame(ref virtual, ref world, camera, target)
+        Swag.require(moved.movingInstances == 1, "the moved box is not the one moving instance")
+        if step > 0
+        {
+            movingSlots += moved.movingSlots
+        }
+    }
+
+    Console.printf("virtual shadows: a box moved 4 times took % moving slots after its first move\n", movingSlots)
+    Swag.require(movingSlots > 0, "a box that keeps moving redraws its pages whole")
+    discard settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+    let image = expect gpu.readTarget(target)
+
+    var fresh: Prism.RenderWorld
+    fresh.extract(ref scene)
+    fresh.setTransform(fresh.instanceOf(2), Matrix4x4.createTranslation({0.4, 0, 0}))
+    var reference = virtualShadowRenderer(gpu, ref scene, true)
+    discard settleVirtualShadows(ref reference, ref fresh, camera, target, 8)
+    let expected = expect gpu.readTarget(target)
+    let differs  = differingPixels(image, expected, 2)
+    Console.printf("virtual shadows: the moved box differs from a fresh render by % pixels\n", differs)
+    Swag.require(differs == 0, "the pages of a moving box shadow otherwise than a fresh render of its place")
+}
+
 // A pool too small for the pages a frame asks for keeps those it holds: each frame asks for every
 // page it holds again, so no page it samples loses its room. The pages left without room wait,
 // the frame shadowed by the coarser levels, which hold theirs first, and a static frame draws

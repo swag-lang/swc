@@ -41,6 +41,7 @@ struct ZipEntry
     isDebian:         bool              // Stored member of a read-only Debian package.
     codec:            u8                // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
     container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660.
+    rarWindowBits:    u8                // Dictionary exponent for independently compressed RAR5 members.
     sourceVersion:    File.Version      // Source revision for compressed TAR and Debian member offsets.
     modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
 }

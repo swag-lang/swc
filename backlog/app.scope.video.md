@@ -228,20 +228,6 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   measurable, hardware frames agree with CPU references, device loss recovers, and deterministic
   CPU decoding remains selectable.
 
-### app.scope.video.015 — An unsupported picture codec hides sound tracks the application can play
-
-- Evidence: `Matroska.selectTracks` fails before selecting sound when no enabled picture track
-  has a supported decoder. RV40 and VP8 already have native paths. WebM with an unsupported VP9
-  or AV1 picture track and playable Opus provides a fixture until those decode paths land.
-  [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst) can select sound without
-  presenting picture.
-- Next: when no picture track decodes, open the decodable sound tracks through the Sound
-  viewer path and state that the picture is unavailable.
-- Done when: Swag Scope offers a sound-only view for every decodable track when no picture
-  track can be decoded, states the failed picture codec, and continues ordinary video playback
-  when both sides are supported.
-- Related: std.video.010, std.video.011, std.video.047
-
 ### app.scope.video.016 — Verify video clock correction against an audible output device
 
 - Evidence: the viewer presents pictures at the time the sound reports, correcting its own
@@ -287,7 +273,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: a multi-picture fixture can switch angles at the current source time, audio and
   captions continue when compatible, failed alternates explain their status and leave the prior
   picture available, and default tracks remain automatically selected.
-- Related: app.scope.video.010, app.scope.video.012, app.scope.video.015
+- Related: app.scope.video.010, app.scope.video.012, std.video.047
 
 ### app.scope.video.020 — Show embedded audio the video reader cannot play
 
@@ -304,4 +290,4 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: the original Vorbis track is identified in the Technical sheet, the availability
   reason is visible when decoding is unsupported, and picture playback and playable sound
   selection remain available on mixed-codec files.
-- Related: app.scope.video.010, app.scope.video.015, std.video.051
+- Related: app.scope.video.010, std.video.047, std.video.051

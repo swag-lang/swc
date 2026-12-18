@@ -79,6 +79,11 @@ struct Sparkline
     private range:  SparklineRange
 }
 
+impl Sparkline
+{
+    mtd const sourceReference()->string => .source.toString()
+}
+
 private func sparklineEnabled(token: *const Package.Token, key: string)->bool
 {
     let value = token.attribute(key)
@@ -321,6 +326,7 @@ impl Workbook
                 }
 
                 deref budget -= bytes
+                sheet.cacheBytes += bytes
                 let group  = ref sheet.sparklineGroups[spark.group]
                 let source = ref sheets[reference.sheet]
                 spark.values.reserve(reference.count())

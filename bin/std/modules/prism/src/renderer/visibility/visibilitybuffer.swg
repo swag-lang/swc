@@ -404,7 +404,7 @@ impl Renderer
         if buckets.count
         {
             let last  = buckets[buckets.count - 1]
-            let limit = last.chunk != ClusterPagePool.NoChunk ? cast(u64, last.entry) + last.capacity : cast(u64, culling.entries)
+            let limit = cast(u64, last.entry) + last.capacity
             var owner = 0_u64
             for block in (limit + VisibilityPass.LookupBlock - 1) / VisibilityPass.LookupBlock
             {

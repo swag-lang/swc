@@ -126,6 +126,7 @@ impl ShadowCulling
         }
 
         let filter = CullFilter{true, .primitives.toSlice(), .meshes.toSlice(), .revision}
+        .cpuSlots.moving = true
         .cpuSlots.refresh(world, filter)
         .ordered.clear()
         .ordered.add(.cpuSlots.slots.toSlice())

@@ -246,8 +246,10 @@ internal struct ShadowView
     filtered:       bool     // Kept with the cached projection across frames.
     filterKeys:     Array!{u64}
     keys:           Array!{u64}     // Draw keys of the casters the renderer draws, sorted by pipeline and primitive.
+    dynamicKeys:    Array!{u64}     // For a paged view, the draw keys of the casters of its moving instances, drawn over the static depths of each page.
     keySlots:       u32             // Position of `keys` in the frame's draw slot table.
     filterSlots:    u32             // Position of `filterKeys` in the frame's draw slot table.
+    dynamicSlots:   u32             // Position of `dynamicKeys` in the frame's draw slot table.
     sortScratch:    Array!{u64}     // Shared by the depth and filter sorts of this view.
 }
 
@@ -279,6 +281,7 @@ internal impl ShadowView
     {
         sortDrawKeys(ref .keys, ref .sortScratch)
         sortDrawKeys(ref .filterKeys, ref .sortScratch)
+        sortDrawKeys(ref .dynamicKeys, ref .sortScratch)
     }
 
     mtd releaseFilter(device: IDevice)
@@ -573,7 +576,7 @@ internal impl ShadowMaps
             for ref view in views where not view.retained
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, moving: true)
             }
 
             profiler.endJob(mark)
@@ -587,7 +590,7 @@ internal impl ShadowMaps
             let cull = job.spawn(func|view, world, casters|(_)
             {
                 view.items.clear()
-                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items)
+                world.cullSlots(view.planes, casters.slots, casters.primitives, ref view.items, moving: true)
             })
             job.graph().precede(cull, join)
         }

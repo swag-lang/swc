@@ -10,7 +10,7 @@ passes
   pass 0 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 232, sizes 116
+    push constants 2, bytes 248, sizes 124
     P1: 1 dispatches
     P2: 1 dispatches
     barriers 4

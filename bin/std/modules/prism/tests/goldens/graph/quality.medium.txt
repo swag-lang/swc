@@ -61,7 +61,7 @@ passes
   pass 1 "shadow culling" Compute, queue Graphics
     uses shadow culling input:StorageRead, culled shadow casters:StorageWrite
     dispatches 2 (groups 10), indirect dispatches 0
-    push constants 2, bytes 232, sizes 116
+    push constants 2, bytes 248, sizes 124
     P4: 1 dispatches
     P5: 1 dispatches
   pass 2 "shadow" Graphics, queue Graphics, split 2
@@ -140,7 +140,7 @@ passes
   pass 15 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite
     dispatches 2 (groups 2), indirect dispatches 0
-    push constants 2, bytes 232, sizes 116
+    push constants 2, bytes 248, sizes 124
     P4: 1 dispatches
     P5: 1 dispatches
   pass 16 "g-buffer" Graphics, queue Graphics, split 2

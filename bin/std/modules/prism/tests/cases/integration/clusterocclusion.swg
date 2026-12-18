@@ -190,7 +190,8 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(uncovered.second > 0, Format.toString("%: the second phase draws none of the clusters the move uncovers", label))
 
         // The software rasterization draws the buckets' clusters, and both frames match the
-        // hardware visibility buffer's.
+        // hardware visibility buffer's. The classic levels the camera's gates choose stay in the
+        // hardware visibility pass.
         if variant.visibility and not variant.software
         {
             hardware      = image
@@ -198,18 +199,19 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         }
         else if variant.software
         {
-            var computed = 0_u64
-            for bucket in occluding.viewState.gpuCulling.buckets where bucket.software and bucket.secondSoftware
+            var computed, clusters = 0_u64
+            for bucket in occluding.viewState.gpuCulling.buckets where bucket.level == NoLevel
             {
-                computed += 1
+                clusters += 1
+                computed += bucket.software and bucket.secondSoftware ? 1 : 0
             }
 
-            Swag.require(computed > 0 and computed == occluding.viewState.gpuCulling.buckets.count, Format.toString("%: a list of a bucket keeps the hardware", label))
+            Swag.require(computed > 0 and computed == clusters, Format.toString("%: a list of a bucket of clusters keeps the hardware", label))
             Swag.require(livePasses(ref occluding, "visibility raster") == 1, label)
             Swag.require(livePasses(ref occluding, "visibility raster, second phase") == 1, label)
             Swag.require(image.pixels.toSlice() == hardware.pixels.toSlice(), Format.toString("%: the frame differs from the hardware buffer's", label))
             Swag.require(moved.pixels.toSlice() == hardwareMoved.pixels.toSlice(), Format.toString("%: the moved frame differs from the hardware buffer's", label))
-            Console.printf("cluster occlusion: %: % of % buckets rasterized in compute\n", label, computed, occluding.viewState.gpuCulling.buckets.count)
+            Console.printf("cluster occlusion: %: % of % buckets of clusters rasterized in compute\n", label, computed, clusters)
         }
 
         Console.printf("cluster occlusion: %: % of % clusters in view drawn with the sheet hidden, % tested; after the move % of %, % of them by the second phase\n",
@@ -229,8 +231,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // tested, and the pixels are those of the cut without occlusion. Once the wide sheet moves away,
 // the groups the first phase left hidden show against the pyramid of the frame that uncovers
 // them, which descends them and draws their clusters in its second phase, with the same pixels
-// again. A frame whose cut a gate weighs, the forward and screen-space paths of these waves,
-// tests the clusters alone.
+// again. The camera's views of these waves are gated, in every path, between their clusters and
+// their classic level: a gate weighs the whole wanted cut, so a gated view tests the clusters
+// alone, and the waves are measured again with their camera views always drawing clusters.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -256,19 +259,24 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 
     let variants: [4] Variant = [{false, false, false, false}, {true, false, false, false}, {false, false, true, false}, {false, false, true, true}]
     let features = gpu.features()
-    for variant in variants
+    for run in variants.count * 2
     {
+        let variant = variants[run % variants.count]
+        let gated   = run < variants.count
         if (variant.visibility and not features.primitiveIds) or
            (variant.software and not (features.fragmentInt64Atomics and features.compute))
         {
             continue
         }
 
-        let label    = Format.toString("screen space %, visibility buffer %, software raster %", variant.screenSpace, variant.visibility, variant.software)
+        let label    = Format.toString("screen space %, visibility buffer %, software raster %, camera gates %", variant.screenSpace, variant.visibility, variant.software, gated)
         var plain    = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), false, variant)
         var clusters = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant)
         var groups   = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, variant)
         clusters.viewState.gpuCulling.cut.groupOcclusion = false
+        plain.viewState.gpuCulling.cut.cameraGates       = gated
+        clusters.viewState.gpuCulling.cut.cameraGates    = gated
+        groups.viewState.gpuCulling.cut.cameraGates      = gated
         plain.setMeshLevelError(0.25)
         clusters.setMeshLevelError(0.25)
         groups.setMeshLevelError(0.25)
@@ -291,7 +299,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(tested.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: the occlusion of clusters changes the pixels", label))
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: the occlusion of groups changes the pixels", label))
         Swag.require(full.hidden == 0 and full.visited > alone.visited + 1, label)
-        let hides = variant.visibility
+        let hides = not gated
         if hides
         {
             Swag.require(kept.visited == alone.visited + 1, Format.toString("%: the hidden waves visit more than their root", label))

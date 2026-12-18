@@ -3962,6 +3962,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   forward pass falls from 219 to 274 ms to 16 to 28 ms but the visibility pass takes 246 to
   347 ms against 162 to 199 ms for the depth prepass; ClearCoatCarPaint 39.0 to 40.9 ms against
   42.2 to 44.8 ms. Lavapipe numbers only, noisy under load; no GPU measurement yet.
+- Evidence: on a streamed scene the resolve of the visibility buffer takes only draws without
+  levels (`level == NoLevel`, `renderer.draws.swg`), so the Bistro exterior draws its levels and
+  cluster pages three times, in the G-buffer, the visibility pass and the forward pass, which
+  shades them again (15.6 ms of forward, 5.2 of visibility). Counting the draws left to the forward
+  pass decides between turning the visibility buffer off for such scenes and resolving them.
 - Next: use the Vitrine overlap and dense Bistro views to limit depth, shading and storage
   to occupied tiles where useful. Exercise near-coplanar layers, opaque blockers and occlusion
   at the glass silhouette. Check what happens when
@@ -5591,23 +5596,38 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   finds no room for its clusters or values, draws it from a classic bucket per resident level and
   mirroring, which the depth, opaque and G-buffer passes draw with one indexed indirect draw with a
   count (`clusterdraws.swg`, grid of 145 waves: 12 clusters and 78 classic instances from the GPU,
-  no camera draw on the CPU, the CPU's pixels). Every measured room (`MeasuredRoom`) grows to one
-  and a half times what a frame asked for when it lacked room and shrinks to that after 8 frames in
-  a row asking for less than half; the seeds, the camera's values and the casters' values are
-  measured as a share of their size for every instance slot of every seeded view, so they hold as
-  shadow pages come and go. Once every seeded primitive is gated the seeds and the camera's values
-  (hence the resolved records) are bounded by those shares, and an instance short of a seed draws
-  its finest resident classic level from the instance culling (`instancecull.comp` `appendClassic`).
-  The camera's buckets of instances draw before those whose count comes from the GPU
-  (`recordCulledDraws`): on lavapipe, an indexed indirect draw after a count draw that drew nothing
-  drew none of its instances (`gpustreaming.swg` lost its cubes). `GpuCulling.cpuClusterDraws`
+  no camera draw on the CPU, the CPU's pixels). Frames drawn through the visibility buffer gate
+  the camera too: the visibility pass names the instances of a classic bucket as it names those of
+  a CPU draw of a level, and the forward pass shades them over the buffer's depth, while the
+  resolve shades the clusters; with the small triangles rasterized in compute, the classic buckets
+  stay in the hardware visibility pass (`clusterdraws.swg`, the gated grid through the hardware
+  pass and through the software rasterization: no CPU cluster draw over 4 frames against 2,295 to
+  2,635 on the CPU across runs, the pixels of the CPU's cut through the buffer and of the forward
+  frame). Every measured room (`MeasuredRoom`) grows to one and a half times what a frame asked
+  for when it lacked room and shrinks to that after 8 frames in a row asking for less than half;
+  the seeds, the camera's values and the casters' values are measured as a share of their size for
+  every instance slot of every seeded view, so they hold as shadow pages come and go. The seeds
+  and the camera's values of the gated views (hence the resolved records) are bounded by those
+  shares, counted apart in the work block (`GatedSeeds`, `GatedPool`), and an instance short of a
+  seed draws its finest resident classic level from the instance culling (`instancecull.comp`
+  `appendClassic`). A seeded primitive that cannot be gated (its classic levels are not those of
+  its stream, or none is resident) takes room for every instance that places it past them, and
+  only it (`clusterdraws.swg`, a grid of two primitives whose second one lost its classic levels:
+  128 gated seeds of 145 beside 145, and with room for one gated seed, 84 gated instances without
+  one and every covered pixel kept). The camera's buckets of instances draw before those whose
+  count comes from the GPU (`recordCulledDraws`), and the forward pass records the resolve of the
+  visibility buffer before its draws: on lavapipe, an indirect draw after a count draw that drew
+  nothing drew nothing (`gpustreaming.swg` lost its cubes; the resolved frame of a classic bucket
+  that drew nothing came out black). `GpuCulling.cpuClusterDraws`
   counts every streamed draw CPU code measures, cuts or queues: none over 4 frames of the gated grid
   (1,955 on the CPU) and none over 12 frames of the grid of casters (3,047 on the CPU). With room
   for one seed, one cluster and one value, 84 instances without a seed and 85 gated views short of
   clusters keep 4,156 of 4,156 covered pixels, then the rooms grow to 128 seeds and 28,561 words and
   the frame settles on the CPU's pixels; the camera's cluster room settles from 145 instances'
   clusters to one instance's 434, and over a corner of the grid the seeds and values shrink to 14
-  and 3,025. The casters' cluster room settles from 1,744 to 436 per view. The per-draw
+  and 3,025. Through the visibility buffer, the same frames keep 3,460 of 3,460 covered pixels,
+  settle on the CPU's pixels, and over the corner hold 14 of 145 seeds and 3,025 of 32,480 words.
+  The casters' cluster room settles from 1,744 to 436 per view. The per-draw
   `queueClusterCut` path remains for deformed instances, primitives whose root is not yet in the
   pool and frames that do not cull instances on the GPU (picking, the visibility buffer's identifier
   limit).
@@ -5619,16 +5639,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The cut and the instance culling now create the buffer whenever there is none. No test opens a
   streamed scene with `shaderFallbacks`; the work-area `gibench -streamed true -fallbacks true`
   does.
-- Next: frames drawn through the visibility buffer give the camera no gate (`cameraGateOf`): their
-  seeded instances always draw clusters, with seeds and values sized for every instance slot,
-  because the visibility pass, the resolve and the software rasterization do not read the classic
-  buckets yet (with them, the resolved frame of `clusterdraws.swg` came out black); give the classic
-  buckets visibility records whose triangles the resolve can find, then gate those frames too. A
-  seeded primitive whose classic levels differ from those of its stream, or have none resident,
-  keeps the full sizing of seeds and values for the whole frame. The list of clusters the second
-  phase of occlusion tests is still sized for every cluster of every seeded instance: its clusters
-  occluded in the first phase are not bounded by the room of what it drew, so bound it by what
-  earlier frames listed, with a fallback for the clusters past it.
+- Next: the list of clusters the second phase of occlusion tests is still sized for every cluster
+  of every seeded instance: its clusters occluded in the first phase are not bounded by the room of
+  what it drew, so bound it by what earlier frames listed, with a fallback for the clusters past
+  it. The resolve fetches no triangle of a classic level, the GPU's classic buckets as the CPU's
+  draws of a level, so those keep the forward shading and the hardware visibility pass; giving the
+  levels storage entries that follow their buffers, and their bucket records the first index of
+  the level, would let the resolve and the software rasterization take them.
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.
@@ -6598,9 +6615,61 @@ Entries after std.prism.008 describe the modern engine that the first slice must
      moving casters through the cascades), so that a moved instance draws itself only.
   4. Invalidate by the footprint of the oriented box, tested per page, not by its bounding
      rectangle.
+- Lead, the target: Unreal Engine 5's virtual shadow maps, as described by Epic (not checked
+  against its source). They rasterize every page of every light in one pass. They cull each
+  cluster once against the map of the pages to draw and keep a static and a dynamic depth per
+  page. They decide on the GPU, in the frame, what to draw. Items 1 to 4 do not reach that design.
+  These items reach it, ordered so that each one builds on the one before:
+  5. Draw the pages of every level and every light in one pass, not one pass a level. Item 1 still
+     costs one command a bucket and a level: 9000 commands at 0.5 us is 4.5 ms, more than the
+     goal below. The slot's record already carries the transform of its page, whatever its level.
+  6. Merge the shadow buckets of depth-only casters. A bucket now holds one primitive, mirroring
+     and run of levels (`gpuclustercut.swg`), so the commands grow with the meshes of the scene.
+     A depth pass needs no material: one bucket for opaque rigid clusters, one for alpha-tested
+     ones, one for deformed ones. The mesh stage reads the vertices of any primitive through the
+     cluster's record, and mirroring flips the winding in the shader or draws with no face
+     culling. Commands a frame then no longer depend on the number of meshes or of pages: a few
+     a light.
+  7. Cull each instance and cluster once per level against the pages to draw, not once per page.
+     Item 1 runs the task stage over every cluster of the level for each slot, so the culling
+     costs clusters times pages. Build, after the allocation, a hierarchical mask of the pages each
+     level draws this frame (a bit a page and an OR pyramid over it). Project each instance box,
+     then each cluster box, to its rectangle of pages, test it against the pyramid, and emit only
+     the clusters with their rectangle of pages to draw, clipped by the mask. The work then
+     follows the area the casters cover, not the pages times the clusters.
+  8. Rasterize straight into the physical pool and drop the staging texture and its copy pass
+     (`virtualcopy.glsl`). The mesh stage maps each emitted triangle through the page table into
+     the physical tile of each page it reaches. Four clip distances keep it inside the tile, as
+     item 1 already needs. Small triangles spread over many pages may go through a compute
+     rasterizer writing depths with 32-bit atomic minimums, as Nanite does for small triangles;
+     measure that before taking it.
+  9. Cull casters against the depth already in the page. Keep a min/max pyramid of each physical
+     page, built from its static depth after it is drawn. A moving caster entirely behind the
+     static depth of every page it reaches casts nothing more there, and is not drawn. This needs
+     item 3: the static depth must be the reference.
+  10. Plan the pages on the GPU alone. The allocation writes the count of pages to draw and the
+      arguments of the draws, and the passes read them with indirect counts. `planSlots`, its
+      guess from the counters of the frame before and the two or three frames of latency of the
+      readback all go away, as the Next of std.prism.100 asks. The CPU then only sends the
+      windows, the events and the invalidated instances, and no CPU work grows with the pages.
+  11. Classify the casters as static or moving without the scene saying it. An instance that
+      moved within the last frames draws only into the dynamic depth, and an instance still for
+      some time (about a second) goes back to the static depth, which invalidates its pages once.
+      Deformed casters (skinned, morphed, displaced by the shader) are always dynamic, with
+      bounds that cover their whole animation. Invalidate the pages of the box before and after
+      the motion, and the dynamic depth only, unless the instance changes class. This is the
+      rule of item 3 when the scene does not flag its casters.
+  12. Bound the cost of the marks. The frame at rest spent 9.4 ms marking pages before
+      a8a384a93f; measure it again. Mark from a coarse depth (one mark a tile of pixels when the
+      level of all its pixels agrees) and keep it under 0.5 ms at 1280x800 on the Arc.
+  13. Report a GPU time for each stage of the virtual shadow maps (marks, allocation, culling,
+      raster, merge) in `VirtualShadowStats`. Report the commands the frame recorded, so that the
+      gains of items 5 to 12 are measured, not inferred.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
-  budget of item 2.
+  budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,
+  allocation, culling) and draws no page. The commands recorded for the pages do not grow with the
+  number of meshes or of pages. No CPU work and no readback grows with the pages.
 - Related: std.prism.098, std.prism.100
 
 ### std.prism.132 — Fix the defects a reading audit found in the indirect light
@@ -6712,12 +6781,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   that it visits with an error over the view's and that the frame before marked hidden; the second
   phase tests the reach of those groups against this frame's pyramid, writes their bits, and walks
   again from the groups it finds uncovered. A hidden group stays refined, so the cut outside its
-  reach is the binary cut of today. Only seeded camera views without a gate hide, the views of the
-  visibility buffer. In `clusterocclusion.swg` ("group occlusion"), waves under a wide sheet visit
-  1 group with the test against 29 without (73 groups in all against 101), with the same pixels,
-  through the visibility buffer and its software raster. Once the sheet moves away, the second
-  phase revives 1 group and draws 38 clusters, with the same pixels. The forward and screen-space
-  frames are gated and visit 29 groups both ways.
+  reach is the binary cut of today. Only seeded camera views without a gate hide. Since the camera
+  gates of the visibility buffer (std.prism.098), every camera view of a primitive with resident
+  classic levels is gated, in every path, so hiding applies to primitives without them.
+  `GpuClusterCut.cameraGates` turns the gates off for a measurement. In `clusterocclusion.swg`
+  ("group occlusion"), with the gates off, waves under a wide sheet visit 1 group with the test
+  against 29 without (73 groups in all against 101), with the same pixels, in the forward,
+  screen-space, visibility-buffer and software-raster paths. Once the sheet moves away, the second
+  phase revives 1 group and draws 38 clusters, with the same pixels. With the gates on, every path
+  visits 29 groups both ways.
   The instance culling tests the box of each cell of 64 consecutive slots before its slots
   (`instancecull.comp`, `DrawTable.CellSlots`, `GpuCulling.cellCulling`). It uses the frustum, the
   pyramid in the second phase, and the planes of each shadow view. In `gpuocclusion.swg` ("cell
@@ -6725,8 +6797,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   frames while instances move between cells. Against the frustum: 24600 slot tests without cells,
   13272 with. In two phases: 49200 without cells, 14832 with. Draws and pixels match at every
   frame.
-- Next: let gated views hide groups. The gate weighs the whole wanted cut, so the forward and
-  screen-space frames of the cut still walk occluded hierarchies. Nest the cells into a hierarchy
+- Next: let gated views hide groups. The gate weighs the indices of the whole wanted cut against
+  the classic level, and a hidden reach adds none, so a gated view still walks occluded
+  hierarchies. One exact way: count a bound of the indices under each hidden group, keep the choice
+  the bounds settle, and descend the hidden groups of the views they leave undecided. Nest the cells into a hierarchy
   of boxes, so that a world whose slots do not follow its space, or one too large for a single
   level, pays for the visible part only. The CPU-written views of the cut hide nothing yet either.
 - Done when: an occluded hierarchy visits only its root groups in every camera view, and a grid of
@@ -6764,3 +6838,62 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   with depth) or page the identifiers by bucket.
 - Done when: a scene past today's limit stays on the visibility buffer with the same pixels.
 - Related: std.prism.093, std.prism.098
+
+### std.prism.139 — Pick a render scale for a weak GPU
+
+- Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope renders the
+  Bistro exterior at its full 1280x800 on the integrated Arc, about 85 to 95 ms a frame at rest.
+  No quality level turns the dynamic resolution on, and nothing picks a level from the kind of
+  GPU: the device only prefers a discrete one. About 70 ms of that frame scales with the pixels
+  (forward, final gather, emissive samples, traced reflections, histories, anti-aliasing).
+- Next: classify the device (integrated, shared memory, `deviceLocal` heap size) and give a weak
+  one a render scale of about 0.67 through the temporal upscaler, with the dynamic resolution
+  aiming at a frame budget, then measure the Bistro at rest and in motion.
+- Done when: the Bistro exterior at High on the Arc renders below its window size by default and
+  holds a stated frame budget, and a discrete GPU keeps its native resolution.
+- Related: std.prism.034, std.prism.082
+
+### std.prism.140 — Skip the emissive lighting where emitters do not matter
+
+- Evidence: the emissive ReSTIR runs as soon as a surface emits (`renderer.lighting.swg`), at full
+  render resolution, with a camera ray for metals and materials the G-buffer does not cover. On the
+  Bistro at noon it costs 12.1 ms of samples and 2.5 ms of filtering, though the sun and the
+  exposure probably make the garlands negligible (not checked in the debug view).
+- Next: measure the share of the emissive term in the final image at noon, then skip the effect,
+  or the tiles, whose emitted power at the frame's exposure falls under a threshold (a grid of
+  the emitters' reach per tile), and offer a half-resolution mode.
+- Done when: the Bistro at noon spends under 2 ms on emissive lighting with no visible change, and
+  the same scene at night keeps its garlands.
+- Related: std.prism.107
+
+### std.prism.141 — Stop redoing the work of a still, converged frame
+
+- Evidence: with the clip paused and the camera still, every frame of the Bistro exterior repeats
+  work that cannot change the image: the adaptive final gather traces every tile, sky included,
+  each frame (15.7 ms), its cell refresh dispatches a fixed `GatherClaims / 64` groups
+  (`screenspace.swg`), the page marks run again (1.2 ms), and the lit scene copy rebuilds its
+  whole mip chain at full resolution (2.4 ms, `transparentpass.swg`). The traced reflections visit
+  every tile (9.5 ms of trace).
+- Next: once a history is long, refresh a share of its tiles per frame (one in two, then one in
+  four) for the final gather and the traced reflections; skip the sky and empty tiles through an
+  indirect list; skip the marks when the depth, the camera and the windows have not moved; limit
+  the lit copy to the mips the frame reads, at half resolution.
+- Done when: a still converged Bistro frame costs under half of today's 85 ms on the Arc with no
+  visible change, and moving the camera brings the full rates back the next frame.
+- Related: std.prism.120, std.prism.125
+
+### std.prism.142 — Keep and stagger the classic shadow maps
+
+- Evidence: `retainShadows` is false while the mesh or image streaming has active elements
+  (`renderer.frame.swg`), which stays true for a streamed scene, and any pose change drops the
+  whole atlas (`viewworlds.swg`). Every cascade follows the camera each frame and no local light
+  slows its updates with distance. At Medium the Bistro redraws its 7.2 ms of shadows each frame
+  at rest.
+- Next: invalidate on the residency events of the streaming, as the virtual pages do, rather than
+  on its activity; invalidate a view by the boxes of the instances that moved; update the far
+  cascades in turn (the first each frame, the second every other frame, the last two every fourth,
+  each read with the matrix it was drawn with); lower the update rate of local light shadows with
+  their distance and size on screen.
+- Done when: the Bistro at Medium draws no shadow view at rest, and in motion its cascade cost
+  falls by half with no visible lag of the near cascade.
+- Related: std.prism.022, std.prism.131

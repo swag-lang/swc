@@ -9,7 +9,7 @@ struct CullRecord
     center: Vector3
     mesh:   u32 = NoMesh     // Mesh the slot places; `NoMesh` for a free slot.
     extent: Vector3          // Half the edge lengths; negative for an empty box.
-    flags:  u32              // `Mirrored` and `Deformed`, then the generation of the slot from bit `GenerationShift`.
+    flags:  u32              // `Mirrored`, `Deformed` and `Moving`, then the generation of the slot from bit `GenerationShift`.
 }
 
 #assert(#sizeof(CullRecord) == 32)
@@ -18,6 +18,7 @@ impl CullRecord
 {
     const Mirrored = 1_u32     // The transform mirrors the geometry: the draws take the mirrored pipelines.
     const Deformed = 2_u32     // Deformed or fading slots require individual CPU draws.
+    const Moving   = 4_u32     // The instance moved since it was added: the shadow views cull it on the CPU, apart from the still casters.
 
     // First bit of the generation of the slot, whose low bits tell the instance that holds the
     // slot from the one that held it before, for the visibility of the frame before.
@@ -31,6 +32,11 @@ impl CullRecord
         if world.isDeformed(slot) or world.cellFades[slot] != 0
         {
             flags |= Deformed
+        }
+
+        if world.isMoving(slot)
+        {
+            flags |= Moving
         }
 
         return {box.center, world.meshes[slot], box.extent, flags}
@@ -66,6 +72,7 @@ struct CpuCullSlots
     cursor:   ChangeCursor     // Change log of the world, read up to here.
     changes:  Array!{u32}
     revision: u64     // Revision of the filter the set was built with, zero for none.
+    moving:   bool    // Whether the set holds the moving instances too, as the shadow views cull them.
 }
 
 impl CpuCullSlots
@@ -77,7 +84,7 @@ impl CpuCullSlots
     mtd cull(world: *const RenderWorld, filter: CullFilter, planes: CullPlanes, items: *Array!{DrawItem})
     {
         .refresh(world, filter)
-        world.cullSlots(planes, .slots.toSlice(), filter.primitives, items)
+        world.cullSlots(planes, .slots.toSlice(), filter.primitives, items, .moving)
     }
 
     // Brings the set up to date with `world` and `filter`.
@@ -127,6 +134,7 @@ impl CpuCullSlots
             wants = mesh != NoMesh and
                     (world.isDeformed(slot) or
                      world.cellFades[slot] != 0 or
+                     (.moving and world.isMoving(slot)) or
                      mesh >= filter.meshes.count or
                      not filter.meshes[mesh])
         }

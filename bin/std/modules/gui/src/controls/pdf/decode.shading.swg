@@ -429,6 +429,8 @@ internal struct AxialShadingMark
 {
     shading: AxialShading
     path:    LinePathList
+    message: string = ""
+    cause:   PageOmissionCause
 }
 
 internal func readGradientShading(parser: *PdfParser, resources: u32, name: string, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
@@ -444,16 +446,21 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
 // Reads the shading dictionary `shading`, from a resource or from a shading pattern.
 internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shading: u32, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
 {
-    if clip.isEmpty() or shading == InvalidNode
+    if clip.isEmpty()
     {
         return {}
+    }
+
+    if shading == InvalidNode
+    {
+        return {message: "PDF shading resource is missing", cause: .Damaged}
     }
 
     let kind   = parser.integer(parser.dict(shading, "ShadingType"), -1)
     let radial = kind == 3
     if kind != 2 and not radial
     {
-        return {}
+        return {message: "PDF shading type is unsupported", cause: .Unsupported}
     }
 
     let space  = parser.name(parser.dict(shading, "ColorSpace"))
@@ -473,7 +480,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     }
     else
     {
-        return {}
+        return {message: "PDF shading color space is unsupported", cause: .Unsupported}
     }
 
     let coordinates = parser.dict(shading, "Coords")
@@ -487,14 +494,14 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
            circles[2] < 0 or
            circles[5] <= circles[2]
         {
-            return {}
+            return {message: "PDF radial shading needs increasing concentric circles", cause: .Unsupported}
         }
 
         coords = [circles[0], circles[1], circles[2], circles[5]]
     }
     else if not shadingNumbers(parser, coordinates, coords)
     {
-        return {}
+        return {message: "PDF axial shading coordinates are invalid", cause: .Damaged}
     }
 
     var domain: [2] f64 = [0.0, 1.0]
@@ -503,7 +510,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
        domain[0] > domain[1] or
        not Math.isFinite(domain[1] - domain[0])
     {
-        return {}
+        return {message: "PDF shading domain is invalid", cause: .Damaged}
     }
 
     var extend: [2] bool
@@ -513,7 +520,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
         let id = parser.resolve(extendId)
         if id == InvalidNode or parser.nodes[id].kind != .Array or parser.nodes[id].values.count != 2
         {
-            return {}
+            return {message: "PDF shading extension flags are invalid", cause: .Damaged}
         }
 
         for index in 2
@@ -521,7 +528,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
             let value = parser.resolve(parser.nodes[id].values[index])
             if value == InvalidNode or parser.nodes[value].kind != .Boolean
             {
-                return {}
+                return {message: "PDF shading extension flag is invalid", cause: .Damaged}
             }
 
             extend[index] = parser.boolean(value)
@@ -533,7 +540,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     let ring = radial and (not extend[1] or (not extend[0] and coords[2] > 0))
     if ring and parser.dictRaw(shading, "BBox") != InvalidNode
     {
-        return {}
+        return {message: "PDF radial shading with a bounding box is unsupported", cause: .Unsupported}
     }
 
     var source = readLinearShadingFunction(parser, parser.dict(shading, "Function"), channels)
@@ -554,7 +561,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
            domain[0] < stitch.domain[0] or
            domain[1] > stitch.domain[1]
         {
-            return {}
+            return {message: "PDF shading function could not be represented", cause: .Unsupported}
         }
 
         source = stitch.pieces[0]
@@ -570,7 +577,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     let determinant = m11 * m22 - m12 * m21
     if not determinant or not Math.isFinite(determinant)
     {
-        return {}
+        return {message: "PDF shading transformation is singular", cause: .Unsupported}
     }
 
     let inverseX = ShadingPoint{m22 / determinant, -m21 / determinant}
@@ -580,7 +587,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     let first    = Vector2{cast(f32, startX), cast(f32, startY)}
     if not first.isFinite()
     {
-        return {}
+        return {message: "PDF shading position is not finite", cause: .Damaged}
     }
 
     var brush:  Brush
@@ -590,14 +597,14 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
         let scale = Math.abs(m11)
         if m12 or m21 or scale != Math.abs(m22)
         {
-            return {}
+            return {message: "PDF radial shading transformation is unsupported", cause: .Unsupported}
         }
 
         let inner = cast(f32, coords[2] * scale)
         let outer = cast(f32, coords[3] * scale)
         if not Math.isFinite(outer) or outer - inner <= 0.000001
         {
-            return {}
+            return {message: "PDF radial shading extent is invalid", cause: .Damaged}
         }
 
         brush.type = .RadialGradient
@@ -612,7 +619,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
         let squared = dx * dx + dy * dy
         if not squared or not Math.isFinite(squared)
         {
-            return {}
+            return {message: "PDF axial shading extent is invalid", cause: .Damaged}
         }
 
         // Under a shear, transforming only the endpoints would rotate the level lines.
@@ -621,14 +628,14 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
         let normalSquared = nx * nx + ny * ny
         if not normalSquared or not Math.isFinite(normalSquared)
         {
-            return {}
+            return {message: "PDF axial shading transformation is unsupported", cause: .Unsupported}
         }
 
         let last        = Vector2{cast(f32, startX + nx / normalSquared), cast(f32, startY + ny / normalSquared)}
         let brushLength = (last - first).lengthSquared()
         if not last.isFinite() or brushLength <= 0.000001 or not Math.isFinite(brushLength)
         {
-            return {}
+            return {message: "PDF axial shading is too small to represent", cause: .Unsupported}
         }
 
         brush.type          = .LinearGradient
@@ -659,7 +666,7 @@ internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shadin
     {
         if not shadingNumbers(parser, parser.resolve(bbox), box) or box[0] == box[2] or box[1] == box[3]
         {
-            return {}
+            return {message: "PDF shading bounding box is invalid", cause: .Damaged}
         }
 
         let xOrigin = inverseX.x * tx + inverseX.y * ty

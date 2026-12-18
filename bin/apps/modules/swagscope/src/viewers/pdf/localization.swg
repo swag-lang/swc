@@ -59,9 +59,13 @@ struct Texts
     ui_OmittedImage:           string = "Image"                                                                  // Kind of omitted content, followed by the resource name.
     ui_OmittedInlineImage:     string = "Inline image"                                                           // Kind of omitted content.
     ui_OmittedForm:            string = "Form"                                                                   // Kind of omitted content, followed by the resource name.
-    ui_OmittedFont:            string = "Font (its text is missing)"                                             // Kind of omitted content, followed by the resource name.
-    ui_OmittedPageContent:     string = "Rest of the page"                                                       // The content stream stopped being readable.
+    ui_OmittedFont:            string = "Font"                                             // Kind of omitted content, followed by the resource name.
+    ui_OmittedPageContent:     string = "Page content"                                                       // Affected content stream or operator.
     ui_OmittedAnnotations:     string = "Annotation appearance"                                                  // Kind of omitted content.
+    ui_OmittedShading:         string = "Shading"
+    ui_OmittedPattern:         string = "Pattern"
+    ui_OmittedSoftMask:        string = "Transparency mask"
+    ui_OmittedTextClip:        string = "Text clipping shape"
     ui_OmissionUnsupported:    string = "Not supported by this viewer"                                           // Cause of an omission.
     ui_OmissionDamaged:        string = "Damaged or unreadable"                                                  // Cause of an omission.
     ui_Permissions:            string = "Permissions"                                                            // Section listing what the document's author allows.

@@ -75,3 +75,79 @@ using Core, Pixel, Pdf
     Swag.require(TextIndex.build(ref page, includeRuns: false).text == text)
     Swag.require((expect reader.loadPageText(1)) == "Second page")
 }
+
+
+// Diagnoses visual fallbacks while keeping readable marks around a damaged delimiter.
+#test
+{
+    var extra: Array!{u8}
+    addObject(ref extra, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    addObject(ref extra, 6, "<< /Type /Font /Subtype /Type1 /BaseFont /MissingTypeface >>")
+    addStreamObject(ref extra, 7, "/Type /XObject /Subtype /Form /BBox [0 0 200 100] /Filter /Unsupported", cast([..] const u8, "0 0 10 10 re f"))
+    let resources = "/Font << /F 5 0 R /Sub 6 0 R >> /Shading << /Mesh << /ShadingType 6 /ColorSpace /DeviceRGB >> >> /Pattern << /Invalid << /PatternType 9 >> >> /ExtGState << /Mask << /SMask << /S /Alpha /G 7 0 R >> >> >>"
+    let content = "BT /F 10 Tf 5 88 Td (Before) Tj ET 1 1 5 5 re f q 0 0 100 50 re W n /Mesh sh Q q /Pattern cs /Invalid scn 10 20 30 40 re f Q q /Mask gs 50 20 15 10 re f Q BT /Sub 10 Tf 5 68 Td (Substitute) Tj ET BT /Unknown 10 Tf 7 Tr 5 48 Td (Clip text) Tj ET 0 0 10 10 ] re f 75 20 15 10 re f BT /F 10 Tf 5 28 Td (After) Tj ET"
+    let bytes   = singlePagePdf(resources, cast([..] const u8, content), extra.toSlice())
+    let path    = Testing.tempFilePath("pdf-diagnosed-marks-", ".pdf")
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    defer discard catch File.delete(path)
+
+    var reader = expect Reader.open(path)
+    var page   = expect reader.loadPage(0, allowPartial: true)
+    Swag.require(page.omissions.count == 6, Format.toString("%", page.omissions.count))
+    Swag.require(page.omissions[0].kind == .Shading and page.omissions[0].cause == .Unsupported)
+    Swag.require(page.omissions[0].name == "Mesh" and page.omissions[0].bounds == Math.Rectangle{0, 50, 100, 50})
+    Swag.require(page.omissions[1].kind == .Pattern and page.omissions[1].cause == .Damaged)
+    Swag.require(page.omissions[1].bounds == Math.Rectangle{10, 40, 30, 40})
+    Swag.require(page.omissions[2].kind == .SoftMask and page.omissions[2].bounds == Math.Rectangle{50, 70, 15, 10})
+    Swag.require(page.omissions[3].kind == .Font and page.omissions[3].name == "Sub")
+    Swag.require(page.omissions[4].kind == .TextClip and page.omissions[4].cause == .Unsupported)
+    Swag.require(page.omissions[5].kind == .Content and page.omissions[5].name == "]")
+
+    var paths: u64
+    for item in page.items where item.kind == .Path
+    {
+        paths += 1
+    }
+
+    // Only the valid rectangles paint, including the one with unmasked fallback coverage.
+    Swag.require(paths == 3)
+    let text = expect reader.loadPageText(0, allowPartial: true)
+    Swag.require(TextIndex.build(ref page, includeRuns: false).text == text)
+    Swag.require(Utf8.contains(text.toString(), "Before") and Utf8.contains(text.toString(), "Substitute") and Utf8.contains(text.toString(), "After"))
+}
+
+// A cancelled partial decode stays distinguishable from damage and leaves the reader usable.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    var entered, ready: Sync.Event
+    entered.init()
+    ready.init()
+    var reader = expect Reader.open(guiTestFixturePath("partial-decode.pdf"))
+    var visual, text: Swag.Error
+    var task: Swag.Task
+    task.submit(func|ref entered, ref ready, ref reader, ref visual, ref text|()
+    {
+        entered.signal()
+        Swag.require(expect ready.waitFor(Time.Duration.fromSeconds(5)))
+        discard catch reader.loadPage(0, allowPartial: true) into visual
+        discard catch reader.loadPageText(0, allowPartial: true) into text
+    })
+    defer
+    {
+        ready.signal()
+        task.wait()
+    }
+
+    Swag.require(expect entered.waitFor(Time.Duration.fromSeconds(5)))
+    task.cancel()
+    ready.signal()
+    task.wait()
+    Swag.require(visual.value() is DecodeCancelledError)
+    Swag.require(text.value() is DecodeCancelledError)
+    Swag.require((expect reader.loadPage(1)).items.count == 1)
+}

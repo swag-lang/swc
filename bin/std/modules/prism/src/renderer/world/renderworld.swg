@@ -235,6 +235,7 @@ struct RenderWorld
     boxes:             Array!{WorldBox}      // World box of each instance.
     meshes:            Array!{u32}           // Mesh each instance places, or `NoMesh`.
     mirrored:          Array!{bool}          // Whether each transform mirrors its geometry.
+    moving:            Array!{bool}          // Whether each instance moved or deformed since it was added: its shadows are drawn apart from the still casters'.
     cellFades:         Array!{f32}           // Signed screen coverage for a streamed cell transition.
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
@@ -412,6 +413,7 @@ impl RenderWorld
             .boxes.add({})
             .meshes.add(mesh)
             .mirrored.add(false)
+            .moving.add(false)
             .cellFades.add(0)
             .localBoxes.add({})
             .deformFirst.add(0)
@@ -434,6 +436,7 @@ impl RenderWorld
         else
         {
             .meshes[slot] = mesh
+            .moving[slot] = false
         }
 
         .localBoxes[slot] = .meshBoxes[mesh]
@@ -450,6 +453,7 @@ impl RenderWorld
     mtd setTransform(instance: InstanceHandle, transform: Matrix4x4)
     {
         Swag.assert(.contains(instance), "the instance was removed")
+        .noteMotion(instance.slot)
         .place(instance.slot, transform)
         .notePlacementChange()
         .depthRevision += 1
@@ -461,6 +465,7 @@ impl RenderWorld
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
         .cellFades[slot] = 0
+        .moving[slot]    = false
         .meshes[slot]    = NoMesh
         .boxes[slot]     = WorldBox.from({})
         .logChange(slot)
@@ -539,6 +544,7 @@ impl RenderWorld
         .boxes.clear()
         .meshes.clear()
         .mirrored.clear()
+        .moving.clear()
         .cellFades.clear()
         .generations.clear()
         .freeSlots.clear()
@@ -617,6 +623,20 @@ internal impl RenderWorld
 
         return true
     }
+
+    // Records that the instance of slot `slot` moved or deformed, unless the world is being
+    // extracted, where every instance takes its first place.
+    #[Swag.Inline]
+    mtd noteMotion(slot: u32)
+    {
+        if not .extracting
+        {
+            .moving[slot] = true
+        }
+    }
+
+    // Reports whether the instance of slot `slot` moved or deformed since it was added.
+    mtd const isMoving(slot: u64)->bool => slot < .moving.count and .moving[slot]
 
     // Records that slot `slot` changed. Writers of disjoint slots may record at the same time.
     // A world without a ring, being extracted, records nothing.
@@ -744,6 +764,7 @@ internal impl RenderWorld
         .boxes.resize(count)
         .meshes.resize(count)
         .mirrored.resize(count)
+        .moving.resize(count)
         .cellFades.resize(count)
         .localBoxes.resize(count)
         .deformFirst.resize(count)
@@ -833,6 +854,7 @@ internal impl RenderWorld
         case .Instance:
             if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) != 0
             {
+                .noteMotion(item.slot)
                 .place(item.slot, placed)
             }
 
@@ -877,12 +899,13 @@ internal impl RenderWorld
 
     // Appends to `items` the primitives of the instances in `slots` that may be seen through
     // `planes`, except, for an undeformed instance, those `gpuDrawn` marks: the GPU culls and
-    // draws those ([[GpuCulling]]).
-    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem})
+    // draws those ([[GpuCulling]]). With `moving`, a moving instance keeps every primitive too:
+    // the GPU leaves it to the CPU in the shadow views.
+    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem}, moving = false)
     {
         for slot in slots
         {
-            if .isDeformed(slot) or .cellFades[slot] != 0
+            if .isDeformed(slot) or .cellFades[slot] != 0 or (moving and .isMoving(slot))
             {
                 .cullSlot(planes, slot, items)
             }

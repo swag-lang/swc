@@ -78,9 +78,13 @@ ui_PageUnreadable Cette page n'a pas pu être lue
 ui_OmittedImage Image
 ui_OmittedInlineImage Image en ligne
 ui_OmittedForm Formulaire graphique
-ui_OmittedFont Police (son texte est absent)
-ui_OmittedPageContent Reste de la page
+ui_OmittedFont Police
+ui_OmittedPageContent Contenu de la page
 ui_OmittedAnnotations Apparence d'annotation
+ui_OmittedShading Dégradé
+ui_OmittedPattern Motif
+ui_OmittedSoftMask Masque de transparence
+ui_OmittedTextClip Zone de découpage du texte
 ui_OmissionUnsupported Non pris en charge par ce lecteur
 ui_OmissionDamaged Endommagé ou illisible
 ui_Permissions Autorisations

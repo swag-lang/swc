@@ -163,18 +163,11 @@ impl Panel
         let target = catch .cellDestination(options.address)
         {
             let named = catch .definedCellDestination(options.address) { return; }
-            .showSheet(named.sheet)
-            .revealCell(named.first)
-            if named.first.row != named.last.row or named.first.column != named.last.column
-            {
-                .grid?.selectAddress(named.last, reveal: false, extend: true)
-            }
-
+            .showCells(named.sheet, named.first, named.last, true)
             return
         }
 
-        .showSheet(target.sheet)
-        .revealCell(target.address)
+        .showCells(target.sheet, target.address, target.address)
     }
 
     mtd runFilterCommand(arguments: [..] const string)

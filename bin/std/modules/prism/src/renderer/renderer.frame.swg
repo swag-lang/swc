@@ -757,15 +757,16 @@ private impl Renderer
         swap(ref .drawPipelines, ref slot.pipelines)
         swap(ref .drawKeys, ref slot.keys)
         swap(ref .transparentKeys, ref slot.transparentKeys)
-        if slot.shadowKeys.count < .shadows.views.count * 2
+        if slot.shadowKeys.count < .shadows.views.count * 3
         {
-            slot.shadowKeys.resize(.shadows.views.count * 2)
+            slot.shadowKeys.resize(.shadows.views.count * 3)
         }
 
         for ref view, index in .shadows.views
         {
-            swap(ref view.keys, ref slot.shadowKeys[index * 2])
-            swap(ref view.filterKeys, ref slot.shadowKeys[index * 2 + 1])
+            swap(ref view.keys, ref slot.shadowKeys[index * 3])
+            swap(ref view.filterKeys, ref slot.shadowKeys[index * 3 + 1])
+            swap(ref view.dynamicKeys, ref slot.shadowKeys[index * 3 + 2])
         }
 
         discard slot.declared.raise()

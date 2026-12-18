@@ -2780,7 +2780,7 @@ impl Renderer
         if overflows or culling.overflowCasters or culling.overflowCameras or culling.overflowSeeds
         {
             culling.overflows += 1
-            .shadows.virtual.invalidateDrawn()
+            .shadows.virtual.redrawDrawn()
         }
     }
 

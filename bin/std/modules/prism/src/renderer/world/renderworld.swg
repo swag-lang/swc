@@ -814,6 +814,10 @@ internal impl RenderWorld
     // vectors, and does nothing when `item` names nothing live. `offset` places an instance of
     // `EXT_mesh_gpu_instancing` relative to its node, and is the identity for other items.
     //
+    // An instance already at that transform is left as it is and logs no change: a pose writes
+    // every item of its rig, of which few move, and the readers of the change log pay for each
+    // slot it names.
+    //
     // Items write only their own slot, so jobs may place disjoint items at the same time.
     // The caller publishes the transform revision for the batch.
     mtd placeItem(item: NodeItem, offset, nodeWorld: Matrix4x4)
@@ -823,10 +827,17 @@ internal impl RenderWorld
             return
         }
 
+        let placed = offset.multiplied(nodeWorld)
         switch item.kind
         {
-        case .Instance: .place(item.slot, offset.multiplied(nodeWorld))
-        case .Light:    .lights.records[item.slot].place(offset.multiplied(nodeWorld))
+        case .Instance:
+            if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) != 0
+            {
+                .place(item.slot, placed)
+            }
+
+        case .Light:
+            .lights.records[item.slot].place(placed)
         }
     }
 

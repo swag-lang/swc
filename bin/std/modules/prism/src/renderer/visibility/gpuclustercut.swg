@@ -637,6 +637,7 @@ struct ClassicPipelines
     shading:    u32 = PipelineCache.Missing
     gbuffer:    u32 = PipelineCache.Missing
     visibility: u32 = PipelineCache.Missing
+    resolve:    u32 = PipelineCache.Missing     // The resolve of the visibility buffer that shades it instead of the forward pass, once ready.
 }
 
 // A seeded primitive whose camera views decide in the frame between its clusters and its classic
@@ -2030,8 +2031,19 @@ impl Renderer
                     return {}
                 }
 
+                // The resolve shades a classic level as it shades a CPU draw of it; until its
+                // pipeline is ready, the forward pass does.
                 if not paged
                 {
+                    if pipelines.visibility != PipelineCache.Missing
+                    {
+                        let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
+                        if try .materialPipelineReady(resolve, ref .pipelines)
+                        {
+                            pipelines.resolve = resolve
+                        }
+                    }
+
                     result.pipelines[mirrored] = pipelines
                 }
             }
@@ -2339,8 +2351,9 @@ impl Renderer
                     buckets.add({capacity: resident ? cast(u32, gate.slots[mirrored]) : 0})
                     if resident
                     {
+                        let resolve = pipelines.resolve != PipelineCache.Missing and .visibilityStorage(gpu, entry) ? pipelines.resolve : PipelineCache.Missing
                         culling.buckets.add(CullBucket{primitive: gate.primitive, depth: pipelines.depth, shading: pipelines.shading, gbuffer: pipelines.gbuffer,
-                                                       visibility: pipelines.visibility, level: entry})
+                                                       visibility: pipelines.visibility, resolve: resolve, level: entry})
                     }
                 }
             }

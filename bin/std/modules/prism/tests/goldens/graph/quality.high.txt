@@ -219,7 +219,7 @@ passes
   pass 23 "visibility classify" Compute, queue Graphics
     uses visibility buffer:Sampled, visibility texels:StorageRead, culled instances:IndirectArgument, culled instances:StorageRead, visibility decoded:StorageWrite, visibility tile masks:StorageWrite, visibility tile lists:StorageWrite, visibility tile draws:StorageWrite
     dispatches 3 (groups 150), indirect dispatches 0
-    push constants 3, bytes 240, sizes 80
+    push constants 3, bytes 252, sizes 84
     P21: 1 dispatches
     P22: 1 dispatches
     P23: 1 dispatches

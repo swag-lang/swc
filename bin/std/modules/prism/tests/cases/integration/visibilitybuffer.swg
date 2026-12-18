@@ -241,3 +241,107 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(counters.masked.computeClusters > 0 and counters.masked.computePixels > 0)
     requireVisibilityMatches(comparison, 2000, ExactTolerance)
 }
+
+// Returns a renderer of the uploaded `scene` that streams its meshes from the packs it cooks into
+// `directory` within one pixel of error, without crossfades, the screen-space passes or shadows,
+// through the visibility buffer when `visibility` is set, with its small triangles rasterized in
+// compute when `software` is set.
+func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: string, visibility, software: bool)->Prism.Renderer
+{
+    var result = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    result.settings.toneMapper       = .Clamp
+    result.settings.solarSky.enabled = false
+    result.settings.shadows.enabled  = false
+    result.settings.samples          = 1
+    result.settings.visibilityBuffer = visibility
+    result.settings.softwareRaster   = software
+    expect result.upload(scene)
+    result.setMeshLevelError(1)
+    result.setMeshLevelFade(0)
+    return result
+}
+
+// The CPU's draws of the classic levels of detail of a streamed primitive enter the visibility
+// buffer and the resolve shades them (std.prism.098), from storage entries that follow the
+// buffers of each level and the first index of the level in their records: over a grid of
+// instances seen from afar, every draw of a classic level is resolved, and with the small
+// triangles rasterized in compute, the compute pass takes them too. The pixels left to the
+// forward pass are those of the packed cluster pages of the CPU's cut. The frames match the
+// forward frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let features = gpu.features()
+    Swag.require(features.primitiveIds)
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    var scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    for row in 12
+    {
+        for column in 12
+        {
+            let x = cast(f32, column) * 3 - 16.5
+            let z = cast(f32, row) * 3 - 16.5
+            discard world.add(0, Matrix4x4.createTranslation({x, 0, z}))
+        }
+    }
+
+    let camera  = Prism.OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+    let drawn   = func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0
+    var forward = levelRenderer(gpu, ref scene, directory.toString(), false, false)
+    drawMeshesUntil(ref forward, ref world, camera, target, drawn)
+    let expected = expect gpu.readTarget(target)
+    for software in [false, true]
+    {
+        if software and (not features.fragmentInt64Atomics or not features.compute or not features.indirect)
+        {
+            continue
+        }
+
+        var renderer = levelRenderer(gpu, ref scene, directory.toString(), true, software)
+        expect renderer.visibilityTiles.setCounting(gpu, true)
+        drawMeshesUntil(ref renderer, ref world, camera, target, drawn)
+        let image  = expect gpu.readTarget(target)
+        let pixels = expect renderer.visibilityTiles.readCounters(gpu)
+
+        // The draws of a classic level, and those the compute pass rasterizes.
+        var levels, computed = 0_u32
+        for state in renderer.drawPipelines where state.level != NoLevel and not renderer.meshLevels[state.level].packed
+        {
+            levels   += 1
+            computed += state.software ? 1 : 0
+            Swag.require(state.resolve != Prism.PipelineCache.Missing, "a draw of a classic level keeps its forward shading")
+        }
+
+        var different = 0_u32
+        for y in image.height
+        {
+            for x in image.width
+            {
+                different += largestChannelDistance(image.pixelColor(x, y), expected.pixelColor(x, y)) ? 1 : 0
+            }
+        }
+
+        Console.printf("classic levels through the visibility buffer%: % draws of a classic level resolved, % of them in compute; % pixels resolved and % forward-shaded; % pixels differ from the forward frame\n",
+                       software ? " rasterized in compute" : "",
+                       levels,
+                       computed,
+                       pixels.resolved,
+                       pixels.forward,
+                       different)
+        Swag.require(levels > 0, "no instance draws a classic level: the test shows nothing")
+        Swag.require(not software or computed == levels, "a draw of a classic level stays in the hardware visibility pass")
+        Swag.require(pixels.resolved > 0)
+        Swag.require(different == 0, "the classic levels resolved draw other pixels than the forward frame")
+    }
+}

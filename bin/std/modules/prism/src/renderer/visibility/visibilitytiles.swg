@@ -25,9 +25,17 @@ struct VisibilityTileConstants
     tiles:       u32
     maskWords:   u32     // Words of the mask of a tile.
     groups:      u32     // Resolve permutations.
+    counters:    u32     // Buffer table entry of the counters of the classification ([[VisibilityTileCounters]]), zero for none.
 }
 
-#assert(#sizeof(VisibilityTileConstants) == 80)
+#assert(#sizeof(VisibilityTileConstants) == 84)
+
+// The covered pixels of the last frame that counted, as its classification found them.
+struct VisibilityTileCounters
+{
+    resolved: u32     // Pixels a resolve shades,
+    forward:  u32     // and those the forward pass shades over the buffer's depth.
+}
 
 // The buffers of the classification of one frame, as its passes declare them.
 struct VisibilityTileFrame
@@ -64,7 +72,10 @@ impl VisibilityTileFrame
 // its tile alone, and decoded once.
 struct VisibilityTiles
 {
-    pipelines: [3] PipelineHandle     // `shaders/visibilityclassify.comp`: clear, classify and list.
+    pipelines:    [3] PipelineHandle     // `shaders/visibilityclassify.comp`: clear, classify and list.
+    counting:     bool                   // Whether the frames count the pixels they classify into `counters`.
+    counters:     BufferHandle           // The counters of the last frame, in memory the CPU reads.
+    counterEntry: Descriptor
 }
 
 impl VisibilityTiles
@@ -127,7 +138,7 @@ impl VisibilityTiles
         }
     }
 
-    // Releases the pipelines.
+    // Releases the pipelines and the counters.
     mtd release(device: IDevice)
     {
         for ref pipeline in .pipelines
@@ -135,6 +146,59 @@ impl VisibilityTiles
             device.destroyPipeline(deref pipeline)
             deref pipeline = {}
         }
+
+        .releaseCounters(device)
+    }
+
+    // Makes the frames count the pixels their classification finds, or stop counting.
+    mtd setCounting(device: IDevice, counting: bool) fail
+    {
+        .counting = counting
+        if not counting
+        {
+            .releaseCounters(device)
+            return
+        }
+
+        if .counters.isValid()
+        {
+            return
+        }
+
+        let bytes = cast(u64, #sizeof(VisibilityTileCounters))
+        .counters     = try device.createBuffer({size: bytes, usage: .Storage, memory: .Readback}, [])
+        .counterEntry = catch device.createBufferDescriptor(.counters, 0, 0) orelse Descriptor{}
+        if not .counterEntry.isValid()
+        {
+            .releaseCounters(device)
+            fail Swag.SystemError{"the device cannot describe the counters of the classification of the visibility buffer"}
+        }
+    }
+
+    // Returns the counters of the last frame that counted, once its work is complete.
+    mtd readCounters(device: IDevice)->VisibilityTileCounters fail
+    {
+        if not .counters.isValid()
+        {
+            return {}
+        }
+
+        try device.invalidateBuffer(.counters, 0, #sizeof(VisibilityTileCounters))
+        let bytes = try device.mapBuffer(.counters)
+        return deref cast(*const VisibilityTileCounters, bytes.buffer)
+    }
+
+    // Releases the counters.
+    mtd releaseCounters(device: IDevice)
+    {
+        device.destroyDescriptor(.counterEntry)
+        if .counters.isValid()
+        {
+            device.destroyBuffer(.counters)
+        }
+
+        .counters     = {}
+        .counterEntry = {}
     }
 }
 
@@ -146,6 +210,7 @@ struct VisibilityClassifyPass
     target:    GraphResource             // The visibility texture.
     raster:    VisibilityRasterFrame     // The 64-bit buffer of a software-rasterized frame.
     frame:     VisibilityTileFrame
+    counters:  u32     // Buffer table entry of the counters, when the frame counts.
 }
 
 impl IRenderPass for VisibilityClassifyPass
@@ -174,14 +239,16 @@ impl IRenderPass for VisibilityClassifyPass
                                                 tilesPerRow: frame.tilesPerRow,
                                                 tiles: frame.tiles,
                                                 maskWords: frame.maskWords,
-                                                groups: frame.groups}
+                                                groups: frame.groups,
+                                                counters: .counters}
 
-        // Each step reads what the one before wrote.
-        let buffers: [2] BufferHandle = [graph.buffer(frame.masks), graph.buffer(frame.arguments)]
+        // Each step reads what the one before wrote, the counters included.
+        let counters = .counters ? .renderer.visibilityTiles.counters : BufferHandle{}
+        let buffers: [3] BufferHandle = [graph.buffer(frame.masks), graph.buffer(frame.arguments), counters]
 
-        func written(commands: *CommandList, buffers: [2] BufferHandle)
+        func written(commands: *CommandList, buffers: [3] BufferHandle)
         {
-            for buffer in buffers
+            for buffer in buffers where buffer.isValid()
             {
                 var barrier = Barrier.ofBuffer(buffer, .ShaderWrite, .ShaderWrite)
                 barrier.beforeStages = .Compute
@@ -241,7 +308,8 @@ impl Renderer
         result.lists       = graph.createBuffer("visibility tile lists", {size: cast(u64, result.tiles) * groups * #sizeof(u32), usage: .Storage})
         result.arguments   = graph.createBuffer("visibility tile draws", {size: cast(u64, groups) * 16, usage: .Storage | .Indirect})
 
-        deref pass = VisibilityClassifyPass{me, .visibilityTiles.pipelines, visibility, raster, result}
+        let counters = .visibilityTiles.counting ? .visibilityTiles.counterEntry.index : 0
+        deref pass = VisibilityClassifyPass{me, .visibilityTiles.pipelines, visibility, raster, result, counters}
         let classify = graph.addPass("visibility classify", .Compute)
         graph.read(classify, visibility)
         if raster.isValid()

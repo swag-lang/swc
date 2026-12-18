@@ -599,12 +599,13 @@ func coveredPixels(image: Pixel.Image)->u32
 
 // Through the visibility buffer, the camera's seeded instances of the grid decide on the GPU
 // between their clusters and their classic level too (std.prism.098): the classic buckets enter
-// the buffer as the CPU's draws of a level do, named by the visibility pass and shaded by the
-// forward pass over its depth, while the resolve shades the clusters. No code of the CPU measures,
-// cuts or queues a camera draw over several frames, and the frame matches the one whose clusters
-// and classic levels the CPU decides through the same buffer, and the forward frame of the GPU's
-// gates. With the small triangles of the clusters rasterized in compute, the classic buckets stay
-// in the hardware visibility pass, and the frame stays the same.
+// the buffer as the CPU's draws of a level do, and the resolve shades them, from the storage
+// entries of the level and the first index of their records, as it shades the clusters: the
+// forward pass shades no pixel. No code of the CPU measures, cuts or queues a camera draw over
+// several frames, and the frame matches the one whose clusters and classic levels the CPU decides
+// through the same buffer, and the forward frame of the GPU's gates. With the small triangles
+// rasterized in compute, the classic buckets leave the visibility pass for the compute pass too,
+// and the frame stays the same.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -646,6 +647,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
         var onGpu = clusterRenderer(gpu, ref scene, directory.toString(), true, 1, true)
         onGpu.settings.softwareRaster = software
+        expect onGpu.visibilityTiles.setCounting(gpu, true)
         discard drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
         let before = onGpu.viewState.gpuCulling.cpuClusterDraws
         for 4
@@ -655,15 +657,18 @@ func coveredPixels(image: Pixel.Image)->u32
 
         let image   = expect gpu.readTarget(target)
         let draws   = cameraCutDraws(gpu, ref onGpu)
+        let pixels  = expect onGpu.visibilityTiles.readCounters(gpu)
         let culling = ref onGpu.viewState.gpuCulling
-        var classic, computed = 0_u64
+        var classic, computed, classicComputed = 0_u64
         for bucket in culling.buckets
         {
             Swag.require(bucket.visibility != PipelineCache.Missing, "a bucket of the cut does not enter the visibility buffer")
+            Swag.require(bucket.resolve != PipelineCache.Missing, "a bucket of the cut keeps the forward shading")
             if bucket.level != NoLevel
             {
-                classic += 1
-                Swag.require(bucket.resolve == PipelineCache.Missing and not bucket.software, "a classic bucket leaves the forward shading")
+                classic         += 1
+                classicComputed += bucket.software ? 1 : 0
+                Swag.require(bucket.software == software, "a classic bucket stays in the hardware visibility pass")
             }
             else if bucket.software
             {
@@ -678,15 +683,20 @@ func coveredPixels(image: Pixel.Image)->u32
         Swag.require(classic > 0 and draws.classic > 0 and culling.classicCameras > 0, "no seeded instance draws its classic level: the test shows nothing of the gate")
         Swag.require(culling.overflowCameras == 0 and culling.overflowSeeds == 0, "a settled frame still lacks room for the camera's clusters")
         Swag.require(not software or computed > 0, "no bucket of clusters is rasterized in compute")
+        Swag.require(pixels.resolved > 0 and pixels.forward == 0, "the forward pass still shades pixels of the visibility buffer")
 
         let againstCpu     = pixelDifference(expected, image)
         let againstForward = pixelDifference(shaded, image)
-        Console.printf("gated camera cut through the visibility buffer%: % clusters and % classic instances drawn by the GPU's cut, % of % buckets in compute, % CPU cluster draws over 4 frames against % on the CPU, % pixels differ from the CPU's cut by at most % codes, % from the forward frame by at most %\n",
+        Console.printf("gated camera cut through the visibility buffer%: % clusters and % classic instances drawn by the GPU's cut, % of % buckets of clusters and % of % classic buckets in compute, % pixels resolved and % forward-shaded, % CPU cluster draws over 4 frames against % on the CPU, % pixels differ from the CPU's cut by at most % codes, % from the forward frame by at most %\n",
                        software ? " rasterized in compute" : "",
                        draws.clusters,
                        draws.classic,
                        computed,
-                       culling.buckets.count,
+                       culling.buckets.count - classic,
+                       classicComputed,
+                       classic,
+                       pixels.resolved,
+                       pixels.forward,
                        culling.cpuClusterDraws - before,
                        cpu.viewState.gpuCulling.cpuClusterDraws,
                        againstCpu.pixels,
@@ -963,4 +973,180 @@ func coveredPixels(image: Pixel.Image)->u32
     Swag.require(last.gatedSeeds < last.seedsFull and last.seedCapacity - last.gatedSeeds == slots, "the seeds of the gated primitive are not bounded apart from the other's")
     Swag.require(last.gatedPool < last.poolFull and last.poolWords > last.gatedPool, "the values of the gated primitive are not bounded apart from the other's")
     Swag.require(kept >= covered, "instances short of room lose pixels")
+}
+
+// A frame of streamed clusters cut on the GPU and drawn through the visibility buffer, with its
+// small triangles rasterized in compute when `software` is set, and what the rasterization did
+// with its clusters.
+struct RasterizedClusters
+{
+    image:    Pixel.Image
+    counters: VisibilityRasterCounters
+    clusters: u64     // Clusters the last cut drew.
+}
+
+// Draws the clusters of `scene`, cooked into `directory`, cut on the GPU within one pixel of
+// error through `camera` into `target`, through the visibility buffer, with their small triangles
+// rasterized in compute when `software` is set and through the mesh stages when `meshShaders` is.
+func rasterizeClusters(gpu: IDevice, scene: *const Scene, directory: string, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, software, meshShaders: bool)->RasterizedClusters
+{
+    var renderer = clusterRenderer(gpu, scene, directory, true, 1, true)
+    renderer.settings.softwareRaster = software
+    renderer.settings.meshShaders    = meshShaders
+    expect renderer.visibilityRaster.setCounting(gpu, true)
+
+    var result: #returntype
+    result.image    = drawClusters(gpu, ref renderer, world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+    result.counters = expect renderer.visibilityRaster.readCounters(gpu)
+    result.clusters = cameraCutDraws(gpu, ref renderer).clusters
+    let culling = ref renderer.viewState.gpuCulling
+    Swag.require(culling.clusters and culling.buckets.count > 0, "the GPU cuts no cluster")
+    for bucket in culling.buckets
+    {
+        Swag.require(bucket.resolve != PipelineCache.Missing, "a bucket of clusters is not resolved")
+        Swag.require(bucket.software == software, "a bucket of clusters is not rasterized in compute")
+    }
+
+    return result
+}
+
+// Prints what the rasterization of `frame` did with the clusters of one kind, `bin`, against
+// the frame `reference` of the hardware visibility buffer.
+func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRasterBin, reference: Pixel.Image)
+{
+    let difference = pixelDifference(reference, frame.image)
+    Console.printf("%: % clusters cut, % in compute and % to the hardware, % of them through the mesh stages; % triangles and % pixels in compute; % clipped, % of hardware clusters and % wide triangles in the tail; % pixels differ from the hardware buffer\n",
+                   name,
+                   frame.clusters,
+                   bin.computeClusters,
+                   bin.hardwareClusters,
+                   bin.meshClusters,
+                   bin.computeTriangles,
+                   bin.computePixels,
+                   bin.clippedTriangles,
+                   bin.clusterTriangles,
+                   bin.wideTriangles,
+                   difference.pixels)
+}
+
+// The streamed clusters of a rippled square seen at a grazing angle, cut on the GPU, each choose
+// one raster whole: a cluster of 192 triangles spans three chunks of 64, which one group
+// classifies together, so that the near clusters of large triangles go to the hardware and the far
+// ones of small triangles to the compute pass, whatever their chunks. With mesh shaders, the clusters sent to the hardware are drawn whole by the mesh
+// stages, their clipped triangles included, and the tail of the vertex stage takes only the
+// clipped triangles of the clusters rasterized in compute. The pixels stay those of the hardware
+// visibility buffer either way.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features     = gpu.features()
+    if not features.indirectCount or
+       not features.primitiveIds or
+       not features.fragmentInt64Atomics or
+       not features.compute
+    {
+        Console.printf("clusters rasterized whole: no software rasterization of the cut's clusters\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let camera   = OrbitCamera{target: {0, 0, 0.55}, distance: 0.45, sceneRadius: 2, pitch: Angle.fromDegrees(18)}
+    let hardware = rasterizeClusters(gpu, ref scene, directory.toString(), ref world, camera, target, false, false)
+    for meshShaders in [false, true]
+    {
+        if meshShaders and not features.meshShaders
+        {
+            continue
+        }
+
+        let frame = rasterizeClusters(gpu, ref scene, directory.toString(), ref world, camera, target, true, meshShaders)
+        let bin   = frame.counters.opaque
+        printClusterBin(meshShaders ? "clusters rasterized whole, mesh stages" : "clusters rasterized whole", frame, bin, hardware.image)
+        Swag.require(pixelDifference(hardware.image, frame.image).pixels == 0, "the clusters rasterized whole draw other pixels than the hardware buffer")
+        Swag.require(bin.computeClusters > 0 and bin.hardwareClusters > 0, "the clusters do not split between both rasters")
+        Swag.require(bin.computeClusters + bin.hardwareClusters <= frame.clusters, "a raster takes part of a cluster")
+        Swag.require(not frame.counters.masked.computeClusters and not frame.counters.masked.hardwareClusters)
+        if meshShaders
+        {
+            Swag.require(bin.meshClusters == bin.hardwareClusters and not bin.clusterTriangles, "a cluster sent to the hardware joins the tail of the vertex stage")
+        }
+        else
+        {
+            Swag.require(not bin.meshClusters and bin.clusterTriangles > 0, "no cluster sent to the hardware joins the tail")
+        }
+    }
+}
+
+// A masked and textured mesh streamed as clusters, cut on the GPU and drawn through the visibility
+// buffer: its small triangles are rasterized in compute, which tests the alpha of its checker at
+// each pixel center from the coordinates of the cluster pages, and the frame draws the same pixels
+// as the hardware visibility pass through nearest texels, but where a pixel center falls within
+// the last bits of the interpolation of a texel's edge (none of 5,592 on lavapipe; the cards of
+// `visibilityraster.swg` see 2 of 8,651 on Intel Arc). Filtered, the alpha crosses the cutoff over
+// the width of a filtering step, where the coordinates the compute pass interpolates and those of
+// the hardware may fall on either side: on lavapipe, 4 of the 5,592 covered pixels differ
+// ([[VisibilityRaster]] records why the interpolations differ).
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features     = gpu.features()
+    if not features.indirectCount or
+       not features.primitiveIds or
+       not features.fragmentInt64Atomics or
+       not features.compute
+    {
+        Console.printf("masked clusters rasterized in compute: no software rasterization of the cut's clusters\n")
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, 0, 0.3}, distance: 0.9, sceneRadius: 2, pitch: Angle.fromDegrees(30)}
+    for filtered in [false, true]
+    {
+        var files     = documentFiles()
+        let directory = cookDirectory()
+        defer catch Directory.delete(directory, true)
+        let path  = writeMaskedWavesDocument(ref files, 144, 0.025, filtered)
+        let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+        var world: RenderWorld
+        world.extract(ref scene)
+
+        let hardware   = rasterizeClusters(gpu, ref scene, directory.toString(), ref world, camera, target, false, false)
+        let frame      = rasterizeClusters(gpu, ref scene, directory.toString(), ref world, camera, target, true, false)
+        let bin        = frame.counters.masked
+        let difference = pixelDifference(hardware.image, frame.image)
+        let covered    = coveredPixels(hardware.image)
+        printClusterBin(filtered ? "masked clusters rasterized in compute, filtered" : "masked clusters rasterized in compute", frame, bin, hardware.image)
+        Console.printf("masked clusters rasterized in compute%: % covered pixels, % tail triangles\n",
+                       filtered ? ", filtered" : "",
+                       covered,
+                       bin.clippedTriangles + bin.clusterTriangles + bin.wideTriangles)
+        Swag.require(covered > 2000, "the masked clusters cover too few pixels: the test shows nothing")
+        Swag.require(bin.computeClusters > 0 and bin.computePixels > 1000, "no masked cluster is rasterized in compute")
+        Swag.require(not frame.counters.opaque.computeClusters and not frame.counters.opaque.hardwareClusters)
+        if filtered
+        {
+            Swag.require(difference.pixels * 200 <= covered, "the filtered masked clusters differ on more than their checker's edges")
+        }
+        else
+        {
+            Swag.require(difference.pixels * 1000 <= covered, "the masked clusters rasterized in compute draw other pixels than the hardware buffer")
+        }
+    }
 }

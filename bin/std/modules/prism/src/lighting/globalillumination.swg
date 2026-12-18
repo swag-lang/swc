@@ -305,8 +305,8 @@ impl GlobalIllumination
 
         // The data and the schedule start at zero: device memory is uninitialized and could hold
         // a valid-looking old probe, or cursors beyond the probes.
-        // Eight frames of transmitted light, two texels per cell (probes.glsl).
-        let dataSize = cast(u64, .volume.storageCount()) * ProbeBytes + 8 * 1024 * 32
+        // Two tables of transmitted light of 4096 cells, two texels per cell (probes.glsl).
+        let dataSize = cast(u64, .volume.storageCount()) * ProbeBytes + 2 * 4096 * 32
         if zeros.count < dataSize
         {
             zeros.resize(dataSize)

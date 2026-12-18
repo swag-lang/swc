@@ -6316,6 +6316,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   green 18 codes against 1.1 in Cycles and 0.3 in Lumen. Without the light scattered from behind
   the sheet it falls to 6.6. The west lamp hangs behind this curtain. The reference may ignore
   diffuse transmission: check how Blender imported the fabrics before changing Prism.
+- Evidence: the lit shades of ShadeWarm and ShadeCool were the most unstable surfaces of the
+  rooms: deviation 3.8 and 4.2 codes (p99 over 16 still frames), 11 % of the image beyond one
+  code. The light behind a sheet was the plain sum of the probe rays of eight frames. Each cell
+  now keeps a running mean over 32 frames of rays at its own rate (`sheetBlend`, folded by
+  `probeschedule.comp`): deviation 0.8 code, 1.3 % beyond one code, frame-to-frame change 0.12 to
+  0.02, error 3.4 to 3.2, and 1.6 to 1.5 at the stop of a fast turn. A reader fetches two tables
+  instead of eight. RicePaper and Lanterns have no emitter and do not use these cells.
+- Next: the mean follows a change of light behind a sheet in about 32 frames, against 8 before.
+  Measure it once the benchmark can switch a lamp (std.prism.119).
 - Done when: the list of the 44 rooms is in the repository (only their number is written today, and
   Canopy is not among the 59 archived views), and one command compares two builds on them for
   error, bias, noise, response and time per pass.

@@ -136,13 +136,37 @@ uint probeMomentIndex(uint index)
     return probesPerCascade() * probeCounts().w * ProbeDataTexels + 2u * index;
 }
 
-// Transmitted radiance for thin surfaces with too little space for probes on
-// the far side. Each frame owns a fresh hash table after the directional cache.
-const uint SheetCells = 1024u;
-const uint SheetFrames = 8u;
-uint sheetBase(uint frame)
+// Transmitted radiance for thin surfaces with too little space for probes on the far side, in
+// two hash tables after the directional cache. The probe rays of a frame add their light to the
+// cells of `SheetAdded`. The schedule of the next frame folds each cell into the running mean
+// that `SheetKept` holds for it, and empties the first table. A reader blends both.
+//
+// Cell of `SheetAdded`: key, rays, frame, then the sum of their light in fixed point.
+// Cell of `SheetKept`: key, frame of its last ray, rays behind the mean and rays a frame as
+// floats, then the mean.
+const uint  SheetCells  = 4096u;
+const uint  SheetAdded  = 0u;
+const uint  SheetKept   = 1u;
+const float SheetFrames = 32.0;     // Frames of rays the mean of a cell keeps, at its rate of rays.
+const float SheetLeast  = 8.0;      // Rays the mean keeps whatever its rate.
+const uint  SheetIdle   = 128u;     // Frames without a ray after which another surface may take a cell.
+uint sheetBase(uint table)
 {
-    return probeMomentIndex(probesPerCascade() * probeCounts().w) + (frame % SheetFrames) * SheetCells * 2u;
+    return probeMomentIndex(probesPerCascade() * probeCounts().w) + table * SheetCells * 2u;
+}
+
+// Rays a frame of a cell that held `samples` rays at `rate` a frame and receives `count`.
+float sheetRate(float rate, float samples, float count)
+{
+    return samples > 0.0 ? mix(rate, count, 1.0 / 16.0) : count;
+}
+
+// Mean of a cell and the rays behind it, after `count` rays of mean `light` reach a cell whose
+// `mean` stands on `samples` rays. A frame with few rays weighs as little as its rays.
+vec4 sheetBlend(vec3 mean, float samples, float rate, vec3 light, float count)
+{
+    float total = min(samples + count, max(max(rate * SheetFrames, SheetLeast), count));
+    return vec4(mix(mean, light, count / total), total);
 }
 
 // Project onto the dominant plane. Distinguish opposite faces and parallel
@@ -167,6 +191,31 @@ uint sheetKey(ivec2 cell, uint plane)
     return max(1u, h ^ (h >> 15u));
 }
 
+// Mean light of cell `key` and the rays behind it: its running mean with the rays of this frame.
+// `first` is the first frame whose rays still hold.
+vec4 sheetCell(uint key, uint frame, uint first)
+{
+    uint  index   = (key % SheetCells) * 2u;
+    vec3  mean    = vec3(0.0);
+    float samples = 0.0;
+    float rate    = 0.0;
+    uvec4 kept    = probeDataTexel(sheetBase(SheetKept) + index);
+    if (kept.x == key && kept.y >= first)
+    {
+        mean    = uintBitsToFloat(probeDataTexel(sheetBase(SheetKept) + index + 1u).rgb);
+        samples = uintBitsToFloat(kept.z);
+        rate    = uintBitsToFloat(kept.w);
+    }
+
+    uvec4 added = probeDataTexel(sheetBase(SheetAdded) + index);
+    if (added.x != key || added.z != frame || added.y == 0u)
+        return vec4(mean, samples);
+    float count = float(min(added.y, 4096u));
+    vec3  light = vec3(probeDataTexel(sheetBase(SheetAdded) + index + 1u).rgb) / (1024.0 * count);
+    return sheetBlend(mean, samples, sheetRate(rate, samples, count), light, count);
+}
+
+// Light behind a sheet in rgb, and in a how far its cells have rays to tell it.
 vec4 sheetRadiance(vec3 position, vec3 normal, vec3 origin)
 {
     if (probeVolumeTexel(16u).w == 0u)
@@ -180,19 +229,17 @@ vec4 sheetRadiance(vec3 position, vec3 normal, vec3 origin)
     for (int i = 0; i < 4; ++i)
     {
         ivec2 offset = ivec2(i & 1, i >> 1);
-        uint key = sheetKey(ivec2(floor(uv)) + offset, plane);
-        vec2 w = mix(1.0 - f, f, vec2(offset));
-        for (uint age = 0u; age < SheetFrames && age <= frame - first; ++age)
-        {
-            uint slot = sheetBase(frame - age) + (key % SheetCells) * 2u;
-            uvec4 header = probeDataTexel(slot);
-            if (header.x == key && header.z == frame - age)
-                sum += vec4(probeDataTexel(slot + 1u).rgb, min(header.y, 4096u)) * w.x * w.y;
-        }
+        vec2  w      = mix(1.0 - f, f, vec2(offset));
+        vec4  cell   = sheetCell(sheetKey(ivec2(floor(uv)) + offset, plane), frame, first);
+
+        // Four rays make a cell count in full: the cells then blend by distance alone, and a cell
+        // with many rays does not pull its neighbors to its own light.
+        float known = min(cell.a, 4.0) * w.x * w.y;
+        sum += vec4(cell.rgb * known, known);
     }
     if (sum.a <= 0.0)
         return vec4(0.0);
-    return vec4(sum.rgb * (ProbePi * probeParams().z / (1024.0 * sum.a)), clamp(sum.a / 4.0, 0.0, 1.0));
+    return vec4(sum.rgb * (ProbePi * probeParams().z / sum.a), clamp(sum.a / 4.0, 0.0, 1.0));
 }
 
 vec3  probeOffset(uint index)      { return uintBitsToFloat(probeDataTexel(index * ProbeDataTexels).xyz); }

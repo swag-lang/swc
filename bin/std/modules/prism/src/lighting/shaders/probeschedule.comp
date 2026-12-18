@@ -80,9 +80,30 @@ void main()
 
     if (probeVolumeTexel(16u).w != 0u)
     {
+        // Fold the rays of the last frame into the mean of their cell, then empty the cells for
+        // the rays of this frame (`probes.glsl`).
         for (uint i = local; i < SheetCells; i += ProbeScheduleGroup)
         {
-            uint slot = sheetBase(rays.w) + 2u * i;
+            uint  slot  = sheetBase(SheetAdded) + 2u * i;
+            uint  mean  = sheetBase(SheetKept) + 2u * i;
+            uvec4 added = probeDataTexel(slot);
+            uvec4 kept  = probeDataTexel(mean);
+            bool  live  = kept.x != 0u && kept.y >= edit && rays.w - kept.y <= SheetIdle;
+            float count = added.z >= edit ? float(min(added.y, 4096u)) : 0.0;
+            if (count > 0.0 && (!live || added.x == kept.x))
+            {
+                float samples = live ? uintBitsToFloat(kept.z) : 0.0;
+                float rate    = sheetRate(uintBitsToFloat(kept.w), samples, count);
+                vec3  light   = vec3(probeDataTexel(slot + 1u).rgb) / (1024.0 * count);
+                vec4  blended = sheetBlend(live ? uintBitsToFloat(probeDataTexel(mean + 1u).rgb) : vec3(0.0), samples, rate, light, count);
+                prismBuffer(probeBuffers, probePushData).texels[mean] = uvec4(added.x, added.z, floatBitsToUint(blended.a), floatBitsToUint(rate));
+                prismBuffer(probeBuffers, probePushData).texels[mean + 1u] = uvec4(floatBitsToUint(blended.rgb), 0u);
+            }
+            else if (live)
+                prismBuffer(probeBuffers, probePushData).texels[mean].w = floatBitsToUint(sheetRate(uintBitsToFloat(kept.w), 1.0, 0.0));
+            else if (kept.x != 0u)
+                prismBuffer(probeBuffers, probePushData).texels[mean] = uvec4(0u);
+
             prismBuffer(probeBuffers, probePushData).texels[slot] = uvec4(0u, 0u, rays.w, 0u);
             prismBuffer(probeBuffers, probePushData).texels[slot + 1u] = uvec4(0u);
         }

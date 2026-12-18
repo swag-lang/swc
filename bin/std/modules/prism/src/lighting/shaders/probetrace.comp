@@ -214,7 +214,7 @@ void storeSheetRadiance(vec3 position, vec3 normal, uint instance, vec3 light)
     vec3 origin = vec3(traceInstance(row).w, traceInstance(row + 1u).w, traceInstance(row + 2u).w);
     vec2 uv = sheetCoordinates(position, normal, origin, plane);
     uint key = sheetKey(ivec2(floor(uv)), plane);
-    uint slot = sheetBase(probeRays().w) + (key % SheetCells) * 2u;
+    uint slot = sheetBase(SheetAdded) + (key % SheetCells) * 2u;
     uint old = atomicCompSwap(prismBuffer(probeBuffers, probePushData).texels[slot].x, 0u, key);
     if (old != 0u && old != key)
         return;

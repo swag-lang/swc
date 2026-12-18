@@ -2,9 +2,9 @@
 
 using Core, Core.Math
 
-// The HUD over the cube when budgets are exceeded: the memory readings at the bottom left, and
-// the warnings at the bottom center, an error over a warning, each on the red ground of its
-// severity.
+// The HUD over the cube when budgets are exceeded: the statistics panel at the top right, with
+// the readings of the memory and of the resolution under their heading, and above them the
+// warnings, an error over a warning, each in a band on the red ground of its severity.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -17,7 +17,7 @@ using Core, Core.Math
     var world: Prism.RenderWorld
     world.extract(ref scene)
     let camera = orbit(ref scene, 35, 25, 1.7)
-    let plain  = expect rig.twice(ref world, camera, 840, 240)
+    let plain  = expect rig.twice(ref world, camera, 840, 400)
 
     let overlay = Memory.new!{DebugDraw.Overlay}()
     let drawn: IRenderOverlay = overlay
@@ -32,20 +32,18 @@ using Core, Core.Math
     var memory = RendererMemory{meshBudget: 512 * MiB, meshResident: 506 * MiB, imageBudget: GiB, imageResident: 300 * MiB}
     memory.device.heapCount = 1
     memory.device.heaps[0]  = {size: 8 * GiB, budget: 6 * GiB, usage: 6656 * MiB, deviceLocal: true}
-    let runs = memoryRuns(memory)
-    hud.set(.BottomLeft, "memory", DebugDraw.HudMessage{runs: runs.device, icon: .None}, DebugDraw.Hud.Forever)
-    hud.set(.BottomLeft, "geometry", DebugDraw.HudMessage{runs: runs.geometry, icon: .None}, DebugDraw.Hud.Forever)
-    hud.set(.BottomLeft, "images", DebugDraw.HudMessage{runs: runs.images, icon: .None}, DebugDraw.Hud.Forever)
-
     var state: ViewHudState
+    let stats: FrameStats
+    let size = ViewResolution{renderWidth: 560, renderHeight: 267, outputWidth: 840, outputHeight: 400}
     memory.meshEvicted = 0
     state.updateWarnings(ref hud, memory, 1000)
     memory.meshEvicted = 4
     state.updateWarnings(ref hud, memory, 1100)
-    Swag.require(hud.warningCount() == 2)
+    state.updateReadings(ref hud, ref stats, memory, size, true)
+    Swag.require(hud.warningCount() == 2 and hud.lineCount(.TopRight) == 3)
 
     let overlays: [1] IRenderOverlay = [drawn]
-    var image = expect rig.twice(ref world, camera, 840, 240, overlays)
+    var image = expect rig.twice(ref world, camera, 840, 400, overlays)
     requireDifferent(image, plain, 2000, "the HUD shows its warnings")
     goldenCheck(ref image, "cpu/debug/hud-warnings")
 }

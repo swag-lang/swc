@@ -7,13 +7,33 @@ struct ViewStatus
 {
     public
     {
-        requestedFrame:   u64        // Most recent request serial, or zero before the first request.
-        completedFrame:   u64        // Last request the worker finished, including failed requests.
-        startupFailed:    bool       // Whether the renderer failed to open.
-        failure:          String     // Startup or frame failure, or an empty string.
-        drawnMeshRegions: u32        // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
-        worldHandoffs:    u64        // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
+        requestedFrame:   u64                // Most recent request serial, or zero before the first request.
+        completedFrame:   u64                // Last request the worker finished, including failed requests.
+        startupFailed:    bool               // Whether the renderer failed to open.
+        failure:          String             // Startup or frame failure, or an empty string.
+        drawnMeshRegions: u32                // Cluster draws of dense primitives in the completed frame, zero before a frame or on failure.
+        worldHandoffs:    u64                // Hand-offs from attached [[Prism.WorldHandoff]] values applied up to the completed frame.
+        resolution:       ViewResolution     // Sizes of the completed frame, zero before a frame.
     }
+}
+
+// The sizes of a frame of a [[Prism.View]]: what its scene passes render at, and the size of its
+// target after the upscaler ([[Prism.ResolutionSettings]]).
+struct ViewResolution
+{
+    public
+    {
+        renderWidth:  u32     // Width in pixels of the scene passes.
+        renderHeight: u32     // Height in pixels of the scene passes.
+        outputWidth:  u32     // Width in pixels of the target.
+        outputHeight: u32     // Height in pixels of the target.
+    }
+}
+
+impl ViewResolution
+{
+    // Returns whether the scene renders below the size of the target, so that an upscaler fills the difference.
+    mtd const isUpscaled()->bool => .renderWidth != .outputWidth or .renderHeight != .outputHeight
 }
 
 // Counts resource preparation for the scene the worker is processing.

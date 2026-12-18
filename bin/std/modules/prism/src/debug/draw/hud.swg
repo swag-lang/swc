@@ -20,10 +20,10 @@ const HudAnchorCount = 6
 /*
 How a [[Prism.DebugDraw.Hud]] draws over the scene, in pixels of the view.
 
-Panels share the same type size, inset, padding, and background. The bottom-right log keeps
-its width as messages come and go, within the space available at its anchor. Badges at the top
-left each take a panel of their own, and so do the warnings at the bottom center, on a ground of
-their severity.
+Panels share the same type size, inset, padding, and background. The bottom-right log and the
+top-right readings panel keep the same fixed width, within the space available at their anchor.
+Badges at the top left each take a panel of their own. The warnings stand in the top-right panel,
+each in a band on a ground of its severity.
 
 Use [[Prism.DebugDraw.HudStyle.scaled]] to go from logical pixels to pixels of a dense display.
 */
@@ -42,7 +42,7 @@ struct HudStyle
         margin:        f32     = 12                           // Inset from the edge of the view.
         gap:           f32     = 4                            // Space between panel rows and between adjacent panels.
         radius:        f32     = 5                            // Radius of a panel corner.
-        logWidth:      f32     = 340                          // Preferred width of the bottom-right panel.
+        logWidth:      f32     = 340                          // Width of the bottom-right log and of the top-right readings panel.
         warningInk:    Vector4 = {1, 1, 1, 1}                 // Ink of a warning.
         warningGround: Vector4 = {0.86, 0.36, 0.06, 0.95}     // Ground of a [[Prism.DebugDraw.HudSeverity.Warning]].
         errorGround:   Vector4 = {0.82, 0.09, 0.11, 0.95}     // Ground of a [[Prism.DebugDraw.HudSeverity.Error]].
@@ -126,7 +126,7 @@ enum HudSeverity: u8
     Error       // A budget is exceeded: the device slows down or fails.
 }
 
-// A warning at the bottom center of a [[Prism.DebugDraw.Hud]], from
+// A warning at the top right of a [[Prism.DebugDraw.Hud]], from
 // [[Prism.DebugDraw.Hud.setWarning]] until [[Prism.DebugDraw.Hud.removeWarning]].
 struct HudWarning
 {
@@ -189,9 +189,14 @@ leaves a summary message in its place.
 - [[Prism.DebugDraw.Hud.openGroup]] opens a group, [[Prism.DebugDraw.Hud.setProgress]] updates
   one of its rows, [[Prism.DebugDraw.Hud.closeGroup]] replaces it with its summary.
 
-Warnings, set with [[Prism.DebugDraw.Hud.setWarning]], stand at the bottom center, one bold line
-on a red ground each, in place of the lines of that anchor, until
-[[Prism.DebugDraw.Hud.removeWarning]]: they tell that an important budget is exceeded.
+The top-right panel lists readings, such as the memory or the resolution, in the style of the log:
+under its heading ([[Prism.DebugDraw.Hud.setHeading]]), each line shows its icon and category on the
+left and its value aligned to the right. Set a reading with [[Prism.DebugDraw.Hud.set]] at
+[[Prism.DebugDraw.HudAnchor.TopRight]] and [[Prism.DebugDraw.Hud.Forever]].
+
+Warnings, set with [[Prism.DebugDraw.Hud.setWarning]], stand at the top of that panel, one bold line
+in a large band on a red ground each, until [[Prism.DebugDraw.Hud.removeWarning]]: they tell that an
+important budget is exceeded.
 
 Badges, set with [[Prism.DebugDraw.Hud.setBadges]], list at the top left how the picture
 differs from its default, each with a close mark. The HUD reacts to a pointer: give its position
@@ -209,6 +214,7 @@ let runs: [1] Prism.DebugDraw.HudRun = [{Core.String.from("Using the neutral pip
 hud.post(.BottomRight, Prism.DebugDraw.HudMessage{category: "Material", runs: runs, icon: .Warning})
 hud.openGroup("prepare", "Preparation")
 hud.setProgress("prepare", "textures", "Textures", {done: 12, active: 4, total: 40})
+hud.setHeading("Statistics")
 hud.setWarning("device-memory", "VRAM over budget: 7.40 GiB of 7.20 GiB")
 ```
 */
@@ -221,6 +227,7 @@ struct Hud
     groups:     Array!{HudGroup}
     badges:     HudBadges
     warnings:   Array!{HudWarning}
+    heading:    String
     pointer:    Vector2
     pointing:   bool
     panelMutex: Swag.Mutex
@@ -392,7 +399,15 @@ impl Hud
         .badges.items.add(badges)
     }
 
-    // Shows `text` as the warning `key` at the bottom center, from the next frame until
+    // Titles the readings panel at the top right with `text`, from the next frame on; no heading
+    // when it is empty.
+    mtd setHeading(text: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        .heading = String.from(text)
+    }
+
+    // Shows `text` as the warning `key` at the top right, from the next frame until
     // [[Prism.DebugDraw.Hud.removeWarning]].
     //
     // A key already shown changes in place; a new key goes above the others.
@@ -513,6 +528,7 @@ impl IEmitter for Hud
             content.groups   = .groups
             content.badges   = .badges
             content.warnings = .warnings
+            content.heading  = .heading
         }
 
         let width  = cast(f32, context.outputWidth)
@@ -532,6 +548,7 @@ struct HudContent
     groups:   Array!{HudGroup}
     badges:   HudBadges
     warnings: Array!{HudWarning}
+    heading:  String
 }
 
 // A row of a log group.

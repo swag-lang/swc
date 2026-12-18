@@ -77,20 +77,10 @@ internal struct NativeSurface
     clientResizePending: bool
     clientLayoutScale:   f32
 
-    inDiscretePlacement: bool
-    presentingPlacement: bool
-    placementOrigin:     POINT
+    composition:  SurfaceComposition
 
-    presentationDC:        HDC
-    presentationBitmap:    HBITMAP
-    presentationPixels:    maybe *u8
-    presentationWidth:     s32
-    presentationHeight:    s32
-    presentedTinted:       bool
-    presentationReadback:  Pixel.RenderOglReadback
-    presentationDirty:     RECT
-    presentationSize:      SIZE
-    deferredPresentFailed: bool
+    inDiscretePlacement: bool
+    preparingPlacement:  bool
 }
 
 // Fixed notification-area icon id. A surface owns at most one tray icon.
@@ -326,7 +316,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             if wParam and surface.inDiscretePlacement
             {
                 let params = cast(*const NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
-                surface.presentDiscretePlacement(params.rgrc[0])
+                surface.prepareDiscretePlacement(params.rgrc[0])
             }
 
             return 0
@@ -644,8 +634,8 @@ private impl Surface
         var winFlags = 0_u32
         winFlags |= WS_POPUP | WS_CLIPCHILDREN
 
-        // The visibility of a layered window is driven by its premultiplied bitmap. An opaque
-        // window can keep that content on the GPU and swap the native drawable instead.
+        // Opaque direct windows swap their drawable. Other windows get their visual from
+        // DirectComposition, so USER32 does not need to allocate a redirection bitmap.
         if result.directPresentation and flags.has(.Resizable)
         {
             // DWM uses the resize frame to classify a custom title bar for rounded corners.
@@ -653,7 +643,7 @@ private impl Surface
             winFlags |= WS_THICKFRAME
         }
 
-        var winFlagsEx = result.directPresentation ? 0_u32 : WS_EX_LAYERED
+        var winFlagsEx = result.directPresentation ? 0_u32 : WS_EX_NOREDIRECTIONBITMAP
         if flags & .ToolWindow
         {
             winFlagsEx |= WS_EX_TOOLWINDOW
@@ -698,14 +688,13 @@ private impl Surface
 
     internal mtd destroyNative()
     {
-        if .rc.data and .presentationSize.cx > 0
+        if .rc.data and .composition.isOpen()
         {
             .app.renderer.setCurrentContext(.rc)
         }
 
-        .presentationReadback.release()
+        .composition.close()
         .destroyRendering()
-        .releasePresentationBitmap()
         if not .hWnd
         {
             return
@@ -727,11 +716,11 @@ impl Surface
         not .wnd.isPendingDestroy and
         not .inDesktopLoop
 
-    private mtd presentDiscretePlacement(bounds: RECT)
+    private mtd prepareDiscretePlacement(bounds: RECT)
     {
-        // The direct drawable gets its new size when USER32 commits the placement. Layered
-        // windows can publish the proposed size before that point, together with the pixels.
-        if .directPresentation or .presentingPlacement or not .canPresentPlacement()
+        // The private WGL drawable lets us prepare a new frame at the proposed size
+        // before USER32 exposes the committed client. An opaque swap needs the real HWND.
+        if .directPresentation or .preparingPlacement or not .canPresentPlacement()
         {
             return
         }
@@ -743,8 +732,9 @@ impl Surface
             return
         }
 
-        let destination = Math.Rectangle{cast(f32, bounds.left), cast(f32, bounds.top), cast(f32, width), cast(f32, height)}
-        let scale       = Env.monitorForRectangle(destination).scaleFactor
+        let destination = Math.Rectangle{cast(f32, bounds.left), cast(f32, bounds.top),
+                                         cast(f32, width), cast(f32, height)}
+        let scale = Env.monitorForRectangle(destination).scaleFactor
         if .presentedFrame and
            not .isDirty and
            destination == .position and
@@ -753,9 +743,8 @@ impl Surface
             return
         }
 
-        .placementOrigin     = {bounds.left, bounds.top}
-        .presentingPlacement = true
-        defer .presentingPlacement = false
+        .preparingPlacement = true
+        defer .preparingPlacement = false
         .position.x = destination.x
         .position.y = destination.y
         if scale != .dpiScale
@@ -763,12 +752,9 @@ impl Surface
             .setDpiScaleRaw(scale)
         }
 
-        .clientLayoutScale = .dpiScale
+        .clientLayoutScale = scale
         .presentedFrame    = false
         .sendResizeEvent(destination.width, destination.height)
-
-        // Render at the proposed size before USER32 exposes it. The layered call
-        // publishes the destination rectangle and its pixels together.
         .paintWnd(.wnd)
     }
 
@@ -851,77 +837,7 @@ impl Surface
     // Returns the Win32 window handle owned by this surface.
     mtd const win32Handle()->HWND => .hWnd
 
-    private mtd releasePresentationBitmap()
-    {
-        if .presentationDC
-        {
-            catch DeleteDC(.presentationDC)
-        }
-
-        if .presentationBitmap
-        {
-            catch DeleteObject(cast(HGDIOBJ, .presentationBitmap))
-        }
-
-        .presentationDC     = null
-        .presentationBitmap = null
-        .presentationPixels = null
-    }
-
-    private mtd createPresentationBitmap() fail
-    {
-        // Use the same high-water bounds as the retained OpenGL target. Dragging within
-        // those bounds reuses both allocations, even when the client shrinks and grows.
-        let width  = .rt.colorBuffer.width
-        let height = .rt.colorBuffer.height
-        let dc     = try CreateCompatibleDC(null)
-        defer #fail catch DeleteDC(dc)
-
-        var info: BITMAPINFO
-        info.bmiHeader.biSize        = #sizeof(BITMAPINFOHEADER)
-        info.bmiHeader.biWidth       = width
-        info.bmiHeader.biHeight      = height
-        info.bmiHeader.biPlanes      = 1
-        info.bmiHeader.biBitCount    = 32
-        info.bmiHeader.biCompression = BI_RGB
-        var pixels: maybe *u8
-        let bitmap = try CreateDIBSection(null, ref info, cast(UINT, DIB_RGB_COLORS), ref pixels, null, 0)
-        if not SelectObject(dc, cast(HGDIOBJ, bitmap))
-        {
-            let error = GetLastError()
-            catch DeleteObject(cast(HGDIOBJ, bitmap))
-            try failWinError(error)
-        }
-
-        .releasePresentationBitmap()
-        .presentationDC     = dc
-        .presentationBitmap = bitmap
-        .presentationPixels = pixels
-        .presentationWidth  = width
-        .presentationHeight = height
-    }
-
-    private mtd presentationRect(paintedRect: Math.Rectangle, tinted: bool)->Math.Rectangle fail
-    {
-        let size   = SIZE{.rc.width, .rc.height}
-        let bounds = Math.Rectangle{0, 0, cast(f32, size.cx), cast(f32, size.cy)}
-        var rect   = Math.Rectangle.intersect(paintedRect, bounds)
-        if not .presentationBitmap or .presentationWidth < size.cx or .presentationHeight < size.cy
-        {
-            try .createPresentationBitmap()
-            rect = bounds
-        }
-
-        // Tints can change the complete frame while the controls repaint only part of it.
-        if not .presentedFrame or tinted or .presentedTinted
-        {
-            rect = bounds
-        }
-
-        return rect
-    }
-
-    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle, tinted: bool)->bool fail
+    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget)->bool fail
     {
         if .directPresentation
         {
@@ -929,167 +845,20 @@ impl Surface
             return try ogl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
         }
 
-        let rect = try .presentationRect(paintedRect, tinted)
-        if rect.isEmpty()
+        if not .composition.isOpen() and not .composition.open(.hWnd, .rc.width, .rc.height)
         {
-            return true
-        }
-
-        let dirty = RECT{cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.right()), cast(s32, rect.bottom())}
-        if not .readPresentationPixels(target, dirty)
-        {
+            .renderFailure = .composition.failure
             return false
         }
 
-        return .updateNativeWindow(SIZE{.rc.width, .rc.height}, dirty, tinted)
-    }
-
-    internal mtd const hasDeferredPresentation()->bool => .presentationReadback.isPending()
-
-    internal mtd loseDeferredPresentation()
-    {
-        .presentationReadback.abandon()
-        .presentationSize      = {}
-        .deferredPresentFailed = false
-    }
-
-    internal mtd queueNativeTarget(target: *const Pixel.RenderTarget, paintedRect: Math.Rectangle)->bool fail
-    {
-        if .deferredPresentFailed or not IsWindowVisible(.hWnd)
+        if not .composition.present(target, .rc.width, .rc.height)
         {
+            .renderFailure = .composition.failure
+            .composition.close()
             return false
         }
 
-        let rect = try .presentationRect(paintedRect, false)
-        if rect.isEmpty() or cast(f64, rect.width) * rect.height * 4 > Swag.S32.Max
-        {
-            return false
-        }
-
-        let dirty = RECT{cast(s32, rect.x), cast(s32, rect.y), cast(s32, rect.right()), cast(s32, rect.bottom())}
-        if not .presentationReadback.submit(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top)
-        {
-            .presentationReadback.release()
-            .deferredPresentFailed = true
-            return false
-        }
-
-        .presentationDirty = dirty
-        .presentationSize  = {.rc.width, .rc.height}
         return true
-    }
-
-    // Keep the source render target intact until the pending rectangle has landed. Input
-    // may invalidate more of the window while we wait; the next paint sees those dirty rects.
-    internal mtd finishDeferredPresentation(allowDeferred: bool)->bool
-    {
-        if not .hasDeferredPresentation()
-        {
-            return true
-        }
-
-        .app.renderer.setCurrentContext(.rc)
-        if not allowDeferred or
-           .isSizing or
-           .presentingPlacement or
-           .presentationSize.cx != .rc.width or
-           .presentationSize.cy != .rc.height
-        {
-            .presentationReadback.cancel()
-            .invalidate()
-            return true
-        }
-
-        let tracing   = .app.frameTrace.enabled
-        let started   = tracing ? Time.monotonicMicroseconds() : 0
-        let dirty     = .presentationDirty
-        let rowStride = cast(u64, .presentationWidth) * 4
-        let bytes     = rowStride * cast(u64, .presentationHeight)
-        let offset    = .presentationOffset(dirty)
-        let pixels    = Swag.makeSlice(cast([*] u8, unwrap .presentationPixels) + offset, bytes - offset)
-        if .presentationReadback.tryCopyTo(pixels, rowStride)
-        {
-            if .updateNativeWindow(.presentationSize, dirty, false)
-            {
-                .presentedFrame = true
-                if tracing
-                {
-                    .app.frameTrace.presentUs += Time.monotonicMicroseconds() - started
-                }
-
-                return true
-            }
-        }
-        else if not .presentationReadback.hasFailed()
-        {
-            return false
-        }
-
-        .presentationReadback.release()
-        .deferredPresentFailed = true
-        .invalidate()
-        return true
-    }
-
-    private mtd updateNativeWindow(size: SIZE, dirty: RECT, tinted: bool)->bool
-    {
-        let source = POINT{}
-        let blend  = BLENDFUNCTION{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA}
-        var update = UPDATELAYEREDWINDOWINFO{cbSize: cast(u32, #sizeof(UPDATELAYEREDWINDOWINFO)),
-                                             psize: ref size, hdcSrc: .presentationDC, pptSrc: ref source,
-                                             pblend: ref blend, dwFlags: ULW_ALPHA | ULW_EX_NORESIZE, prcDirty: ref dirty}
-        if .presentingPlacement
-        {
-            update.pptDst  = ref .placementOrigin
-            update.dwFlags = ULW_ALPHA
-        }
-
-        if not UpdateLayeredWindowIndirect(.hWnd, ref update)
-        {
-            return false
-        }
-
-        .presentedTinted = tinted
-        return true
-    }
-
-    private mtd readPresentationPixels(target: *const Pixel.RenderTarget, dirty: RECT)->bool
-    {
-        var framebuffer, buffer, alignment, rowLength, skipRows, skipPixels: GLint
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, ref framebuffer)
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, ref buffer)
-        glGetIntegerv(GL_PACK_ALIGNMENT, ref alignment)
-        glGetIntegerv(GL_PACK_ROW_LENGTH, ref rowLength)
-        glGetIntegerv(GL_PACK_SKIP_ROWS, ref skipRows)
-        glGetIntegerv(GL_PACK_SKIP_PIXELS, ref skipPixels)
-        defer
-        {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, framebuffer))
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, cast(GLuint, buffer))
-            glPixelStorei(GL_PACK_ALIGNMENT, alignment)
-            glPixelStorei(GL_PACK_ROW_LENGTH, rowLength)
-            glPixelStorei(GL_PACK_SKIP_ROWS, skipRows)
-            glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels)
-        }
-
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, cast(GLuint, target.handle))
-        glReadBuffer(GL_COLOR_ATTACHMENT0)
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
-        glPixelStorei(GL_PACK_ALIGNMENT, 4)
-        glPixelStorei(GL_PACK_ROW_LENGTH, .presentationWidth)
-        glPixelStorei(GL_PACK_SKIP_ROWS, 0)
-        glPixelStorei(GL_PACK_SKIP_PIXELS, 0)
-
-        // Both the FBO and the DIB count rows from the bottom. Their visible client starts
-        // at the top of the allocation, and each may have a different amount of spare space.
-        let pixels = cast([*] u8, unwrap .presentationPixels) + .presentationOffset(dirty)
-        glReadPixels(dirty.left, target.colorBuffer.height - dirty.bottom, dirty.right - dirty.left, dirty.bottom - dirty.top, GL_BGRA, GL_UNSIGNED_BYTE, pixels)
-        return glGetError() == GL_NO_ERROR
-    }
-
-    private mtd const presentationOffset(dirty: RECT)->u64
-    {
-        return (cast(u64, .presentationHeight - dirty.bottom) * cast(u64, .presentationWidth) + cast(u64, dirty.left)) * 4
     }
 
     internal mtd frameOpacity()->f32 => .directPresentation ? 1 : .opacity
@@ -1103,7 +872,7 @@ impl Surface
         var transitionsForcedDisabled = TRUE
         discard DwmSetWindowAttribute(.hWnd, DWMWA_TRANSITIONS_FORCEDISABLED, cast(LPCVOID, ref transitionsForcedDisabled), #sizeof(transitionsForcedDisabled))
 
-        // DWM rounds the opaque drawable. The layered window keeps its themed alpha and shadow
+        // DWM rounds the opaque drawable. The composed window keeps its themed alpha and shadow
         // margin, which DWM rounding would cut into.
         var cornerPreference = .directPresentation and not .isMaximized ? DWMWCP_ROUND : DWMWCP_DONOTROUND
         discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, ref cornerPreference), #sizeof(cornerPreference))

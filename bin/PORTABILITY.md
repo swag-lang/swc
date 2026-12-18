@@ -19,8 +19,9 @@ they never point back up it.
    other interoperability modules. Portable code never needs them merely to use Core, GUI, Pixel,
    Audio, or a shipped application.
 
-OpenGL remains an explicit native API. Windows renders into a retained target on a fixed WGL
-drawable and publishes the pixels of the damaged rectangle to a layered window. Linux X11
+OpenGL remains an explicit native API. Windows paints into a retained target on a fixed WGL
+drawable and blits into a DirectComposition swap chain through WGL/D3D11 interop. Opaque windows
+that select direct presentation swap their WGL drawable. Linux X11
 copies the retained target to the window's EGL back buffer and swaps it. Portable GUI contracts
 do not expose the native context handles. Tests that exercise a native integration point remain
 in the host layer and must be selected explicitly.

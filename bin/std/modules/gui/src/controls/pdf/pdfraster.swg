@@ -134,11 +134,6 @@ impl PdfView
                     }
                 }
 
-                if surface
-                {
-                    surface.deferFramePresentation = true
-                }
-
                 if current and tiled
                 {
                     .adoptRasterTiles(entry, renderer, .raster.signalled)
@@ -155,7 +150,6 @@ impl PdfView
             if current
             {
                 .adoptRaster(entry, renderer)
-                surface!.deferFramePresentation = true
             }
 
             .raster.clear()
@@ -198,7 +192,6 @@ impl PdfView
         let canReplace = underPointer and not .raster.dispatched and not .raster.underPointer
         if .raster.page and not canReplace
         {
-            surface!.deferFramePresentation = true
             discard entry.paintZoomPreview(painter, surface, box, scale, border, background)
             return true
         }
@@ -270,7 +263,6 @@ impl PdfView
         }
 
         .ensurePollTimer()
-        surface!.deferFramePresentation = true
         if tiled
         {
             .paintPendingTiles(painter, surface, entry, box, viewport, scale, flatten, border, background)

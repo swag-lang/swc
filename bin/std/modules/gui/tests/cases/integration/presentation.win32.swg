@@ -3,7 +3,7 @@
 
 using Core, Pixel, Win32, Ogl
 
-// Publish full paints, partial paints and native placements through the window bitmap.
+// Publish full paints, partial paints and native placements through the composition swap chain.
 #[Swag.TestTag("integration.host.windows")]
 #test
 {
@@ -13,7 +13,7 @@ using Core, Pixel, Win32, Ogl
     app.setAppIcon(#move icon)
     let surface = expect app.createSurface(40, 40, 360, 240, surfaceId: "gui-layered-presentation-test")
     let button  = PushButton.create(surface.wnd.view, "Probe", {32, 32, 84, 32})
-    Swag.require(GetWindowLongPtrW(surface.win32Handle(), GWL_EXSTYLE) & WS_EX_LAYERED)
+    Swag.require(GetWindowLongPtrW(surface.win32Handle(), GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP)
     surface.show()
     Swag.require(app.appGlyph(16).isValid())
     Swag.require(expect Testing.verifyNativePresentation(surface))
@@ -28,29 +28,19 @@ using Core, Pixel, Win32, Ogl
     Swag.require(surface.paintArea < cast(u64, surface.rc.width) * cast(u64, surface.rc.height))
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
-    // A queued partial readback and a new invalidation must both reach the window.
-    let region = Math.Rectangle{48, 48, 126, 48}
-    Swag.require(expect surface.queueNativeTarget(ref surface.rt, region))
-    Swag.require(surface.hasDeferredPresentation())
-    button.name.set("Queued")
+    // Keep the swap chain on a partial update, then replace it at the committed size.
+    let chain = surface.composition.swapChain
+    button.name.set("Repaint")
     button.invalidate()
-    var wait: Time.Stopwatch
-    wait.start()
-    while surface.hasDeferredPresentation() and wait.elapsedMilliseconds() < 3_000
-    {
-        app.runFrame()
-    }
-
-    Swag.require(not surface.hasDeferredPresentation() and not surface.isDirty)
+    app.runFrame()
+    Swag.require(surface.composition.swapChain == chain and not surface.isDirty)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
-    // A size change publishes a complete bitmap after a partial redraw.
-    Swag.require(expect surface.queueNativeTarget(ref surface.rt, region))
     surface.setPosition({60, 50, 420, 280})
     Swag.require(surface.position == {60, 50, 420, 280})
     Swag.require(not surface.presentedFrame)
     app.runFrame()
-    Swag.require(not surface.hasDeferredPresentation())
+    Swag.require(surface.composition.width == 420 and surface.composition.height == 280)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     var bounds: RECT

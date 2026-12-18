@@ -53,7 +53,7 @@ impl Application
 
         for surface in .surfaces where not surface.isHidden and not surface.isMinimized
         {
-            if surface.isDirty and not surface.hasDeferredPresentation()
+            if surface.isDirty
             {
                 return 0
             }

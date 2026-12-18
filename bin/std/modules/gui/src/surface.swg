@@ -115,7 +115,6 @@ struct Surface
     paintTargetUs: u64
     paintArea:     u64
     paintVertices: u64
-    deferFramePresentation: bool
     paintBatches:  u64
 
     directPresentation:  bool     // Native back buffer instead of per-pixel desktop transparency.
@@ -568,7 +567,7 @@ impl Surface
     {
         #static if #os == Swag.TargetOs.Windows
         {
-            .loseDeferredPresentation()
+            .composition.close(glAvailable: false)
         }
 
         .presentedFrame = false
@@ -697,7 +696,7 @@ impl Surface
         return true
     }
 
-    internal mtd paint(deferHeavyPresentation = false)
+    internal mtd paint()
     {
         // Keep the pending repaint until the native window has a drawable again.
         if .isMinimized
@@ -710,7 +709,7 @@ impl Surface
             .applyPendingNativeResize()
         }
 
-        .paintWnd(.wnd, deferHeavyPresentation)
+        .paintWnd(.wnd)
     }
 
     // Records whether the desktop is running a live border drag of this surface.
@@ -725,29 +724,20 @@ impl Surface
 
     // Paints an explicit root through the surface pipeline. Headless tests use their detached
     // deterministic root; native surfaces use the SurfaceWnd selected by paint().
-    internal mtd paintWnd(root: *Wnd, deferHeavyPresentation = false)
+    internal mtd paintWnd(root: *Wnd)
     {
         if .app.renderingSuspended
         {
             return
         }
 
-        #static if #os == Swag.TargetOs.Windows
+        if .paintToRenderTarget(root)
         {
-            if not .finishDeferredPresentation(deferHeavyPresentation)
-            {
-                return
-            }
-        }
-
-        var paintedRect: Math.Rectangle
-        if .paintToRenderTarget(root, ref paintedRect)
-        {
-            discard .presentRenderTarget(paintedRect, deferHeavyPresentation)
+            discard .presentRenderTarget()
         }
     }
 
-    private mtd paintToRenderTarget(root: *Wnd, paintedRect: *Math.Rectangle)->bool
+    private mtd paintToRenderTarget(root: *Wnd)->bool
     {
         root.flushLayout()
         if not .createRT()
@@ -776,7 +766,6 @@ impl Surface
         clipRect.round()
         .paintedWnds = 0
         .skippedWnds = 0
-        .deferFramePresentation = false
         .dirtyRect   = {Swag.F32.Max, Swag.F32.Max, 0, 0}
         .isDirty     = false
 
@@ -884,7 +873,6 @@ impl Surface
         }
 
         .renderFailure.clear()
-        deref paintedRect = physClip
 
         .paintTargetUs = 0
         .paintArea     = 0
@@ -909,11 +897,8 @@ impl Surface
         }
     }
 
-    private mtd presentRenderTarget(paintedRect: Math.Rectangle, deferHeavyPresentation: bool)->bool
+    private mtd presentRenderTarget()->bool
     {
-        // Only the Windows readback below defers a heavy frame.
-        discard deferHeavyPresentation
-
         var traceWatch: Time.Stopwatch
         let tracing = .app.frameTrace.enabled
         if tracing
@@ -945,41 +930,13 @@ impl Surface
                 .colorDisabled = Argb.White
             }
 
-            #static if #os == Swag.TargetOs.Windows
+            if not (catch .presentNativeTarget(target) orelse false)
             {
-                // Read back a complex frame through a GPU fence so USER32 presentation
-                // does not hold up the next turn of native input.
-                const HeavyVertexCount = 1_000_000
-                if deferHeavyPresentation and
-                   not .directPresentation and
-                   not dimmed and
-                   opacity >= 1 and
-                   not .isSizing and
-                   not .presentingPlacement and
-                   .app.renderer is Pixel.RenderOgl and
-                   (.deferFramePresentation or .painter.vertexBuffer.count >= HeavyVertexCount) and
-                   (catch .queueNativeTarget(target, paintedRect) orelse false)
+                if .renderFailure.isEmpty()
                 {
-                    if tracing
-                    {
-                        .app.frameTrace.addSurface(.paintRecordUs,
-                                                   .paintTargetUs,
-                                                   traceWatch.elapsedMicroseconds(),
-                                                   0,
-                                                   .paintArea,
-                                                   .paintVertices,
-                                                   .paintBatches)
-                        .app.frameTrace.addSavings(.app.rendererOgl.scratchClearedPixels, .app.rendererOgl.scratchFullPixels)
-                    }
-
-                    .finishFrameWithoutPresent()
-                    return true
+                    .renderFailure = "OpenGL could not copy the window presentation target"
                 }
-            }
 
-            if not (catch .presentNativeTarget(target, paintedRect, dimmed or opacity < 1) orelse false)
-            {
-                .renderFailure = "OpenGL could not copy the window presentation target"
                 .finishFrameWithoutPresent()
                 .invalidate()
                 return false

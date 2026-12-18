@@ -13,10 +13,12 @@ internal impl NativeRenderOgl
     mtd createWindowContext(hWnd: maybe *const void, width, height: s32, mainRC: maybe *const void = null)->OglContext fail
     {
         var nativeWindow = cast(HWND, hWnd)
-        let ownsWindow   = not nativeWindow or (GetWindowLongPtrW(nativeWindow, GWL_EXSTYLE) & WS_EX_LAYERED) != 0
+        let ownsWindow   = not nativeWindow or
+                           (GetWindowLongPtrW(nativeWindow, GWL_EXSTYLE) &
+                            (WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP)) != 0
         if ownsWindow
         {
-            // Layered presentation and offscreen rendering use a private invisible drawable.
+            // Composited windows and offscreen rendering use a fixed, private drawable.
             // Its fixed size keeps capture dimensions independent of desktop geometry.
             let className = Utf16.toZeroTerminated("STATIC")
             let hostName  = Utf16.toZeroTerminated("Swag OpenGL context")

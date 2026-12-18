@@ -152,12 +152,12 @@ func finishRaster(app: *Application, view: *PdfView)
 {
     var wait: Time.Stopwatch
     wait.start()
-    while (view.raster.page or view.surface!.hasDeferredPresentation()) and wait.elapsedMilliseconds() < 5_000
+    while view.raster.page and wait.elapsedMilliseconds() < 5_000
     {
         app.runFrame()
     }
 
-    Swag.require(not view.raster.page and not view.surface!.hasDeferredPresentation())
+    Swag.require(not view.raster.page and view.surface!.renderFailure.isEmpty())
 }
 
 #[Swag.TestTag("integration.host.windows")]

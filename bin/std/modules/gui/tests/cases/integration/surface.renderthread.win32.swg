@@ -245,14 +245,13 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     app.runClockFrame()
     Swag.require(surface.rc.width == 653 and surface.rc.height == 403)
     Swag.require(expect Testing.verifyNativePresentation(surface))
-    let bitmap = surface.presentationBitmap
 
     // A shrink during the same gesture reuses the larger allocation and publishes its own
     // top-left rectangle without moving or resizing the HWND a second time.
     expect SetWindowPos(window, null, 0, 0, 619, 389, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
     app.runClockFrame()
     Swag.require(surface.rc.width == 619 and surface.rc.height == 389)
-    Swag.require(surface.presentationBitmap == bitmap)
+    Swag.require(surface.composition.width == 619)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     expect SetWindowPos(window, null, 0, 0, 655, 401, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
@@ -260,7 +259,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(not surface.isSizing and surface.rc.width == 619)
     app.runFrame()
     Swag.require(surface.rc.width == 655 and surface.rc.height == 401)
-    Swag.require(surface.presentationBitmap == bitmap)
+    Swag.require(surface.composition.width == 655)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 }
 
@@ -343,15 +342,13 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(surface.position == normal)
 }
 
-// A direct surface swaps the window's OpenGL drawable without the layered bitmap, even during
-// resize or when the content requests deferred presentation.
+// The opaque direct surface keeps using its OpenGL drawable across native size changes.
 #[Swag.TestTag("integration.host.windows.direct")]
 #test
 {
     var app: Application
     let flags   = SurfaceFlags.StandardWindow | .DirectPresentation
     let surface = expect app.createSurface(40, 40, 320, 180, flags, surfaceId: "gui-direct-present-test")
-    surface.deferFramePresentation = true
     surface.show()
 
     let hwnd = surface.win32Handle()
@@ -366,6 +363,6 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
         Swag.require(GetClientRect(hwnd, ref bounds))
         Swag.require(surface.rc.width == bounds.right and surface.rc.height == bounds.bottom)
         Swag.require(surface.presentedFrame and surface.renderFailure.isEmpty())
-        Swag.require(not surface.presentationBitmap and not surface.hasDeferredPresentation())
+        Swag.require(not surface.composition.isOpen())
     }
 }

@@ -1027,7 +1027,11 @@ void virtualMark(uint marks, uint first, int level, ivec2 page)
 {
     uint index = first + uint(level) * uint(VirtualPagesAcross * VirtualPagesAcross) +
                  uint(page.y & (VirtualPagesAcross - 1)) * uint(VirtualPagesAcross) + uint(page.x & (VirtualPagesAcross - 1));
-    atomicOr(prismBuffer(virtualMarks, marks).words[index >> 5u], 1u << (index & 31u));
+    // Neighboring surfaces mark the same few pages: reading the word first leaves the atomic to the
+    // first of them, where an atomic from every pixel queues on the same words.
+    uint bit = 1u << (index & 31u);
+    if ((prismBuffer(virtualMarks, marks).words[index >> 5u] & bit) == 0u)
+        atomicOr(prismBuffer(virtualMarks, marks).words[index >> 5u], bit);
 }
 
 // Marks the pages of level `level` within two texels of the light-space point `meters`.

@@ -365,6 +365,14 @@ struct ClusterCutBucket
 // reads its bits only when that header names the same instance and mesh in the frame before, and
 // keeps every cluster in view for the first phase otherwise: the history decides only how much
 // the first phase draws, never what the frame shows.
+//
+// The traversal of a seeded camera view that draws, and whose cut no gate weighs, also tests the
+// reach of each group that asks to be refined against the depth (std.prism.135), so that a
+// hidden hierarchy stops its descent at its first groups: the first phase leaves hidden the
+// groups the frame before found hidden, from a bit per group after the bits of the clusters, and
+// the second phase ([[recordOcclusion]]) tests them again against the pyramid, descends those that
+// show and draws what they reach. A hidden group stays refined and draws nothing, so the cut
+// outside its reach is the one a full traversal makes, and the frame shows the same pixels.
 struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
@@ -374,17 +382,19 @@ struct GpuClusterCut
 
     visibility:           BufferHandle     // The visibility of the views of the last frame that occluded.
     visibilityDescriptor: Descriptor
-    visibilityCapacity:   u64      // Words.
-    stamp:                u32      // Of the last frame that occluded.
-    frameCount:           u32      // Frames prepared, which stamp the groups their traversal visits.
-    seeded:               bool     // Whether the current frame's instance culling seeds views ([[ClusterSeeding]]).
-    levels:               u32      // Waves of the traversal of the current frame: the most levels of a hierarchy.
-    resident:             bool     // Whether a view of the current frame asks for the resident cut.
-    visited:              u32      // Groups the traversal of the last frame read back visited, over every view: the work of the cut.
-    facingAway:           u32      // Clusters in view the normal cones of its views left out.
-    widest:               u32      // The most workgroups a step of that frame dispatched.
-    viewPasses:           u32      // Whether that frame finished its resident cuts with a workgroup per view.
-    gates:                bool     // Whether the current frame gates seeded casters ([[ClusterSeeding.feedbackWords]]).
+    visibilityCapacity:   u64             // Words.
+    stamp:                u32             // Of the last frame that occluded.
+    frameCount:           u32             // Frames prepared, which stamp the groups their traversal visits.
+    seeded:               bool            // Whether the current frame's instance culling seeds views ([[ClusterSeeding]]).
+    levels:               u32             // Waves of the traversal of the current frame: the most levels of a hierarchy.
+    resident:             bool            // Whether a view of the current frame asks for the resident cut.
+    visited:              u32             // Groups the traversal of the last frame read back visited, over every view: the work of the cut.
+    facingAway:           u32             // Clusters in view the normal cones of its views left out.
+    widest:               u32             // The most workgroups a step of that frame dispatched.
+    viewPasses:           u32             // Whether that frame finished its resident cuts with a workgroup per view.
+    gates:                bool            // Whether the current frame gates seeded casters ([[ClusterSeeding.feedbackWords]]).
+    hides:                bool            // Whether the traversal of the current frame tests the reach of groups against the depth.
+    groupOcclusion:       bool = true     // Whether frames that occlude test the reach of groups against the depth; off only to measure what it saves.
 }
 
 // The steps of the cut's pass ([[GpuClusterCut.recordTraversal]]), the low byte of
@@ -405,6 +415,9 @@ enum ClusterCutStep: u32
     Clear     = 11     // The visibility bits of the views that occlude give way to the second phase's.
     Gate      = 12     // One invocation per view decides for each gated instance, caster or camera's, between its clusters and its classic level.
     GatedEmit = 13     // One invocation per refined group of a gated instance that keeps its clusters lists them.
+    Phase     = 14     // The second phase of occlusion starts its own part of the queue.
+    Test      = 15     // The second phase tests the reach of the groups the first could leave hidden, and queues again those it left hidden that show.
+    PhaseArgs = 16     // The groups of a dispatch over the second phase's part of the queue.
 }
 
 // The camera of a frame as the cut reads it: where the eye is and how the camera projects, for the
@@ -707,6 +720,14 @@ impl GpuClusterCut
     const CameraPoolWord = 8_u64
     const UnseededWord   = 9_u64
 
+    // Header words that count the groups left hidden at the end of the frame, whose descent the
+    // traversal skipped, and the groups the first phase left hidden that the second descended.
+    const HiddenWord  = 10_u64
+    const RevivedWord = 11_u64
+
+    // Marks a step of the second phase of occlusion, over the part of the queue it fills.
+    const LateStep = 0x80_u32
+
     // Words of the work block before the seeds: the counters of the queue and the arguments of the
     // indirect dispatches of the steps (see `shaders/clustercut.comp`), then the words of a seed:
     // its slot, primitive and view.
@@ -885,14 +906,17 @@ impl GpuClusterCut
         // The work block, its seeds and the values of the seeded views follow those of the views,
         // which the reset zeroes; the traversal reads no value of a seeded view it has not
         // written. Then the record of each view the setup resolves, and the queue, which holds
-        // every group of every view once.
+        // every group of every view once, and when the traversal hides groups, every group of the
+        // camera's seeded views a second time, for those the second phase descends again.
         let resetWords = refine
         let seedBase   = refine
         let pool       = seedBase + SeedHeader + seeding.seeds * SeedWords
         let casterPool = pool + seeding.poolWords
         let resolved   = casterPool + seeding.casterPoolWords
         let queue      = resolved + (views.count + seeding.seeds) * ResolvedWords
-        let queueSize  = groups + (seeding.poolWords + seeding.casterPoolWords) / ViewGroupWords
+        let hides      = occlusion.occludes and seeds and .groupOcclusion
+        let revisits   = hides ? seeding.poolWords / ViewGroupWords : 0
+        let queueSize  = groups + (seeding.poolWords + seeding.casterPoolWords) / ViewGroupWords + revisits
         let listBase   = queue + queueSize * 2
         var words      = listBase + pairs * 2
 
@@ -1068,6 +1092,7 @@ impl GpuClusterCut
         .levels               = tables.levels
         .resident             = resident
         .gates                = seeding.feedbackWords != 0
+        .hides                = hides
         frame.feedbackViews   = cast(u32, views.count)
         frame.feedbackCasters = cast(u32, seeding.feedbackWords)
         frame.feedbackDemand  = cast(u32, demands)
@@ -1100,7 +1125,7 @@ impl GpuClusterCut
             let layout = HzbLayout.of(occlusion.width, occlusion.height)
             with ref .constants
             {
-                .occlusion     = 1
+                .occlusion     = me.hides ? 3 : 1
                 .visibility    = me.visibilityDescriptor.index
                 .stamp         = me.stamp
                 .testBase      = cast(u32, testBase)
@@ -1169,21 +1194,98 @@ impl GpuClusterCut
         .visibilityCapacity   = 0
     }
 
-    // Records the second phase of the current frame: the test of the clusters its cut listed
-    // against the depth pyramid of texture table entry `pyramid`, with the cut buffer and the
-    // visibility in the `ShaderWrite` state.
+    // Records the second phase of the current frame, with the cut buffer and the visibility in the
+    // `ShaderWrite` state: when the traversal hides groups, the test of their reach against the
+    // depth pyramid of texture table entry `pyramid` and the descent of those that show, then the
+    // copy of the wanted indices and the demand to the readback buffer of the slot again; then the
+    // test of the clusters the cut listed against the pyramid.
     mtd const recordOcclusion(commands: *CommandList, pyramid: u32)
     {
-        if (not .constants.viewCount and not .seeded) or not .constants.testCapacity
+        if not .constants.viewCount and not .seeded
         {
             return
         }
 
         var constants = .constants
         constants.pyramid = pyramid
+        if .hides
+        {
+            .recordHidden(commands, constants)
+        }
+
+        if not constants.testCapacity
+        {
+            return
+        }
+
+        .barrierSteps(commands)
         commands.setPipeline(.pipelines[2])
         commands.setPushConstants(constants)
         commands.dispatch((constants.testCapacity + GroupSize - 1) / GroupSize)
+    }
+
+    // Records the part of the second phase that tests the groups the traversal could leave hidden
+    // and descends those that show, as [[recordTraversal]] does over its own part of the queue,
+    // with `constants`, which name the pyramid.
+    mtd const recordHidden(commands: *CommandList, constants: ClusterCutConstants)
+    {
+        let frame = ref .frames[.current]
+        commands.setPipeline(.pipelines[1])
+        .recordLateStep(commands, constants, .Phase, 0, OneGroup)
+        .recordLateStep(commands, constants, .Test, 0, QueueArgs)
+        for .levels
+        {
+            .recordLateStep(commands, constants, .WaveArgs, 0, OneGroup)
+            .recordLateStep(commands, constants, .Expand, 0, WaveArgs)
+        }
+
+        .recordLateStep(commands, constants, .PhaseArgs, 0, OneGroup)
+        for level in .levels
+        {
+            .recordLateStep(commands, constants, .Raise, level, QueueArgs)
+        }
+
+        .recordLateStep(commands, constants, .Resident, 0, QueueArgs)
+        if .resident
+        {
+            for pass in ResidencyPasses
+            {
+                .recordLateStep(commands, constants, .PassArgs, pass == 0 ? 1 : 0, OneGroup)
+                .recordLateStep(commands, constants, .Remove, 0, PassArgs)
+            }
+
+            .recordLateStep(commands, constants, .ViewArgs, 0, OneGroup)
+            .recordLateStep(commands, constants, .Converge, 0, ConvergeArgs)
+        }
+
+        .recordLateStep(commands, constants, .Clear, 0, QueueArgs)
+        .recordLateStep(commands, constants, .Emit, 0, QueueArgs)
+        commands.barrier(Barrier.ofBuffer(frame.output, .ShaderWrite, .CopySource))
+        commands.copyBuffer(frame.output, 0, frame.readback, 0, (cast(u64, HeaderWords) + frame.feedbackViews + frame.feedbackCasters + frame.feedbackDemand) * #sizeof(u32))
+        commands.barrier(Barrier.ofBuffer(frame.output, .CopySource, .ShaderWrite))
+    }
+
+    // Records step `step` of the second phase with argument `argument`, from `constants`, as
+    // [[recordStep]] records a step of the first; the visibility the steps before wrote is visible
+    // too.
+    mtd const recordLateStep(commands: *CommandList, constants: ClusterCutConstants, step: ClusterCutStep, argument: u32, arguments: u64)
+    {
+        .barrierSteps(commands)
+        var stepped = constants
+        stepped.step = cast(u32, step) | LateStep | (argument << 8)
+        .dispatchStep(commands, stepped, arguments)
+    }
+
+    // Makes what the steps before wrote to the cut buffer and the visibility visible to the next.
+    mtd const barrierSteps(commands: *CommandList)
+    {
+        for buffer in [.frames[.current].output, .visibility]
+        {
+            var barrier = Barrier.ofBuffer(buffer, .ShaderWrite, .ShaderWrite)
+            barrier.beforeStages = .Compute
+            barrier.afterStages  = .Compute
+            commands.barrier(barrier)
+        }
     }
 
     // Records the cut of the current frame, its cut buffer in the `ShaderWrite` state: the reset of
@@ -1287,6 +1389,13 @@ impl GpuClusterCut
 
         var constants = .constants
         constants.step = cast(u32, step) | (argument << 8)
+        .dispatchStep(commands, constants, arguments)
+    }
+
+    // Dispatches a step with `constants`: one workgroup with `OneGroup`, an indirect dispatch
+    // whose arguments lie at word `arguments` of the work block otherwise.
+    mtd const dispatchStep(commands: *CommandList, constants: ClusterCutConstants, arguments: u64)
+    {
         commands.setPushConstants(constants)
         if arguments == OneGroup
         {
@@ -1294,8 +1403,9 @@ impl GpuClusterCut
             return
         }
 
+        let output = .frames[.current].output
         commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .IndirectArgument))
-        commands.dispatchIndirect(output, (cast(u64, .constants.seedBase) + arguments) * #sizeof(u32))
+        commands.dispatchIndirect(output, (cast(u64, constants.seedBase) + arguments) * #sizeof(u32))
         commands.barrier(Barrier.ofBuffer(output, .IndirectArgument, .ShaderWrite))
     }
 
@@ -2404,7 +2514,7 @@ impl Renderer
                     record.mesh       = meshIndex
                     record.visibility = visibility[mesh]
                     record.flags      = ShaderKey{.primitives[primitive].key}.has(ShaderKey.DoubleSidedBit) ? 0 : ClusterCutView.Cone
-                    visibility[mesh]  += cast(u32, GpuClusterCut.VisibilityHeader) + (entry.clusterCount + 31) / 32
+                    visibility[mesh]  += cast(u32, GpuClusterCut.VisibilityHeader) + (entry.clusterCount + 31) / 32 + (entry.groupCount + 31) / 32
                     bounded           = bounded and gated != null
                     for mirrored in 2
                     {

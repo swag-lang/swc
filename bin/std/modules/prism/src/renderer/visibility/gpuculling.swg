@@ -490,10 +490,11 @@ impl GpuCulling
     }
 
     // Makes the visibility words hold at least `slots` slots. Words created anew hold nothing the
-    // first phase may read.
+    // first phase may read. A world without slots still gets a buffer, which the frame declares
+    // to its graph.
     mtd reserveVisibility(device: IDevice, slots: u64) fail
     {
-        if .visibilityCapacity >= slots
+        if .visibility.isValid() and .visibilityCapacity >= slots
         {
             return
         }

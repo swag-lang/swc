@@ -5,6 +5,7 @@ using Core, Gui
 
 const MaxFootnoteBodyBlocks   = 2048
 private const MaxMeasureBytes = 2 * 1024 * 1024
+private const MeasureBlockStart = "<div style=\"padding-top:0.01px;padding-bottom:0.01px;\">"
 
 struct PageFootnote
 {
@@ -17,6 +18,8 @@ struct FootnotePart
     note:  u64
     start: u64
     end:   u64
+    reopen: String
+    close:  String
 }
 
 struct FootnotePage
@@ -34,10 +37,178 @@ struct FootnotePagePlan
     oversized: bool
 }
 
+private struct FootnoteMarkupTag
+{
+    name: string
+    html: string
+}
+
+private struct FootnoteMarkupCursor
+{
+    offset: u64
+    tags:   Array!{FootnoteMarkupTag}
+}
+
+private impl FootnoteMarkupCursor
+{
+    mtd readTo(markup: string, limit: u64)->bool
+    {
+        while .offset < limit
+        {
+            let open = Utf8.indexOf(markup, '<', .offset)
+            if open >= limit
+            {
+                .offset = limit
+                return true
+            }
+
+            if Utf8.startsWith(markup[open to], "<!--")
+            {
+                let close = Utf8.indexOf(markup, "-->", open + 4)
+                if close == Swag.U64.Max or close + 3 > limit
+                {
+                    return false
+                }
+
+                .offset = close + 3
+                continue
+            }
+
+            let close = Utf8.indexOf(markup, '>', open + 1)
+            if close >= limit
+            {
+                return false
+            }
+
+            .offset = close + 1
+            let closing = markup[open + 1] == '/'_u8
+            let start   = open + (closing ? 2 : 1)
+            var end     = start
+            while end < close and not Latin1.isSpace(markup[end])
+            {
+                end += 1
+            }
+
+            let name = markup[start until end]
+            if closing
+            {
+                if .tags.isEmpty() or .tags.back().name != name
+                {
+                    return false
+                }
+
+                .tags.removeAt(.tags.count - 1)
+            }
+            else if name != "br"
+            {
+                .tags.add({name, markup[open until close + 1]})
+            }
+        }
+
+        return true
+    }
+
+    mtd const reopen()->String
+    {
+        var result: #returntype
+        for tag in .tags
+        {
+            if tag.name == "p" and
+               Utf8.contains(tag.html, "text-indent:") and
+               Utf8.endsWith(tag.html, "\">")
+            {
+                result += tag.html[0 until tag.html.count - 2]
+                result += "text-indent:0;\">"
+            }
+            else
+            {
+                result += tag.html
+            }
+        }
+
+        return result
+    }
+
+    mtd const close()->String
+    {
+        var result: #returntype
+        var index = .tags.count
+        while index
+        {
+            index  -= 1
+            result += Format.toString("</%>", .tags[index].name)
+        }
+
+        return result
+    }
+}
+
+private func splitMeasuredNoteParts(parts: *Array!{FootnotePart}, limits: *Array!{u64}, notes: [..] const PageFootnote, starts: [..] const u64, lines: [..] const HtmlMeasuredLine, heights: [..] const f32, firstBlock: u64, room: f32)->Array!{f32}
+{
+    var result: #returntype
+    var split:  Array!{FootnotePart}
+    var counts: Array!{u64}
+    counts.add(0)
+    var lineIndex = 0_u64
+    for ref part, index in deref parts
+    {
+        let block = firstBlock + index
+        while lineIndex < lines.count and lines[lineIndex].block < block
+        {
+            lineIndex += 1
+        }
+
+        let height = heights[index]
+        var start  = part.start
+        var top    = 0.0_f32
+        var reopen: String
+        if height > room
+        {
+            let note   = notes[part.note].html.toString()
+            var cursor = FootnoteMarkupCursor{offset: start}
+            while lineIndex < lines.count and
+                  lines[lineIndex].block == block and
+                  split.count < MaxFootnoteBodyBlocks
+            {
+                let line = lines[lineIndex]
+                lineIndex += 1
+                if line.offset <= starts[index] or line.top <= top or line.top >= height
+                {
+                    continue
+                }
+
+                let cut = part.start + line.offset - starts[index]
+                if cut <= start or cut >= part.end or not cursor.readTo(note, cut)
+                {
+                    break
+                }
+
+                split.add({part.note, start, cut, #move reopen, cursor.close()})
+                result.add(line.top - top)
+                reopen = cursor.reopen()
+                start  = cut
+                top    = line.top
+            }
+        }
+
+        split.add({part.note, start, part.end, #move reopen})
+        result.add(height - top)
+        counts.add(split.count)
+    }
+
+    for ref limit in deref limits
+    {
+        deref limit = counts[deref limit]
+    }
+
+    deref parts = #move split
+    return result
+}
+
 private func appendMeasuredBlock(output: *String, markup: string)
 {
     // Keep a child's outer margins inside the box queried by the layout engine.
-    deref output += "<div style=\"padding-top:0.01px;padding-bottom:0.01px;\">"
+    deref output += MeasureBlockStart
     deref output += markup
     deref output += "</div>"
 }
@@ -74,7 +245,7 @@ private func footnoteReferenceOffsets(body: string)->HashTable!{string, u64}
     return result
 }
 
-func renderPageFootnotes(notes: [..] const PageFootnote, parts: [..] const FootnotePart)->String
+func renderPageFootnotes(notes: [..] const PageFootnote, parts: [..] const FootnotePart, separator: string)->String
 {
     var result: #returntype
     if not parts.count
@@ -82,9 +253,10 @@ func renderPageFootnotes(notes: [..] const PageFootnote, parts: [..] const Footn
         return result
     }
 
-    result += "<aside class=\"docx-footnotes\"><hr>"
+    result += "<aside class=\"docx-footnotes\">"
+    result += parts[0].start ? separator : "<hr>"
     var activeNote = Swag.U64.Max
-    for part in parts
+    for ref part, index in parts
     {
         let note = ref notes[part.note]
         if part.note != activeNote
@@ -106,14 +278,23 @@ func renderPageFootnotes(notes: [..] const PageFootnote, parts: [..] const Footn
             activeNote = part.note
         }
 
+        if not index
+        {
+            result += part.reopen
+        }
+
         result += note.html[part.start until part.end]
+        if index + 1 == parts.count
+        {
+            result += part.close
+        }
     }
 
     result += "</div></aside>"
     return result
 }
 
-func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const PageFootnote, layout: *const PageLayout, paper: bool)->FootnotePagePlan
+func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const PageFootnote, layout: *const PageLayout, paper: bool, separator: string)->FootnotePagePlan
 {
     var result: #returntype
     if not notes.count or layout.width <= 0 or layout.height <= 0 or not bodyEnds.count
@@ -143,8 +324,11 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
     }
 
     appendMeasuredBlock(ref source, "<hr>")
+    appendMeasuredBlock(ref source, separator)
+    let firstNoteBlock = bodyEnds.count + 2
 
     var noteLimits: Array!{u64}
+    var measureStarts: Array!{u64}
     noteLimits.resize(bodyEnds.count)
     let references = footnoteReferenceOffsets(body)
     var bodyIndex  = 0_u64
@@ -167,6 +351,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
             let close = Utf8.indexOf(note.html[start to], "</p>")
             let end   = close == Swag.U64.Max ? note.html.count : start + close + 4
             result.parts.add({noteIndex, start, end})
+            measureStarts.add(source.count + MeasureBlockStart.count)
             appendMeasuredBlock(ref source, note.html[start until end])
             if source.count > MaxMeasureBytes or result.parts.count > MaxFootnoteBodyBlocks
             {
@@ -179,14 +364,15 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
         noteLimits[bodyIndex] = result.parts.count
     }
 
-    let measures = catch HtmlView.measureBodyBlocks(source, {width, height}) orelse {}
-    if measures.count != bodyEnds.count + 1 + result.parts.count
+    var lines: Array!{HtmlMeasuredLine}
+    let measures = catch HtmlView.measureBodyBlocks(source, {width, height}, ref lines, firstNoteBlock) orelse {}
+    if measures.count != firstNoteBlock + result.parts.count
     {
         return result
     }
 
     var completeHeight = 0.0_f32
-    for measured in measures
+    for measured, index in measures where index != bodyEnds.count + 1
     {
         completeHeight += measured
     }
@@ -198,7 +384,15 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
 
     let bodyHeights = measures[0 until bodyEnds.count]
     let ruleHeight  = measures[bodyEnds.count]
-    let noteHeights = measures[bodyEnds.count + 1 to]
+    let continuationHeight = measures[bodyEnds.count + 1]
+    let noteHeights        = splitMeasuredNoteParts(ref result.parts,
+                                                    ref noteLimits,
+                                                    notes,
+                                                    measureStarts.toSlice(),
+                                                    lines.toSlice(),
+                                                    measures[firstNoteBlock to],
+                                                    firstNoteBlock,
+                                                    height - Math.max(ruleHeight, continuationHeight))
     bodyIndex = 0
     var noteIndex = 0_u64
     var noteLimit = 0_u64
@@ -208,6 +402,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
         let firstBody = bodyIndex
         let firstNote = noteIndex
         var used      = 0.0_f32
+        let separatorHeight = noteIndex < result.parts.count and result.parts[noteIndex].start ? continuationHeight : ruleHeight
 
         // A continuation has priority, while still leaving room for the first two available
         // body blocks. Newly referenced notes queue in reading order behind that continuation.
@@ -219,7 +414,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
                 bodyReserve += bodyHeights[block]
             }
 
-            var noteHeight = ruleHeight
+            var noteHeight = separatorHeight
             while noteIndex < noteLimit and noteHeight + noteHeights[noteIndex] + bodyReserve <= height
             {
                 noteHeight += noteHeights[noteIndex]
@@ -240,7 +435,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
             var reserve   = firstNew or needsFirstNote ? noteHeights[noteIndex] : 0
             if (firstNew or needsFirstNote) and noteIndex == firstNote
             {
-                reserve += ruleHeight
+                reserve += separatorHeight
             }
 
             let next = used + bodyHeights[bodyIndex]
@@ -257,7 +452,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
 
         if noteIndex == firstNote and noteIndex < noteLimit
         {
-            used += ruleHeight
+            used += separatorHeight
         }
 
         while noteIndex < noteLimit

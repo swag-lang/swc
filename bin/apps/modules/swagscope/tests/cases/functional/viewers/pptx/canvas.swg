@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Gui.Testing, Viewers
+using Core, Gui, Gui.Testing, Pixel, Viewers
 
 // Real slide coordinates, inherited title bounds and master decoration survive package loading.
 #test
@@ -454,6 +454,83 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let presentation = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/combo-chart.pptx"))
     Swag.require(presentation.slides[0].simplified)
+}
+
+// Secondary values use their own scale while both groups keep the same category slots.
+#test
+{
+    let path         = scopeTestFixturePath("pptx/chart-secondary-axis.pptx")
+    let presentation = expect Pptx.Presentation.load(path)
+    let page         = ref presentation.slides[0]
+    Swag.require(not page.simplified and page.usesFittedCanvas())
+    let reading = page.readingHtml()
+    Swag.require(Utf8.contains(reading, "East: 4100") and Utf8.contains(reading, "East: 0.85"))
+
+    let archive = expect Archive.Zip.load(path)
+    let parts   = Package.PartReader{path, ref archive, "Invalid fixture", "Fixture too large"}
+    let source  = expect parts.text("ppt/charts/chart1.xml")
+    let theme   = Pptx.SlideTheme.defaults()
+    let chart   = expect Pptx.SlideChart.parse(source, "rId1", ref theme)
+    Swag.require(chart.supported and chart.model.hasSecondaryLine())
+    Swag.require(chart.model.primaryAxisId == 10 and chart.model.secondaryAxisId == 20)
+    var canvas = Pptx.ChartCanvas.create(1088, 576, 1280)
+    Pptx.ChartPlot.paint(ref canvas, ref chart.model, ref theme)
+    Swag.require(Utf8.contains(canvas.labels, ">4,000</div>") and Utf8.contains(canvas.labels, ">20%</div>"))
+    Swag.require(Utf8.contains(canvas.labels, ">80%</div>"))
+
+    let expected    = [0.25_f64, 0.42, 0.65, 0.85]
+    var scan        = Package.Scanner.create(canvas.marks)
+    var token:       Package.Token
+    var plotTop     = 0.0_f64
+    var plotHeight  = 0.0_f64
+    var inClip      = false
+    var inMarks     = false
+    var markerCount = 0_u64
+    var firstMarker: Math.Vector2
+    var lastMarker:  Math.Vector2
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("clipPath")
+        {
+            inClip = true
+        }
+        else if inClip and token.kind == .Start and token.isElement("rect")
+        {
+            plotTop    = expect StrConv.toF64(unwrap token.attribute("y"))
+            plotHeight = expect StrConv.toF64(unwrap token.attribute("height"))
+        }
+        else if token.kind == .End and token.isElement("clipPath")
+        {
+            inClip = false
+        }
+        else if token.kind == .Start and token.isElement("g")
+        {
+            inMarks = token.attribute("clip-path") == "url(#plot)"
+        }
+        else if inMarks and token.kind == .Start and token.isElement("circle")
+        {
+            Swag.require(plotHeight > 0 and markerCount < expected.count)
+            let y        = expect StrConv.toF64(unwrap token.attribute("cy"))
+            let fraction = (0.8 - expected[markerCount]) / 0.6
+            Swag.require(Math.abs(y - (plotTop + fraction * plotHeight)) < 0.03)
+
+            let x = expect StrConv.toF64(unwrap token.attribute("cx"))
+            lastMarker = {cast(f32, x), cast(f32, y)}
+            if not markerCount
+            {
+                firstMarker = lastMarker
+            }
+
+            markerCount += 1
+        }
+    }
+
+    Swag.require(markerCount == expected.count)
+    let bytes     = expect Base64.decode(expect canvas.bitmap(), 2 * 1024 * 1024)
+    let image     = expect ImageCodecs.pngDecoder().decode(bytes.toSlice())
+    let lineColor = Color.fromArgb(0xFFD86915)
+    Swag.require(image.pixelColor(cast(s32, firstMarker.x * 1.5), cast(s32, firstMarker.y * 1.5)) == lineColor)
+    Swag.require(image.pixelColor(cast(s32, lastMarker.x * 1.5), cast(s32, lastMarker.y * 1.5)) != lineColor)
 }
 
 // Cached vertical columns keep their categories and values in the bounded chart canvas.

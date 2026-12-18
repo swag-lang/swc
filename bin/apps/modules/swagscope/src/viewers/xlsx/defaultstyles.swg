@@ -13,7 +13,7 @@ struct SheetStyleDefaults
 
 impl SheetStyleDefaults
 {
-    func parse(source: string, thumbnail = false)->SheetStyleDefaults fail
+    func parse(source: string, thumbnail = false, beforeSheetData = false)->SheetStyleDefaults fail
     {
         var result: #returntype
         var scan             = Package.Scanner.create(source)
@@ -27,7 +27,7 @@ impl SheetStyleDefaults
                 continue
             }
 
-            if thumbnail and token.isElement("sheetData")
+            if (thumbnail or beforeSheetData) and token.isElement("sheetData")
             {
                 break
             }

@@ -20,6 +20,7 @@ struct FootnoteResult
 struct FootnoteCatalog
 {
     private notes: Array!{Footnote}
+    private continuationSeparator: String
 }
 
 private struct FootnoteReader
@@ -59,6 +60,8 @@ private struct FootnoteReader
     complexItalic:            bool
     skipFootnote:             bool
     limited:                  bool
+    hasSeparatorText:         bool
+    hasContinuationLine:      bool
 }
 
 private impl FootnoteReader
@@ -375,6 +378,11 @@ private impl FootnoteReader
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
         }
+        else if .currentType == "continuationSeparator" and .hasSeparatorText
+        {
+            .catalog.continuationSeparator = .hasContinuationLine ? "<hr>" : ""
+            .catalog.continuationSeparator += .currentHtml
+        }
 
         .currentHtml.clear()
         .currentId.clear()
@@ -382,12 +390,14 @@ private impl FootnoteReader
         .limited      = false
         .skipFootnote = false
         .inFootnote   = false
+        .hasSeparatorText    = false
+        .hasContinuationLine = false
     }
 }
 
 impl FootnoteCatalog
 {
-    // Reads a bounded footnotes part as escaped prose; separator and continuation markers are metadata.
+    // Reads bounded footnotes and authored continuation text as escaped prose.
     func parse(source: string)->FootnoteCatalog fail => try FootnoteCatalog.parseWithStyles(source, StyleCatalog{})
 
     func parseWithStyles(source: string, styles: StyleCatalog)->FootnoteCatalog fail =>
@@ -493,6 +503,14 @@ impl FootnoteCatalog
                 else if reader.inFootnote and reader.inParagraphProperties and token.isElement("tab")
                 {
                     reader.paragraphTabs.read(ref token)
+                }
+                else if reader.inFootnote and reader.inParagraphProperties and token.isElement("ind")
+                {
+                    var indent: ParagraphFormat
+                    indent.read(ref token)
+                    reader.paragraphStyle += indent.css()
+                    reader.paragraphTabs.overlay(ref indent)
+                    reader.limited = reader.limited or indent.limited
                 }
                 else if reader.inFootnote and reader.inParagraphProperties and token.isElement("jc")
                 {
@@ -624,6 +642,12 @@ impl FootnoteCatalog
                 {
                     reader.appendInline("<br>")
                 }
+                else if reader.inFootnote and
+                        reader.currentType == "continuationSeparator" and
+                        token.isElement("continuationSeparator")
+                {
+                    reader.hasContinuationLine = true
+                }
                 else if reader.inFootnote and reader.inParagraph and token.isElement("noBreakHyphen")
                 {
                     reader.appendInline("&#8209;")
@@ -663,6 +687,11 @@ impl FootnoteCatalog
             }
             else if token.kind == .Text and reader.inFootnote and reader.inParagraph and reader.inText
             {
+                if reader.currentType == "continuationSeparator" and Latin1.trim(token.text).count
+                {
+                    reader.hasSeparatorText = true
+                }
+
                 if reader.inRun
                 {
                     if reader.complexBold or reader.complexItalic
@@ -732,4 +761,6 @@ impl FootnoteCatalog
 
         return {}
     }
+
+    mtd const continuationRule()->string => .continuationSeparator.count ? .continuationSeparator.toString() : "<hr>"
 }

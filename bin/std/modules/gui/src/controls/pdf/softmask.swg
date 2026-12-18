@@ -231,7 +231,8 @@ internal func softMaskCoverage(group: *SoftMaskGroup, region: Math.Rectangle)->I
         options.scale = cast(f32, SoftMaskMaxDimension) / longest
     }
 
-    let rendered = #move try renderPage(ref group.page, options)
+    let bounds = try checkRasterBounds(group.page.width, group.page.height, options)
+    let rendered = #move try renderPageRaster(ref group.page, options, bounds, isolatedLayer: group.kind == .Alpha)
     result = #move coverageImage(ref rendered, group.kind)
     return #move result
 }

@@ -154,8 +154,13 @@ using Core, Viewers
     let third    = Utf8.indexOf(html, "Note three")
     let splitAgain = Utf8.indexOf(html, "After second break")
     let fourth     = Utf8.indexOf(html, "Note four")
-    Swag.require(first < split and second < split and split < third and
-                 third < splitAgain and splitAgain < fourth and fourth < html.count, html)
+    Swag.require(first < split and
+                 second < split and
+                 split < third and
+                 third < splitAgain and
+                 splitAgain < fourth and
+                 fourth < html.count,
+                 html)
     Swag.require(not document.footnotesSimplified)
 }
 
@@ -228,13 +233,71 @@ using Core, Viewers
     let shortNote = Utf8.indexOf(html, "Adjacent short note.")
     let lastBody = Utf8.indexOf(html, "Body paragraph 35")
     Swag.require(firstNote < firstBreak and firstBreak < continuation and continuation < lastNote, html)
-    Swag.require(lastNote < shortNote and shortNote < html.count and firstBreak < lastBody and lastBody < html.count, html)
+    Swag.require(lastNote < shortNote and
+                 shortNote < html.count and
+                 firstBreak < lastBody and
+                 lastBody < html.count,
+                 html)
     Swag.require(Utf8.contains(html, "href=\"#docx-footnote-1\">1") and
                  Utf8.contains(html, "href=\"#docx-footnote-ref-1\"") and
                  Utf8.contains(html, "href=\"#docx-footnote-ref-2\""),
                  html)
     let firstId = Utf8.indexOf(html, "id=\"docx-footnote-1\"")
     Swag.require(firstId < firstNote and Utf8.indexOf(html, "id=\"docx-footnote-1\"", firstId + 1) >= html.count, html)
+    Swag.require(not document.footnotesSimplified, document.details())
+}
+
+// One styled footnote paragraph continues at measured lines before a short note and an authored break.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Long note reference</w:t><w:footnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:t>Short note reference</w:t><w:footnoteReference w:id="2"/></w:r></w:p><w:p><w:r><w:br w:type="page"/><w:t>After authored break</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="7200" w:h="9000"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name   = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name   = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/><w:t>Continued from previous page</w:t></w:r></w:p></w:footnote><w:footnote w:id="1"><w:p><w:pPr><w:ind w:firstLine="180"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="24"/></w:rPr><w:t xml:space="preserve">""")
+    for token in 1 until 221
+    {
+        entries[2].plain.add(Format.toString("Token%&amp;visible ", token))
+    }
+
+    entries[2].plain.add("""</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Following short note</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-footnote-line-continuation-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document     = expect Docx.Document.load(path)
+    let html         = document.html
+    let first        = Utf8.indexOf(html, "Token1&amp;visible")
+    let separator    = Utf8.indexOf(html, "Continued from previous page")
+    let continuation = Utf8.indexOf(html, "class=\"docx-footnote-continuation\"")
+    let last         = Utf8.indexOf(html, "Token220&amp;visible")
+    let short        = Utf8.indexOf(html, "Following short note")
+    let authored     = Utf8.indexOf(html, "After authored break")
+    Swag.require(first < separator and
+                 separator < continuation and
+                 continuation < last and
+                 last < short and
+                 short < authored and
+                 authored < html.count,
+                 document.details())
+    Swag.require(Utf8.contains(html[0 until first], "text-indent:9.00pt;") and
+                 Utf8.contains(html[continuation to], "text-indent:0;") and
+                 Utf8.contains(html[continuation to], "<span style=\"font-size:12.0pt;\"><b>Token") and
+                 Utf8.contains(html[last to], "href=\"#docx-footnote-ref-1\""),
+                 html)
+    let firstId = Utf8.indexOf(html, "id=\"docx-footnote-1\"")
+    Swag.require(firstId < first and Utf8.indexOf(html, "id=\"docx-footnote-1\"", firstId + 1) >= html.count)
+    for token in 1 until 221
+    {
+        let word = Format.toString("Token%&amp;visible", token)
+        let at   = Utf8.indexOf(html, word)
+        Swag.require(at < html.count and Utf8.indexOf(html, word, at + 1) >= html.count, word)
+    }
+
     Swag.require(not document.footnotesSimplified, document.details())
 }
 

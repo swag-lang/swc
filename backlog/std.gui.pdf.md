@@ -475,15 +475,18 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.051 — Composite isolated and knockout PDF transparency groups
 
-- Evidence: `appendForm` identifies `/Group /Transparency`, then decodes children into the parent
-  item list and applies the outer alpha or mask afterward. It does not preserve the group's
-  isolation (`/I`) or knockout (`/K`) semantics. PDF.js retains both when building its group paint.
+- Evidence: isolated RGB groups composite overlapping marks against transparent coverage before
+  applying the outer opacity, mask and blend mode. A render that needs the isolated result stores
+  at most two samples per PDF point and reduces density to fit 2,048 pixels per side. Normal
+  source-over groups with no outer compositing effect keep their vectors. Raster work is also
+  limited per page. Partial reads report a fallback when the budget is exhausted or a knockout
+  group uses ordinary overlap. Text runs remain available for selection and search.
+- Next: retain vector group marks when zoom or export needs more resolution, support non-isolated
+  backdrop composition and knockout, and honor the group's authored blending color space.
+- Done when: isolated and nonisolated groups blend against the expected backdrop, knockout marks
+  affect only their group, and nested groups and soft masks agree with an independent renderer
+  across tile and full-page output.
   [PDF.js group evaluation](https://github.com/mozilla/pdf.js/blob/master/src/core/evaluator.js).
-- Next: preserve group boundaries and flags through the paint model and compare compositing of
-  overlapping marks against an independent PDF renderer.
-- Done when: isolated and nonisolated groups blend against the expected backdrop, knockout
-  marks affect only their group, and nested groups and soft masks agree across tile and full-page
-  raster output.
 - Related: std.gui.pdf.005, std.gui.pdf.007, std.gui.pdf.022
 
 ### std.gui.pdf.053 — Extend PDF vector spot colors beyond sampled CMYK separations

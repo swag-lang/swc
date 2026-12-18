@@ -118,15 +118,16 @@ impl ChartScale
 // The pixel geometry of a chart's plot area and its value scale, shared by every family's marks.
 struct ChartPlot
 {
-    left:       f64
-    top:        f64
-    right:      f64
-    bottom:     f64
-    count:      u64
-    horizontal: bool
-    between:    bool = true
-    scale:      ChartScale
-    ink:        u32  = 0xFF000000
+    left:          f64
+    top:           f64
+    right:         f64
+    bottom:        f64
+    count:         u64
+    horizontal:    bool
+    between:       bool = true
+    scale:         ChartScale
+    valueReversed: bool
+    ink:           u32  = 0xFF000000
 }
 
 impl ChartPlot
@@ -221,7 +222,8 @@ impl ChartPlot
     // The coordinate of a value along the value axis.
     mtd const along(value: f64)->f64
     {
-        let ratio = (value - .scale.low) / (.scale.high - .scale.low)
+        let fraction = (value - .scale.low) / (.scale.high - .scale.low)
+        let ratio    = .valueReversed ? 1 - fraction : fraction
         if .horizontal
         {
             return .left + ratio * (.right - .left)
@@ -247,12 +249,13 @@ impl ChartPlot
             return reversed ? .top + offset : .bottom - offset
         }
 
+        let column = reversed and .count ? .count - 1 - index : index
         if not .between and .count > 1
         {
-            return .left + cast(f64, index) * (.right - .left) / cast(f64, .count - 1)
+            return .left + cast(f64, column) * (.right - .left) / cast(f64, .count - 1)
         }
 
-        return .left + (cast(f64, index) + 0.5) * .slot()
+        return .left + (cast(f64, column) + 0.5) * .slot()
     }
 
     // Text of one data label: its enabled parts joined by the separator.
@@ -293,7 +296,8 @@ impl ChartPlot
     func labelsOf(model: *const ChartModel, series: u64)->maybe *const ChartLabels
     {
         let item   = ref model.series[series]
-        let labels = item.labels.present ? ref item.labels : ref model.labels
+        let group  = model.hasSecondaryLine() and item.family == .Line ? ref model.lineLabels : ref model.labels
+        let labels = item.labels.present ? ref item.labels : group
         if not labels.present or
            labels.hidden or
            not (labels.value or labels.percent or labels.category or labels.series)
@@ -321,6 +325,31 @@ impl ChartPlot
         }
 
         return ChartAxis{deleted: true}
+    }
+
+    func axisById(model: *const ChartModel, id: u64)->ChartAxis
+    {
+        for ref axis in model.axes where axis.id == id
+        {
+            return axis
+        }
+
+        return ChartAxis{deleted: true}
+    }
+
+    func axisFormat(model: *const ChartModel, axis: *const ChartAxis, family: ChartFamily)->string
+    {
+        if not axis.format.isEmpty() and not axis.linked
+        {
+            return axis.format.toString()
+        }
+
+        for ref item in model.series where item.family == family
+        {
+            return item.format.toString()
+        }
+
+        return ""
     }
 
     // Paints the whole chart: background, title, legend, plot area, axes, marks and data labels.
@@ -368,7 +397,9 @@ impl ChartPlot
                 for item, index in model.series
                 {
                     names.add(item.title)
-                    colors.add(bars or model.family == .Area ? ChartPlot.seriesColor(model, theme, index) : ChartPlot.lineColor(model, theme, index))
+                    let line = model.hasSecondaryLine() and item.family == .Line
+                    colors.add((bars or model.family == .Area) and not line ?
+                               ChartPlot.seriesColor(model, theme, index) : ChartPlot.lineColor(model, theme, index))
                 }
             }
 
@@ -393,7 +424,7 @@ impl ChartPlot
         let swatch          = legendPx * 0.7
         let lineLength      = legendPx * 1.2
         let lineKey         = model.family == .Line or scatter
-        let keyWidth        = lineKey ? lineLength : swatch
+        let keyWidth        = lineKey or model.hasSecondaryLine() ? lineLength : swatch
         var legendTextWidth = 0.0_f64
         var legendTotal     = 0.0_f64
         for name in names
@@ -454,7 +485,7 @@ impl ChartPlot
             for name, index in names
             {
                 let center = vertical ? y + rowHeight * 0.5 : y + legendRow * 0.5
-                if lineKey
+                if lineKey or (model.hasSecondaryLine() and model.series[index].family == .Line)
                 {
                     canvas.strokeLine(x, center, x + lineLength, center, colors[index], 2)
                     canvas.marker("square", x + lineLength * 0.5, center, legendPx * 0.35, colors[index])
@@ -503,6 +534,7 @@ impl ChartPlot
     // Lays out and paints the axes, gridlines, series marks and data labels of every non-pie family.
     func paintAxesAndMarks(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme, leftLimit, topLimit, rightLimit, bottomLimit: f64)
     {
+        let combo      = model.hasSecondaryLine()
         let scatter    = model.family == .Scatter
         let bars       = model.family == .Bar
         let horizontal = bars and model.horizontal
@@ -513,7 +545,14 @@ impl ChartPlot
 
         var categoryAxis: ChartAxis
         var valueAxis:    ChartAxis
-        if scatter
+        var secondaryAxis = ChartAxis{deleted: true}
+        if combo
+        {
+            categoryAxis  = ChartPlot.axisById(model, model.categoryAxisId)
+            valueAxis     = ChartPlot.axisById(model, model.primaryAxisId)
+            secondaryAxis = ChartPlot.axisById(model, model.secondaryAxisId)
+        }
+        else if scatter
         {
             categoryAxis = ChartPlot.firstAxis(model, false, 0)
             valueAxis    = ChartPlot.firstAxis(model, false, 1)
@@ -526,16 +565,21 @@ impl ChartPlot
 
         let categoryPx = ChartPlot.pixels(categoryAxis.size, baseSize)
         let valuePx    = ChartPlot.pixels(valueAxis.size, baseSize)
-        let valueCode  = (not valueAxis.format.isEmpty() and not valueAxis.linked) ? valueAxis.format.toString() :
+        let valueCode  = combo ? ChartPlot.axisFormat(model, ref valueAxis, .Bar) :
+                         (not valueAxis.format.isEmpty() and not valueAxis.linked) ? valueAxis.format.toString() :
                          percent ? "0%" : model.series[0].format.toString()
-        let xCode = (not categoryAxis.format.isEmpty() and not categoryAxis.linked) ? categoryAxis.format.toString() : ""
+        let secondaryPx   = ChartPlot.pixels(secondaryAxis.size, baseSize)
+        let secondaryCode = combo ? ChartPlot.axisFormat(model, ref secondaryAxis, .Line) : ""
+        let xCode         = (not categoryAxis.format.isEmpty() and not categoryAxis.linked) ? categoryAxis.format.toString() : ""
 
         // Data extent.
-        var low   = 0.0_f64
-        var high  = 0.0_f64
-        var xLow  = 0.0_f64
-        var xHigh = 0.0_f64
-        var first = true
+        var low      = 0.0_f64
+        var high     = 0.0_f64
+        var xLow     = 0.0_f64
+        var xHigh    = 0.0_f64
+        var first    = true
+        var lineLow  = Swag.F64.Max
+        var lineHigh = -Swag.F64.Max
         if percent
         {
             high = 1
@@ -567,6 +611,17 @@ impl ChartPlot
         {
             for item in model.series
             {
+                if combo and item.family == .Line
+                {
+                    for number in item.numbers
+                    {
+                        lineLow  = Math.min(lineLow, number)
+                        lineHigh = Math.max(lineHigh, number)
+                    }
+
+                    continue
+                }
+
                 for number in item.numbers
                 {
                     low   = first ? number : Math.min(low, number)
@@ -594,10 +649,11 @@ impl ChartPlot
         let fixedLow    = Math.isNaN(valueAxis.minimum) and percent ? 0.0 : valueAxis.minimum
         let fixedHigh   = Math.isNaN(valueAxis.maximum) and percent ? 1.0 : valueAxis.maximum
         var plot: ChartPlot
-        plot.count      = cast(u64, count)
-        plot.horizontal = horizontal
-        plot.between    = model.family == .Area ? false : true
-        if not valueAxis.deleted or not model.axes.isEmpty()
+        plot.count         = cast(u64, count)
+        plot.horizontal    = horizontal
+        plot.between       = model.family != .Area
+        plot.valueReversed = combo and valueAxis.reversed
+        if not combo and (not valueAxis.deleted or not model.axes.isEmpty())
         {
             for ref axis in model.axes where not axis.category and not scatter
             {
@@ -606,7 +662,8 @@ impl ChartPlot
             }
         }
 
-        var xScale: ChartScale
+        var xScale:         ChartScale
+        var secondaryScale: ChartScale
         let gap = 0.38
         var catLabelWidth = 0.0_f64
         if horizontal
@@ -619,13 +676,16 @@ impl ChartPlot
             catLabelWidth = Math.min(catLabelWidth, 0.3 * canvas.width)
         }
 
-        var valueLabelWidth = 0.05 * canvas.width
-        var overhangLeft    = 0.0_f64
-        var overhangRight   = 0.0_f64
-        var labelLines      = 1_u64
-        let valueOnRight    = valueAxis.crosses == "max" and not horizontal and not scatter
-        let valueAtTop      = horizontal and categoryAxis.reversed and categoryAxis.crosses != "max"
-        var crossValue      = 0.0_f64
+        var valueLabelWidth     = 0.05 * canvas.width
+        var secondaryLabelWidth = valueLabelWidth
+        var overhangLeft        = 0.0_f64
+        var overhangRight       = 0.0_f64
+        var labelLines          = 1_u64
+        let valueOnRight        = combo ? valueAxis.position == 'r'_u8 :
+                                  valueAxis.crosses == "max" and not horizontal and not scatter
+        let reverseCategories = combo and categoryAxis.reversed
+        let valueAtTop        = horizontal and categoryAxis.reversed and categoryAxis.crosses != "max"
+        var crossValue        = 0.0_f64
         for pass in 0 until 2
         {
             discard pass
@@ -668,6 +728,18 @@ impl ChartPlot
                     }
                 }
 
+                if combo and not secondaryAxis.deleted and secondaryAxis.labelsAt != "none"
+                {
+                    if valueOnRight
+                    {
+                        leftReserve = secondaryLabelWidth + gap * secondaryPx
+                    }
+                    else
+                    {
+                        rightReserve = secondaryLabelWidth + gap * secondaryPx
+                    }
+                }
+
                 if showCategory and (categoryAxis.labelsAt == "low" or crossValue <= plot.scale.low)
                 {
                     bottomReserve = categoryPx * 1.2 * cast(f64, labelLines) + categoryPx * 0.05 + gap * categoryPx
@@ -704,6 +776,19 @@ impl ChartPlot
             {
                 let xSpacing = ChartPlot.tickWidth(ref plot.scale, xCode, categoryPx) + categoryPx * 2.5
                 xScale = ChartScale.create(xLow, xHigh, plot.right - plot.left, xSpacing, false, categoryAxis.minimum, categoryAxis.maximum, categoryAxis.unit, false)
+            }
+
+            if combo
+            {
+                secondaryScale = ChartScale.create(lineLow,
+                                                   lineHigh,
+                                                   length,
+                                                   secondaryPx * 1.5,
+                                                   false,
+                                                   secondaryAxis.minimum,
+                                                   secondaryAxis.maximum,
+                                                   secondaryAxis.unit)
+                secondaryLabelWidth = ChartPlot.tickWidth(ref secondaryScale, secondaryCode, secondaryPx)
             }
 
             valueLabelWidth = ChartPlot.tickWidth(ref plot.scale, valueCode, valuePx)
@@ -803,7 +888,16 @@ impl ChartPlot
             }
         }
 
-        // Marks.
+        // Marks. Both scales use the same clipping rectangle and category slots.
+        if combo
+        {
+            canvas.marks += Format.toString("<defs><clipPath id=\"plot\"><rect x=\"%{f2}\" y=\"%{f2}\" width=\"%{f2}\" height=\"%{f2}\"/></clipPath></defs><g clip-path=\"url(#plot)\">",
+                                            plot.left,
+                                            plot.top,
+                                            plot.right - plot.left,
+                                            plot.bottom - plot.top)
+        }
+
         switch model.family
         {
         case .Bar:     ChartPlot.paintBars(canvas, model, theme, ref plot, categoryAxis.reversed)
@@ -811,6 +905,15 @@ impl ChartPlot
         case .Area:    ChartPlot.paintAreas(canvas, model, theme, ref plot)
         case .Scatter: ChartPlot.paintLines(canvas, model, theme, ref plot, ref xScale)
         default:       break
+        }
+
+        var secondaryPlot = plot
+        if combo
+        {
+            secondaryPlot.scale         = secondaryScale
+            secondaryPlot.valueReversed = secondaryAxis.reversed
+            ChartPlot.paintLines(canvas, model, theme, ref secondaryPlot, ref xScale, reverseCategories)
+            canvas.marks += "</g>"
         }
 
         // Axis lines, ticks and labels.
@@ -898,7 +1001,7 @@ impl ChartPlot
                     let wrap  = plot.between and labelLines > 1
                     for category, index in model.categories
                     {
-                        let x = plot.across(cast(u64, index), false)
+                        let x = plot.across(cast(u64, index), reverseCategories)
                         if wrap
                         {
                             canvas.text(x - slot * 0.5, place + gap * categoryPx, slot, categoryPx * 1.2, category.toString(), categoryPx, categoryInk, 'c'_u8, false, cast(u32, labelLines))
@@ -941,33 +1044,40 @@ impl ChartPlot
             }
             else
             {
-                let x = valueOnRight ? plot.right : plot.left
-                if not valueAxis.noLine
-                {
-                    canvas.strokeLine(x, plot.top, x, plot.bottom, color, 1)
-                }
+                ChartPlot.paintValueAxis(canvas, ref plot, ref valueAxis, valueTicks.toSlice(), valueCode, valueOnRight, valuePx, valueLabelWidth, gap, color, valueInk)
+            }
+        }
 
-                for value in valueTicks
-                {
-                    let y = plot.along(value)
-                    if valueAxis.ticks and not valueAxis.noLine
-                    {
-                        canvas.strokeLine(valueOnRight ? x : x - 5, y, valueOnRight ? x + 5 : x, y, color, 1)
-                    }
+        if combo and not secondaryAxis.deleted
+        {
+            let ticks   = secondaryScale.ticks()
+            let color   = secondaryAxis.lineColor ? secondaryAxis.lineColor : axisInk
+            let textInk = secondaryAxis.ink ? secondaryAxis.ink : ink
+            ChartPlot.paintValueAxis(canvas, ref secondaryPlot, ref secondaryAxis, ticks.toSlice(), secondaryCode, not valueOnRight, secondaryPx, secondaryLabelWidth, gap, color, textInk)
+        }
+    }
 
-                    if valueAxis.labelsAt != "none"
-                    {
-                        let text = ChartPlot.format(valueCode, value).toString()
-                        if valueOnRight
-                        {
-                            canvas.text(x + gap * valuePx, y - valuePx * 0.65, valueLabelWidth + 8, valuePx * 1.3, text, valuePx, valueInk, 'l'_u8)
-                        }
-                        else
-                        {
-                            canvas.text(x - gap * valuePx - valueLabelWidth - 8, y - valuePx * 0.65, valueLabelWidth + 8, valuePx * 1.3, text, valuePx, valueInk, 'r'_u8)
-                        }
-                    }
-                }
+    func paintValueAxis(canvas: *ChartCanvas, plot: *const ChartPlot, axis: *const ChartAxis, ticks: [..] const f64, format: string, right: bool, size, labelWidth, gap: f64, color, ink: u32)
+    {
+        let x = right ? plot.right : plot.left
+        if not axis.noLine
+        {
+            canvas.strokeLine(x, plot.top, x, plot.bottom, color, 1)
+        }
+
+        for value in ticks
+        {
+            let y = plot.along(value)
+            if axis.ticks and not axis.noLine
+            {
+                canvas.strokeLine(right ? x : x - 5, y, right ? x + 5 : x, y, color, 1)
+            }
+
+            if axis.labelsAt != "none"
+            {
+                let left = right ? x + gap * size : x - gap * size - labelWidth - 8
+                let text = ChartPlot.format(format, value).toString()
+                canvas.text(left, y - size * 0.65, labelWidth + 8, size * 1.3, text, size, ink, right ? 'l'_u8 : 'r'_u8)
             }
         }
     }
@@ -1019,7 +1129,8 @@ impl ChartPlot
         let stacked   = model.grouping != .Clustered
         let percent   = model.grouping == .Percent
         let count     = model.categories.count
-        let series    = model.series.count
+        let combo     = model.hasSecondaryLine()
+        let series    = combo ? model.columnCount : model.series.count
         let slot      = plot.slot()
         let overlap   = Math.isNaN(model.overlap) ? (stacked ? 1.0 : 0.0) : Math.clamp(model.overlap / 100, -1, 1)
         let divisor   = stacked ? 1.0 : cast(f64, series) - cast(f64, series - 1) * overlap
@@ -1041,7 +1152,8 @@ impl ChartPlot
                 }
             }
 
-            for item, seriesIndex in model.series
+            var column = 0_u64
+            for item, seriesIndex in model.series where not combo or item.family == .Bar
             {
                 let number     = item.numbers[index]
                 var startValue = baseline
@@ -1065,11 +1177,12 @@ impl ChartPlot
 
                 let startAlong = plot.along(startValue)
                 let endAlong   = plot.along(endValue)
-                let offset     = stacked ? start : start + cast(f64, seriesIndex) * barSize * (1 - overlap)
-                var x          = 0.0_f64
-                var y          = 0.0_f64
-                var w          = 0.0_f64
-                var h          = 0.0_f64
+                let offset     = stacked ? start : start + cast(f64, column) * barSize * (1 - overlap)
+                column += 1
+                var x = 0.0_f64
+                var y = 0.0_f64
+                var w = 0.0_f64
+                var h = 0.0_f64
                 if plot.horizontal
                 {
                     x = Math.min(startAlong, endAlong)
@@ -1082,7 +1195,8 @@ impl ChartPlot
                     y = Math.min(startAlong, endAlong)
                     h = Math.abs(endAlong - startAlong)
                     w = barSize
-                    x = plot.left + cast(f64, index) * slot + offset
+                    let category = combo and reversed ? count - 1 - index : index
+                    x = plot.left + cast(f64, category) * slot + offset
                 }
 
                 let color = ChartPlot.pointColor(model, theme, cast(u64, seriesIndex), cast(u64, index))
@@ -1155,11 +1269,11 @@ impl ChartPlot
     }
 
     // Lines with markers for a line chart and for a scatter chart.
-    func paintLines(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme, plot: *ChartPlot, xScale: *const ChartScale)
+    func paintLines(canvas: *ChartCanvas, model: *const ChartModel, theme: *const SlideTheme, plot: *ChartPlot, xScale: *const ChartScale, reversed = false)
     {
         let scatter  = model.family == .Scatter
         let baseSize = model.baseSize ? model.baseSize : 1000
-        for item, seriesIndex in model.series
+        for item, seriesIndex in model.series where not model.hasSecondaryLine() or item.family == .Line
         {
             let color = ChartPlot.lineColor(model, theme, cast(u64, seriesIndex))
             var xs: Array!{f64}
@@ -1172,7 +1286,7 @@ impl ChartPlot
                 }
                 else
                 {
-                    xs.add(plot.across(cast(u64, index), false))
+                    xs.add(plot.across(cast(u64, index), reversed))
                 }
 
                 ys.add(plot.along(number))

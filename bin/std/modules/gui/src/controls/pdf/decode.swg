@@ -2505,7 +2505,7 @@ private func formBounds(parser: *PdfParser, page: *const Page, formId: u32, stat
 //
 // `resourcesId` is what the form inherits when it declares no resources of its own; a form
 // reached outside a content stream, such as the group behind a soft mask, inherits nothing.
-private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, formId: u32, depth: u32, decode: PageDecode) fail
+private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, formId: u32, depth: u32, decode: PageDecode, alphaMaskRoot = false) fail
 {
     if depth >= MaxFormDepth
     {
@@ -2528,6 +2528,8 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
     // be able to remove the mask the page put the whole group behind.
     let group      = parser.dict(formId, "Group")
     let isGroup    = parser.name(parser.dict(group, "S")) == "Transparency"
+    let isolated   = isGroup and parser.boolean(parser.dict(group, "I"))
+    let knockout   = isGroup and parser.boolean(parser.dict(group, "K"))
     var outerMask: SoftMaskRef
     var outerAlpha = 1.0_f32
     if isGroup
@@ -2537,6 +2539,11 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
         formState.softMask    = {}
         formState.fillAlpha   = 1
         formState.strokeAlpha = 1
+    }
+
+    if isolated or alphaMaskRoot
+    {
+        formState.blend = .Alpha
     }
 
     let ownResources = parser.dict(formId, "Resources")
@@ -2558,10 +2565,182 @@ private func appendForm(parser: *PdfParser, page: *Page, resourcesId: u32, state
         try parseContent(parser, page, resources, bytes, decode, ref formState, depth + 1)
     }
 
-    if decode == .Complete and isGroup and (outerMask.isActive() or outerAlpha < 1)
+    if decode != .Complete or not isGroup or first == page.items.count
+    {
+        return
+    }
+
+    if knockout and parser.keepPartial
+    {
+        page.addOmission(.Form, "", .Unsupported, "PDF knockout group is rendered with ordinary overlap", box.bounds)
+    }
+
+    var needsIsolatedSurface = outerMask.isActive() or outerAlpha < 1 or state.blend != .Alpha
+    if isolated and not alphaMaskRoot and not needsIsolatedSurface
+    {
+        // With only normal source-over and no outer compositing state, drawing the group's
+        // marks into the page directly is equivalent. Keep its vectors and text at full detail.
+        for index in first until page.items.count
+        {
+            if page.itemAt(index).blend != .Alpha
+            {
+                needsIsolatedSurface = true
+                break
+            }
+        }
+    }
+
+    if isolated and not alphaMaskRoot and needsIsolatedSurface
+    {
+        let colorSpace = parser.dictRaw(group, "CS")
+        if colorSpace == InvalidNode or parser.name(colorSpace) == "DeviceRGB"
+        {
+            var outcome: Swag.Error
+            catch { try compositeIsolatedForm(parser, page, first, ref formState, state.blend, ref outerMask, outerAlpha, depth) } into outcome
+            try omitOrRaise(parser, page, .Form, "", ref outcome, box.bounds)
+            if outcome.isEmpty()
+            {
+                return
+            }
+        }
+        else if parser.keepPartial
+        {
+            page.addOmission(.Form, "", .Unsupported, "PDF isolated group blending color space is unsupported", box.bounds)
+        }
+    }
+
+    if outerMask.isActive() or outerAlpha < 1
     {
         applyGroupTransparency(parser, page, first, ref outerMask, outerAlpha, depth)
     }
+}
+
+// Retains the group's lexical text for selection while replacing its visible marks with one
+// image. Opacity, blend mode and the outer mask then apply once to the finished group.
+private func compositeIsolatedForm(parser: *PdfParser, page: *Page, first: u64, formState: *const GraphicsState, blend: BlendingMode, mask: *const SoftMaskRef, alpha: f32, depth: u32) fail
+{
+    var region = Math.Rectangle{0, 0, page.width, page.height}
+    if formState.hasClip
+    {
+        region.intersect(formState.clip)
+    }
+
+    // Only bounds known by the item are used to tighten the raster. Text needs the full clip
+    // because a substitute font can extend outside an authored advance or text matrix.
+    var painted: Math.Rectangle
+    for index in first until page.items.count
+    {
+        let item = page.itemAt(index)
+        if item.kind == .Text and item.invisibleText
+        {
+            continue
+        }
+
+        if not item.paintBoxKnown
+        {
+            painted = region
+            break
+        }
+
+        let box = item.paintBounds()
+        if painted.isEmpty()
+        {
+            painted = box
+        }
+        else
+        {
+            let left = Math.min(painted.x, box.x)
+            let top  = Math.min(painted.y, box.y)
+            painted  = {left, top, Math.max(painted.right(), box.right()) - left, Math.max(painted.bottom(), box.bottom()) - top}
+        }
+    }
+
+    // Leave room around the marks for a partial edge at the selected sampling rate.
+    if not painted.isEmpty()
+    {
+        painted.inflate(1)
+    }
+
+    region.intersect(painted)
+    if alpha > 0 and not region.isEmpty()
+    {
+        const SampleScale   = 2.0_f32
+        const MaxSide       = 2_048_s32
+        const MaxPagePixels = 16 * 1024 * 1024_u64
+        const MaxPageGroups = 256_u32
+        const MaxPageMarks  = 131_072_u64
+
+        with var options: RenderOptions
+        {
+            .scale        = Math.min(SampleScale, cast(f32, MaxSide - 1) / Math.max(region.width, region.height))
+            .background   = Color.fromArgb(Argb.Zero)
+            .sourceRect   = region
+            .maxDimension = MaxSide
+        }
+
+        let bounds = try checkRasterBounds(page.width, page.height, options)
+        let pixels = cast(u64, bounds.width) * cast(u64, bounds.height)
+        let marks  = page.items.count - first
+        if parser.isolatedGroupCount >= MaxPageGroups or pixels > MaxPagePixels - parser.isolatedGroupPixels or
+           marks > MaxPageMarks - parser.isolatedGroupMarks
+        {
+            fail UnsupportedFormatError{"PDF isolated group raster budget exceeded"}
+        }
+
+        parser.isolatedGroupPixels += pixels
+        parser.isolatedGroupCount  += 1
+        parser.isolatedGroupMarks  += marks
+        var image = #move try renderPageRaster(page, options, bounds, isolatedLayer: true, firstItem: first)
+        if not image.isValid()
+        {
+            fail InvalidFormatError{"PDF isolated group could not be rasterized"}
+        }
+
+        var composite = #move Item.createImage()
+        composite.image     = #move ImageReference.create(#move image)
+        composite.transform = {bounds.width / options.scale, 0, 0, bounds.height / options.scale, region.x, region.y}
+        composite.fillColor = dimmed(Color.fromArgb(Argb.White), alpha)
+        composite.blend     = blend
+        if mask.isActive()
+        {
+            applyItemSoftMask(parser, page, mask, ref composite, depth)
+        }
+
+        // Add last so the source marks remain intact until the composite is ready.
+        page.appendItem(#move composite)
+    }
+
+    // Stable compaction keeps the original text paint order and placement, and keeps any links
+    // the page carries independently of its drawing marks.
+    var kept = first
+    let hasImage = alpha > 0 and not region.isEmpty()
+    let last = page.items.count - cast(u64, hasImage)
+    for index in first until last
+    {
+        let item = page.itemAt(index)
+        if item.kind == .Text
+        {
+            item.invisibleText = true
+            if kept != index
+            {
+                swap(page.itemAt(kept), item)
+            }
+
+            kept += 1
+        }
+    }
+
+    if hasImage
+    {
+        if kept != last
+        {
+            swap(page.itemAt(kept), page.itemAt(last))
+        }
+
+        kept += 1
+    }
+
+    page.removeItemTail(kept)
 }
 
 private enum XObjectKind
@@ -3218,7 +3397,9 @@ private func softMaskGroup(parser: *PdfParser, page: *const Page, mask: *const S
 
     var groupState: GraphicsState
     groupState.ctm = transform
-    try appendForm(parser, ref group.page, InvalidNode, ref groupState, mask.groupId, depth + 1, .Complete)
+    // An alpha mask's root is isolated by definition. It can paint directly into the mask
+    // surface since that surface starts transparent and is used only for coverage.
+    try appendForm(parser, ref group.page, InvalidNode, ref groupState, mask.groupId, depth + 1, .Complete, alphaMaskRoot: mask.kind == .Alpha)
 
     parser.softMaskCache.add(key, #move group)
     return ref parser.softMaskCache.tryFind(key)!.value
@@ -4603,6 +4784,9 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     parser.type3StencilBytes = 0
     parser.type3PlacedBytes  = 0
     parser.type3Bytes        = 0
+    parser.isolatedGroupPixels = 0
+    parser.isolatedGroupCount  = 0
+    parser.isolatedGroupMarks  = 0
     var pageState: GraphicsState
     pageState.ctm = Transform2.createTranslation(-x0, -y0)
     switch normalizedRotate

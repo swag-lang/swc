@@ -1379,7 +1379,7 @@ internal alias PageTextureSource = func||(item: *const Item, slot: u64, size: Pa
 //
 // Fills cache their tessellation inside the page items, which is what makes drawing the same
 // page again cheap. The caller owns the painter's transform state and restores it afterwards.
-internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null, cancellable = false, resampleImages = false) fail
+internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false, textBoundsMode = TextBoundsMode.Uncached, selection: maybe *const TilePaintSelection = null, cancellable = false, resampleImages = false, firstItem = 0_u64) fail
 {
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
@@ -1445,7 +1445,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         pending = deref selected
     }
 
-    let count = selection ? pending.count() : page.items.count
+    let count = selection ? pending.count() : page.items.count - firstItem
     for ordinal in count
     {
         if cancellable and (ordinal & 127) == 0 and Swag.isCancelled()
@@ -1453,7 +1453,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             return
         }
 
-        var itemIndex = ordinal
+        var itemIndex = firstItem + ordinal
         var slot      = textureIndex
         if selection
         {
@@ -1844,23 +1844,32 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     return try renderPageRaster(page, options, bounds)
 }
 
-internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: RasterBounds)->Image fail
+// The isolated layer path needs cumulative source-over alpha while drawing, including for
+// advanced blend modes that use backdrop coverage. Standard page rendering retains its existing
+// alpha replay for callers that request a transparent background.
+internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: RasterBounds, isolatedLayer = false, firstItem = 0_u64)->Image fail
 {
     let region  = bounds.region
     let width   = bounds.width
     let height  = bounds.height
     var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu
+    cpu.setRenderTargetAlphaCompositing(isolatedLayer)
     var context = #move try renderer.createContext(null, width, height)
     defer renderer.deleteContext(ref context)
 
     // A separate target replays the coverage of a transparent page into its alpha channel.
-    let paintAlpha = options.background.a != 255
+    let paintAlpha = isolatedLayer or options.background.a != 255
     var target: RenderTarget
     if paintAlpha
     {
         renderer.begin(context)
         target = renderer.createRenderTarget(width, height)
+        if not target.colorBuffer.isValid()
+        {
+            renderer.end()
+            fail Errors.UnsupportedFormatError{"PDF render target could not be allocated"}
+        }
     }
     else
     {
@@ -1872,16 +1881,17 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     var coverage = region
     coverage.inflate(2 / options.scale)
     var textures: Array!{Texture}
-    textures.reserve(page.items.count)
+    textures.reserve(page.items.count - firstItem)
 
     // The reduced copies stay in place until the painter has rendered them.
     var reduced: Array!{Image}
-    reduced.reserve(page.items.count)
-    for item in page.items
+    reduced.reserve(page.items.count - firstItem)
+    for index in firstItem until page.items.count
     {
         // A soft mask coverage is already stated over a page-space rectangle; an image states
         // the unit square its transform maps onto the page.
-        var bounds = item.maskRect
+        let item   = page.itemAt(index)
+        var markBounds = item.maskRect
         if item.kind == .Image
         {
             let corners: [4] Vector2 = [
@@ -1901,7 +1911,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
                 maxY = Math.max(maxY, corner.y)
             }
 
-            bounds = Math.Rectangle{minX, minY, maxX - minX, maxY - minY}
+            markBounds = Math.Rectangle{minX, minY, maxX - minX, maxY - minY}
         }
         else if not item.hasMask
         {
@@ -1909,7 +1919,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
         }
 
         // A region render leaves the textures it cannot show on the CPU side.
-        if not bounds.intersects(coverage)
+        if not markBounds.intersects(coverage)
         {
             textures.add({})
             continue
@@ -1956,12 +1966,16 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
 
     if paintAlpha
     {
-        painter.bindRenderTarget(ref target, true)
+        painter.bindRenderTarget(ref target, not isolatedLayer)
         painter.setColorMaskFull()
         painter.clear(options.background)
     }
 
-    painter.setColorMaskColor()
+    if not isolatedLayer
+    {
+        painter.setColorMaskColor()
+    }
+
     painter.pushClippingSurfaceRect({0, 0, width / options.scale, height / options.scale})
 
     var fonts: RenderFontCache
@@ -1973,7 +1987,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     // region, so the same path serves both.
     let slots         = textures.toSlice()
     let textureSource = func|slots|(_: *const Item, index: u64, _: PageImageSize)->Texture => slots[index]
-    try drawPageItems(ref painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, ref fonts, options.fallbackFontFile, textureSource, scanClips: not paintAlpha)
+    try drawPageItems(ref painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, ref fonts, options.fallbackFontFile, textureSource, scanClips: not paintAlpha, cancellable: isolatedLayer, firstItem: firstItem)
 
     painter.popClippingRect()
     painter.resetTransform()
@@ -2004,5 +2018,10 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     }
 
     renderer.end()
+    if isolatedLayer
+    {
+        try checkDecodeCancellation()
+    }
+
     return #move result
 }

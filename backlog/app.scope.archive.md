@@ -40,19 +40,16 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   and supported methods.
 - Related: app.scope.viewers.020, app.scope.viewers.009
 
-### app.scope.archive.003 — Read GZIP members incrementally and preserve their boundaries
+### app.scope.archive.003 — Reuse expanded TAR.GZ content across Archive reads
 
-- Evidence: `Zip.decodeGzip` treats the last eight bytes as the sole trailer. Explorer retains
-  one expanded and indexed TAR.GZ revision up to 16 MiB under the shared preview budget and
-  reuses it across sibling selections. Bigger archives and the embedded Archive panel can decode
-  again as required.
-  [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952#section-2.2) defines a GZIP file as a series
-  of members, each carrying its own trailer.
-- Next: replace the private gzip decoding with Core's shared member-aware reader, then back
-  repeated TAR reads with a bounded spool or index once Core exposes incremental output.
-- Done when: concatenated members and TAR records crossing member boundaries browse and verify,
-  integrity errors identify the affected member, and revisiting an entry does not inflate the entire
-  archive again under the shared scratch budget.
+- Evidence: Scope verifies each GZIP member through Core, and TAR records may cross GZIP
+  boundaries. Explorer retains one expanded and indexed TAR.GZ revision up to 16 MiB under
+  the shared preview budget. Larger archives and the embedded Archive panel can inflate the
+  whole stream again when opening another entry.
+- Next: use Core's incremental output for a bounded TAR spool or indexed replay shared by
+  Explorer and the embedded Archive panel. Tie cached data and source coordinates to the revision.
+- Done when: revisiting an entry reuses the decoded bytes or reads only the needed part of the stream
+  under the shared scratch budget, and source changes invalidate stale offsets and data.
 - Related: app.scope.archive.002, app.scope.viewers.020, std.core.062
 
 ### app.scope.archive.004 — Expose archive member integrity and capability status
@@ -155,16 +152,16 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 - Evidence: the publisher's chezmoi 2.75.0 Alpine package has two complete GZIP
   members. The control section holds `.PKGINFO` at source range `[0, 320)`.
   The data section occupies `[320, 17535173)` and begins with `usr/`.
-  GNU tar lists the four TAR records. Scope rejects the original with a GZIP
-  checksum mismatch. `gzip -t` checks the GZIP members' CRCs and sizes.
+  `gzip -t` checks both GZIP members' CRCs and sizes. GNU tar with `--ignore-zeros`
+  lists the four TAR records. Scope's generic TAR reader stops at the first TAR end marker.
   The apk-tools v2 format describes the control and data sections and an
   additional signature section in signed packages.
   [chezmoi 2.75.0 Alpine package](https://github.com/twpayne/chezmoi/releases/download/v2.75.0/chezmoi_2.75.0_linux_amd64.apk) ·
   [apk-tools v2 format](https://github.com/alpinelinux/apk-tools/blob/7ebb2372048358b5a5580de5ae0f59f0644ec8e4/doc/apk-v2.5.scd)
 - To reproduce, open the original package in Archive, run `gzip -t` on it,
   and pipe `gzip -dc` into `tar --ignore-zeros -tvf -`.
-- Next: after app.scope.archive.003, recognize Alpine v2 packaging from the
-  GZIP/TAR sections and present the control and data entries with their
+- Next: recognize Alpine v2 packaging from the GZIP/TAR sections and present
+  the control and data entries with their
   source provenance. Preserve the Android APK ZIP route. Show any recorded
   signature and package checks as distinct metadata.
 - Done when: the original package's control and data sections browse as shown

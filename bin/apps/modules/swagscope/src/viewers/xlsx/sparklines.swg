@@ -299,7 +299,8 @@ impl Sheet
 
 private func sparklineHidden(sheet: *const Sheet, address: Address)->bool
 {
-    if address.column < sheet.columns.count and sheet.columns[address.column].hidden
+    if sheet.referenceHiddenColumns.contains(address.column) or
+       (address.column < sheet.columns.count and sheet.columns[address.column].hidden)
     {
         return true
     }
@@ -320,7 +321,7 @@ impl Workbook
                 let reference = catch worksheetVector(Latin1.trim(spark.source), sheets, sheetIndex) orelse {}
                 spark.source = {}
                 let bytes = cast(u64, reference.count()) * #sizeof(f64)
-                if not bytes or bytes > deref budget
+                if not bytes or bytes > deref budget or not sheets[reference.sheet].referenceAvailable(reference)
                 {
                     continue
                 }

@@ -15,6 +15,11 @@ struct GatherRay
     float inverseDensity;
 };
 
+// Whether the receiver pass lights the surfaces with the emissive triangles, read once by every
+// lane at the start of `main`: lavapipe reads a uniform value for its first active lane, and in a
+// branch no lane takes, that lane's buffer may be one it never bound.
+bool gatherEmittersLit;
+
 // Returns the closest hit of a ray, and in `pane` the tint of the thin panes it crosses before.
 TraceHit gatherClosest(vec3 origin, vec3 direction, out vec3 pane)
 {
@@ -49,7 +54,7 @@ vec3 gatherDirect(TraceSurface s, inout TraceRandom random)
                         gatherVisibility(traceOffset(s.position, s.geometric, direct.direction), direct.direction, direct.distance * 0.999);
     }
 
-    if (traceEmittersLit())
+    if (gatherEmittersLit)
         incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random) * intensity;
     return incident;
 }
@@ -189,7 +194,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
             break;
         }
 
-        if (mirrored || !traceEmittersLit())
+        if (mirrored || !gatherEmittersLit)
             incident[link] += tint * s.emission * (Pi * intensity);
         reflectance[link] = tint * gatherScatter(s, random) / (mirrored ? 1.0 : 1.0 - polish);
     }
@@ -215,6 +220,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
 #ifdef GATHER_REFRESH
 void main()
 {
+    gatherEmittersLit = traceEmittersLit();
     screenProbeVolume = passTables.w;
     screenProbeData = passParams.z;
     uint claim = gl_GlobalInvocationID.x;
@@ -241,7 +247,7 @@ void main()
 vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream)
 {
     TraceRandom random = traceRandom(uvec2(gl_WorkGroupID.xy), frame, gl_LocalInvocationIndex * 64u + index * 2u + stream);
-    vec3 emission = traceEmittersLit() ? vec3(0.0) : s.emission * probeParams().z;
+    vec3 emission = gatherEmittersLit ? vec3(0.0) : s.emission * probeParams().z;
     vec3 scatter  = gatherScatter(s, random);
     return scatter * gatherIncident(s, random) / Pi + emission;
 }
@@ -265,7 +271,7 @@ vec3 gatherMirror(TraceSurface s, vec3 l, uint frame, uint index)
     if (mirrored.unlit)
         return weight * mirrored.baseColor;
     vec3 light = gatherDiffuse(mirrored, frame, index, 1u);
-    if (traceEmittersLit())
+    if (gatherEmittersLit)
         light += mirrored.emission * probeParams().z;
     return weight * light;
 }
@@ -333,6 +339,7 @@ void main()
 {
     ScreenView view = SCREEN_VIEW(passTables.x);
     uint frame = uint(view.camera.w);
+    gatherEmittersLit = traceEmittersLit();
     screenProbeVolume = passTables.w;
     screenProbeData = passParams.z;
     uint lane = gl_LocalInvocationIndex;

@@ -6298,8 +6298,13 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   ambient occlusion carry it, along silhouettes: 5.8 codes on edges against 1.2 and 0.1 on flat
   surfaces in Porch. The gathered light shows a dark line on one side of each column and a bright
   one on the other, and patches 40 pixels wide on the floor that entered the view.
-- Next: find why a history rejected along a silhouette takes more than 16 frames to settle, in
-  `temporal.comp` for the gather and the occlusion, before any change of the rays.
+- Evidence: the length of a history grows to its maximum during a motion whose weight averages
+  about 15 frames. Bounding the length by the inverse of that weight, or by twice it, changes
+  nothing after the stop (1.70 and 1.69 against 1.70): the histories of `temporal.comp` are not
+  what settles slowly.
+- Next: the debug views pass through the anti-aliasing too, and the lines along silhouettes look
+  like its history rebuilding the edges. Measure the same turn without it before touching the
+  gather for motion.
 - Evidence: Sponza of the PrismLumen protocol runs in the same benchmark: error 5.66 against Cycles
   (Lumen 18.0), deviation 0.06 and p99 0.5. Its right curtain is the one large difference:
   green 18 codes against 1.1 in Cycles and 0.3 in Lumen. Without the light scattered from behind

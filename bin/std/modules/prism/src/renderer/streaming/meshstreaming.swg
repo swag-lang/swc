@@ -1992,17 +1992,23 @@ internal impl Renderer
 
         if .rayStructures.pendingProxies
         {
+            let pending = .frameProfiler.beginJob("traced pending proxies")
             try .rayStructures.publishProxies(.device, ref .rayScene)
+            .frameProfiler.endJob(pending)
         }
 
-        let last    = .meshStreaming and not .meshStreaming.proxiesComing()
-        let changed = try .rayScene.update(.device, last)
+        let last     = .meshStreaming and not .meshStreaming.proxiesComing()
+        let updating = .frameProfiler.beginJob("traced scene update")
+        let changed  = try .rayScene.update(.device, last)
+        .frameProfiler.endJob(updating)
         if not changed or not .rayStructures.isBuilt()
         {
             return
         }
 
+        let publishing = .frameProfiler.beginJob("traced publish proxies")
         try .rayStructures.publishProxies(.device, ref .rayScene)
+        .frameProfiler.endJob(publishing)
     }
 
     // Releases the buffers of level entry `slot` and the storage entries made for them. A level

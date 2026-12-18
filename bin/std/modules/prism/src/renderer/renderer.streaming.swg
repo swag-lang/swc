@@ -351,6 +351,7 @@ private impl Renderer
             .imageStreaming.viewDemandOnly = viewDemandOnly or not .streamOnUpload
         }
 
+        let pump = profiler.beginJob("stream pump", streaming)
         if .device is VulkanDevice as vulkan
         {
             let device: *VulkanDevice = vulkan
@@ -363,12 +364,17 @@ private impl Renderer
             try .pumpStreaming(.imageStreaming, .meshStreaming)
         }
 
+        profiler.endJob(pump)
         if .rayScene.uploaded
         {
+            let materials = profiler.beginJob("stream traced materials", streaming)
+            defer profiler.endJob(materials)
             try .rayScene.writeMaterials(.device)
         }
 
+        let traced = profiler.beginJob("stream traced scene", streaming)
         try .updateTracedScene()
+        profiler.endJob(traced)
         .meshStreaming?.resetDrawDemand()
     }
 }

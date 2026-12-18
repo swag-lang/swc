@@ -46,6 +46,7 @@ internal impl Renderer
         .streamUploads.clear()
         var imageBaseReady = false
         var meshBaseReady  = false
+        let preparing = .frameProfiler.beginJob("stream prepare")
         if images
         {
             try .prepareImageUploads(images, .streamTrim)
@@ -77,6 +78,8 @@ internal impl Renderer
         }
 
         .streamUploads.sort(ref StreamingUpload.compare)
+        .frameProfiler.endJob(preparing)
+        let writing = .frameProfiler.beginJob("stream writes")
 
         // When both types need visible base data, keep bundled detail out of their first
         // allocations. It can compete at its own priority on the following frame.
@@ -138,6 +141,8 @@ internal impl Renderer
             geometry.bytes += bytes
         }
 
+        .frameProfiler.endJob(writing)
+
         // A refusal of visible base data takes optional detail out of the next plan. Its memory
         // remains charged until the GPU finishes with it, so denied deliveries remain queued.
         .streamTrim = blockedBase
@@ -153,6 +158,8 @@ internal impl Renderer
             meshes.ready.resize(kept)
             if meshes.hasClusters
             {
+                let clusters = .frameProfiler.beginJob("stream clusters")
+                defer .frameProfiler.endJob(clusters)
                 catch .pumpMeshClusters(meshes, blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded) as error
                 {
                     if not (error is GpuMemoryBudgetError)
@@ -165,7 +172,9 @@ internal impl Renderer
 
         if images
         {
+            let finishing = .frameProfiler.beginJob("stream finish images")
             .finishImageUploads(images)
+            .frameProfiler.endJob(finishing)
         }
     }
 

@@ -335,25 +335,6 @@ func commandHelp(id: string)->string
     case "scope.video.tracks":                   return appStrings().help_VideoTracks
     case "scope.video.speed":                    return appStrings().help_VideoSpeed
     case "scope.video.options":                  return appStrings().help_VideoOptions
-    case "scope.model.configure":                   return appStrings().help_ModelConfigure
-    case "scope.model.options":                     return appStrings().help_ModelOptions
-    case "scope.model.resetOptions":                return appStrings().help_ModelResetOptions
-    case "scope.model.naturalLighting":             return appStrings().help_ModelNaturalLighting
-    case "scope.model.neutralLighting":             return appStrings().help_ModelNeutralLighting
-    case "scope.model.renderView.normals":          return appStrings().help_ModelRenderNormals
-    case "scope.model.renderView.roughness":        return appStrings().help_ModelRenderRoughness
-    case "scope.model.renderView.ambientOcclusion": return appStrings().help_ModelRenderAmbientOcclusion
-    case "scope.model.enableSolarSky":              return appStrings().help_ModelEnableSolarSky
-    case "scope.model.environment.off":             return appStrings().help_ModelDisableEnvironment
-    case "scope.model.environmentLeft":             return appStrings().help_ModelEnvironmentLeft
-    case "scope.model.environmentRight":            return appStrings().help_ModelEnvironmentRight
-    case "scope.model.exposureUp":                  return appStrings().help_ModelExposureUp
-    case "scope.model.exposureDown":                return appStrings().help_ModelExposureDown
-    case "scope.model.grid":                        return appStrings().help_ModelGrid
-    case "scope.model.wireframe":                   return appStrings().help_ModelWireframe
-    case "scope.model.bounds":                      return appStrings().help_ModelBounds
-    case "scope.model.normals":                     return appStrings().help_ModelNormals
-    case "scope.archive.testArchive":               return appStrings().help_ArchiveTest
     }
 
     if Utf8.startsWith(id, "scope.text.encoding.encoding.")

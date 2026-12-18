@@ -836,22 +836,3 @@ help_VideoTracks  Ouvrir la liste des pistes audio et des sous-titres.
 help_VideoSpeed  Ouvrir la liste des vitesses de lecture.
 help_VideoOptions  Ouvrir les options de lecture.
 help_SoundWaveformChannels  Choisir les canaux audio que montre la forme d’onde.
-help_ModelConfigure  Régler la qualité du rendu, la vue de diagnostic ou l’animation du modèle.
-help_ModelOptions  Ouvrir les réglages de rendu et de navigation du modèle.
-help_ModelResetOptions  Rétablir les réglages de rendu et de navigation par défaut.
-help_ModelNaturalLighting  Afficher le modèle avec l’éclairage et l’environnement de la scène.
-help_ModelNeutralLighting  Éclairer uniformément le modèle pour examiner ses matériaux et sa forme.
-help_ModelRenderNormals  Afficher en couleurs la direction des normales aux surfaces du modèle.
-help_ModelRenderRoughness  Afficher la rugosité des matériaux de chaque surface.
-help_ModelRenderAmbientOcclusion  Afficher les surfaces qui reçoivent moins de lumière ambiante.
-help_ModelEnableSolarSky  Éclairer le modèle avec le ciel procédural à l’heure choisie.
-help_ModelDisableEnvironment  Désactiver le ciel ou le panorama qui éclaire le modèle.
-help_ModelEnvironmentLeft  Tourner l’éclairage de l’environnement d’un cran vers la gauche.
-help_ModelEnvironmentRight  Tourner l’éclairage de l’environnement d’un cran vers la droite.
-help_ModelExposureUp  Éclaircir le rendu du modèle d’un cran d’exposition.
-help_ModelExposureDown  Assombrir le rendu du modèle d’un cran d’exposition.
-help_ModelGrid  Afficher ou masquer la grille au sol pour situer et dimensionner le modèle.
-help_ModelWireframe  Afficher ou masquer les arêtes des triangles sur les surfaces du modèle.
-help_ModelBounds  Afficher ou masquer les boîtes qui délimitent la géométrie du modèle.
-help_ModelNormals  Afficher ou masquer les lignes qui indiquent la direction des normales aux surfaces.
-help_ArchiveTest  Vérifier que les fichiers de l’archive peuvent être lus et contrôlés.

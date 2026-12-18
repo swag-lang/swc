@@ -82,7 +82,8 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 - Evidence: the headless Explorer worker test retires a texture generation and verifies that the
   graphics recovery notification schedules a replacement preview for the same selection.
-- Next: exercise the native preview recovery path with a simulated device loss.
+- Next: exercise the native path through `Pixel.Testing.submitDeviceHang` in an opt-in
+  `integration.renderer.reset` journey.
 - Done when: previews visible before a native device reset reappear without a manual refresh.
 - Related: std.gui.057
 

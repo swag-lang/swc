@@ -31,15 +31,17 @@ func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
 
     discard expect File.writeAllText(fileName, source)
 
-    let oldWrapping = Code.g_Wrapping
-    defer Code.g_Wrapping = oldWrapping
-    Code.g_Wrapping = wrap
     var host: Testing.HeadlessHost
     host.setup(900, 600)
     let view = Code.Panel.create(ref host.root, fileName)
     view.resize(900, 600)
     view.applyLayout()
-    view.setZoom(zoom, remember: false)
+    if wrap
+    {
+        view.toggleWrap()
+    }
+
+    view.setZoom(zoom)
     settleCodeLoad(ref host, view)
 
     var last   = -1.0_f32

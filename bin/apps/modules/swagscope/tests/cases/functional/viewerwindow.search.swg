@@ -128,9 +128,6 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     source += " followed by more text"
     discard expect File.writeAllText(fileName, source)
 
-    let oldWrapping = Code.g_Wrapping
-    defer Code.g_Wrapping = oldWrapping
-    Code.g_Wrapping = false
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, fileName, false, width: 1200)
     let code   = assume cast(*Code.Panel, window.currentView)
@@ -280,9 +277,6 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 // Find uses the matched text to paint a regexp occurrence in rendered documents.
 #test
 {
-    let oldSettings = MarkdownText.g_ViewerSettings
-    defer MarkdownText.g_ViewerSettings = oldSettings
-    MarkdownText.g_ViewerSettings = {}
     for extension in [".md", ".html"]
     {
         let fileName = Testing.tempFilePath("scope-find-rendered-", extension)
@@ -293,18 +287,11 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
         var host: HeadlessHost
         let window = framedViewerWindow(ref host, fileName, false)
-        if window.currentView is Viewers.Html.Panel as html
-        {
-            html.setZoom(100, remember: false)
-            discard host.render(window)
-        }
-
         window.showSearch()
         window.setSearchOption(ViewerCommands.RegularExpression)
         window.searchBox.setText("alpha[0-9]+")
         completeFind(ref host, window)
-        Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2",
-                     Format.toString("% search found % occurrences and shows %", extension, window.searchMatches.count, window.searchCountLabel.text()))
+        Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2")
         for 128 where not window.searchOverlay.isLocallyVisible()
         {
             host.fireTimers()
@@ -338,7 +325,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     }
 }
 
-// After the EPUB opens, Find yields between chapters and collects matches across the book.
+// Find started during EPUB loading keeps polling until the book can answer.
 #test
 {
     var host: HeadlessHost
@@ -348,12 +335,10 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     completeViewerWindowClassification(ref host, window)
     let view = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.load.isPending())
-    Swag.require(window.currentFile.isEmpty())
-    completeViewerBackgroundLoad(ref host, ref view.load)
-    completeQueuedViewerFile(ref host, window)
     window.showSearch()
     window.searchBox.setText("Paragraph 0.")
     Swag.require(window.searchTimer != null and not window.searchComplete)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     completeFind(ref host, window)
     Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2")
 }
@@ -717,10 +702,12 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(Utf8.contains(toolTip, Format.toString(PdfDocument.texts().ui_OneNoText, 2).toString()), toolTip)
 }
 
-// Text extraction uses the open PDF snapshot even after the original file is removed.
+// One page whose text cannot be read is counted as one page, in the sheet and in the search's
+// explanation. The text is extracted from a copy reopened later, so removing the file once it is
+// open makes every page unreadable.
 #test
 {
-    let fileName = Gui.Testing.tempFilePath("scope-pdf-snapshot-", ".pdf")
+    let fileName = Gui.Testing.tempFilePath("scope-pdf-unreadable-", ".pdf")
     defer discard catch File.delete(fileName)
     var document = Pdf.Document.create()
     var page     = Pdf.Page.create(320, 220)
@@ -748,16 +735,17 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         attempts += 1
     }
 
-    host.runFrames(1)
+    host.pump()
     let coverage = view.pdfView.textCoverage()
-    Swag.require(coverage.complete and coverage.unreadable == 0 and coverage.pictures == 0)
+    Swag.require(coverage.unreadable == 1, Format.toString("PDF text coverage: complete %, pictures %, unreadable %, source exists %", coverage.complete, coverage.pictures, coverage.unreadable, File.exists(fileName)))
     window.infoSheet.selectPage(1)
     let text = window.infoSheet.text()
-    Swag.require(Utf8.contains(text, Format.toString("Text layer\n%", PdfDocument.texts().ui_TextLayerAll).toString()), text)
+    Swag.require(Utf8.contains(text, Format.toString("Text layer\n%", PdfDocument.texts().ui_TextLayerOneUnreadable).toString()), text)
 
     window.showSearch()
     window.searchBox.setText("lost")
     completeFind(ref host, window)
-    Swag.require(window.searchComplete and window.searchMatches.count == 1)
-    Swag.require(window.searchCountLabel.text() == "1/1")
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty())
+    let toolTip = window.searchCountLabel.toolTip.toString()
+    Swag.require(Utf8.contains(toolTip, PdfDocument.texts().ui_OneUnreadable), toolTip)
 }

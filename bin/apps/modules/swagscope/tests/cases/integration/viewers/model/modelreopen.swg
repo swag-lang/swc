@@ -26,16 +26,10 @@ using Core, Gui
             Swag.require(host.dropFiles(point, [path.toString()]) == .Copy)
         }
 
-        // The first opening can prepare native pipelines before presenting a frame.
-        let deadline = Time.monotonicMilliseconds() + (opening == 0 ? 60_000 : 8_000)
+        let deadline = Time.monotonicMilliseconds() + 8_000
         while true
         {
             host.app.runFrame()
-            if document.currentView is ViewerErrorView as failure
-            {
-                Swag.require(false, failure.reasonLabel.text())
-            }
-
             if document.currentView is Viewers.Model.ModelView as view where not view.isLoading()
             {
                 Swag.require(Path.equals(document.currentFile, path), document.currentFile.toString())
@@ -45,21 +39,8 @@ using Core, Gui
                 break
             }
 
-            if Time.monotonicMilliseconds() >= deadline
-            {
-                if document.currentView is Viewers.Model.ModelView as view
-                {
-                    if let renderer = view.view
-                    {
-                        let status = renderer.status()
-                        let cooks  = renderer.cookStats()
-                        Swag.require(false, Format.toString("Opening % requested frame %, completed frame %, pipeline %, error %",
-                                                           opening + 1, status.requestedFrame, status.completedFrame, cooks.pipelineName, status.failure))
-                    }
-                }
-
-                Swag.require(false, Format.toString("Opening % did not present a model frame", opening + 1))
-            }
+            Swag.require(Time.monotonicMilliseconds() < deadline,
+                         Format.toString("Opening % did not present a model frame", opening + 1))
             Threading.Thread.sleep(2_ms)
         }
 

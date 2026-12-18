@@ -74,7 +74,7 @@ using Core, Gui, Viewers
     let overlay = window.loadingOverlay
     Swag.require(overlay.isLocallyVisible() and overlay.progress.phase == .ExtractingResources)
     Swag.require(overlay.progress.percent > 0 and overlay.progress.percent < 100)
-    Swag.require(overlay.detail.isLocallyVisible() and Utf8.startsWith(overlay.detail.text(), "Preparing book resources"))
+    Swag.require(Utf8.startsWith(overlay.label.text(), appStrings().ui_ExtractingResources))
 
     window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)

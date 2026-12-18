@@ -5978,8 +5978,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `protocols/Night/cycles.py`), which removes about a quarter of the bounced light of a closed
   room with walls of albedo 0.8. The cells hold every bounce.
 - Next: render these three rooms again with 32 diffuse bounces before changing anything in Prism.
-- Next: read the cells from the probes and the traced reflections, then drop the probe lookup at
-  hits (item 1 of std.prism.130). Shade the cells in their own pass within a budget.
+- Next: read the cells from the probes, then drop the probe lookup at hits (item 1 of
+  std.prism.130). Shade the cells in their own pass within a budget.
+- Evidence: the traced reflections were made to read the cells at their hits, in place of the
+  shadow rays and of the probes. Nothing is gained: the pass takes 0.3 ms either way, the error
+  over 8 rooms stays within the spread between runs (4.95 to 5.11), and a wall seen in a glossy
+  one trades a fine mottle (p99 2.9 codes in RelayGold) for slow patches the size of a cell (2.3).
+  The mottle comes from the one emissive sample of `traceMeshIrradiance` at each reflected hit.
+- Evidence: 64 frames a cell instead of 24 changes neither the error nor the noise (0.038 against
+  0.039).
+- Next: the cells flicker themselves: one emissive sample and one bounce a frame. Give each cell a
+  reservoir of light samples (item 7 of std.prism.130) before more passes read them.
 - Next: a light switched off still shows for up to 24 frames in cells no stamp reaches: measure it.
 - The optional `radiancecache.glsl` is not a base for this: it stores outgoing light, returns it as
   incident light, and has no side in its key, so both faces of a thin wall share an entry. It
@@ -6269,6 +6278,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   sRGB encoding are undone. A light balance by quarters of the image, done this way, found the
   missing bounce of Cove (std.prism.114).
 - Next: add the mean scene light against the reference, after undoing the curve, to the report.
+- Evidence: the mean over the image hid a flicker of its borders. The deviation of each pixel over
+  16 still frames was 5.2 codes on the top row and 2.5 on the left column of ArcadeGlow against
+  0.17 inside, and ten times the inside in Sponza. `previousRasterUV` sent these pixels up to a
+  pixel out of the previous raster on the frames whose jitter points outward, and every history
+  dropped them. It now keeps them on the border: 0.28 on the top row, 0.45 on the left column, and
+  the mean change between frames falls from 0.028 to 0.024 over four rooms.
+- Next: report the deviation per pixel beside the mean change, with the borders apart, and a map
+  of it. A column that stays high is a silhouette along the border, as on the right of ArcadeGlow.
+- Evidence: after a camera stop, more pixels are darker than the settled image than brighter:
+  5.0 % against 1.8 % beyond 3 codes in ArcadeGlow, 4.5 % against 2.2 % in Ribbons, where the wall
+  between the strips is mottled by the emissive light. In Sponza both are near 5 % and lie on
+  edges.
+- Evidence: Sponza of the PrismLumen protocol runs in the same benchmark: error 5.66 against Cycles
+  (Lumen 18.0), deviation 0.06 and p99 0.5. Its right curtain is the one large difference:
+  green 18 codes against 1.1 in Cycles and 0.3 in Lumen. Without the light scattered from behind
+  the sheet it falls to 6.6. The west lamp hangs behind this curtain. The reference may ignore
+  diffuse transmission: check how Blender imported the fabrics before changing Prism.
 - Done when: the list of the 44 rooms is in the repository (only their number is written today, and
   Canopy is not among the 59 archived views), and one command compares two builds on them for
   error, bias, noise, response and time per pass.

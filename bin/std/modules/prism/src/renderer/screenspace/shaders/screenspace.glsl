@@ -201,9 +201,16 @@ float previousDepth(ScreenView view, vec3 world)
 }
 
 // Motion is measured without jitter. History textures are stored on the rasterized grid.
+//
+// The jitter alone moves the pixels along the border of a still view up to a pixel out of the
+// previous raster, which held their surface on its border: they stay on it. Without this, these
+// pixels lose their history on the frames whose jitter points outward, and the border flickers.
 vec2 previousRasterUV(ScreenView view, vec2 uv, vec2 motion)
 {
-    return uv - motion + (view.jitter.zw - view.jitter.xy) * 0.5;
+    vec2 previous = uv - motion + (view.jitter.zw - view.jitter.xy) * 0.5;
+    vec2 edge     = 0.5 * view.viewport.zw;
+    vec2 inside   = clamp(previous, edge, 1.0 - edge);
+    return all(lessThanEqual(abs(previous - inside), 2.0 * edge)) ? inside : previous;
 }
 
 // Rejects history from outside the viewport or from a different surface.

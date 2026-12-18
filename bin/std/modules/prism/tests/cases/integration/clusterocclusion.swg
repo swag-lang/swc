@@ -246,8 +246,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // traversal visits only its root, against all of its refined groups when only its clusters are
 // tested, and the pixels are those of the cut without occlusion. Once the wide sheet moves away,
 // the groups the first phase left hidden show against the pyramid of the frame that uncovers
-// them, which descends them and draws their clusters in its second phase, with the same pixels
-// again. The camera's views of these waves are gated, in every path, between their clusters and
+// them, which descends them and draws their clusters in its second phase. Hidden groups ask for
+// no pages, so the uncovered waves may not all be resident on that frame: once their streaming
+// settles, the pixels are those of the cut without occlusion again. The camera's views of these waves are gated, in every path, between their clusters and
 // their classic level: the bounds of the indices below the hidden root settle the gate, which
 // makes the choice of the cut without occlusion, and the waves are measured again with their
 // camera views always drawing clusters.
@@ -324,13 +325,12 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 
         // The wide sheet moves away: the groups left hidden show.
         world.setTransform(wide, away)
-        expect plain.render(ref world, camera, target, {0, 0, 0, 1})
-        let movedExpected = expect gpu.readTarget(target)
         expect groups.render(ref world, camera, target, {0, 0, 0, 1})
-        let moved     = expect gpu.readTarget(target)
         let uncovered = readCutDraws(gpu, ref groups)
-        Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters of the groups the move uncovers are missing", label))
         Swag.require(uncovered.revived > 0 and uncovered.second > 0, Format.toString("%: the second phase descends none of the groups the move uncovers", label))
+        let movedExpected = drawSettledClusters(gpu, ref plain, ref world, camera, target)
+        let moved         = drawSettledClusters(gpu, ref groups, ref world, camera, target)
+        Swag.require(moved.pixels.toSlice() == movedExpected.pixels.toSlice(), Format.toString("%: the clusters of the groups the move uncovers are missing", label))
 
         Console.printf("group occlusion: %: the hidden waves visit % groups with the groups tested, % with the clusters alone, % left hidden; % groups visited in all, against %; once uncovered, % groups descended again and % clusters drawn by the second phase\n",
                        label,

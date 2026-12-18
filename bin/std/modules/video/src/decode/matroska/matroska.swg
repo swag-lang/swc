@@ -550,7 +550,8 @@ internal struct Layout
     cues:                 Array!{CueEntry}
     releasedThrough:      u64      // File offset below which the walk has handed its pages back.
     stopAtSync:           bool     // Whether a cluster is read only up to its first clean picture, for a key picture read alone.
-    audioOnly:            bool     // The segment has playable sound and no picture track; `selectedVideo` is an empty stand-in.
+    audioOnly:            bool     // The segment has playable sound and no playable picture; `selectedVideo` is an empty stand-in.
+    unavailablePictureCodec: String
 }
 
 // How far behind the walk the mapped pages are handed back, and in what steps.
@@ -648,7 +649,7 @@ private impl Layout
         }
 
         let video = ref .tracks[.selectedVideo]
-        if indexPictures and video.videoSamples.isEmpty()
+        if indexPictures and not .audioOnly and video.videoSamples.isEmpty()
         {
             fail InvalidFormatError{"Matroska video track has no blocks"}
         }
@@ -657,7 +658,7 @@ private impl Layout
     }
 
     // Reads only the bounded metadata needed to choose and configure a decoder.
-    mtd parseMetadata(bytes: [..] const u8) fail
+    mtd parseMetadata(bytes: [..] const u8, readCues = true) fail
     {
         var container = try .openContainer(bytes)
         let cursor    = ref container.cursor
@@ -690,7 +691,7 @@ private impl Layout
                 // The cue table is an index, not content. A file whose tail never made it to disk
                 // still holds every picture it wrote, and is played by reading through it rather
                 // than by seeking, so a cue table that is not there is not a reason to refuse it.
-                if hasTracks and targets.cues != NoOffset
+                if readCues and hasTracks and targets.cues != NoOffset
                 {
                     let mark = cursor.position
                     catch .parseMetadataElement(cursor, targets.cues, CuesId, segment)
@@ -1784,13 +1785,6 @@ private impl Layout
 
         if .selectedVideo == NoTrack
         {
-            if not firstVideoCodec.isEmpty()
-            {
-                fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support Matroska codec '%'", firstVideoCodec.toString()))}
-            }
-
-            // A file of sound alone keeps an empty picture track in the table, so that the walk that
-            // indexes clusters has a track to count pictures on; no block names its number.
             var hasSound = false
             for track in .tracks where track.isPlayableAudio()
             {
@@ -1800,9 +1794,15 @@ private impl Layout
 
             if not hasSound
             {
+                if not firstVideoCodec.isEmpty()
+                {
+                    fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support Matroska codec '%'", firstVideoCodec.toString()))}
+                }
+
                 fail InvalidFormatError{"Matroska segment has no enabled video track"}
             }
 
+            // The cluster index still has a picture slot to count, but no block names its number.
             var standIn: Track
             standIn.kind      = VideoTrackType
             standIn.number    = Swag.U64.Max
@@ -1810,6 +1810,7 @@ private impl Layout
             .selectedVideo    = .tracks.count
             .tracks.add(#move standIn)
             .audioOnly = true
+            .unavailablePictureCodec = #move firstVideoCodec
         }
 
         // Put the default track first so existing callers keep a useful zero index.
@@ -3238,9 +3239,35 @@ private impl Decoder
     }
 }
 
-// Looks for a complete Tracks element in the visible start of the segment. This leaves track
-// declarations that are farther into the file to the extension-based reader.
-private func hasPictureTrackInPrefix(bytes: [..] const u8)->bool fail
+// Describes the media available from an identified Matroska or WebM track table.
+public enum TrackSupport
+{
+    Unknown     // The prefix did not contain a complete recognizable track table.
+    Picture     // A playable picture track is available.
+    Sound       // Playable sound is available and no picture can be decoded.
+    Unsupported // The track table contains neither playable pictures nor sound.
+}
+
+// Identifies supported tracks from a complete Tracks element in the first 4096 bytes of `bytes`.
+// The probe never decodes packets and returns `.Unknown` when the prefix is inconclusive.
+public func probeTrackSupport(bytes: [..] const u8)->TrackSupport
+{
+    return catch trackSupportInPrefix(bytes[until Math.min(bytes.count, 4096)]) { return .Unknown; }
+}
+
+// Reads track support when a file's track table was outside the probed prefix.
+// The reader follows the container metadata and leaves media packets and cue indexes unread.
+// File access or invalid container metadata report `fail`.
+public func readTrackSupport(fileName: string)->TrackSupport fail
+{
+    var file = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
+    let region = try file.mapFile()
+    var layout: Layout
+    try layout.parseMetadata(region.bytes(), readCues: false)
+    return layout.audioOnly ? .Sound : .Picture
+}
+
+private func trackSupportInPrefix(bytes: [..] const u8)->TrackSupport fail
 {
     var layout: Layout
     var container = try layout.openContainer(bytes, prefix: true)
@@ -3251,24 +3278,42 @@ private func hasPictureTrackInPrefix(bytes: [..] const u8)->bool fail
         let element = try cursor.readElement(end)
         if element.isUnknown
         {
-            return false
+            return .Unknown
         }
 
         if element.id == TracksId
         {
             try layout.parseTracks(cursor, element)
-            for ref track in layout.tracks where track.isPlayableVideo() and track.width > 0 and track.height > 0
+            var picture: bool
+            for ref track in layout.tracks where track.isPlayableVideo()
             {
-                return true
+                if track.width > 0 and track.height > 0
+                {
+                    return .Picture
+                }
+
+                picture = true
             }
 
-            return false
+            // Some supported codecs supply their dimensions in a codec header. A probe cannot
+            // name them as pictures from the track table alone, but must leave them to the reader.
+            if picture
+            {
+                return .Unknown
+            }
+
+            for ref track in layout.tracks where track.isPlayableAudio()
+            {
+                return .Sound
+            }
+
+            return .Unsupported
         }
 
         try cursor.seek(element.end)
     }
 
-    return false
+    return .Unknown
 }
 
 impl IVideoSignatureProbe for Decoder
@@ -3284,7 +3329,7 @@ impl IVideoSignatureProbe for Decoder
             return false
         }
 
-        return catch hasPictureTrackInPrefix(bytes) { return false; }
+        return probeTrackSupport(bytes) == .Picture
     }
 }
 
@@ -3309,10 +3354,17 @@ impl IDecoder for Decoder
                 // indexed before the reader is handed back.
                 if .pictureOnly
                 {
+                    let codec = .fileIndex.progressive.unavailablePictureCodec.toString()
+                    if codec.count
+                    {
+                        fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support Matroska codec '%'", codec))}
+                    }
+
                     fail UnsupportedFormatError{"Matroska file has no picture track"}
                 }
 
                 .info.codecName = "Matroska audio"
+                .info.unavailablePictureCodec = .fileIndex.progressive.unavailablePictureCodec
                 try buildSoundIndex(.fileIndex)
                 Atomic.exchange(ref .fileIndex.soundStatus, SoundIndexReady)
                 return .info

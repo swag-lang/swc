@@ -192,7 +192,89 @@ func codeBytes()->Array!{u8}
     requireFieldKit(scopeTestFixturePath("rar/field-kit-v4.rar"))
 }
 
-// A compressed RAR member is listed, but extraction says the method is unsupported.
+// Independent compressed RAR5 members share the ordinary preview and extraction path.
+#test
+{
+    const Line = "Swag Scope archive member\n"
+    let source  = scopeTestFixturePath("rar/repeated-notes.rar")
+    let archive = expect Archive.Zip.load(source)
+    let member  = unwrap archive.tryFindEntry("notes.txt")
+    Swag.require(member.compressedSize < member.uncompressedSize)
+
+    let path = Testing.tempFilePath("scope-rar5-", ".txt")
+    defer discard catch File.delete(path)
+    var range: Archive.MemberRange
+    expect Archive.Zip.extractEntry(source, member, path, sourceRange: ref range, expectedVersion: archive.sourceVersion)
+    let bytes = expect File.readAllBytes(path)
+    Swag.require(bytes.count == 8192 * Line.count)
+    Swag.require(range.known and range.offset == member.dataOffset and range.length == member.compressedSize)
+    let text = cast(string, bytes.toSlice())
+    for index in 8192
+    {
+        let at = index * Line.count
+        Swag.require(text[at until at + Line.count] == Line)
+    }
+}
+
+// The forced x86 branch and three-channel delta filters restore the authored byte order.
+#test
+{
+    let branch        = scopeTestFixturePath("rar/branch-code.rar")
+    let branchArchive = expect Archive.Zip.load(branch)
+    let code          = expect Archive.Zip.loadEntry(branch, unwrap branchArchive.tryFindEntry("code.bin"))
+    let expected      = codeBytes()
+    Swag.require(Slice.equals(code.toSlice(), expected.toSlice()))
+
+    let delta   = scopeTestFixturePath("rar/delta-columns.rar")
+    let archive = expect Archive.Zip.load(delta)
+    let columns = expect Archive.Zip.loadEntry(delta, unwrap archive.tryFindEntry("columns.bin"))
+    Swag.require(columns.count == 4096 * 3)
+    for row in 4096
+    {
+        for channel in 3
+        {
+            Swag.require(columns[row * 3 + channel] == cast #wrap (u8, row + channel * 17))
+        }
+    }
+}
+
+// The trailing bytes follow in a second block that reuses the first block's codes.
+#test
+{
+    let source  = scopeTestFixturePath("rar/arm-blocks.rar")
+    let archive = expect Archive.Zip.load(source)
+    let bytes   = expect Archive.Zip.loadEntry(source, unwrap archive.tryFindEntry("arm.bin"))
+    const Expected: [20] u8 = [1, 0, 0, 0xEB, 0xFE, 0xFF, 0xFF, 0xEB, 0, 0, 0xA0, 0xE1, 0, 1, 0, 0xEB, 'a', 'r', 'm', '!']
+    Swag.require(Slice.equals(bytes.toSlice(), Expected))
+}
+
+// A damaged member never publishes its decoded bytes, even when its block stream is valid.
+#test
+{
+    let source  = scopeTestFixturePath("rar/wrong-checksum.rar")
+    let archive = expect Archive.Zip.load(source)
+    let path    = Testing.tempFilePath("scope-rar5-crc-", ".txt")
+    defer discard catch File.delete(path)
+    var failure: Swag.Error
+    catch Archive.Zip.extractEntry(source, unwrap archive.tryFindEntry("notes.txt"), path) into failure
+    Swag.require(failure.value() is Errors.InvalidFormatError)
+    Swag.require(not File.exists(path))
+}
+
+// Solid and password-protected streams remain browsable and fail before returning content.
+#test
+{
+    for name in ["rar/solid.rar", "rar/encrypted-member.rar"]
+    {
+        let source  = scopeTestFixturePath(name)
+        let archive = expect Archive.Zip.load(source)
+        var failure: Swag.Error
+        discard catch Archive.Zip.loadEntry(source, unwrap archive.tryFindEntry("notes.txt")) into failure
+        Swag.require(failure.value() is Errors.UnsupportedFormatError)
+    }
+}
+
+// A malformed compressed payload is reported instead of returning the packed bytes.
 #test
 {
     let path    = scopeTestFixturePath("rar/field-kit-packed.rar")
@@ -201,7 +283,7 @@ func codeBytes()->Array!{u8}
     Swag.require(Utf8.startsWith(memberText(path, "src/sensor.cpp").toString(), "int sensor()"))
     var failure: Swag.Error
     discard catch Archive.Zip.loadEntry(path, unwrap archive.tryFindEntry("notes/README.txt")) into failure
-    Swag.require(failure.value() != null)
+    Swag.require(failure.value() is Errors.InvalidFormatError)
 }
 
 // The registry picks the archive viewer for every new container suffix.

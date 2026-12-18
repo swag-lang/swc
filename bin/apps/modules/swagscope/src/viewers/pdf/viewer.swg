@@ -1832,6 +1832,10 @@ impl Panel
             case .Font:        label = String.from(labels.ui_OmittedFont)
             case .Content:     label = String.from(labels.ui_OmittedPageContent)
             case .Annotation:  label = String.from(labels.ui_OmittedAnnotations)
+            case .Shading:     label = String.from(labels.ui_OmittedShading)
+            case .Pattern:     label = String.from(labels.ui_OmittedPattern)
+            case .SoftMask:    label = String.from(labels.ui_OmittedSoftMask)
+            case .TextClip:    label = String.from(labels.ui_OmittedTextClip)
             }
 
             if not omission.name.isEmpty()

@@ -431,8 +431,8 @@ impl FootnoteCatalog
 
                     reader.currentId   = Format.toString("%", id)
                     reader.currentType = token.attribute("type") orelse ""
-                    let special = (reader.currentType == "separator" and id == 0) or
-                                  (reader.currentType == "continuationSeparator" and (id == 1 or id == -1)) or
+                    let special = (reader.currentType == "separator" and (id == -1 or id == 0)) or
+                                  (reader.currentType == "continuationSeparator" and (id == -1 or id == 0 or id == 1)) or
                                   (reader.currentType == "continuationNotice" and (id == -1 or id == -2))
                     let specialType = reader.currentType == "separator" or
                                       reader.currentType == "continuationSeparator" or

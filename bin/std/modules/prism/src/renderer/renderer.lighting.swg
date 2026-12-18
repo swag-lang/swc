@@ -330,11 +330,13 @@ private impl Renderer
     // lists of the frame, with their shadow pipelines, and lists them in the view's keys, by
     // pipeline and primitive. Deformed instances cast the shape the camera sees. When the frame
     // cuts its clusters on the GPU, the casters of dense primitives go to the GPU's cut instead
-    // ([[queueShadowClusterCut]]).
+    // ([[queueShadowClusterCut]]). A page of a virtual shadow map lists the casters of its moving
+    // instances apart, in `dynamicKeys`, which it draws over the static depths of its page.
     mtd addShadowDraws(world: *const RenderWorld, view: *ShadowView, index: u64) fail
     {
         view.keys.clear()
         view.filterKeys.clear()
+        view.dynamicKeys.clear()
         if view.retained
         {
             return
@@ -363,6 +365,13 @@ private impl Renderer
             let cache    = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
             if not try .materialPipelineReady(pipeline, cache)
             {
+                continue
+            }
+
+            if view.paged and not filters and world.isMoving(item.instance)
+            {
+                let level = .shadowLevel(world, view, item.instance, item.primitive)
+                .addShadowCaster(view, deref item, pipeline, level.level, level.offset, false, moving: true)
                 continue
             }
 
@@ -397,8 +406,9 @@ private impl Renderer
     }
 
     // Adds a caster of `item` drawing level `level`, moved by `offset` away from the light, to
-    // the draw lists of the frame and to the keys of shadow view `view`.
-    mtd addShadowCaster(view: *ShadowView, item: DrawItem, pipeline: u32, level: u32, offset: f32, filters: bool)
+    // the draw lists of the frame and to the keys of shadow view `view`: its filter keys for a
+    // light-filtering caster, its dynamic keys for the caster of a moving instance of a page.
+    mtd addShadowCaster(view: *ShadowView, item: DrawItem, pipeline: u32, level: u32, offset: f32, filters: bool, moving = false)
     {
         let index = cast(u64, .drawItems.count)
         .drawItems.add(item)
@@ -411,6 +421,10 @@ private impl Renderer
         {
             view.filterKeys.add(key)
             view.filtered = true
+        }
+        else if moving
+        {
+            view.dynamicKeys.add(key)
         }
         else
         {

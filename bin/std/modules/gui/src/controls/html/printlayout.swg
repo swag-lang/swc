@@ -35,13 +35,19 @@ impl HtmlPrintLayout
 
     mtd prepare(source: string, content: Math.Point, readerMode: bool) fail
     {
+        let viewport = Math.Point{content.x / PointsPerPixel, content.y / PointsPerPixel}
+        discard try .prepareLayout(source, viewport, readerMode)
+        try .paginate(viewport.y)
+    }
+
+    mtd prepareLayout(source: string, viewport: Math.Point, readerMode: bool)->u32 fail
+    {
         if source.count > MaxSourceBytes
         {
             fail Errors.OverflowError{}
         }
 
         try Print.checkCancelled()
-        let viewport = Math.Point{content.x / PointsPerPixel, content.y / PointsPerPixel}
         .document = HtmlDocument.create()
         var parser: HtmlParser
         parser.start(ref .document)
@@ -83,7 +89,7 @@ impl HtmlPrintLayout
         try Print.checkCancelled()
         .layout.build(ref .document, ref resolver, ref .theme, ref .images)
         .layout.layout(viewport.x, viewport.y)
-        try .paginate(viewport.y)
+        return parser.bodyElement
     }
 
     // Page boundaries avoid laid-out text lines and replaced objects when they fit the paper.
@@ -266,5 +272,38 @@ impl HtmlPrintLayout
         var html = HtmlPainter{layout: ref .layout, painter, renderer: painter.renderer(), images: ref .images,
                                visible: band, canvasVisible: band, transformOverflowClips: true}
         html.paint()
+    }
+}
+
+public impl HtmlView
+{
+    // Measures the height in CSS pixels of each direct div child of a document's body.
+    //
+    // The viewport uses CSS pixels. Measurements use the CPU document fonts without creating
+    // a window or loading external resources. Missing layout boxes have height zero.
+    // The source is bounded to 32 MiB. Invalid dimensions fail with [[Core.Errors.BadParameterError]].
+    func measureBodyBlocks(source: string, viewport: Math.Point)->Array!{f32} fail
+    {
+        if not Math.isFinite(viewport.x) or
+           not Math.isFinite(viewport.y) or
+           viewport.x <= 0 or viewport.x > 16_384 or
+           viewport.y <= 0 or viewport.y > 16_384
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        var plan: HtmlPrintLayout
+        let body = try plan.prepareLayout(source, viewport, false)
+        var heights: #returntype
+        if body != HtmlNoNode
+        {
+            for child in plan.document.children(body) where plan.document.constNode(child).tag == .Div
+            {
+                let box = plan.layout.nodeBox.tryFind(child)
+                heights.add(box ? plan.layout.boxes[box.value].rect.height : 0)
+            }
+        }
+
+        return heights
     }
 }

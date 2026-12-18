@@ -71,6 +71,7 @@ impl RenderWorld
             values[index] = index < weights.count ? weights[index] : 0
         }
 
+        .noteMotion(instance.slot)
         .logChange(instance.slot)
     }
 
@@ -206,6 +207,7 @@ internal impl RenderWorld
             element += 3
         }
 
+        .noteMotion(slot)
         .logChange(slot)
     }
 }

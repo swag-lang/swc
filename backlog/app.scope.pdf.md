@@ -3,6 +3,10 @@
 Application integration for PDF reading and inspection. Parser, layout, and renderer work
 lives in [std.gui.pdf.md](std.gui.pdf.md).
 
+The viewer depends on the remaining work for [PDF omissions](std.gui.pdf.md#stdguipdf002--diagnose-remaining-silent-omissions-and-unsafe-pdf-stream-gaps)
+and [cancellation](std.gui.pdf.md#stdguipdf029--cancel-and-bound-pdf-decoding-and-rendering)
+for cases where the page only renders in part or takes too long to release.
+
 Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/index.html) and [Acrobat Reader](https://helpx.adobe.com/uk/acrobat/using/reading-pdfs-reflow-accessibility-features.html). It is feature evidence for this viewer, not a code or runtime dependency.
 
 ### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links

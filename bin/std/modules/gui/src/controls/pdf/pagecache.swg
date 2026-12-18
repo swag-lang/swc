@@ -100,23 +100,12 @@ impl PdfResidentPage
     }
 }
 
-// The decoded pages a view keeps around, and the worker that decodes them.
-//
-// A reader is single-threaded, so the worker forks its own from the view's snapshot: the one the view
-// answers page counts and page sizes from stays on the GUI thread. One page is decoded at a time
-// and the view adopts it between frames, so scrolling into a page, turning to one, or revealing a
-// search hit on one never decodes on the thread that draws.
+// A page worker owns the source and all decode results even after the view closes.
 #[Swag.NoCopy]
-struct PdfPageCache
+struct PdfPageLoader
 {
-    // Resident pages, in no particular order. Entries are allocated one by one, so a page
-    // borrowed for a frame stays where it is while another one is adopted or evicted.
-    pages: ArrayPtr!{PdfResidentPage}
-
-    source: maybe *const Pdf.Reader
-    clock:    u64     // Stamps `PdfResidentPage.used`, so the oldest page outside the band goes first.
-
-    // The worker and everything only it touches between a request and the adoption that follows.
+    allocator:   maybe Swag.IAllocator
+    source:      Pdf.ReaderSource
     task:        Swag.Task
     reader:      Pdf.Reader
     readerReady: bool
@@ -128,38 +117,60 @@ struct PdfPageCache
     loadFailure: String
 }
 
+// The decoded pages a view keeps around, and the worker that decodes them.
+//
+// One page is decoded at a time from the worker's own reader. The view adopts it between
+// frames, so scrolling into a page or revealing a search hit never decodes on the drawing thread.
+#[Swag.NoCopy]
+struct PdfPageCache
+{
+    // Resident pages, in no particular order. A page borrowed for a frame stays where it is
+    // while another is adopted or evicted.
+    pages: ArrayPtr!{PdfResidentPage}
+    loader: maybe *PdfPageLoader
+    clock: u64     // Stamps `PdfResidentPage.used`, so the oldest page outside the band goes first.
+}
+
 impl PdfPageCache
 {
-    // Borrows the reader pages are decoded from until the cache closes.
-    mtd open(reader: *const Pdf.Reader, renderer: Pixel.IRenderer)
+    // Copies the immutable source before submitting work that can outlive the displayed reader.
+    mtd open(reader: *const Pdf.Reader, app: *Application)
     {
-        .close(renderer)
-        .source = reader
+        .close(app)
+        let allocator = Swag.getContext().allocator
+        let loader = Memory.new!{PdfPageLoader}(allocator)
+        loader.allocator = allocator
+        loader.source    = reader.source()
+        .loader          = loader
     }
 
-    // Releases every resident page, the worker's reader, and the file it was reading.
-    mtd close(renderer: Pixel.IRenderer)
+    // Releases resident pages and transfers a pending worker to the application's reaper.
+    mtd close(app: *Application)
     {
-        .abandonLoad()
+        .cancelLoad()
+        if .loader
+        {
+            let loader: *PdfPageLoader = .loader
+            .loader = null
+            app.retirePdfWorker(func|loader|(join) => loader.release(join))
+        }
+
         for page in .pages
         {
-            page!.releaseTextures(renderer)
+            page!.releaseTextures(app.renderer)
         }
 
         .pages.clear()
-        .source = null
-        .readerError.clear()
-        .readerReady = false
-        .clock       = 0
-        Swag.drop(ref .reader, 1)
-        Swag.init(ref .reader, 1)
+        .clock = 0
     }
 
     mtd opDrop()
     {
-        // Textures belong to a renderer this value no longer has; the view releases them while it
-        // still can, and dropping the cache only has to leave the worker's page behind.
-        .abandonLoad()
+        .cancelLoad()
+        if let loader = .loader
+        {
+            discard loader.release(true)
+        }
     }
 
     // Returns the resident entry for `index` and marks it as the most recently shown, or nothing
@@ -188,10 +199,25 @@ impl PdfPageCache
     }
 
     // Reports whether the worker is decoding a page.
-    mtd const isLoading()->bool => .loading
+    mtd const isLoading()->bool => .loader and .loader.loading
 
-    // Returns the page the worker is decoding, or `Swag.U64.Max` when it is idle.
-    mtd const loadingIndex()->u64 => .loading ? .loadIndex : Swag.U64.Max
+    // Discards in-flight work outside the range the viewport can use. The task keeps its
+    // storage until it finishes, so painting never waits for the cancellation.
+    mtd cancelOutside(first, last: u64)
+    {
+        if let loader = .loader where loader.loadIndex < first or loader.loadIndex > last
+        {
+            .cancelLoad()
+        }
+    }
+
+    mtd cancelLoad()
+    {
+        if let loader = .loader where loader.loading and not loader.task.isCancelled()
+        {
+            loader.task.cancel()
+        }
+    }
 
     // Has the worker decode `index` and flatten it for a draw at `scale`.
     //
@@ -200,46 +226,51 @@ impl PdfPageCache
     // Reports whether a page is being decoded when it returns.
     mtd request(index: u64, scale: f32)->bool
     {
-        if .loading
-        {
-            return true
-        }
-
-        if not .source or .isResident(index)
+        let loader = .loader
+        if not loader or .isResident(index)
         {
             return false
         }
 
-        .loadIndex = index
-        .loadScale = scale
-        .loading   = true
-        .loadFailure.clear()
+        if loader.loading
+        {
+            return true
+        }
 
-        let cache = me
-        .task.submit(func|cache|() { cache.runLoad() })
+        loader.loadIndex = index
+        loader.loadScale = scale
+        loader.loading   = true
+        loader.loadFailure.clear()
+        let worker: *PdfPageLoader = loader
+        loader.task.submit(func|worker|() { worker.runLoad() })
         return true
     }
 
     // Publishes a finished decode and returns the entry it added, or nothing while none finished.
-    //
-    // A page that could not be decoded is published too, carrying the reason: the entry is what
-    // stops the view from asking for it again on every frame.
+    // A failed decode is also published so the view does not request it every frame.
     mtd adopt()->maybe *PdfResidentPage
     {
-        if not .loading or not .task.isDone()
+        let loader = .loader
+        if not loader or not loader.loading or not loader.task.isDone()
         {
             return null
         }
 
-        .task.wait()
-        .loading = false
+        loader.loading = false
+        if loader.task.isCancelled()
+        {
+            loader.loadFailure.clear()
+            Swag.drop(ref loader.loadPage, 1)
+            Swag.init(ref loader.loadPage, 1)
+            return null
+        }
 
         let entry = .pages.addNew()
-        entry.index = .loadIndex
-        swap(ref entry.page, ref .loadPage)
-        swap(ref entry.failure, ref .loadFailure)
+        entry.index = loader.loadIndex
+        swap(ref entry.page, ref loader.loadPage)
+        swap(ref entry.failure, ref loader.loadFailure)
         entry.fonts.reset(entry.page.fonts.count)
-        entry.preparedScale = entry.isDrawable() ? .loadScale : 0
+        entry.preparedScale = entry.isDrawable() ? loader.loadScale : 0
         entry.measure()
         .clock     += 1
         entry.used = .clock
@@ -313,30 +344,34 @@ impl PdfPageCache
         }
     }
 
-    // Waits for the page being decoded and throws it away.
-    //
-    // A decode cannot be abandoned once it starts, so this is a wait and not a cancellation: the
-    // caller pays what remains of one page rather than of the document.
-    mtd abandonLoad()
+}
+
+impl PdfPageLoader
+{
+    // Joins only on terminal shutdown. The normal reaper uses this after the task finishes.
+    mtd release(join: bool)->bool
     {
-        if not .loading
+        if not join and .task.isPending()
         {
-            return
+            return false
         }
 
         .task.wait()
-        .loading = false
-        .loadFailure.clear()
-        Swag.drop(ref .loadPage, 1)
-        Swag.init(ref .loadPage, 1)
+        Memory.delete(me, #copy .allocator)
+        return true
     }
 
     // Runs on the worker: decodes one page and flattens it for the scale that asked for it.
     //
     // The snapshot is forked on the first page the view asks for and kept for the rest of
     // the document. A setup failure is reported consistently for each requested page.
-    private mtd runLoad()
+    mtd runLoad()
     {
+        if Swag.isCancelled()
+        {
+            return
+        }
+
         if not .readerReady
         {
             if not .readerError.isEmpty()
@@ -345,10 +380,14 @@ impl PdfPageCache
                 return
             }
 
-            var opened = catch .source!.fork() as e
+            var opened = catch .source.open() as e
             {
-                .readerError = Errors.message(e)
-                .loadFailure = .readerError
+                if not Swag.isCancelled()
+                {
+                    .readerError = Errors.message(e)
+                    .loadFailure = .readerError
+                }
+
                 return
             }
 
@@ -358,13 +397,20 @@ impl PdfPageCache
 
         var page = catch .reader.loadPage(.loadIndex, includeLinks: true, allowPartial: true) as e
         {
-            .loadFailure = Errors.message(e)
+            if not Swag.isCancelled()
+            {
+                .loadFailure = Errors.message(e)
+            }
+
             return
         }
 
         // The page is this worker's own until it is adopted, so the flattening the first frame
         // needs is built here instead of inside that frame.
         page.prepare(.loadScale)
-        swap(ref .loadPage, ref page)
+        if not Swag.isCancelled()
+        {
+            swap(ref .loadPage, ref page)
+        }
     }
 }

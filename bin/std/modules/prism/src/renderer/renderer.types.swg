@@ -239,6 +239,8 @@ internal struct ViewPasses
     virtualMarks:         VirtualPagePass
     virtualAllocation:    VirtualPagePass
     virtualCopy:          VirtualPagePass
+    virtualSave:          VirtualPagePass     // Copies the still casters of the full slots to the static pool.
+    virtualLoad:          VirtualPagePass     // Starts the moving slots from the static depths of their pages.
     virtualReadback:      VirtualPagePass
     virtualFilterCopies:  [2] VirtualPagePass
     shadowPasses:         Array!{ShadowPass}
@@ -331,5 +333,5 @@ internal struct FrameSlot
     pipelines:       Array!{DrawPipelines}
     keys:            Array!{u64}
     transparentKeys: Array!{u64}
-    shadowKeys:      Array!{Array!{u64}}     // The casters and the thin casters of each shadow view.
+    shadowKeys:      Array!{Array!{u64}}     // The casters, the thin casters and the moving casters of each shadow view.
 }

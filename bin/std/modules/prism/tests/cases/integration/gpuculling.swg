@@ -314,7 +314,8 @@ func shadowCasters(gpu: Prism.IDevice, renderer: *Prism.Renderer)->Array!{Array!
 
 // Renders the crowd under a sun of four cascades, a spot light and a point light, with the shadow
 // casters culled on the CPU and on the GPU, before and after the world changes, and requires the
-// same casters in every shadow view and the same image.
+// same casters in every shadow view and the same image. The GPU leaves the moved instances to the
+// CPU.
 func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
 {
     func shadowRenderer(gpu: Prism.IDevice, scene: *Prism.Scene, screenSpace, gpuCulling: bool)->Prism.Renderer
@@ -387,7 +388,12 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
         var total      = 0_u64
         for index in views
         {
-            Swag.require(gpuRenderer.shadows.views[index].items.isEmpty())
+            // A moved instance is culled on the CPU, apart from the still casters.
+            for item in gpuRenderer.shadows.views[index].items
+            {
+                Swag.require(world.isMoving(item.instance), Format.toString("step %, view %: a still instance culled on the CPU", step, index))
+            }
+
             let expected = ref cpuCasters[index]
             let culled   = ref gpuCasters[index]
             Swag.require(culled.count == expected.count, Format.toString("screen space %, step %, view %: % casters on the GPU, % on the CPU", screenSpace, step, index, culled.count, expected.count))

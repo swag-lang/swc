@@ -6,22 +6,27 @@
 //
 // The state lives across frames, in words:
 //   VSM_ENTRIES  per light, level and page of the window modulo its size: zero, or one plus the
-//                physical page, with VSM_DRAWN once its depths are those of the page;
+//                physical page, with VSM_DRAWN once its depths are those of the page, and
+//                VSM_STATIC while the static pool holds the depths of its still casters;
 //   VSM_PAGES    per physical page: one plus its light times 16 plus its level (zero when free),
 //                its page across and down, and the serial of the last frame that asked for it;
 //   VSM_COUNTERS the counters of the frame (Prism.VirtualShadowMaps.Counter), then per light and
-//                level its misses, its requests, the slots it filled and the pages it left waiting;
+//                level its misses, its requests, the full slots it filled and the pages it left
+//                waiting for one, the moving slots it filled and the pages it left waiting for one,
+//                and the pages it asked for whose still casters the static pool held;
 //   VSM_MISSES   per light and level, the pages asked for without a physical page;
 //   VSM_REQUESTS per light and level, the physical pages asked for and not drawn;
 //   VSM_VICTIMS  the physical pages a miss may take, free ones first, then the ones asked for the
 //                longest ago;
 //   VSM_SLOTS    per page slot: one plus the physical page it draws (zero for none), its light and
-//                level, then its page across and down.
+//                level, plus VSM_MOVING_SLOT for a slot that draws the moving casters alone over
+//                the static depths of its page, then its page across and down.
 // The input of a frame, written by the CPU (Prism.VirtualShadowMaps.writeInput), holds a header
 // (serial, pool pages, pool columns, slot count, first template record, rectangles, templates,
-// whether the late marks are valid), then per light its levels, events, exponent, the window of
-// each level, the slot group of each level (first slot, slots, rectangle of pages its casters
-// cover, invalidated rectangles), the transform of a page of each level centered on the light's
+// whether the late marks are valid, whether the pages keep their still casters apart), then per
+// light its levels, events, exponent, the window of each level, the slot group of each level
+// (first slot, slots, rectangle of pages its casters cover, invalidated rectangles, first moving
+// slot, moving slots, rectangles the moving casters invalidated), the transform of a page of each level centered on the light's
 // axis and the window of each level at the frame before, which wrote the late marks.
 
 PRISM_PUSH_CONSTANTS
@@ -37,7 +42,7 @@ PRISM_BUFFER(VirtualWords) { uint words[]; } PRISM_BUFFER_INSTANCE(virtualWords)
 #define vsmMarks  prismBuffer(virtualWords, prismPush.buffers.z).words
 #define vsmOutput prismBuffer(virtualWords, prismPush.buffers.w).words
 
-const uint VsmLevelWords = 8u;
+const uint VsmLevelWords = 12u;
 
 uint vsmLight(uint light)                   { return VSM_HEADER_WORDS + light * VSM_LIGHT_WORDS; }
 uint vsmLevels(uint light)                  { return vsmInput[vsmLight(light)]; }
@@ -45,7 +50,7 @@ ivec2 vsmWindow(uint light, uint level)     { uint at = vsmLight(light) + 4u + l
 uint vsmGroup(uint light, uint level)       { return vsmLight(light) + VSM_GROUP_WORD + level * VsmLevelWords; }
 ivec2 vsmEarlier(uint light, uint level)    { uint at = vsmLight(light) + VSM_EARLIER_WORD + level * 2u; return ivec2(int(vsmInput[at]), int(vsmInput[at + 1u])); }
 uint vsmCounter(uint index)                 { return VSM_COUNTERS + index; }
-uint vsmGroupCounter(uint group, uint word) { return VSM_COUNTERS + VSM_GROUP_COUNTERS + group * 4u + word; }
+uint vsmGroupCounter(uint group, uint word) { return VSM_COUNTERS + VSM_GROUP_COUNTERS + group * 8u + word; }
 
 uint vsmEntry(uint light, uint level, ivec2 page)
 {
@@ -78,7 +83,8 @@ void main()
 
 // Frees the pages of a light that dropped them, of a level it no longer has or out of their
 // window, and makes stale the drawn pages of a light whose depths changed or that an invalidated
-// rectangle of their level holds.
+// rectangle of their level holds, their static depths with them. A page that only a rectangle the
+// moving casters invalidated holds keeps its static depths, which its next drawing starts from.
 #ifdef VIRTUAL_UPDATE
 layout(local_size_x = 64) in;
 void main()
@@ -105,7 +111,8 @@ void main()
         return;
     }
 
-    if ((vsmState[entry] & VSM_DRAWN) == 0u)
+    uint held = vsmState[entry];
+    if ((held & (VSM_DRAWN | VSM_STATIC)) == 0u)
         return;
 
     bool stale = (flags & VSM_STALE) != 0u;
@@ -114,11 +121,18 @@ void main()
     for (uint rect = 0u; rect < vsmInput[group + 7u] && !stale; rect++)
         stale = vsmInside(page, vsmInput[5] + (first + rect) * 4u);
 
-    if (stale)
-    {
-        vsmState[entry] &= ~VSM_DRAWN;
+    bool moved = false;
+    first = vsmInput[group + 10u];
+    for (uint rect = 0u; rect < vsmInput[group + 11u] && !stale && !moved; rect++)
+        moved = vsmInside(page, vsmInput[5] + (first + rect) * 4u);
+
+    uint cleared = stale ? VSM_DRAWN | VSM_STATIC : moved ? VSM_DRAWN : 0u;
+    if ((held & cleared) == 0u)
+        return;
+
+    vsmState[entry] = held & ~cleared;
+    if ((held & VSM_DRAWN) != 0u)
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_INVALIDATED)], 1u);
-    }
 }
 #endif
 
@@ -196,7 +210,9 @@ void main()
 // pages then those asked for the longest ago and not by this frame, so that a full pool never
 // evicts a page the frame samples; then fills the slots of each level with its requests, within
 // the rectangle its casters cover, and counts the resident pages. A request past the slots of its
-// level, or out of its rectangle, waits for a later frame.
+// level, or out of its rectangle, waits for a later frame. While the pages keep their still
+// casters apart, a page whose static depths the static pool holds takes a moving slot of its
+// level, or else a full one, and a page drawn in a full slot gets its static depths.
 #ifdef VIRTUAL_ALLOCATE
 layout(local_size_x = 256) in;
 
@@ -347,19 +363,43 @@ void main()
                 continue;
             }
 
-            uint rank = atomicAdd(vsmState[vsmGroupCounter(group, 2u)], 1u);
-            if (rank >= vsmInput[ranges + 1u])
+            uint entry   = vsmEntry(light, level, page);
+            bool layered = vsmInput[8] != 0u;
+            bool kept    = layered && (vsmState[entry] & VSM_STATIC) != 0u;
+            uint slot    = 0xFFFFFFFFu;
+            uint kind    = 0u;
+            if (kept)
             {
-                atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
+                atomicAdd(vsmState[vsmGroupCounter(group, 6u)], 1u);
+                uint moving = atomicAdd(vsmState[vsmGroupCounter(group, 4u)], 1u);
+                if (moving < vsmInput[ranges + 9u])
+                {
+                    slot = vsmInput[ranges + 8u] + moving;
+                    kind = VSM_MOVING_SLOT;
+                }
+            }
+
+            if (slot == 0xFFFFFFFFu)
+            {
+                uint rank = atomicAdd(vsmState[vsmGroupCounter(group, 2u)], 1u);
+                if (rank < vsmInput[ranges + 1u])
+                    slot = vsmInput[ranges] + rank;
+            }
+
+            if (slot == 0xFFFFFFFFu)
+            {
+                atomicAdd(vsmState[vsmGroupCounter(group, kept ? 5u : 3u)], 1u);
                 continue;
             }
 
-            uint slot = vsmInput[ranges] + rank;
             vsmState[VSM_SLOTS + slot * 4u]      = physical + 1u;
-            vsmState[VSM_SLOTS + slot * 4u + 1u] = group;
+            vsmState[VSM_SLOTS + slot * 4u + 1u] = group | kind;
             vsmState[VSM_SLOTS + slot * 4u + 2u] = uint(page.x);
             vsmState[VSM_SLOTS + slot * 4u + 3u] = uint(page.y);
-            vsmState[vsmEntry(light, level, page)] |= VSM_DRAWN;
+            uint held = vsmState[entry] | VSM_DRAWN;
+            if (kind == 0u)
+                held = layered ? held | VSM_STATIC : held & ~VSM_STATIC;
+            vsmState[entry] = held;
             atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 1u);
         }
     }
@@ -415,7 +455,7 @@ void main()
     }
     else
     {
-        uint  group = vsmState[VSM_SLOTS + slot * 4u + 1u];
+        uint  group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~VSM_MOVING_SLOT;
         uint  light = group / VSM_MAX_LEVELS;
         uint  level = group % VSM_MAX_LEVELS;
         float texel = exp2(float(int(vsmInput[vsmLight(light) + 2u]) + int(level)));
@@ -464,7 +504,8 @@ void main()
 // which the slot's draw of the bucket reads from its first instance on; a pool too small for them
 // leaves the page undrawn, counted, so that a later frame draws it with a larger pool. Each count
 // of the cut, the clusters of the view the slot draws, is that of the cut for a slot with a page,
-// zero otherwise.
+// zero otherwise. The templates of the moving casters of the slot, which every slot of the level
+// draws over the static depths of its page, are culled the same way into their own draws.
 #ifdef VIRTUAL_CULL
 layout(local_size_x = 64) in;
 
@@ -532,6 +573,7 @@ void main()
     uint thin   = vsmTable[at + 3u];
     vsmCullTemplates(vsmTable[at], keys, target, filled);
     vsmCullTemplates(vsmTable[at + 2u], thin, target + keys * 5u, filled);
+    vsmCullTemplates(vsmTable[at + 9u], vsmTable[at + 10u], vsmTable[at + 11u], filled);
     if (filled && thread == 0u)
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWING_SLOTS)], 1u);
 
@@ -607,9 +649,9 @@ void main()
     // A slot whose instances the pool could not hold leaves its page to a later frame.
     if (short_ && thread == 0u)
     {
-        uint group = vsmState[VSM_SLOTS + slot * 4u + 1u];
+        uint group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~VSM_MOVING_SLOT;
         ivec2 page = ivec2(int(vsmState[VSM_SLOTS + slot * 4u + 2u]), int(vsmState[VSM_SLOTS + slot * 4u + 3u]));
-        vsmState[vsmEntry(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS, page)] &= ~VSM_DRAWN;
+        vsmState[vsmEntry(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS, page)] &= ~(VSM_DRAWN | VSM_STATIC);
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 0xFFFFFFFFu);
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_SHORT)], 1u);
     }

@@ -25,7 +25,8 @@
 // With `phase` 3, the pass culls the casters of several shadow views at once (Prism.ShadowCulling):
 // row `y` of the dispatch tests every slot against the planes of view `y`, and appends each kept
 // primitive to the view's list of its bucket, which the view's shadow pass draws. The test is
-// that of the frustum alone, the one Prism.ShadowMaps.cull applies to the casters. A primitive
+// that of the frustum alone, the one Prism.ShadowMaps.cull applies to the casters; a moving
+// instance is left to the CPU, which draws it apart from the still casters. A primitive
 // whose bucket is `Seed` seeds the cut of the caster in view `y` instead, as below.
 //
 // Words of the culling input: the arguments of each bucket, five words each, then, with
@@ -131,6 +132,7 @@ const float CoverageUnit = 65536.0;
 const uint ViewWords = 40u;
 const uint Mirrored   = 1u;
 const uint Deformed   = 2u;
+const uint Moving     = 4u;
 const uint Generation = 0xFFFFFF00u;
 
 const uint ShadowViews = 3u;
@@ -436,7 +438,7 @@ void main()
     vec4 extent      = ELEMENT(push.cullTable, slot * 2u + 1u);
     uint mesh        = floatBitsToUint(box.w);
     uint flags       = floatBitsToUint(extent.w);
-    bool live        = mesh != NoMesh && (flags & Deformed) == 0u;
+    bool live        = mesh != NoMesh && (flags & Deformed) == 0u && (push.phase != ShadowViews || (flags & Moving) == 0u);
     uint containment = live ? classify(box.xyz, extent.xyz) : Outside;
 
     // The first phase draws what was visible the frame before, every instance without a history.

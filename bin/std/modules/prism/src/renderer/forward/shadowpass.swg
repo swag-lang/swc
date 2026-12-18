@@ -21,7 +21,9 @@ using Core, Core.Math
 // frame record the GPU wrote for it, `record`, which places the page the slot draws. With GPU
 // culling of the slots ([[Renderer.planVirtualSlotDraws]]), `slotGate` names the indirect draws the GPU culled
 // for the page: each caster key, each bucket of the view and each count of the cut draws through
-// them, so an empty slot, and a caster away from the page, draws nothing.
+// them, so an empty slot, and a caster away from the page, draws nothing. A pass of the moving
+// casters of a slot (`moving`) draws them over the depths its tile already holds, those of the
+// still casters of its page.
 //
 // The pass takes the casters of its view when it is declared, so that the preparation of the
 // next frame may plan and cull the shadow views again while it records.
@@ -42,6 +44,7 @@ struct ShadowPass
     group:      u32 = VirtualShadowMaps.NoGroup         // For a page slot, its group ([[VirtualShadowMaps.groups]]),
     pageSlot:   u32                                     // its slot,
     slotGate:   VirtualSlotGate                         // and its draws culled on the GPU, when they are.
+    moving:     bool                                    // Whether it draws the moving casters of the slot over its tile.
 }
 
 impl ShadowPass
@@ -57,7 +60,7 @@ impl IRenderPass for ShadowPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
+        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size}, keep: .moving)
         let record = .pageRecord != NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
         let keys   = .keys.count
         let first  = Math.min(cast(u64, items.first), keys)
@@ -65,7 +68,7 @@ impl IRenderPass for ShadowPass
         let gate   = ref .slotGate
         if gate.isValid()
         {
-            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: gate.keys(first))
+            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: .moving ? gate.moving(first) : gate.keys(first))
         }
         else
         {

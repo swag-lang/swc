@@ -282,8 +282,7 @@ using Core, Core.Math
     cells.remove(1)
     Swag.require(cells.isReady(3))
     cells.remove(3)
-    expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.meshStreamingStats().residentBytes == 0)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentBytes == 0)
     expect cells.prefetchHlod(2, ref blocks[1])
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
     Swag.require(cells.isReady(2) and renderer.meshStreamingStats().active == 1)
@@ -382,16 +381,17 @@ using Core, Core.Math
     var consumed: Swag.Error
     discard catch cells.mountHlod(ref region) into consumed
     Swag.require(not consumed.isEmpty() and world.meshBoxes.count == 2)
-    expect cells.prefetchHlod(5, ref blocks[0])
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
+    expect renderer.render(ref world, camera, target, {})
+    let baseMeshBytes = renderer.meshStreamingStats().residentBytes
+    expect cells.prefetchHlod(5, ref blocks[0])
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1)
     Swag.require(cells.isReady(5) and world.contains(original))
     cells.remove(5)
-    expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().resident == 0, expectedMeshBytes: ref baseMeshBytes, waitForLoader: false)
 }
 
 // Four aligned siblings occupy a complete negative quadrant. A repeated
@@ -531,6 +531,12 @@ using Core, Core.Math
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
     expect cells.setGridOrigin({}, 128)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    expect renderer.render(ref world, camera, target, {})
+    let baseMeshBytes = renderer.meshStreamingStats().residentBytes
 
     var leaves: [37] HlodCell
     for ref leaf, index in leaves
@@ -561,15 +567,10 @@ using Core, Core.Math
     Swag.require((unwrap streaming.meshes[73].file).ranges.storage() == tail)
     Swag.require(renderer.meshStreamingStats().active == 1)
 
-    let target = expect gpu.createTarget({width: 16, height: 16})
-    defer gpu.destroyTarget(target)
-    var camera: OrbitCamera
-    camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1)
     Swag.require(cells.isReady(5))
     cells.remove(5)
-    expect renderer.render(ref world, camera, target, {})
-    Swag.require(not renderer.meshStreamingStats().residentBytes)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().resident == 0, expectedMeshBytes: ref baseMeshBytes)
 }
 
 // A late material mismatch must not take the ranges of earlier primitives.

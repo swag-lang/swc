@@ -297,14 +297,13 @@ func buildMesh(geometry: *ShapeGeometry, positions: [..] const Vector3, indices:
         let p1     = positions[i1]
         let p2     = positions[i2]
         let normal = (p1 - p0).cross(p2 - p0)
-        let normalLengthSquared = normal.lengthSquared()
-        if normalLengthSquared <= 1e-24
+        if normal.lengthSquared() <= 1e-24
         {
             continue
         }
 
         geometry.triangle(p0, p1, p2)
-        let unit:    Vector3 = normal * (1 / Math.sqrt(normalLengthSquared))
+        let unit:    Vector3 = normal * (1 / normal.length())
         let corners: [3] u32 = [merged[i0], merged[i1], merged[i2]]
         for side in 3
         {

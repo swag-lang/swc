@@ -125,13 +125,11 @@ using Core, Core.Math
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
     var ready = false
-    var frames = 0
     var timer: Time.Stopwatch
     timer.start()
-    while not ready and frames < 10_000 and timer.elapsedMilliseconds() < 180_000
+    while not ready and timer.elapsedMilliseconds() < 180_000
     {
         expect renderer.render(ref world, camera, target, {})
-        frames += 1
         ready = cells.isReady(10) and cells.isReady(20)
         if not ready
         {

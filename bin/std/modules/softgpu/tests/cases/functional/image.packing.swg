@@ -120,10 +120,3 @@ private struct HalfCase
     let snorm = unpackSnorm2x16(0x80007FFF)
     Swag.require(snorm.x == 1 and snorm.y == -1)
 }
-
-#test
-{
-    Swag.require(floorF(-0.5) == -1 and floorF(2.5) == 2 and floorF(-3) == -3 and floorF(1e20) == 1e20)
-    Swag.require(roundEvenS(0.5) == 0 and roundEvenS(1.5) == 2 and roundEvenS(2.5) == 2 and roundEvenS(-0.5) == 0)
-    Swag.require(roundEvenS(-1.5) == -2 and roundEvenS(-2.5) == -2 and roundEvenS(2.51) == 3)
-}

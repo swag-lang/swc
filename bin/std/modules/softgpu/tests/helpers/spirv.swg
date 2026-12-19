@@ -259,8 +259,8 @@ func requireClose(got: [..] const u32, expected: [..] const u32, rel: f32, loc: 
     {
         let g         = cast #bit (f32, got[i])
         let e         = cast #bit (f32, expected[i])
-        let tolerance = rel * Math.max(1.0, Swag.abs(e))
-        if not (Swag.abs(g - e) <= tolerance)
+        let tolerance = rel * Math.max(1.0, Math.abs(e))
+        if not (Math.abs(g - e) <= tolerance)
         {
             mismatches += 1
             if mismatches <= 24

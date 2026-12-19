@@ -325,9 +325,9 @@ impl CpuBandDraw
             let c    = .vertices[.indices[at + 2]].position
             if a.w > 0.0001 and b.w > 0.0001 and c.w > 0.0001
             {
-                let ya      = Swag.mulAdd(a.y / a.w * 0.5 + 0.5, height, top)
-                let yb      = Swag.mulAdd(b.y / b.w * 0.5 + 0.5, height, top)
-                let yc      = Swag.mulAdd(c.y / c.w * 0.5 + 0.5, height, top)
+                let ya      = Math.mulAdd(a.y / a.w * 0.5 + 0.5, height, top)
+                let yb      = Math.mulAdd(b.y / b.w * 0.5 + 0.5, height, top)
+                let yc      = Math.mulAdd(c.y / c.w * 0.5 + 0.5, height, top)
                 let lowest  = Math.min(ya, yb, yc)
                 let highest = Math.max(ya, yb, yc)
                 if lowest >= -1.0e6 and highest <= 1.0e6

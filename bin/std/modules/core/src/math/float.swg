@@ -369,6 +369,29 @@ alias ConstF64 = Const!{f64}
     func tanh(x: f32) => Swag.tanh(x)
     func tanh(x: f64) => Swag.tanh(x)
 
+    // Returns the inverse hyperbolic sine of `x`.
+    func asinh(x: f32)->f32
+    {
+        let magnitude = abs(x)
+        let result = magnitude > 1e19_f32 ? log(magnitude) + log(2_f32) : log(magnitude + sqrt(magnitude * magnitude + 1))
+        return x < 0 ? -result : result
+    }
+
+    func asinh(x: f64)->f64
+    {
+        let magnitude = abs(x)
+        let result = magnitude > 1e154_f64 ? log(magnitude) + log(2_f64) : log(magnitude + sqrt(magnitude * magnitude + 1))
+        return x < 0 ? -result : result
+    }
+
+    // Returns the inverse hyperbolic cosine of `x`, for `x` greater than or equal to one.
+    func acosh(x: f32)->f32 => x > 1e19_f32 ? log(x) + log(2_f32) : log(x + sqrt(x - 1) * sqrt(x + 1))
+    func acosh(x: f64)->f64 => x > 1e154_f64 ? log(x) + log(2_f64) : log(x + sqrt(x - 1) * sqrt(x + 1))
+
+    // Returns the inverse hyperbolic tangent of `x`, for `x` in [-1, 1].
+    func atanh(x: f32)->f32 => 0.5_f32 * log((1_f32 + x) / (1_f32 - x))
+    func atanh(x: f64)->f64 => 0.5_f64 * log((1_f64 + x) / (1_f64 - x))
+
     // Returns the arc sine of `x`, in radians within [-π/2, π/2].
     func asin(x: f32) => Swag.asin(x)
     func asin(x: f64) => Swag.asin(x)
@@ -408,6 +431,51 @@ alias ConstF64 = Const!{f64}
     // Returns `x` rounded to the nearest integer value, halfway cases away from zero.
     func round(x: f32) => Swag.round(x)
     func round(x: f64) => Swag.round(x)
+
+    // Returns `x` rounded to the nearest integer value, halfway cases to even.
+    func roundEven(x: f32)->f32
+    {
+        if not isFinite(x) or abs(x) >= 8388608_f32
+        {
+            return x
+        }
+
+        let lower    = floor(x)
+        let fraction = x - lower
+        if fraction < 0.5
+        {
+            return lower
+        }
+
+        if fraction > 0.5
+        {
+            return lower + 1
+        }
+
+        return (cast(s64, lower) & 1) == 0 ? lower : lower + 1
+    }
+
+    func roundEven(x: f64)->f64
+    {
+        if not isFinite(x) or abs(x) >= 4503599627370496_f64
+        {
+            return x
+        }
+
+        let lower    = floor(x)
+        let fraction = x - lower
+        if fraction < 0.5
+        {
+            return lower
+        }
+
+        if fraction > 0.5
+        {
+            return lower + 1
+        }
+
+        return (cast(s64, lower) & 1) == 0 ? lower : lower + 1
+    }
 
     // Returns `x` rounded down and converted to `s32`.
     func floorS32(x: f32) => cast(s32, Swag.floor(x))
@@ -463,4 +531,36 @@ alias ConstF64 = Const!{f64}
     // own rounding, even when the build enables floating-point contraction.
     func mulAdd(x, y, z: f32) => Swag.mulAdd(x, y, z)
     func mulAdd(x, y, z: f64) => Swag.mulAdd(x, y, z)
+
+    // Returns `x * y + z` with one correctly rounded result.
+    func fma(x, y, z: f32)->f32
+    {
+        // A binary32 product is exact in binary64. TwoSum preserves the exact addition error;
+        // rounding to odd prevents the conversion to binary32 from double-rounding.
+        let product = cast(f64, x) * cast(f64, y)
+        let addend  = cast(f64, z)
+        if (cast #bit (u64, product) & 0x7FF0_0000_0000_0000) == 0x7FF0_0000_0000_0000 or
+           (cast #bit (u64, addend) & 0x7FF0_0000_0000_0000) == 0x7FF0_0000_0000_0000
+        {
+            return cast(f32, product + addend)
+        }
+
+        let sum = product + addend
+        let v   = sum - product
+        let err = (product - (sum - v)) + (addend - v)
+        var bits = cast #bit (u64, sum)
+        if err != 0 and (bits & 1) == 0
+        {
+            if (err > 0) == (sum > 0)
+            {
+                bits += 1
+            }
+            else
+            {
+                bits -= 1
+            }
+        }
+
+        return cast(f32, cast #bit (f64, bits))
+    }
 }

@@ -36,11 +36,10 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group" open>
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">6</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">5</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_SoftGpu">SoftGpu</a></li>
-<li><a href="#namespace_SoftGpu_Det">SoftGpu.Det</a></li>
 <li><a href="#namespace_SoftGpu_Image">SoftGpu.Image</a></li>
 <li><a href="#namespace_SoftGpu_Image_Sampling">SoftGpu.Image.Sampling</a></li>
 <li><a href="#namespace_SoftGpu_Raster">SoftGpu.Raster</a></li>
@@ -48,11 +47,9 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">30</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">28</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
-<li><a href="#SoftGpu_Det_Frexp">Det.Frexp</a></li>
-<li><a href="#SoftGpu_Det_Modf">Det.Modf</a></li>
 <li><a href="#SoftGpu_Image_Sampler">Image.Sampler</a></li>
 <li><a href="#SoftGpu_Image_SampleRequest">Image.SampleRequest</a></li>
 <li><a href="#SoftGpu_Image_Texture">Image.Texture</a></li>
@@ -130,39 +127,9 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">112</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">82</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
-<li><a href="#SoftGpu_Det_acos">Det.acos</a></li>
-<li><a href="#SoftGpu_Det_acosh">Det.acosh</a></li>
-<li><a href="#SoftGpu_Det_asin">Det.asin</a></li>
-<li><a href="#SoftGpu_Det_asinh">Det.asinh</a></li>
-<li><a href="#SoftGpu_Det_atan">Det.atan</a></li>
-<li><a href="#SoftGpu_Det_atan2">Det.atan2</a></li>
-<li><a href="#SoftGpu_Det_atanh">Det.atanh</a></li>
-<li><a href="#SoftGpu_Det_ceil">Det.ceil</a></li>
-<li><a href="#SoftGpu_Det_cos">Det.cos</a></li>
-<li><a href="#SoftGpu_Det_cosh">Det.cosh</a></li>
-<li><a href="#SoftGpu_Det_exp">Det.exp</a></li>
-<li><a href="#SoftGpu_Det_exp2">Det.exp2</a></li>
-<li><a href="#SoftGpu_Det_floor">Det.floor</a></li>
-<li><a href="#SoftGpu_Det_fma">Det.fma</a></li>
-<li><a href="#SoftGpu_Det_fract">Det.fract</a></li>
-<li><a href="#SoftGpu_Det_frexp">Det.frexp</a></li>
-<li><a href="#SoftGpu_Det_inverseSqrt">Det.inverseSqrt</a></li>
-<li><a href="#SoftGpu_Det_ldexp">Det.ldexp</a></li>
-<li><a href="#SoftGpu_Det_log">Det.log</a></li>
-<li><a href="#SoftGpu_Det_log2">Det.log2</a></li>
-<li><a href="#SoftGpu_Det_modf">Det.modf</a></li>
-<li><a href="#SoftGpu_Det_pow">Det.pow</a></li>
-<li><a href="#SoftGpu_Det_round">Det.round</a></li>
-<li><a href="#SoftGpu_Det_roundEven">Det.roundEven</a></li>
-<li><a href="#SoftGpu_Det_sin">Det.sin</a></li>
-<li><a href="#SoftGpu_Det_sinh">Det.sinh</a></li>
-<li><a href="#SoftGpu_Det_sqrt">Det.sqrt</a></li>
-<li><a href="#SoftGpu_Det_tan">Det.tan</a></li>
-<li><a href="#SoftGpu_Det_tanh">Det.tanh</a></li>
-<li><a href="#SoftGpu_Det_trunc">Det.trunc</a></li>
 <li><a href="#SoftGpu_Image_Format_byteCount">Format.byteCount</a></li>
 <li><a href="#SoftGpu_Image_Format_bytesPerBlock">Format.bytesPerBlock</a></li>
 <li><a href="#SoftGpu_Image_Format_bytesPerTexel">Format.bytesPerTexel</a></li>
@@ -250,9 +217,8 @@
 </nav></aside>
 <section class="right"><article class="right-page" id="content">
 <section class="module-overview"><h1 id="overview">Module softgpu</h1>
-<p>SoftGpu is a deterministic software GPU: a SPIR-V interpreter, a sampler, a rasterizer and an output merger written in Swag, whose results are bit-identical on every host.</p>
-<p>It runs the shaders of a real graphics driver without one. A caller compiles GLSL to SPIR-V, binds buffers, textures and samplers through <a href="#SoftGpu_Spirv_IBindings">SoftGpu.IBindings</a>, then executes compute dispatches and draws. Every operation is defined on the CPU, in a fixed order, with reproducible floating-point math, so a rendered image is a valid golden on Windows and Linux.</p>
-<p>Prism uses it as the device behind its CPU renderer, which backs the deterministic rendering goldens of the repository.</p>
+<p>SoftGpu is a software GPU: a SPIR-V interpreter, a sampler, a rasterizer and an output merger written in Swag.</p>
+<p>It runs shaders without a graphics driver. A caller compiles GLSL to SPIR-V, binds buffers, textures and samplers through <a href="#SoftGpu_Spirv_IBindings">SoftGpu.IBindings</a>, then executes compute dispatches and draws. It uses <a href="std.core.html#namespace_Core_Math">Core.Math</a> for floating-point operations and runs entirely on the CPU.</p>
 </section>
 <section class="api-overview">
 <h2 id="api-reference">API reference</h2>
@@ -262,7 +228,6 @@
 <thead><tr><th>Namespace</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#namespace_SoftGpu">SoftGpu</a></td></tr>
-<tr><td class="code-type"><a href="#namespace_SoftGpu_Det">SoftGpu.Det</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_SoftGpu_Image">SoftGpu.Image</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_SoftGpu_Image_Sampling">SoftGpu.Image.Sampling</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_SoftGpu_Raster">SoftGpu.Raster</a></td></tr>
@@ -273,10 +238,6 @@
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#SoftGpu_Det_Frexp">Det.Frexp</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Holds the two results of <a href="#SoftGpu_Det_frexp">SoftGpu.Det.frexp</a>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_Modf">Det.Modf</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Holds the two results of <a href="#SoftGpu_Det_modf">SoftGpu.Det.modf</a>.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#SoftGpu_Image_Sampler">Image.Sampler</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes how a texture is read by <a href="#SoftGpu_Image_Sampling_sample">SoftGpu.Image.Sampling.sample</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#SoftGpu_Image_SampleRequest">Image.SampleRequest</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One sampling operation: where to read a texture and how to choose the mip level.</p>
@@ -418,66 +379,6 @@
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#SoftGpu_Det_acos">Det.acos</a></td><td><p>Returns the arc cosine of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[0, pi]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_acosh">Det.acosh</a></td><td><p>Returns the inverse hyperbolic cosine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_asin">Det.asin</a></td><td><p>Returns the arc sine of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[-pi/2, pi/2]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_asinh">Det.asinh</a></td><td><p>Returns the inverse hyperbolic sine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_atan">Det.atan</a></td><td><p>Returns the arc tangent of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[-pi/2, pi/2]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_atan2">Det.atan2</a></td><td><p>Returns the angle of the point <span class="code-inline">(x, y)</span> from the positive x axis, in radians, in <span class="code-inline">[-pi, pi]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_atanh">Det.atanh</a></td><td><p>Returns the inverse hyperbolic tangent of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_ceil">Det.ceil</a></td><td><p>Rounds <span class="code-inline">x</span> toward plus infinity.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_cos">Det.cos</a></td><td><p>Returns the cosine of <span class="code-inline">x</span>, in radians.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_cosh">Det.cosh</a></td><td><p>Returns the hyperbolic cosine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_exp">Det.exp</a></td><td><p>Returns <span class="code-inline">e^x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_exp2">Det.exp2</a></td><td><p>Returns <span class="code-inline">2^x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_floor">Det.floor</a></td><td><p>Rounds <span class="code-inline">x</span> toward minus infinity.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_fma">Det.fma</a></td><td><p>Returns <span class="code-inline">a * b + c</span> with a single rounding.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_fract">Det.fract</a></td><td><p>Returns <span class="code-inline">x - floor(x)</span>, computed as the GLSL specification defines it.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_frexp">Det.frexp</a></td><td><p>Splits <span class="code-inline">x</span> into a significand in <span class="code-inline">[0.5, 1)</span> and a power of two.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_inverseSqrt">Det.inverseSqrt</a></td><td><p>Returns <span class="code-inline">1 / sqrt(x)</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_ldexp">Det.ldexp</a></td><td><p>Returns <span class="code-inline">x * 2^exponent</span>, rounded once.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_log">Det.log</a></td><td><p>Returns the natural logarithm of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_log2">Det.log2</a></td><td><p>Returns the base-2 logarithm of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_modf">Det.modf</a></td><td><p>Splits <span class="code-inline">x</span> into its integral and fractional parts, both with the sign of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_pow">Det.pow</a></td><td><p>Returns <span class="code-inline">x</span> raised to the power <span class="code-inline">y</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_round">Det.round</a></td><td><p>Rounds <span class="code-inline">x</span> to the nearest integer, halfway cases away from zero.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_roundEven">Det.roundEven</a></td><td><p>Rounds <span class="code-inline">x</span> to the nearest integer, halfway cases to the even neighbour.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_sin">Det.sin</a></td><td><p>Returns the sine of <span class="code-inline">x</span>, in radians.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_sinh">Det.sinh</a></td><td><p>Returns the hyperbolic sine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_sqrt">Det.sqrt</a></td><td><p>Returns the square root of <span class="code-inline">x</span>, correctly rounded.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_tan">Det.tan</a></td><td><p>Returns the tangent of <span class="code-inline">x</span>, in radians.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_tanh">Det.tanh</a></td><td><p>Returns the hyperbolic tangent of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_trunc">Det.trunc</a></td><td><p>Rounds <span class="code-inline">x</span> toward zero.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#SoftGpu_Image_Format_byteCount">Format.byteCount</a></td><td><p>Returns the bytes of one <span class="code-inline">width</span> by <span class="code-inline">height</span> image of the format: its texels, or its blocks.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#SoftGpu_Image_Format_bytesPerBlock">Format.bytesPerBlock</a></td><td><p>Returns the size of one four-by-four block in bytes, or zero for a format stored texel by texel.</p>
@@ -654,7 +555,6 @@
 <table class="api-summary">
 <thead><tr><th>Namespace</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#namespace_SoftGpu_Det">SoftGpu.Det</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_SoftGpu_Image">SoftGpu.Image</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_SoftGpu_Raster">SoftGpu.Raster</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_SoftGpu_Spirv">SoftGpu.Spirv</a></td></tr>
@@ -697,86 +597,6 @@
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#SoftGpu_ContractVersion">SoftGpu.ContractVersion</a></td><td><p>Version of the deterministic contract: bump it when a change may alter a rendered pixel.</p>
-</td></tr>
-</tbody>
-</table>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-namespace"><span id="namespace_SoftGpu_Det" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">SoftGpu.Det</span> <a class="api-item-permalink" href="#namespace_SoftGpu_Det" aria-label="Permalink">#</a></span></div>
-<p>Public API declared directly in <span class="code-inline">SoftGpu.Det</span>.</p>
-<h3 id="namespace_SoftGpu_Det_types">Types</h3>
-<table class="api-summary">
-<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td class="code-type"><a href="#SoftGpu_Det_Frexp">Det.Frexp</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Holds the two results of <a href="#SoftGpu_Det_frexp">SoftGpu.Det.frexp</a>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_Modf">Det.Modf</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Holds the two results of <a href="#SoftGpu_Det_modf">SoftGpu.Det.modf</a>.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="namespace_SoftGpu_Det_functions">Functions</h3>
-<table class="api-summary">
-<thead><tr><th>Name</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td class="code-type"><a href="#SoftGpu_Det_acos">Det.acos</a></td><td><p>Returns the arc cosine of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[0, pi]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_acosh">Det.acosh</a></td><td><p>Returns the inverse hyperbolic cosine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_asin">Det.asin</a></td><td><p>Returns the arc sine of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[-pi/2, pi/2]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_asinh">Det.asinh</a></td><td><p>Returns the inverse hyperbolic sine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_atan">Det.atan</a></td><td><p>Returns the arc tangent of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[-pi/2, pi/2]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_atan2">Det.atan2</a></td><td><p>Returns the angle of the point <span class="code-inline">(x, y)</span> from the positive x axis, in radians, in <span class="code-inline">[-pi, pi]</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_atanh">Det.atanh</a></td><td><p>Returns the inverse hyperbolic tangent of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_ceil">Det.ceil</a></td><td><p>Rounds <span class="code-inline">x</span> toward plus infinity.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_cos">Det.cos</a></td><td><p>Returns the cosine of <span class="code-inline">x</span>, in radians.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_cosh">Det.cosh</a></td><td><p>Returns the hyperbolic cosine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_exp">Det.exp</a></td><td><p>Returns <span class="code-inline">e^x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_exp2">Det.exp2</a></td><td><p>Returns <span class="code-inline">2^x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_floor">Det.floor</a></td><td><p>Rounds <span class="code-inline">x</span> toward minus infinity.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_fma">Det.fma</a></td><td><p>Returns <span class="code-inline">a * b + c</span> with a single rounding.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_fract">Det.fract</a></td><td><p>Returns <span class="code-inline">x - floor(x)</span>, computed as the GLSL specification defines it.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_frexp">Det.frexp</a></td><td><p>Splits <span class="code-inline">x</span> into a significand in <span class="code-inline">[0.5, 1)</span> and a power of two.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_inverseSqrt">Det.inverseSqrt</a></td><td><p>Returns <span class="code-inline">1 / sqrt(x)</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_ldexp">Det.ldexp</a></td><td><p>Returns <span class="code-inline">x * 2^exponent</span>, rounded once.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_log">Det.log</a></td><td><p>Returns the natural logarithm of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_log2">Det.log2</a></td><td><p>Returns the base-2 logarithm of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_modf">Det.modf</a></td><td><p>Splits <span class="code-inline">x</span> into its integral and fractional parts, both with the sign of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_pow">Det.pow</a></td><td><p>Returns <span class="code-inline">x</span> raised to the power <span class="code-inline">y</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_round">Det.round</a></td><td><p>Rounds <span class="code-inline">x</span> to the nearest integer, halfway cases away from zero.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_roundEven">Det.roundEven</a></td><td><p>Rounds <span class="code-inline">x</span> to the nearest integer, halfway cases to the even neighbour.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_sin">Det.sin</a></td><td><p>Returns the sine of <span class="code-inline">x</span>, in radians.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_sinh">Det.sinh</a></td><td><p>Returns the hyperbolic sine of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_sqrt">Det.sqrt</a></td><td><p>Returns the square root of <span class="code-inline">x</span>, correctly rounded.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_tan">Det.tan</a></td><td><p>Returns the tangent of <span class="code-inline">x</span>, in radians.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_tanh">Det.tanh</a></td><td><p>Returns the hyperbolic tangent of <span class="code-inline">x</span>.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#SoftGpu_Det_trunc">Det.trunc</a></td><td><p>Rounds <span class="code-inline">x</span> toward zero.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1033,36 +853,6 @@
 </section>
 <h3 id="types">Types</h3>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_Det_Frexp" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Det.Frexp</span> <a class="api-item-permalink" href="#SoftGpu_Det_Frexp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L16">src</a></div>
-<p>Holds the two results of <a href="#SoftGpu_Det_frexp">SoftGpu.Det.frexp</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Frexp</span></span></div>
-</section>
-<h3>Fields</h3>
-<table class="table-enumeration api-summary">
-<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td id="SoftGpu_Det_Frexp_exponent" class="code-type">exponent</td><td class="code-type">s32</td><td><p>Power of two such that <span class="code-inline">significand * 2^exponent</span> equals the argument; 0 for 0, infinity and NaN.</p>
-</td></tr>
-<tr><td id="SoftGpu_Det_Frexp_significand" class="code-type">significand</td><td class="code-type">f32</td><td><p>Magnitude in <span class="code-inline">[0.5, 1)</span>, with the sign of the argument; the argument itself for 0, infinity and NaN.</p>
-</td></tr>
-</tbody>
-</table>
-<section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_Det_Modf" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Det.Modf</span> <a class="api-item-permalink" href="#SoftGpu_Det_Modf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L6">src</a></div>
-<p>Holds the two results of <a href="#SoftGpu_Det_modf">SoftGpu.Det.modf</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Modf</span></span></div>
-</section>
-<h3>Fields</h3>
-<table class="table-enumeration api-summary">
-<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td id="SoftGpu_Det_Modf_fraction" class="code-type">fraction</td><td class="code-type">f32</td><td><p>Fractional part, with the sign of the argument.</p>
-</td></tr>
-<tr><td id="SoftGpu_Det_Modf_whole" class="code-type">whole</td><td class="code-type">f32</td><td><p>Integral part, rounded toward zero, with the sign of the argument.</p>
-</td></tr>
-</tbody>
-</table>
-<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="SoftGpu_Image_Sampler" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Image.Sampler</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampler" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampler.swg#L40">src</a></div>
 <p>Describes how a texture is read by <a href="#SoftGpu_Image_Sampling_sample">SoftGpu.Image.Sampling.sample</a>.</p>
 <p>The fields mirror a Vulkan sampler. The default tiles the texture and filters it trilinearly.</p>
@@ -1226,7 +1016,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_Raster_BlendState" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.BlendState</span> <a class="api-item-permalink" href="#SoftGpu_Raster_BlendState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L127">src</a></div>
+<div class="api-item api-item-struct"><span id="SoftGpu_Raster_BlendState" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.BlendState</span> <a class="api-item-permalink" href="#SoftGpu_Raster_BlendState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L126">src</a></div>
 <p>Blend equation of one color attachment.</p>
 <p>Colors and alpha blend separately. The equation is evaluated per component in float, in the order <span class="code-inline">source term</span>, <span class="code-inline">destination term</span>, then the operation. An attachment of class <a href="#SoftGpu_AttachmentFormat_Uint32">SoftGpu.AttachmentFormat.Uint32</a> is never blended.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">BlendState</span></span></div>
@@ -1254,7 +1044,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_Raster_Rect" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.Rect</span> <a class="api-item-permalink" href="#SoftGpu_Raster_Rect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L174">src</a></div>
+<div class="api-item api-item-struct"><span id="SoftGpu_Raster_Rect" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.Rect</span> <a class="api-item-permalink" href="#SoftGpu_Raster_Rect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L173">src</a></div>
 <p>A rectangle of pixels from the top left.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Rect</span></span></div>
 </section>
@@ -1273,7 +1063,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_Raster_StencilState" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.StencilState</span> <a class="api-item-permalink" href="#SoftGpu_Raster_StencilState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L143">src</a></div>
+<div class="api-item api-item-struct"><span id="SoftGpu_Raster_StencilState" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.StencilState</span> <a class="api-item-permalink" href="#SoftGpu_Raster_StencilState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L142">src</a></div>
 <p>Stencil test and update of one face orientation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">StencilState</span></span></div>
 </section>
@@ -1298,7 +1088,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_Raster_Viewport" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.Viewport</span> <a class="api-item-permalink" href="#SoftGpu_Raster_Viewport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L160">src</a></div>
+<div class="api-item api-item-struct"><span id="SoftGpu_Raster_Viewport" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Raster.Viewport</span> <a class="api-item-permalink" href="#SoftGpu_Raster_Viewport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L159">src</a></div>
 <p>The part of the window a draw maps clip space to.</p>
 <p>A zero <span class="code-inline">width</span> or <span class="code-inline">height</span> stands for the whole attachment, with the depth range 0 to 1.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Viewport</span></span></div>
@@ -1484,7 +1274,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_RasterState" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">SoftGpu.RasterState</span> <a class="api-item-permalink" href="#SoftGpu_RasterState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L192">src</a></div>
+<div class="api-item api-item-struct"><span id="SoftGpu_RasterState" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">SoftGpu.RasterState</span> <a class="api-item-permalink" href="#SoftGpu_RasterState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L191">src</a></div>
 <p>Everything a draw needs besides its vertices and attachments.</p>
 <p>A default state draws a triangle list with no culling, no depth test, no blending, one sample, and a viewport over the whole attachment. The fields that start with <span class="code-inline">shader</span> and the <span class="code-inline">varying</span> masks describe the fragment shader the runner executes: the caller reads them from the shader module.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">RasterState</span></span></div>
@@ -1558,7 +1348,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="SoftGpu_VertexOutput" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">SoftGpu.VertexOutput</span> <a class="api-item-permalink" href="#SoftGpu_VertexOutput" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L239">src</a></div>
+<div class="api-item api-item-struct"><span id="SoftGpu_VertexOutput" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">SoftGpu.VertexOutput</span> <a class="api-item-permalink" href="#SoftGpu_VertexOutput" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L238">src</a></div>
 <p>The output of the vertex stage for one vertex.</p>
 <p><span class="code-inline">position</span> is the clip space position, <span class="code-inline">gl_Position</span>. <span class="code-inline">varyings</span> holds the interpolated outputs by location, four components each; integer outputs travel as the bit pattern of the float component and are only legal with a <span class="code-inline">flat</span> qualifier. Unused locations are ignored.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VertexOutput</span></span></div>
@@ -1578,7 +1368,7 @@
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="SoftGpu_Spirv_DescriptorBinding" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Spirv.DescriptorBinding</span> <a class="api-item-permalink" href="#SoftGpu_Spirv_DescriptorBinding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/spirv/typeinfo.swg#L179">src</a></div>
 <p>A descriptor binding that an entry point uses.</p>
-<p>Several bindings may share the same set and binding numbers: Prism declares one array per image shape on the same slot, and each is listed with its own shape.</p>
+<p>Several bindings may share the same set and binding numbers when the shader declares separate descriptor arrays for different image shapes; each array is listed with its own shape.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DescriptorBinding</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -1947,9 +1737,9 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Image_Format" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Image.Format</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L13">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Image_Format" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Image.Format</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L12">src</a></div>
 <p>Storage of a texel.</p>
-<p>One member per <span class="code-inline">Prism.TextureFormat</span>, in the same byte layout: float and integer formats are little-endian IEEE or unsigned samples, a packed format is one little-endian 32-bit word whose first channel sits in the lowest bits, and a block-compressed format is made of four-by-four blocks, a row of blocks per four rows of texels. Channels a format lacks read as zero and alpha as one.</p>
+<p>Float and integer formats use little-endian IEEE or unsigned samples, a packed format is one little-endian 32-bit word whose first channel sits in the lowest bits, and a block-compressed format is made of four-by-four blocks, a row of blocks per four rows of texels. Channels a format lacks read as zero and alpha as one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Format</span></span></div>
 </section>
 <h3>Cases</h3>
@@ -2087,7 +1877,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Raster_BlendFactor" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.BlendFactor</span> <a class="api-item-permalink" href="#SoftGpu_Raster_BlendFactor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L93">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Raster_BlendFactor" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.BlendFactor</span> <a class="api-item-permalink" href="#SoftGpu_Raster_BlendFactor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L92">src</a></div>
 <p>Weight of the source or the destination color in a blend equation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">BlendFactor</span></span></div>
 </section>
@@ -2113,7 +1903,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Raster_BlendOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.BlendOp</span> <a class="api-item-permalink" href="#SoftGpu_Raster_BlendOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L113">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Raster_BlendOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.BlendOp</span> <a class="api-item-permalink" href="#SoftGpu_Raster_BlendOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L112">src</a></div>
 <p>Operation that combines the weighted source and destination of a blend.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">BlendOp</span></span></div>
 </section>
@@ -2134,7 +1924,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Raster_ClipDepth" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.ClipDepth</span> <a class="api-item-permalink" href="#SoftGpu_Raster_ClipDepth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L60">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Raster_ClipDepth" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.ClipDepth</span> <a class="api-item-permalink" href="#SoftGpu_Raster_ClipDepth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L59">src</a></div>
 <p>Range of clip space depth.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">ClipDepth</span></span></div>
 </section>
@@ -2149,7 +1939,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Raster_CompareOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.CompareOp</span> <a class="api-item-permalink" href="#SoftGpu_Raster_CompareOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L67">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Raster_CompareOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.CompareOp</span> <a class="api-item-permalink" href="#SoftGpu_Raster_CompareOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L66">src</a></div>
 <p>Comparison of a fragment value with the stored one; the fragment value is on the left.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">CompareOp</span></span></div>
 </section>
@@ -2187,9 +1977,9 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Raster_FrontFace" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.FrontFace</span> <a class="api-item-permalink" href="#SoftGpu_Raster_FrontFace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L53">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Raster_FrontFace" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.FrontFace</span> <a class="api-item-permalink" href="#SoftGpu_Raster_FrontFace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L52">src</a></div>
 <p>Winding that makes a triangle front facing, as the Vulkan specification defines it.</p>
-<p>The signed area of Vulkan is computed with window coordinates whose y axis points down the image. <span class="code-inline">CounterClockwise</span> makes triangles that go counter-clockwise as the image is displayed (y down) front facing. A projection that flips y on its way to the window reverses that winding, so a caller that follows the OpenGL convention passes the opposite value, as the Vulkan device of Prism does.</p>
+<p>The signed area of Vulkan is computed with window coordinates whose y axis points down the image. <span class="code-inline">CounterClockwise</span> makes triangles that go counter-clockwise as the image is displayed (y down) front facing. A projection that flips y on its way to the window reverses that winding, so a caller that follows the OpenGL convention passes the opposite value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">FrontFace</span></span></div>
 </section>
 <h3>Cases</h3>
@@ -2203,7 +1993,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="SoftGpu_Raster_StencilOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.StencilOp</span> <a class="api-item-permalink" href="#SoftGpu_Raster_StencilOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L80">src</a></div>
+<div class="api-item api-item-enum"><span id="SoftGpu_Raster_StencilOp" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raster.StencilOp</span> <a class="api-item-permalink" href="#SoftGpu_Raster_StencilOp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/raster/state.swg#L79">src</a></div>
 <p>Update of a stencil value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">StencilOp</span></span></div>
 </section>
@@ -2434,246 +2224,66 @@
 </section>
 <h3 id="functions">Functions</h3>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_acos" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.acos</span> <a class="api-item-permalink" href="#SoftGpu_Det_acos" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/invtrig.swg#L87">src</a></div>
-<p>Returns the arc cosine of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[0, pi]</span>.</p>
-<p>An argument outside <span class="code-inline">[-1, 1]</span> gives NaN. <span class="code-inline">acos(1)</span> is exactly 0. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">acos</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_acosh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.acosh</span> <a class="api-item-permalink" href="#SoftGpu_Det_acosh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/hyperbolic.swg#L173">src</a></div>
-<p>Returns the inverse hyperbolic cosine of <span class="code-inline">x</span>.</p>
-<p>An argument below 1 gives NaN, <span class="code-inline">acosh(1)</span> is exactly 0, and plus infinity returns itself. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">acosh</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_asin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.asin</span> <a class="api-item-permalink" href="#SoftGpu_Det_asin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/invtrig.swg#L64">src</a></div>
-<p>Returns the arc sine of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[-pi/2, pi/2]</span>.</p>
-<p>An argument outside <span class="code-inline">[-1, 1]</span> gives NaN. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">asin</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_asinh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.asinh</span> <a class="api-item-permalink" href="#SoftGpu_Det_asinh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/hyperbolic.swg#L155">src</a></div>
-<p>Returns the inverse hyperbolic sine of <span class="code-inline">x</span>.</p>
-<p>An argument of <span class="code-inline">+-0</span> or an infinity returns itself. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">asinh</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_atan" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.atan</span> <a class="api-item-permalink" href="#SoftGpu_Det_atan" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/invtrig.swg#L110">src</a></div>
-<p>Returns the arc tangent of <span class="code-inline">x</span>, in radians, in <span class="code-inline">[-pi/2, pi/2]</span>.</p>
-<p>Infinities give plus or minus pi/2 and NaN gives NaN. A tiny argument returns itself. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">atan</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_atan2" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.atan2</span> <a class="api-item-permalink" href="#SoftGpu_Det_atan2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/invtrig.swg#L140">src</a></div>
-<p>Returns the angle of the point <span class="code-inline">(x, y)</span> from the positive x axis, in radians, in <span class="code-inline">[-pi, pi]</span>.</p>
-<p>The quadrant follows the signs of both arguments, as in the C library: <span class="code-inline">atan2(+0, +0)</span> is <span class="code-inline">+0</span>, <span class="code-inline">atan2(+0, -0)</span> is pi, <span class="code-inline">atan2(-0, -0)</span> is <span class="code-inline">-pi</span>, a zero <span class="code-inline">y</span> with a negative <span class="code-inline">x</span> gives plus or minus pi, and a zero <span class="code-inline">x</span> with a nonzero <span class="code-inline">y</span> gives plus or minus pi/2. Two infinities give plus or minus pi/4 or 3 pi/4; one infinite argument gives the limit. NaN in either argument gives NaN. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">atan2</span>(y, x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_atanh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.atanh</span> <a class="api-item-permalink" href="#SoftGpu_Det_atanh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/hyperbolic.swg#L200">src</a></div>
-<p>Returns the inverse hyperbolic tangent of <span class="code-inline">x</span>.</p>
-<p>An argument beyond <span class="code-inline">[-1, 1]</span> gives NaN, <span class="code-inline">atanh(+-1)</span> is infinity of that sign, and <span class="code-inline">+-0</span> returns itself. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">atanh</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_ceil" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.ceil</span> <a class="api-item-permalink" href="#SoftGpu_Det_ceil" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L67">src</a></div>
-<p>Rounds <span class="code-inline">x</span> toward plus infinity.</p>
-<p>The operation is exact for every input. Zeros, infinities and NaN are returned unchanged; a negative value above <span class="code-inline">-1</span> gives <span class="code-inline">-0</span>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ceil</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_cos" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.cos</span> <a class="api-item-permalink" href="#SoftGpu_Det_cos" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/trig.swg#L248">src</a></div>
-<p>Returns the cosine of <span class="code-inline">x</span>, in radians.</p>
-<p>Infinities and NaN give NaN. The reduction is exact for every magnitude. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">cos</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_cosh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.cosh</span> <a class="api-item-permalink" href="#SoftGpu_Det_cosh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/hyperbolic.swg#L91">src</a></div>
-<p>Returns the hyperbolic cosine of <span class="code-inline">x</span>.</p>
-<p>The result overflows to infinity from about 89.4. NaN gives NaN and an infinity gives plus infinity. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">cosh</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_exp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.exp</span> <a class="api-item-permalink" href="#SoftGpu_Det_exp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L170">src</a></div>
-<p>Returns <span class="code-inline">e^x</span>.</p>
-<p>Overflow gives infinity and underflow gives zero or a denormal, rounded once. <span class="code-inline">exp(+0)</span> is exactly 1. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">exp</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_exp2" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.exp2</span> <a class="api-item-permalink" href="#SoftGpu_Det_exp2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L202">src</a></div>
-<p>Returns <span class="code-inline">2^x</span>.</p>
-<p>The result is exact whenever it is representable, including every integral <span class="code-inline">x</span> in range. Overflow gives infinity and underflow gives zero or a denormal, rounded once. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">exp2</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_floor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.floor</span> <a class="api-item-permalink" href="#SoftGpu_Det_floor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L28">src</a></div>
-<p>Rounds <span class="code-inline">x</span> toward minus infinity.</p>
-<p>The operation is exact for every input. Zeros, infinities and NaN are returned unchanged.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">floor</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_fma" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.fma</span> <a class="api-item-permalink" href="#SoftGpu_Det_fma" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/fma.swg#L13">src</a></div>
-<p>Returns <span class="code-inline">a * b + c</span> with a single rounding.</p>
-<p>The result is the correctly rounded value of the exact real number, for every finite input including denormals, with the IEEE 754 rules for signed zeros, overflow, infinities and NaN. It does not depend on whether the build contracts floating-point expressions: the product is formed exactly in binary64, the sum is split into a rounded value and its exact error, and the value is rounded to odd before the final conversion so that the two roundings cannot disagree.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fma</span>(a, b, c: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_fract" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.fract</span> <a class="api-item-permalink" href="#SoftGpu_Det_fract" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L195">src</a></div>
-<p>Returns <span class="code-inline">x - floor(x)</span>, computed as the GLSL specification defines it.</p>
-<p>A tiny negative argument therefore gives exactly <span class="code-inline">1</span>. NaN gives NaN, and so does an infinity, whose fractional part is undefined.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fract</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_frexp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.frexp</span> <a class="api-item-permalink" href="#SoftGpu_Det_frexp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L236">src</a></div>
-<p>Splits <span class="code-inline">x</span> into a significand in <span class="code-inline">[0.5, 1)</span> and a power of two.</p>
-<p>The split is exact, denormal arguments included. Zero, infinity and NaN return themselves with the exponent 0.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">frexp</span>(x: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#SoftGpu_Det_Frexp">Frexp</a></span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_inverseSqrt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.inverseSqrt</span> <a class="api-item-permalink" href="#SoftGpu_Det_inverseSqrt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L367">src</a></div>
-<p>Returns <span class="code-inline">1 / sqrt(x)</span>.</p>
-<p>Zero gives plus infinity, a negative argument gives NaN, and infinity gives zero. The result is within one rounding of the exact value: the square root and the quotient are formed in binary64. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">inverseSqrt</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_ldexp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.ldexp</span> <a class="api-item-permalink" href="#SoftGpu_Det_ldexp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L262">src</a></div>
-<p>Returns <span class="code-inline">x * 2^exponent</span>, rounded once.</p>
-<p>The result is correctly rounded even when it is denormal, and it overflows to infinity or underflows to zero as IEEE 754 requires. Zero, infinity and NaN are returned unchanged.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ldexp</span>(x: <span class="STpe">f32</span>, exponent: <span class="STpe">s32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_log" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.log</span> <a class="api-item-permalink" href="#SoftGpu_Det_log" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L233">src</a></div>
-<p>Returns the natural logarithm of <span class="code-inline">x</span>.</p>
-<p>A negative argument gives NaN, zero gives minus infinity, and infinity gives infinity. Denormal arguments are handled exactly. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">log</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_log2" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.log2</span> <a class="api-item-permalink" href="#SoftGpu_Det_log2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L263">src</a></div>
-<p>Returns the base-2 logarithm of <span class="code-inline">x</span>.</p>
-<p>The result is exact for every power of two. A negative argument gives NaN, zero gives minus infinity, and infinity gives infinity. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">log2</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_modf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.modf</span> <a class="api-item-permalink" href="#SoftGpu_Det_modf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L214">src</a></div>
-<p>Splits <span class="code-inline">x</span> into its integral and fractional parts, both with the sign of <span class="code-inline">x</span>.</p>
-<p>The split is exact. An infinity has the fractional part <span class="code-inline">0</span>; NaN gives NaN twice.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">modf</span>(x: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#SoftGpu_Det_Modf">Modf</a></span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_pow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.pow</span> <a class="api-item-permalink" href="#SoftGpu_Det_pow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L296">src</a></div>
-<p>Returns <span class="code-inline">x</span> raised to the power <span class="code-inline">y</span>.</p>
-<p>This is the GLSL <span class="code-inline">Pow</span> operation with the undefined cases fixed: a negative <span class="code-inline">x</span> gives NaN even when <span class="code-inline">y</span> is an integer, and <span class="code-inline">-0</span> counts as <span class="code-inline">0</span>. <span class="code-inline">pow(x, 0)</span> and <span class="code-inline">pow(1, y)</span> are 1 for every <span class="code-inline">x</span> and <span class="code-inline">y</span>, including NaN. Zero to a positive power is 0, zero to a negative power is infinity, and infinite arguments follow the usual limits. The product <span class="code-inline">y * log2(x)</span> is formed in binary64, so large exponents do not lose the result. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">pow</span>(x, y: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_round" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.round</span> <a class="api-item-permalink" href="#SoftGpu_Det_round" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L127">src</a></div>
-<p>Rounds <span class="code-inline">x</span> to the nearest integer, halfway cases away from zero.</p>
-<p>This is the GLSL <span class="code-inline">Round</span> operation as the repository defines it; see <a href="#SoftGpu_Det_roundEven">SoftGpu.Det.roundEven</a> for the halfway-to-even form. The operation is exact for every input. Zeros, infinities and NaN are returned unchanged.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">round</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_roundEven" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.roundEven</span> <a class="api-item-permalink" href="#SoftGpu_Det_roundEven" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L156">src</a></div>
-<p>Rounds <span class="code-inline">x</span> to the nearest integer, halfway cases to the even neighbour.</p>
-<p>The operation is exact for every input. Zeros, infinities and NaN are returned unchanged.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">roundEven</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_sin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.sin</span> <a class="api-item-permalink" href="#SoftGpu_Det_sin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/trig.swg#L218">src</a></div>
-<p>Returns the sine of <span class="code-inline">x</span>, in radians.</p>
-<p>Infinities and NaN give NaN. A tiny argument returns itself, and <span class="code-inline">sin(-0)</span> is <span class="code-inline">-0</span>. The reduction is exact for every magnitude, so huge arguments are as accurate as small ones. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sin</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_sinh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.sinh</span> <a class="api-item-permalink" href="#SoftGpu_Det_sinh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/hyperbolic.swg#L60">src</a></div>
-<p>Returns the hyperbolic sine of <span class="code-inline">x</span>.</p>
-<p>The result overflows to infinity from about 89.4, and an argument of <span class="code-inline">+-0</span> or an infinity returns itself. Small arguments use a series, so the relative error stays small near zero. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sinh</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_sqrt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.sqrt</span> <a class="api-item-permalink" href="#SoftGpu_Det_sqrt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/exp.swg#L351">src</a></div>
-<p>Returns the square root of <span class="code-inline">x</span>, correctly rounded.</p>
-<p>A negative argument gives NaN, and <span class="code-inline">-0</span> gives <span class="code-inline">-0</span>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sqrt</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_tan" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.tan</span> <a class="api-item-permalink" href="#SoftGpu_Det_tan" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/trig.swg#L273">src</a></div>
-<p>Returns the tangent of <span class="code-inline">x</span>, in radians.</p>
-<p>Infinities and NaN give NaN, and <span class="code-inline">tan(-0)</span> is <span class="code-inline">-0</span>. Near an odd multiple of pi/2 the result is large but finite, because no binary32 value is exactly there. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tan</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_tanh" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.tanh</span> <a class="api-item-permalink" href="#SoftGpu_Det_tanh" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/hyperbolic.swg#L123">src</a></div>
-<p>Returns the hyperbolic tangent of <span class="code-inline">x</span>.</p>
-<p>The result is exactly plus or minus 1 from about 9 on, and an argument of <span class="code-inline">+-0</span> returns itself. Maximum measured error: 0.5 ulp (correctly rounded on every sampled argument).</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tanh</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Det_trunc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Det.trunc</span> <a class="api-item-permalink" href="#SoftGpu_Det_trunc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/det/rounding.swg#L105">src</a></div>
-<p>Rounds <span class="code-inline">x</span> toward zero.</p>
-<p>The operation is exact for every input. Zeros, infinities and NaN are returned unchanged.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">trunc</span>(x: <span class="STpe">f32</span>)-&gt;<span class="STpe">f32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_byteCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.byteCount</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_byteCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L119">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_byteCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.byteCount</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_byteCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L118">src</a></div>
 <p>Returns the bytes of one <span class="code-inline">width</span> by <span class="code-inline">height</span> image of the format: its texels, or its blocks.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteCount</span>(<span class="STpe">me</span>, width, height: <span class="STpe">u32</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_bytesPerBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.bytesPerBlock</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_bytesPerBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L70">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_bytesPerBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.bytesPerBlock</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_bytesPerBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L69">src</a></div>
 <p>Returns the size of one four-by-four block in bytes, or zero for a format stored texel by texel.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bytesPerBlock</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_bytesPerTexel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.bytesPerTexel</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_bytesPerTexel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L52">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_bytesPerTexel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.bytesPerTexel</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_bytesPerTexel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L51">src</a></div>
 <p>Returns the size of one texel in bytes, or zero for a block-compressed format.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bytesPerTexel</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_channelCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.channelCount</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_channelCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L107">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_channelCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.channelCount</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_channelCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L106">src</a></div>
 <p>Returns the number of channels the format stores, from one to four.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">channelCount</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.decode</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L138">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.decode</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L137">src</a></div>
 <p>Reads one texel of a format stored texel by texel as four floats.</p>
 <p>An sRGB format decodes its color to linear light, and an integer format converts its integers to floats. <span class="code-inline">texel</span> points to the first of <span class="code-inline">bytesPerTexel</span> bytes. A compressed format has no texel layout and reads as transparent black.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(<span class="STpe">me</span>, texel: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_decodeUint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.decodeUint</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_decodeUint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L293">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_decodeUint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.decodeUint</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_decodeUint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L292">src</a></div>
 <p>Reads one texel as four unsigned integers.</p>
 <p>An integer format returns its channels, a missing channel is zero and alpha is one. Any other format returns the bit patterns of the floats <a href="#SoftGpu_Image_Format_decode">SoftGpu.Image.Format.decode</a> reads.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeUint</span>(<span class="STpe">me</span>, texel: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;[<span class="SNum">4</span>] <span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.encode</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L219">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.encode</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L218">src</a></div>
 <p>Writes one texel of a format stored texel by texel from four floats.</p>
 <p>Unsigned normalized channels are clamped to zero to one and rounded to nearest even, floats round to nearest even, and an sRGB format encodes its color from linear light with [[SoftGpu.Image.linearToSrgb]]. A channel the format lacks is dropped. Packed unsigned floats clamp negative values and NaN to zero and saturate overflow to their largest finite value. A compressed format ignores the write.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(<span class="STpe">me</span>, texel: [*] <span class="STpe">u8</span>, value: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_encodeUint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.encodeUint</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_encodeUint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L317">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_encodeUint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.encodeUint</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_encodeUint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L316">src</a></div>
 <p>Writes one texel from four unsigned integers.</p>
 <p>An integer format stores its channels. Any other format takes the integers as float bit patterns and stores them as <a href="#SoftGpu_Image_Format_encode">SoftGpu.Image.Format.encode</a> does.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeUint</span>(<span class="STpe">me</span>, texel: [*] <span class="STpe">u8</span>, value: [<span class="SNum">4</span>] <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isCompressed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isCompressed</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isCompressed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L85">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isCompressed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isCompressed</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isCompressed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L84">src</a></div>
 <p>Reports whether the format stores four-by-four blocks rather than texels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isCompressed</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isDepth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isDepth</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isDepth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L104">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isDepth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isDepth</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isDepth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L103">src</a></div>
 <p>Reports whether the format is a depth format.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isDepth</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isInteger" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isInteger</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isInteger" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L101">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isInteger" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isInteger</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isInteger" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L100">src</a></div>
 <p>Reports whether the format holds unsigned integers, read with <a href="#SoftGpu_Image_Texture_fetchUint">SoftGpu.Image.Texture.fetchUint</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isInteger</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isSrgb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isSrgb</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isSrgb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L88">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Format_isSrgb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Format.isSrgb</span> <a class="api-item-permalink" href="#SoftGpu_Image_Format_isSrgb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/format.swg#L87">src</a></div>
 <p>Reports whether the format holds sRGB-encoded color that reads back as linear light.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isSrgb</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -2933,41 +2543,41 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resolveDepth</span>(source, target: <span class="SCst"><a href="#SoftGpu_IAttachment">IAttachment</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_fetch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.fetch</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_fetch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L125">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_fetch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.fetch</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_fetch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L123">src</a></div>
 <p>Reads one texel without filtering, as <span class="code-inline">texelFetch</span>: out-of-range reads give transparent black.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fetch</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>, x, y, z: <span class="STpe">s32</span>, level, layer, sample: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_gather" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.gather</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_gather" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_gather" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.gather</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_gather" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L85">src</a></div>
 <p>Gathers one channel of the four texels a bilinear sample would blend.</p>
 <p>The result is the texels <span class="code-inline">(i0, j1)</span>, <span class="code-inline">(i1, j1)</span>, <span class="code-inline">(i1, j0)</span> and <span class="code-inline">(i0, j0)</span> in that order, where <span class="code-inline">i0 = floor(u * width - 1/2)</span>, <span class="code-inline">i1 = i0 + 1</span> and <span class="code-inline">j</span> likewise, so the first is the bottom-left of the footprint. <span class="code-inline">request.component</span> picks the channel; a comparing sampler gathers the comparison results instead. The level is zero, or the one an explicit level of detail selects with the nearest mip rule.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">gather</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>, sampler: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Sampler">Sampler</a></span>, request: <span class="SCst"><a href="#SoftGpu_Image_SampleRequest">SampleRequest</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_levels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.levels</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_levels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L155">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_levels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.levels</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_levels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L153">src</a></div>
 <p>Returns the number of mip levels of a texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">levels</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_queryLod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.queryLod</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_queryLod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L165">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_queryLod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.queryLod</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_queryLod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L163">src</a></div>
 <p>Returns the level of detail a sample would use, as <span class="code-inline">textureQueryLod</span>.</p>
 <p>The first value is the mip level that would be read, as a fraction with a linear mip filter and zero without mip filtering; the second is the level of detail after the sampler bias and clamp but before the limit to the levels of the texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">queryLod</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>, sampler: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Sampler">Sampler</a></span>, request: <span class="SCst"><a href="#SoftGpu_Image_SampleRequest">SampleRequest</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Vector2">Vector2</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_sample" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.sample</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_sample" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L57">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_sample" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.sample</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_sample" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L55">src</a></div>
 <p>Samples a texture at the coordinates of a request.</p>
 <p>The level of detail is <span class="code-inline">log2</span> of the larger footprint axis, plus the sampler and request bias, clamped to the sampler range. With <span class="code-inline">maxAnisotropy</span> of two or more on a 2D texture, <span class="code-inline">n</span> taps are spread along the major axis of the footprint, at <span class="code-inline">(i / (n + 1) - 1/2)</span> of its length for <span class="code-inline">i</span> from one to <span class="code-inline">n</span> in this order, with <span class="code-inline">n = min(ceil(major / minor), floor(maxAnisotropy))</span> (at most 16) and the level of detail of <span class="code-inline">major / n</span>; their results are summed in order and divided by <span class="code-inline">n</span>. Cube faces are filtered seamlessly across edges.</p>
 <p>A comparing sampler compares the reference with each texel before filtering and returns the filtered comparison results in the first channel. A texture of an integer format returns its integers converted to floats and should be read with <a href="#SoftGpu_Image_Texture_fetchUint">SoftGpu.Image.Texture.fetchUint</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sample</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>, sampler: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Sampler">Sampler</a></span>, request: <span class="SCst"><a href="#SoftGpu_Image_SampleRequest">SampleRequest</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_samples" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.samples</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_samples" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L158">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_samples" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.samples</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_samples" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L156">src</a></div>
 <p>Returns the number of samples per texel of a texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">samples</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_size" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.size</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_size" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L134">src</a></div>
+<div class="api-item api-item-func"><span id="SoftGpu_Image_Sampling_size" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Sampling.size</span> <a class="api-item-permalink" href="#SoftGpu_Image_Sampling_size" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/softgpu/src/image/sampling.swg#L132">src</a></div>
 <p>Returns the size of a level as width, height and depth or layer count, with the fourth value zero.</p>
 <p>A 3D texture gives its slices in the third value, an array its layers, and a plain image or a cube one. A level that does not exist gives all zeros.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">size</span>(texture: *<span class="SKwd">const</span> <span class="SCst"><a href="#SoftGpu_Image_Texture">Texture</a></span>, level: <span class="STpe">u32</span>)-&gt;[<span class="SNum">4</span>] <span class="STpe">u32</span></span></div>
@@ -3321,17 +2931,10 @@
 })
 ([
 "n|SoftGpu|namespace_SoftGpu|",
-"n|SoftGpu.Det|namespace_SoftGpu_Det|",
 "n|SoftGpu.Image|namespace_SoftGpu_Image|",
 "n|SoftGpu.Image.Sampling|namespace_SoftGpu_Image_Sampling|",
 "n|SoftGpu.Raster|namespace_SoftGpu_Raster|",
 "n|SoftGpu.Spirv|namespace_SoftGpu_Spirv|",
-"s|SoftGpu.Det.Frexp|SoftGpu_Det_Frexp|Holds the two results of SoftGpu.Det.frexp.",
-"v|SoftGpu.Det.Frexp.exponent|SoftGpu_Det_Frexp_exponent|Power of two such that significand * 2^exponent equals the argument; 0 for 0, infinity and NaN.",
-"v|SoftGpu.Det.Frexp.significand|SoftGpu_Det_Frexp_significand|Magnitude in [0.5, 1), with the sign of the argument; the argument itself for 0, infinity and NaN.",
-"s|SoftGpu.Det.Modf|SoftGpu_Det_Modf|Holds the two results of SoftGpu.Det.modf.",
-"v|SoftGpu.Det.Modf.fraction|SoftGpu_Det_Modf_fraction|Fractional part, with the sign of the argument.",
-"v|SoftGpu.Det.Modf.whole|SoftGpu_Det_Modf_whole|Integral part, rounded toward zero, with the sign of the argument.",
 "s|SoftGpu.Image.Sampler|SoftGpu_Image_Sampler|Describes how a texture is read by SoftGpu.Image.Sampling.sample.",
 "v|SoftGpu.Image.Sampler.addressU|SoftGpu_Image_Sampler_addressU|Wrapping of the first coordinate.",
 "v|SoftGpu.Image.Sampler.addressV|SoftGpu_Image_Sampler_addressV|Wrapping of the second coordinate.",
@@ -3710,36 +3313,6 @@
 "c|SoftGpu.Raster.SubpixelBits|SoftGpu_Raster_SubpixelBits|Number of fractional bits of a rasterized window position: vertices are snapped to",
 "c|SoftGpu.Spirv.LocationWords|SoftGpu_Spirv_LocationWords|Number of 32-bit words of the interface of one invocation: four per location.",
 "c|SoftGpu.Spirv.MaxLocations|SoftGpu_Spirv_MaxLocations|Number of interface locations that vertex outputs, fragment inputs and fragment outputs carry.",
-"f|SoftGpu.Det.acos|SoftGpu_Det_acos|Returns the arc cosine of x, in radians, in [0, pi].",
-"f|SoftGpu.Det.acosh|SoftGpu_Det_acosh|Returns the inverse hyperbolic cosine of x.",
-"f|SoftGpu.Det.asin|SoftGpu_Det_asin|Returns the arc sine of x, in radians, in [-pi/2, pi/2].",
-"f|SoftGpu.Det.asinh|SoftGpu_Det_asinh|Returns the inverse hyperbolic sine of x.",
-"f|SoftGpu.Det.atan|SoftGpu_Det_atan|Returns the arc tangent of x, in radians, in [-pi/2, pi/2].",
-"f|SoftGpu.Det.atan2|SoftGpu_Det_atan2|Returns the angle of the point (x, y) from the positive x axis, in radians, in [-pi, pi].",
-"f|SoftGpu.Det.atanh|SoftGpu_Det_atanh|Returns the inverse hyperbolic tangent of x.",
-"f|SoftGpu.Det.ceil|SoftGpu_Det_ceil|Rounds x toward plus infinity.",
-"f|SoftGpu.Det.cos|SoftGpu_Det_cos|Returns the cosine of x, in radians.",
-"f|SoftGpu.Det.cosh|SoftGpu_Det_cosh|Returns the hyperbolic cosine of x.",
-"f|SoftGpu.Det.exp|SoftGpu_Det_exp|Returns e^x.",
-"f|SoftGpu.Det.exp2|SoftGpu_Det_exp2|Returns 2^x.",
-"f|SoftGpu.Det.floor|SoftGpu_Det_floor|Rounds x toward minus infinity.",
-"f|SoftGpu.Det.fma|SoftGpu_Det_fma|Returns a * b + c with a single rounding.",
-"f|SoftGpu.Det.fract|SoftGpu_Det_fract|Returns x - floor(x), computed as the GLSL specification defines it.",
-"f|SoftGpu.Det.frexp|SoftGpu_Det_frexp|Splits x into a significand in [0.5, 1) and a power of two.",
-"f|SoftGpu.Det.inverseSqrt|SoftGpu_Det_inverseSqrt|Returns 1 / sqrt(x).",
-"f|SoftGpu.Det.ldexp|SoftGpu_Det_ldexp|Returns x * 2^exponent, rounded once.",
-"f|SoftGpu.Det.log|SoftGpu_Det_log|Returns the natural logarithm of x.",
-"f|SoftGpu.Det.log2|SoftGpu_Det_log2|Returns the base-2 logarithm of x.",
-"f|SoftGpu.Det.modf|SoftGpu_Det_modf|Splits x into its integral and fractional parts, both with the sign of x.",
-"f|SoftGpu.Det.pow|SoftGpu_Det_pow|Returns x raised to the power y.",
-"f|SoftGpu.Det.round|SoftGpu_Det_round|Rounds x to the nearest integer, halfway cases away from zero.",
-"f|SoftGpu.Det.roundEven|SoftGpu_Det_roundEven|Rounds x to the nearest integer, halfway cases to the even neighbour.",
-"f|SoftGpu.Det.sin|SoftGpu_Det_sin|Returns the sine of x, in radians.",
-"f|SoftGpu.Det.sinh|SoftGpu_Det_sinh|Returns the hyperbolic sine of x.",
-"f|SoftGpu.Det.sqrt|SoftGpu_Det_sqrt|Returns the square root of x, correctly rounded.",
-"f|SoftGpu.Det.tan|SoftGpu_Det_tan|Returns the tangent of x, in radians.",
-"f|SoftGpu.Det.tanh|SoftGpu_Det_tanh|Returns the hyperbolic tangent of x.",
-"f|SoftGpu.Det.trunc|SoftGpu_Det_trunc|Rounds x toward zero.",
 "f|SoftGpu.Image.floatToHalf|SoftGpu_Image_floatToHalf|Converts a float to the nearest 16-bit half float, ties to even.",
 "f|SoftGpu.Image.Format.byteCount|SoftGpu_Image_Format_byteCount|Returns the bytes of one width by height image of the format: its texels, or its blocks.",
 "f|SoftGpu.Image.Format.bytesPerBlock|SoftGpu_Image_Format_bytesPerBlock|Returns the size of one four-by-four block in bytes, or zero for a format stored texel by texel.",

@@ -83,7 +83,7 @@ func set64(mem: [*] u32, at: u32, value: u64)
 // Converts a float to a 64-bit integer, saturating, NaN to zero.
 func floatToS64(f: f32)->s64
 {
-    if Det.isNaN(f)
+    if Math.isNaN(f)
     {
         return 0
     }
@@ -104,7 +104,7 @@ func floatToS64(f: f32)->s64
 // Converts a float to an unsigned 64-bit integer, saturating, NaN and negative values to zero.
 func floatToU64(f: f32)->u64
 {
-    if Det.isNaN(f) or f <= 0.0
+    if Math.isNaN(f) or f <= 0.0
     {
         return 0
     }

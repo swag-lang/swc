@@ -637,7 +637,7 @@ internal impl ProbeVolume
         let u3   = hashUnit(seed + #wrap 2) * Math.ConstF32.TwoPi
         let a    = Math.sqrt(1 - u1)
         let b    = Math.sqrt(u1)
-        return {a * SoftGpu.Det.sin(u2), a * SoftGpu.Det.cos(u2), b * SoftGpu.Det.sin(u3), b * SoftGpu.Det.cos(u3)}
+        return {a * Math.sin(u2), a * Math.cos(u2), b * Math.sin(u3), b * Math.cos(u3)}
     }
 }
 
@@ -785,7 +785,7 @@ internal func sphericalFibonacci(index, count: u32)->Vector3
     let phi      = Math.ConstF32.TwoPi * Math.fract((cast(f32, index) + 0.5) * cast(f32, GoldenFraction))
     let cosTheta = 1 - (2 * cast(f32, index) + 1) / cast(f32, count)
     let sinTheta = Math.sqrt(Math.clamp(1 - cosTheta * cosTheta, 0, 1))
-    return {SoftGpu.Det.cos(phi) * sinTheta, SoftGpu.Det.sin(phi) * sinTheta, cosTheta}
+    return {Math.cos(phi) * sinTheta, Math.sin(phi) * sinTheta, cosTheta}
 }
 
 // Returns the octahedral coordinates of the unit direction `direction`, each from -1 to 1.

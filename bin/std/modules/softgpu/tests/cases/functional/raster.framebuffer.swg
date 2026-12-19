@@ -16,9 +16,9 @@ impl IFragmentRunner for UintRunner
 }
 
 #[Swag.NoInline]
-func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
+func multiplyAdd(a, b, c: f32)->f32 => Math.mulAdd(a, b, c)
 
-// `Swag.mulAdd` rounds the product before the add whatever the build configuration: the rasterizer
+// `Math.mulAdd` rounds the product before the add whatever the build configuration: the rasterizer
 // uses it for every sum of products, because a contracted multiply-add (the release preset allows
 // it, a plain `a * b + c` may become one) would give 2^-24 here and change rendered pixels.
 #test
@@ -105,13 +105,13 @@ func multiplyAdd(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
         {
             // Sums of products go through mulAdd so that the inputs do not depend on contraction.
             let fi     = cast(f32, i)
-            let x0     = Swag.mulAdd(fi, 5.3, 3.7)
-            let y0     = Swag.mulAdd(fi, 3.9, 6.1)
-            let color0 = Math.Vector4{0.1 * fi, Swag.mulAdd(fi, -0.1, 1), 0.5, 0.75}
+            let x0     = Math.mulAdd(fi, 5.3, 3.7)
+            let y0     = Math.mulAdd(fi, 3.9, 6.1)
+            let color0 = Math.Vector4{0.1 * fi, Math.mulAdd(fi, -0.1, 1), 0.5, 0.75}
             let color1 = Math.Vector4{1, 0.2 * fi, 0.3, 0.75}
-            let color2 = Math.Vector4{0.3, 0.6, Swag.mulAdd(fi, -0.1, 1), 0.75}
+            let color2 = Math.Vector4{0.3, 0.6, Math.mulAdd(fi, -0.1, 1), 0.75}
             var a      = pixelVertex(x0, y0, 64, 0.1 * fi, color0)
-            var b      = pixelVertex(x0 + 31.3, y0 + 4.7, 64, Swag.mulAdd(fi, -0.08, 0.9), color1)
+            var b      = pixelVertex(x0 + 31.3, y0 + 4.7, 64, Math.mulAdd(fi, -0.08, 0.9), color1)
             var c      = pixelVertex(x0 + 9.1, y0 + 33.9, 64, 0.5, color2)
             a.varyings[1] = color0
             b.varyings[1] = color1

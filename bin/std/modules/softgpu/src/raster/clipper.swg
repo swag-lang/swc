@@ -61,16 +61,16 @@ impl Clipper
             return .clampDepth ? 1 : p.w - p.z
 
         case 3:
-            return Swag.mulAdd(.guardX, p.w, p.x)
+            return Math.mulAdd(.guardX, p.w, p.x)
 
         case 4:
-            return Swag.mulAdd(.guardX, p.w, -p.x)
+            return Math.mulAdd(.guardX, p.w, -p.x)
 
         case 5:
-            return Swag.mulAdd(.guardY, p.w, p.y)
+            return Math.mulAdd(.guardY, p.w, p.y)
 
         default:
-            return Swag.mulAdd(.guardY, p.w, -p.y)
+            return Math.mulAdd(.guardY, p.w, -p.y)
         }
     }
 
@@ -93,17 +93,17 @@ impl Clipper
     // Writes `a + t * (b - a)` (a multiply that rounds before the add) into `result`, for the position, the point size and the varyings.
     mtd const interpolate(a, b: *const VertexOutput, t: f32, result: *VertexOutput)
     {
-        result.position.x = Swag.mulAdd(t, b.position.x - a.position.x, a.position.x)
-        result.position.y = Swag.mulAdd(t, b.position.y - a.position.y, a.position.y)
-        result.position.z = Swag.mulAdd(t, b.position.z - a.position.z, a.position.z)
-        result.position.w = Swag.mulAdd(t, b.position.w - a.position.w, a.position.w)
-        result.pointSize  = Swag.mulAdd(t, b.pointSize - a.pointSize, a.pointSize)
+        result.position.x = Math.mulAdd(t, b.position.x - a.position.x, a.position.x)
+        result.position.y = Math.mulAdd(t, b.position.y - a.position.y, a.position.y)
+        result.position.z = Math.mulAdd(t, b.position.z - a.position.z, a.position.z)
+        result.position.w = Math.mulAdd(t, b.position.w - a.position.w, a.position.w)
+        result.pointSize  = Math.mulAdd(t, b.pointSize - a.pointSize, a.pointSize)
         for i in .varyingCount
         {
-            result.varyings[i].x = Swag.mulAdd(t, b.varyings[i].x - a.varyings[i].x, a.varyings[i].x)
-            result.varyings[i].y = Swag.mulAdd(t, b.varyings[i].y - a.varyings[i].y, a.varyings[i].y)
-            result.varyings[i].z = Swag.mulAdd(t, b.varyings[i].z - a.varyings[i].z, a.varyings[i].z)
-            result.varyings[i].w = Swag.mulAdd(t, b.varyings[i].w - a.varyings[i].w, a.varyings[i].w)
+            result.varyings[i].x = Math.mulAdd(t, b.varyings[i].x - a.varyings[i].x, a.varyings[i].x)
+            result.varyings[i].y = Math.mulAdd(t, b.varyings[i].y - a.varyings[i].y, a.varyings[i].y)
+            result.varyings[i].z = Math.mulAdd(t, b.varyings[i].z - a.varyings[i].z, a.varyings[i].z)
+            result.varyings[i].w = Math.mulAdd(t, b.varyings[i].w - a.varyings[i].w, a.varyings[i].w)
         }
     }
 

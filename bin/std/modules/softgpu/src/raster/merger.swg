@@ -405,9 +405,9 @@ func blendTerm(op: Raster.BlendOp, source, destination, sourceFactor, destinatio
     // Each product rounds on its own before the sum, as the contract requires.
     switch op
     {
-    case .Add:             return Swag.mulAdd(source, sourceFactor, destination * destinationFactor)
-    case .Subtract:        return Swag.mulAdd(source, sourceFactor, -(destination * destinationFactor))
-    case .ReverseSubtract: return Swag.mulAdd(destination, destinationFactor, -(source * sourceFactor))
+    case .Add:             return Math.mulAdd(source, sourceFactor, destination * destinationFactor)
+    case .Subtract:        return Math.mulAdd(source, sourceFactor, -(destination * destinationFactor))
+    case .ReverseSubtract: return Math.mulAdd(destination, destinationFactor, -(source * sourceFactor))
     case .Min:             return source < destination ? source : destination
     default:               return source > destination ? source : destination
     }

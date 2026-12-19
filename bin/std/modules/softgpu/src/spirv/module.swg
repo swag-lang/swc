@@ -180,10 +180,10 @@ impl Machine
             {
             case 0:  out[d + i] = fineX
             case 1:  out[d + i] = fineY
-            case 2:  out[d + i] = Swag.abs(fineX) + Swag.abs(fineY)
+            case 2:  out[d + i] = Math.abs(fineX) + Math.abs(fineY)
             case 3:  out[d + i] = coarseX
             case 4:  out[d + i] = coarseY
-            default: out[d + i] = Swag.abs(coarseX) + Swag.abs(coarseY)
+            default: out[d + i] = Math.abs(coarseX) + Math.abs(coarseY)
             }
 
             fineX = 0.0

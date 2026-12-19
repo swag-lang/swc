@@ -1,100 +1,70 @@
 # `std/softgpu`
 
-The `softgpu` module is a deterministic software GPU: a SPIR-V interpreter, a sampler, a
-rasterizer and an output merger that give the same bits on every host. `Prism.CpuDevice` runs on
-it so Prism can have image goldens. The design contract lives in
+The `softgpu` module is a CPU SPIR-V interpreter, image sampler, rasterizer and output merger. Its
+math operations use `Core.Math`. The module design lives in
 [docs/design/softgpu/README.md](../docs/design/softgpu/README.md).
 
-### std.softgpu.001 — Run the `softgpu` tests on Windows
+### std.softgpu.001 — Run the module tests on Windows
 
-- Evidence: the recorded hashes in `det.hash`, `image.determinism` and the Raster CRC pin come
-  from Linux. Whether Windows Release fuses multiply-add in the same places, folds the same
-  decimal literals and gives the same `Swag.floor` and `Swag.sqrt` is not measured.
-- Next: run the `softgpu` suite and `det.compiler` in Release on Windows and compare every
-  recorded constant.
-- Done when: every constant matches, or each difference is explained and removed.
-- Related: std.prism.008, compiler.optimization.166
+- Evidence: texture, raster and SPIR-V outputs have only been validated on Linux.
+- Next: run the `softgpu` suite in Release on Windows and compare its recorded outputs.
+- Done when: every result matches or a configuration-specific difference is explained and fixed.
+- Related: compiler.optimization.166
 
-### std.softgpu.002 — Support the SPIR-V features Prism does not use on the CPU yet
+### std.softgpu.002 — Support the remaining SPIR-V features
 
-- Evidence: the parser rejects ray queries (three Prism compute shaders), mesh and task stages,
-  subgroup operations, `Float16`, `Int16` and `Int8`, `OpSpecConstantOp`, `OpPtrAccessChain`,
-  physical storage buffers, `OpImageTexelPointer`, `InterpolateAt*`, the `MinLod` operand, cube
-  arrays, 1D and rectangle images and sparse images. The CPU device reports `rayQuery` and
-  `meshShaders` as false.
-- Next: start with the ray-query shaders, which need a deterministic acceleration structure, and
-  keep every other opcode behind a Prism shader that uses it.
-- Done when: the CPU device reports the same features as the Vulkan device, or each gap is
-  documented as a deliberate limit.
-- Related: std.prism.087
-
-### std.softgpu.003 — Exercise the 64-bit alpha and visibility shaders from Prism sources
-
-- Evidence: the 64-bit paths of the alpha-capture, alpha-resolve and visibility-raster shaders sit
-  behind `PASS_ALPHA_CAPTURE` and other macros that no dumped permutation defined, so only
-  synthetic `int64` fixtures cover them.
-- Next: dump those permutations with the 64-bit device features set, parse and run them, and compare
-  with numpy references.
-- Done when: transparency modes that use them render on the CPU device with a golden.
-- Related: std.prism.087
+- Evidence: the parser rejects ray queries, mesh and task stages, subgroup operations, `Float16`,
+  `Int16` and `Int8`, `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
+  `OpImageTexelPointer`, `InterpolateAt*`, the `MinLod` operand, cube arrays, 1D and rectangle
+  images, and sparse images.
+- Next: choose the smallest feature with a concrete test shader and implement its SPIR-V contract.
+- Done when: supported SPIR-V constructs have exact-answer tests and unsupported ones are reported
+  clearly.
 
 ### std.softgpu.004 — Close the texture format and sampling gaps
 
-- Evidence: ASTC covers 4x4 LDR only, with invalid blocks and non-LDR void extents returning
-  magenta where astcenc returns NaN. Anisotropic filtering is a fixed algorithm written for this
-  module, not a GPU's. Signed BC6H disagrees with Pillow on under 0.5% of texels, believed to be a
-  Pillow defect. Dref gather is covered by one fixture.
-- Next: add the other ASTC block sizes and HDR, check signed BC6H against a second decoder, and
-  test Dref gather directly.
-- Done when: every format Prism can load decodes with a reference from a second implementation.
+- Evidence: ASTC covers 4x4 LDR only, invalid blocks and non-LDR void extents return magenta,
+  signed BC6H differs from one decoder on a small number of texels, and Dref gather has one fixture.
+- Next: add other ASTC block sizes and HDR, compare signed BC6H with a second decoder, and test
+  Dref gather directly.
+- Done when: every advertised format and sampling mode has a reference test.
 
 ### std.softgpu.005 — Complete the raster state
 
 - Evidence: Raster has no dual-source blending, logic operations, `gl_PointCoord`, polygon modes
-  other than fill, or line stippling and smoothing, its depth bias assumes a 32-bit float
-  attachment, and two and eight samples only have a coverage-mask test.
-- Next: add each feature the first Prism pipeline that needs it, with an exact-answer test.
-- Done when: the Raster state covers `Prism.PipelineDesc` and the debug draw modes.
+  other than fill, or line stippling and smoothing; depth bias assumes a 32-bit float attachment,
+  and two- and eight-sample configurations have only a coverage-mask test.
+- Next: add each missing state with a focused result test.
+- Done when: supported raster state has exact-answer coverage and unsupported state is explicit.
 
-### std.softgpu.006 — Make the interpreter and raster faster without changing a bit
+### std.softgpu.006 — Make the interpreter and raster faster
 
-- Evidence: the interpreter runs about 155 million instructions per second in Release, and image
-  operations look up the texture and sampler through `IBindings` on every instruction. A frame with
-  global illumination takes one to two seconds at 96 by 96, the first frame of a renderer takes 8 to
-  14 seconds, and the complete Prism golden pass takes tens of minutes.
-- Next: profile the hot opcodes, cache resolved resources per invocation, and split tiles and
-  workgroups across threads with a sequential merge whose result equals the sequential one.
-- Done when: the Prism golden pass takes half the time and every golden is unchanged.
-- Related: std.prism.091
+- Evidence: the interpreter benchmark measures instruction throughput, while image operations
+  resolve texture and sampler bindings for each instruction. Larger raster workloads have not been
+  profiled independently.
+- Next: profile representative image, interpreter and raster workloads; optimize a measured hot path
+  without changing its test results.
+- Done when: each optimized workload has a repeatable before-and-after measurement and matching
+  output.
 
-### std.softgpu.007 — Find the multiply-add the Release fusion still reaches
+### std.softgpu.007 — Check multiply-add behavior across configurations
 
-- Evidence: a Release and a DevMode build differ by one level on one pixel of the 4x MSAA golden
-  and by 84 edge pixels of the debug text golden, while one-sample renders and the CPU-side text
-  records match. Some expression outside `Swag.mulAdd` depends on fusion. Goldens are
-  Release-only, so this does not fail a test, but it names a place where the result depends on the
-  compiler.
-- Next: bisect the MSAA resolve path (`sceneresolve.frag`, `Raster.resolveColor`, the texel
-  encoders) and the glyph-atlas path by comparing intermediate textures between the two builds.
-- Done when: both configurations give identical bytes, or the expression and its reason are
-  recorded in the source.
-- Related: compiler.optimization.166, std.prism.090
+- Evidence: `Core.Math.mulAdd` and compiler floating-point contraction are exercised in different
+  configurations, but image and raster results have not been compared across them on Windows.
+- Next: run the affected sampler and raster tests in Release and DevMode on Windows and compare
+  their recorded outputs.
+- Done when: results match or the exact configuration-dependent operation is documented and tested.
 
-### std.softgpu.008 — Document and attribute the public API and its test data
+### std.softgpu.008 — Document and attribute the public API and test data
 
-- Evidence: `swc doc` and the public-API audit were not run on the module, several public
-  declarations have summary comments only, and the design contract still lives under `docs/design`.
-  The block-decoder tables were produced with Pillow, texture2ddecoder and astc-encoder-py, and
-  `tests/fixtures/README.md` is the only record of their sources and licenses.
-- Next: complete the doc comments, generate `bin/help` through `python tools/tool.py docs`, add the
-  third-party notices to `bin/THIRDPARTY.md`, and move the contract into the module help.
-- Done when: the audit passes and every fixture names its source and license.
+- Evidence: the public API audit is incomplete, some declarations have only brief comments, and the
+  block-decoder tables have third-party sources and licenses recorded only in fixture documentation.
+- Next: complete API comments, regenerate module help, and add missing third-party notices.
+- Done when: the public API audit passes and every fixture names its source and license.
 
 ### std.softgpu.009 — Make the module error text thread-safe
 
-- Evidence: the decoder keeps the text of a rejected module in the global `g_rejection` in
-  `src/spirv/decoder.swg`, because the runtime does not copy dynamic error messages safely. It is
-  not thread-local, so two parse failures at once can race.
-- Next: carry the message in the error value or guard it, and add a test that parses rejected
-  modules from several threads.
-- Done when: concurrent rejected parses return their own messages.
+- Evidence: rejected SPIR-V text is kept in the global `g_rejection` in `src/spirv/decoder.swg`.
+  Concurrent parse failures can overwrite one another.
+- Next: carry the message in the error value or guard it, then test concurrent rejected parses.
+- Done when: concurrent failures return their own messages.

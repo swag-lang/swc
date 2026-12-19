@@ -21,6 +21,14 @@ using Swag
     Swag.require(Math.ConstF32.Epsilon > 0)
 }
 
+// Fused multiply-add retains the low product bits when the addition cancels the rounded product.
+#test
+{
+    let a = 1.00000011920928955078125_f32
+    let b = 0.99999988079071044921875_f32
+    Swag.require(Math.fma(a, b, -1.0_f32) == -1.42108547152020037174224853515625e-14_f32)
+}
+
 #test
 {
     Swag.require(Math.sign(-2_f32) == -1_f32)
@@ -225,6 +233,12 @@ using Swag
     Swag.require(Math.cosh(0_f64) == 1_f64)
     Swag.require(Math.tanh(0_f32) == 0_f32)
     Swag.require(Math.tanh(0_f64) == 0_f64)
+    Swag.require(Math.isEqualEpsilon(Math.asinh(1_f32), 0.881373587_f32, 0.000001))
+    Swag.require(Math.isEqualEpsilon(Math.asinh(-1_f64), -0.881373587019543_f64, 0.000000000001))
+    Swag.require(Math.isEqualEpsilon(Math.acosh(2_f32), 1.3169579_f32, 0.000001))
+    Swag.require(Math.isEqualEpsilon(Math.acosh(2_f64), 1.316957896924816_f64, 0.000000000001))
+    Swag.require(Math.isEqualEpsilon(Math.atanh(0.5_f32), 0.54930615_f32, 0.000001))
+    Swag.require(Math.isEqualEpsilon(Math.atanh(-0.5_f64), -0.549306144334055_f64, 0.000000000001))
     Swag.require(Math.isEqualEpsilon(Math.asin(1_f32), Math.ConstF32.PiBy2, 0.001))
     Swag.require(Math.isEqualEpsilon(Math.asin(1_f64), Math.ConstF64.PiBy2, 0.001))
     Swag.require(Math.acos(1_f32) == 0_f32)
@@ -257,6 +271,18 @@ using Swag
     Swag.require(Math.round(-1.5_f32) == -2_f32)
     Swag.require(Math.round(1.5_f64) == 2_f64)
     Swag.require(Math.round(-1.5_f64) == -2_f64)
+    Swag.require(Math.roundEven(0.5_f32) == 0_f32)
+    Swag.require(Math.roundEven(1.5_f32) == 2_f32)
+    Swag.require(Math.roundEven(2.5_f32) == 2_f32)
+    Swag.require(Math.roundEven(-0.5_f32) == 0_f32)
+    Swag.require(Math.roundEven(-1.5_f32) == -2_f32)
+    Swag.require(Math.roundEven(-2.5_f32) == -2_f32)
+    Swag.require(Math.roundEven(0.5_f64) == 0_f64)
+    Swag.require(Math.roundEven(1.5_f64) == 2_f64)
+    Swag.require(Math.roundEven(2.5_f64) == 2_f64)
+    Swag.require(Math.roundEven(-0.5_f64) == 0_f64)
+    Swag.require(Math.roundEven(-1.5_f64) == -2_f64)
+    Swag.require(Math.roundEven(-2.5_f64) == -2_f64)
     Swag.require(Math.floorS32(1.75_f32) == 1)
     Swag.require(Math.floorS32(-1.25_f32) == -2)
     Swag.require(Math.ceilS32(1.25_f32) == 2)

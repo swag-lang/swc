@@ -49,7 +49,7 @@ func bindPbr(binds: *TestBindings)
         for c in 3
         {
             let got = colorF(quad.outputs[l], 0, cast(u32, c))
-            Swag.require(Swag.abs(got - expected[l][c]) < 0.0005)
+            Swag.require(Math.abs(got - expected[l][c]) < 0.0005)
         }
 
         Swag.require(colorF(quad.outputs[l], 0, 3) == 1.0)

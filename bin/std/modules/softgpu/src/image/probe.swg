@@ -18,7 +18,7 @@ const CubeTSign:     [6] s32 = [-1, -1, 1, -1, -1, -1]
 // Returns `a * (1 - t) + b * t` per component.
 func mix4(a, b: Math.Vector4, t: f32)->Math.Vector4
 {
-    return {mixF(a.x, b.x, t), mixF(a.y, b.y, t), mixF(a.z, b.z, t), mixF(a.w, b.w, t)}
+    return {Math.lerp(a.x, b.x, t), Math.lerp(a.y, b.y, t), Math.lerp(a.z, b.z, t), Math.lerp(a.w, b.w, t)}
 }
 
 // Maps a texel index through an address mode: the index to read, or -1 for the border color.
@@ -41,7 +41,7 @@ func resolveIndex(mode: AddressMode, index, size: s32)->s32
         return wrapped < size ? wrapped : period - 1 - wrapped
 
     case .ClampToEdge:
-        return clampS(index, 0, size - 1)
+        return Math.clamp(index, 0, size - 1)
 
     case .ClampToBorder:
         return index < 0 or index >= size ? -1 : index
@@ -170,8 +170,8 @@ impl Probe
         let jOutside = j < 0 or j >= size
         if iOutside and jOutside
         {
-            let first  = .cubeTap(level, clampS(i, 0, size - 1), j)
-            let second = .cubeTap(level, i, clampS(j, 0, size - 1))
+            let first  = .cubeTap(level, Math.clamp(i, 0, size - 1), j)
+            let second = .cubeTap(level, i, Math.clamp(j, 0, size - 1))
             return {
                 (first.x + second.x) * 0.5,
                 (first.y + second.y) * 0.5,
@@ -215,14 +215,14 @@ impl Probe
 
         if filter == .Nearest
         {
-            let k = .volume ? floorS(w * depth) + .offsetZ : 0
-            return .tap(level, floorS(u * width) + .offsetX, floorS(v * height) + .offsetY, k)
+            let k = .volume ? Math.floorS32(w * depth) + .offsetZ : 0
+            return .tap(level, Math.floorS32(u * width) + .offsetX, Math.floorS32(v * height) + .offsetY, k)
         }
 
-        let fx = Swag.mulAdd(u, width, -0.5)
-        let fy = Swag.mulAdd(v, height, -0.5)
-        let x0 = floorS(fx)
-        let y0 = floorS(fy)
+        let fx = Math.mulAdd(u, width, -0.5)
+        let fy = Math.mulAdd(v, height, -0.5)
+        let x0 = Math.floorS32(fx)
+        let y0 = Math.floorS32(fy)
         let ax = fx - cast(f32, x0)
         let ay = fy - cast(f32, y0)
         let i0 = x0 + .offsetX
@@ -232,8 +232,8 @@ impl Probe
             return .bilinear(level, i0, j0, 0, ax, ay)
         }
 
-        let fz = Swag.mulAdd(w, depth, -0.5)
-        let z0 = floorS(fz)
+        let fz = Math.mulAdd(w, depth, -0.5)
+        let z0 = Math.floorS32(fz)
         let az = fz - cast(f32, z0)
         let k0 = z0 + .offsetZ
         return mix4(.bilinear(level, i0, j0, k0, ax, ay), .bilinear(level, i0, j0, k0 + 1, ax, ay), az)
@@ -274,13 +274,13 @@ impl Probe
         if filter == .Nearest
         {
             let last = cast(s32, .texture.levelWidth(level)) - 1
-            return .cubeTap(level, clampS(floorS(s * size), 0, last), clampS(floorS(t * size), 0, last))
+            return .cubeTap(level, Math.clamp(Math.floorS32(s * size), 0, last), Math.clamp(Math.floorS32(t * size), 0, last))
         }
 
-        let fx     = Swag.mulAdd(s, size, -0.5)
-        let fy     = Swag.mulAdd(t, size, -0.5)
-        let i0     = floorS(fx)
-        let j0     = floorS(fy)
+        let fx     = Math.mulAdd(s, size, -0.5)
+        let fy     = Math.mulAdd(t, size, -0.5)
+        let i0     = Math.floorS32(fx)
+        let j0     = Math.floorS32(fy)
         let ax     = fx - cast(f32, i0)
         let ay     = fy - cast(f32, j0)
         let top    = mix4(.cubeTap(level, i0, j0), .cubeTap(level, i0 + 1, j0), ax)
@@ -309,7 +309,7 @@ impl Probe
                 return .filtered(0, u, v, w, filter)
             }
 
-            let level = clampS(-floorS(-(lod + 0.5)) - 1, 0, last)
+            let level = Math.clamp(-Math.floorS32(-(lod + 0.5)) - 1, 0, last)
             return .filtered(cast(u32, level), u, v, w, filter)
         }
 
@@ -318,7 +318,7 @@ impl Probe
             return .filtered(cast(u32, last), u, v, w, filter)
         }
 
-        let high  = floorS(lod)
+        let high  = Math.floorS32(lod)
         let delta = lod - cast(f32, high)
         return mix4(.filtered(cast(u32, high), u, v, w, filter), .filtered(cast(u32, high + 1), u, v, w, filter), delta)
     }

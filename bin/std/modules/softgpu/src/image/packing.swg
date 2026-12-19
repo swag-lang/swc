@@ -71,10 +71,10 @@ func packSnorm4x8(value: Math.Vector4)->u32
 func unpackSnorm4x8(packed: u32)->Math.Vector4
 {
     return {
-        maxF(cast(f32, cast #wrap (s8, packed & 0xFF)) / 127, -1),
-        maxF(cast(f32, cast #wrap (s8, (packed >> 8) & 0xFF)) / 127, -1),
-        maxF(cast(f32, cast #wrap (s8, (packed >> 16) & 0xFF)) / 127, -1),
-        maxF(cast(f32, cast #wrap (s8, packed >> 24)) / 127, -1)}
+        Math.max(cast(f32, cast #wrap (s8, packed & 0xFF)) / 127, -1),
+        Math.max(cast(f32, cast #wrap (s8, (packed >> 8) & 0xFF)) / 127, -1),
+        Math.max(cast(f32, cast #wrap (s8, (packed >> 16) & 0xFF)) / 127, -1),
+        Math.max(cast(f32, cast #wrap (s8, packed >> 24)) / 127, -1)}
 }
 
 // Packs two floats as unsigned normalized 16-bit integers: `value.x` in the low half (GLSL `packUnorm2x16`).
@@ -98,6 +98,6 @@ func packSnorm2x16(value: Math.Vector2)->u32
 func unpackSnorm2x16(packed: u32)->Math.Vector2
 {
     return {
-        maxF(cast(f32, cast #wrap (s16, packed & 0xFFFF)) / 32767, -1),
-        maxF(cast(f32, cast #wrap (s16, packed >> 16)) / 32767, -1)}
+        Math.max(cast(f32, cast #wrap (s16, packed & 0xFFFF)) / 32767, -1),
+        Math.max(cast(f32, cast #wrap (s16, packed >> 16)) / 32767, -1)}
 }

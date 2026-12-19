@@ -246,15 +246,15 @@ impl Rasterizer
         let ndcX = vertex.position.x * invW
         let ndcY = vertex.position.y * invW
         let ndcZ = vertex.position.z * invW
-        let winX = Swag.mulAdd(ndcX * 0.5 + 0.5, .vpW, .vpX)
-        let winY = Swag.mulAdd(ndcY * 0.5 + 0.5, .vpH, .vpY)
+        let winX = Math.mulAdd(ndcX * 0.5 + 0.5, .vpW, .vpX)
+        let winY = Math.mulAdd(ndcY * 0.5 + 0.5, .vpH, .vpY)
         var unit = ndcZ
         if .state.clipDepth == .NegativeOneToOne
         {
             unit = ndcZ * 0.5 + 0.5
         }
 
-        var depth = Swag.mulAdd(unit, .maxDepth - .minDepth, .minDepth)
+        var depth = Math.mulAdd(unit, .maxDepth - .minDepth, .minDepth)
         if .state.depthClamp
         {
             let low  = .minDepth < .maxDepth ? .minDepth : .maxDepth
@@ -540,7 +540,7 @@ impl Rasterizer
         let y1     = cast(f32, wb.y) * (1.0 / 256.0)
         let dx     = x1 - x0
         let dy     = y1 - y0
-        let length = Math.sqrt(Swag.mulAdd(dx, dx, dy * dy))
+        let length = Math.sqrt(Math.mulAdd(dx, dx, dy * dy))
         if not (length > 0)
         {
             return
@@ -747,8 +747,8 @@ impl Rasterizer
         if state.depthBiasSlope != 0
         {
             let scale = 256.0 / t.rawF
-            let dx    = Swag.mulAdd(t.dz1, cast(f32, -t.ey[1]), t.dz2 * cast(f32, -t.ey[2])) * scale
-            let dy    = Swag.mulAdd(t.dz1, cast(f32, t.ex[1]), t.dz2 * cast(f32, t.ex[2])) * scale
+            let dx    = Math.mulAdd(t.dz1, cast(f32, -t.ey[1]), t.dz2 * cast(f32, -t.ey[2])) * scale
+            let dy    = Math.mulAdd(t.dz1, cast(f32, t.ex[1]), t.dz2 * cast(f32, t.ex[2])) * scale
             let ax    = dx < 0 ? -dx : dx
             let ay    = dy < 0 ? -dy : dy
             slope = ax > ay ? ax : ay
@@ -770,7 +770,7 @@ impl Rasterizer
             unit = bitsFloat(1)
         }
 
-        var bias = Swag.mulAdd(slope, state.depthBiasSlope, unit * state.depthBias)
+        var bias = Math.mulAdd(slope, state.depthBiasSlope, unit * state.depthBias)
         if state.depthBiasClamp != 0
         {
             let limit = state.depthBiasClamp < 0 ? -state.depthBiasClamp : state.depthBiasClamp
@@ -973,7 +973,7 @@ impl Rasterizer
         w.b2 = b2
         let n1 = b1 * t.invW[1]
         let n2 = b2 * t.invW[2]
-        w.invW = Swag.mulAdd(b2, t.invW[2], Swag.mulAdd(b0, t.invW[0], n1))
+        w.invW = Math.mulAdd(b2, t.invW[2], Math.mulAdd(b0, t.invW[0], n1))
         if w.invW > 0
         {
             w.p1 = n1 / w.invW
@@ -1005,7 +1005,7 @@ impl Rasterizer
     // Returns the window depth, with bias, for the screen space weights `b1` and `b2`.
     mtd depthFrom(b1, b2: f32)->f32
     {
-        var depth = Swag.mulAdd(b2, .tri.dz2, Swag.mulAdd(b1, .tri.dz1, .tri.z0)) + .tri.depthBias
+        var depth = Math.mulAdd(b2, .tri.dz2, Math.mulAdd(b1, .tri.dz1, .tri.z0)) + .tri.depthBias
         if .state.depthClamp
         {
             let low  = .minDepth < .maxDepth ? .minDepth : .maxDepth
@@ -1067,7 +1067,7 @@ impl Rasterizer
             let a = Math.Simd.load(cast([*] const f32, ref t.base[i]))
             let d = Math.Simd.load(cast([*] const f32, ref t.delta1[i]))
             let e = Math.Simd.load(cast([*] const f32, ref t.delta2[i]))
-            let v = Swag.mulAdd(Math.Simd.splat(w2), e, Swag.mulAdd(Math.Simd.splat(w1), d, a))
+            let v = Math.mulAdd(Math.Simd.splat(w2), e, Math.mulAdd(Math.Simd.splat(w1), d, a))
             Math.Simd.store(cast([*] f32, ref lane.varyings[i]), v)
         }
     }
@@ -1076,7 +1076,7 @@ impl Rasterizer
     // `round(alpha * samples)` samples, with halves rounded up.
     func alphaMask(alpha: f32, samples: u32)->u32
     {
-        let count = cast(u32, Swag.mulAdd(saturate(alpha), cast(f32, samples), 0.5))
+        let count = cast(u32, Math.mulAdd(saturate(alpha), cast(f32, samples), 0.5))
         return count >= 32 ? 0xFFFFFFFF : (1_u32 << count) - 1
     }
 

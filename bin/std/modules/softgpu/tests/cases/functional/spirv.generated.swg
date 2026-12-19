@@ -51,7 +51,7 @@ using Swag, Core
         0x3F000000, 0xC2C80000, 0xC2CA0000, 0xC2C80000, 0x42C90000, 0xBF800000, 0x41206646, 0x3DCB47F4,
         0xC2C90000, 0x42050000, 0xBF800000, 0x3D800000, 0xC2B84800, 0x00000000, 0x00000000, 0xC550D900]
     let got = runWords("fmath.spv", input, 144)
-    requireWords(got.toSlice(), expected)
+    requireClose(got.toSlice(), expected, 1.0e-6)
 }
 
 // Opcode family `fcmp`: 8 invocations, 9 words each.

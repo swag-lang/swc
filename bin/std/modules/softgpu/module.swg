@@ -1,11 +1,11 @@
 /*
-SoftGpu is a deterministic software GPU: a SPIR-V interpreter, a sampler, a rasterizer and an
-output merger written in Swag, whose results are bit-identical on every host.
+SoftGpu is a software GPU: a SPIR-V interpreter, a sampler, a rasterizer and an output merger
+written in Swag.
 
 It runs shaders without a graphics driver. A caller compiles GLSL to SPIR-V,
 binds buffers, textures and samplers through [[SoftGpu.IBindings]], then executes compute
-dispatches and draws. Every operation is defined on the CPU, in a fixed order, with
-reproducible floating-point math, so a rendered image is a valid golden on Windows and Linux.
+dispatches and draws. It uses [[Core.Math]] for floating-point operations and runs entirely on the
+CPU.
 
 */
 

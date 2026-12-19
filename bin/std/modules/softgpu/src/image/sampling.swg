@@ -35,11 +35,9 @@ struct SampleRequest
 
 // Reads textures the way a shader does, following the Vulkan 1.3 sampling rules.
 //
-// Every float operation is an add, subtract, multiply, divide, square root, comparison or
-// conversion on `f32`, plus a logarithm and an exponential private to the module, and every sum of
-// products rounds the product first, so a result is bit-identical on every host and in every
-// compiler configuration. Texel weights are exact `f32` fractions, not the 8-bit fixed-point
-// weights of a GPU. The derivatives of a request are those of the normalized coordinates.
+// Floating-point operations use Core.Math. Texel weights are exact `f32` fractions, not the
+// 8-bit fixed-point weights of a GPU. The derivatives of a request are those of the normalized
+// coordinates.
 namespace Sampling
 {
     // Samples a texture at the coordinates of a request.
@@ -67,7 +65,7 @@ namespace Sampling
         for index in 1 to plan.count
         {
             let step  = cast(f32, index) / (count + 1) - 0.5
-            let texel = plan.probe.mip(Swag.mulAdd(plan.du, step, plan.u), Swag.mulAdd(plan.dv, step, plan.v), plan.w, plan.lod)
+            let texel = plan.probe.mip(Math.mulAdd(plan.du, step, plan.u), Math.mulAdd(plan.dv, step, plan.v), plan.w, plan.lod)
             sum.x += texel.x
             sum.y += texel.y
             sum.z += texel.z
@@ -91,14 +89,14 @@ namespace Sampling
         var level = 0
         if request.lodMode == .Explicit and last > 0 and plan.lod > 0.5
         {
-            level = clampS(-floorS(-(plan.lod + 0.5)) - 1, 0, last)
+            level = Math.clamp(-Math.floorS32(-(plan.lod + 0.5)) - 1, 0, last)
         }
 
         let ul = cast(u32, level)
-        let fx = Swag.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
-        let fy = Swag.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
-        let i0 = floorS(fx) + plan.probe.offsetX
-        let j0 = floorS(fy) + plan.probe.offsetY
+        let fx = Math.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
+        let fy = Math.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
+        let i0 = Math.floorS32(fx) + plan.probe.offsetX
+        let j0 = Math.floorS32(fy) + plan.probe.offsetY
         let taps: [4] Math.Vector4 = [
             plan.probe.gatherTap(ul, i0, j0 + 1),
             plan.probe.gatherTap(ul, i0 + 1, j0 + 1),
@@ -169,11 +167,11 @@ namespace Sampling
         var level: f32 = 0
         if sampler.mipFilter == .Nearest and plan.lod > 0.5
         {
-            level = cast(f32, clampS(-floorS(-(plan.lod + 0.5)) - 1, 0, cast(s32, last)))
+            level = cast(f32, Math.clamp(-Math.floorS32(-(plan.lod + 0.5)) - 1, 0, cast(s32, last)))
         }
         else if sampler.mipFilter == .Linear
         {
-            level = clampF(plan.lod, 0, last)
+            level = Math.clamp(plan.lod, 0, last)
         }
 
         return {level, plan.lod}

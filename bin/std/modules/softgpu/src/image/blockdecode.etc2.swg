@@ -23,7 +23,7 @@ const EacModifiers: [16] [8] s32 = [
     [-3, -4, -7, -10, 2, 3, 6, 9], [-1, -2, -3, -10, 0, 1, 2, 9],
     [-4, -6, -8, -9, 3, 5, 7, 8], [-3, -5, -7, -9, 2, 4, 6, 8]]
 
-func clamp255(value: s32)->u32 => cast(u32, clampS(value, 0, 255))
+func clamp255(value: s32)->u32 => cast(u32, Math.clamp(value, 0, 255))
 
 // Returns `value` as a signed 3-bit number.
 func signExtend3(value: u32)->s32 => value >= 4 ? cast(s32, value) - 8 : cast(s32, value)

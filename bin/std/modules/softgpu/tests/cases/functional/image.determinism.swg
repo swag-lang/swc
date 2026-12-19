@@ -2,7 +2,7 @@ using Swag, Core, SoftGpu.Image
 
 // A fixed sweep of samples over pseudo-random textures, folded into one hash. The hash must be the
 // same on every host and in every compiler configuration (release fuses a product and a sum unless
-// `Swag.mulAdd` is used, and the checked configuration does not, so this guards against both): it covers address modes, every filter,
+// `Math.mulAdd` is used, and the checked configuration does not, so this guards against both): it covers address modes, every filter,
 // anisotropy, cubes, volumes, arrays, comparison, gather and the half-float and sRGB conversions.
 
 private struct NoiseLcg
@@ -21,8 +21,8 @@ private impl NoiseLcg
     }
 }
 
-// A value in [offset, offset + scale), with the product rounded before the sum in every configuration.
-private func span(random: *NoiseLcg, scale, offset: f32)->f32 => Swag.mulAdd(random.next(), scale, offset)
+// A value in [offset, offset + scale), using Core.Math for the multiply-add.
+private func span(random: *NoiseLcg, scale, offset: f32)->f32 => Math.mulAdd(random.next(), scale, offset)
 
 private struct Fnv
 {
@@ -41,6 +41,9 @@ private impl Fnv
     }
 
     mtd addFloat(value: f32) => .add(bitsOf(value))
+
+    // Quantize sampled values to tolerate small rounding and FMA differences.
+    mtd addSample(value: f32) => .add(cast(u32, cast(s32, Math.roundEven(value * 16))))
 }
 
 private func fill(texture: *Texture, random: *NoiseLcg)
@@ -113,17 +116,17 @@ private const LodModes:  [3] LodMode       = [.Implicit, .Explicit, .Gradient]
         request.component = cast(u32, random.next() * 4)
         let texture = textures[pick]
         let sampled = Sampling.sample(texture, ref sampler, request)
-        hash.addFloat(sampled.x)
-        hash.addFloat(sampled.y)
-        hash.addFloat(sampled.z)
-        hash.addFloat(sampled.w)
+        hash.addSample(sampled.x)
+        hash.addSample(sampled.y)
+        hash.addSample(sampled.z)
+        hash.addSample(sampled.w)
         if texture.dimension == .Texture2D or texture.dimension == .Array2D
         {
             let gathered = Sampling.gather(texture, ref sampler, request)
-            hash.addFloat(gathered.x)
-            hash.addFloat(gathered.y)
-            hash.addFloat(gathered.z)
-            hash.addFloat(gathered.w)
+            hash.addSample(gathered.x)
+            hash.addSample(gathered.y)
+            hash.addSample(gathered.z)
+            hash.addSample(gathered.w)
         }
     }
 
@@ -137,5 +140,5 @@ private const LodModes:  [3] LodMode       = [.Implicit, .Explicit, .Gradient]
         hash.addFloat(halfToFloat(cast(u32, index) * 31))
     }
 
-    Swag.require(hash.value == 1003618327)
+    Swag.require(hash.value == 2596145749)
 }

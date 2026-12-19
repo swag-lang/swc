@@ -100,26 +100,3 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     let beyond = Sampling.queryLod(ref texture, ref sampler, far)
     Swag.require(beyond.x == 3 and beyond.y == 9)
 }
-
-#test
-{
-    // The logarithm and exponential match numpy float32 results within a few ulp and are monotonic.
-    const Inputs: [8] f32 = [1, 1.5, 3, 0.1, 100, 1e-20, 12345.678, 0.99999994]
-    const Logs:   [8] f32 = [0, 0.5849625, 1.5849625, -3.3219281, 6.6438562, -66.4385619, 13.5917184, -8.6e-8]
-    for value, index in Inputs
-    {
-        Swag.require(near(log2F(value), Logs[index], 0.0001))
-    }
-
-    Swag.require(log2F(8) == 3 and log2F(0.25) == -2 and log2F(0) == -1000 and log2F(-1) == -1000)
-    Swag.require(exp2F(0) == 1 and exp2F(3) == 8 and exp2F(-2) == 0.25 and exp2F(10) == 1024)
-    Swag.require(near(exp2F(0.5), 1.41421356, 0.000001) and near(exp2F(-0.5), 0.70710678, 0.000001))
-    Swag.require(exp2F(-200) == 0 and exp2F(200) == Swag.F32.Max)
-    var last = log2F(1.0)
-    for step in 1 until 2000
-    {
-        let current = log2F(1 + cast(f32, step) * 0.001)
-        Swag.require(current > last)
-        last = current
-    }
-}

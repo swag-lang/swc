@@ -34,7 +34,7 @@ func writeU32(destination: [*] u8, value: u32)
 // Converts a float to a texture integer: negative and NaN values become zero and large ones saturate.
 func toUint(value: f32)->u32
 {
-    if isNanF(value) or value <= 0
+    if Math.isNaN(value) or value <= 0
     {
         return 0
     }
@@ -48,7 +48,7 @@ func toUint(value: f32)->u32
 }
 
 // Converts a float to an unsigned normalized integer of `scale` + 1 steps, ties to even.
-func toUnorm(value: f32, scale: f32)->u32 => cast(u32, roundEvenS(saturateF(value) * scale))
+func toUnorm(value: f32, scale: f32)->u32 => cast(u32, Math.roundEven(Math.saturate(value) * scale))
 
 // Converts a float to a signed normalized integer in `-scale` to `scale`, ties to even.
-func toSnorm(value: f32, scale: f32)->s32 => roundEvenS(clampF(value, -1, 1) * scale)
+func toSnorm(value: f32, scale: f32)->s32 => cast(s32, Math.roundEven(Math.clamp(value, -1, 1) * scale))

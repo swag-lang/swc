@@ -27,19 +27,14 @@ internal struct CubeCoord
     dt:   Math.Vector2     // Derivatives of `t` along screen x and y.
 }
 
-// Returns `ceil(x)` as an integer.
-func ceilS(x: f32)->s32 => -floorS(-x)
-
-func absF(x: f32)->f32 => x < 0 ? -x : x
-
 // Selects the face of a cube direction and its derivatives. The face is the one of the largest
 // magnitude; X wins a tie with Y or Z and Y wins a tie with Z.
 func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
 {
     let r: [3] f32 = [direction.x, direction.y, direction.z]
-    let ax         = absF(direction.x)
-    let ay         = absF(direction.y)
-    let az         = absF(direction.z)
+    let ax         = Math.abs(direction.x)
+    let ay         = Math.abs(direction.y)
+    let az         = Math.abs(direction.z)
     var face       = 0_u32
     if ax >= ay and ax >= az
     {
@@ -65,7 +60,7 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
     let tc        = tsign * r[tAxis]
 
     var result: CubeCoord = {face: face, s: 0.5, t: 0.5}
-    if isNanF(magnitude) or magnitude <= 0
+    if Math.isNaN(magnitude) or magnitude <= 0
     {
         return result
     }
@@ -80,8 +75,8 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
         let dm   = msign * derivatives[index][mAxis]
         let ds   = ssign * derivatives[index][sAxis]
         let dt   = tsign * derivatives[index][tAxis]
-        let dsdx = Swag.mulAdd(ds, magnitude, -(sc * dm)) / squared * 0.5
-        let dtdx = Swag.mulAdd(dt, magnitude, -(tc * dm)) / squared * 0.5
+        let dsdx = Math.mulAdd(ds, magnitude, -(sc * dm)) / squared * 0.5
+        let dtdx = Math.mulAdd(dt, magnitude, -(tc * dm)) / squared * 0.5
         if index == 0
         {
             result.ds.x = dsdx
@@ -140,7 +135,7 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
     else if texture.dimension == .Array2D
     {
         let last = cast(s32, texture.layers) - 1
-        probe.layer = cast(u32, clampS(roundEvenS(request.layer), 0, last))
+        probe.layer = cast(u32, Math.clamp(cast(s32, Math.roundEven(request.layer)), 0, last))
     }
 
     var base  = request.lod
@@ -155,28 +150,28 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
         let muy    = dudy * width
         let mvy    = dvdy * height
         let mwy    = dwdy * depth
-        let rhoX   = Swag.sqrt(Swag.mulAdd(mwx, mwx, Swag.mulAdd(mvx, mvx, mux * mux)))
-        let rhoY   = Swag.sqrt(Swag.mulAdd(mwy, mwy, Swag.mulAdd(mvy, mvy, muy * muy)))
+        let rhoX   = Math.sqrt(Math.mulAdd(mwx, mwx, Math.mulAdd(mvx, mvx, mux * mux)))
+        let rhoY   = Math.sqrt(Math.mulAdd(mwy, mwy, Math.mulAdd(mvy, mvy, muy * muy)))
         let rhoMax = rhoX > rhoY ? rhoX : rhoY
         let rhoMin = rhoX > rhoY ? rhoY : rhoX
         let planar = texture.dimension == .Texture2D or texture.dimension == .Array2D
         if sampler.maxAnisotropy >= 2 and planar and rhoMax > 0
         {
-            let cap  = clampS(floorS(sampler.maxAnisotropy), 1, 16)
+            let cap  = Math.clamp(Math.floorS32(sampler.maxAnisotropy), 1, 16)
             var taps = cap
             if rhoMin > 0
             {
-                taps = clampS(ceilS(rhoMax / rhoMin), 1, cap)
+                taps = Math.clamp(Math.ceilS32(rhoMax / rhoMin), 1, cap)
             }
 
             count = cast(u32, taps)
-            base  = log2F(rhoMax / cast(f32, taps))
+            base  = Math.log2(rhoMax / cast(f32, taps))
             du    = rhoX > rhoY ? dudx : dudy
             dv    = rhoX > rhoY ? dvdx : dvdy
         }
         else
         {
-            base = log2F(rhoMax)
+            base = Math.log2(rhoMax)
         }
     }
 
@@ -191,7 +186,7 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
         u: u,
         v: v,
         w: request.coord.z,
-        lod: clampF(rawLod, sampler.minLod, sampler.maxLod),
+        lod: Math.clamp(rawLod, sampler.minLod, sampler.maxLod),
         rawLod: rawLod,
         count: count,
         du: du,

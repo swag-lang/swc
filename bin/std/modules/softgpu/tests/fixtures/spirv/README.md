@@ -27,7 +27,7 @@ The opcode family fixtures (`farith`, `fmath`, `fcmp`, `iarith`, `uarith`, `bits
 `mat`, `inv`, `composite`, `controlflow`, `trans`, `nofma`) and their SPIR-V binaries are
 versioned alongside the input and expected words in
 `cases/functional/spirv.generated.swg`. The words were computed with an independent float32
-reference. `trans` and `inv` use a tolerance for transcendental functions and the matrix inverse.
+reference. `fmath` tolerates small rounding and FMA differences; `trans` and `inv` use a tolerance for transcendental functions and the matrix inverse.
 
 The PBR test stores its expected colors from an independent float64 calculation in
 `cases/functional/spirv.pbr.swg`.

@@ -13,72 +13,35 @@ func reverseBits(value: u32)->u32
     return (v >> 16) | (v << 16)
 }
 
-// Returns `a * b + c` with the product rounded first. Release fuses a plain `a * b + c`.
-#[Swag.Inline]
-func mad(a, b, c: f32)->f32 => Swag.mulAdd(a, b, c)
-
-// Returns the smaller operand, the other one when one is NaN.
-func nanMin(a, b: f32)->f32
-{
-    if Det.isNaN(a)
-    {
-        return b
-    }
-
-    if Det.isNaN(b)
-    {
-        return a
-    }
-
-    return b < a ? b : a
-}
-
-// Returns the larger operand, the other one when one is NaN.
-func nanMax(a, b: f32)->f32
-{
-    if Det.isNaN(a)
-    {
-        return b
-    }
-
-    if Det.isNaN(b)
-    {
-        return a
-    }
-
-    return a < b ? b : a
-}
-
 // Converts a float to a signed normalized integer of `bits` bits, as a word.
 func packSnorm(x: f32, scale: f32)->u32
 {
     var v = x
-    if Det.isNaN(v)
+    if Math.isNaN(v)
     {
         v = 0.0
     }
 
     v = Math.clamp(v, -1.0, 1.0)
-    return cast #bit (u32, cast(s32, Det.roundEven(v * scale)))
+    return cast #bit (u32, cast(s32, Math.roundEven(v * scale)))
 }
 
 // Converts a float to an unsigned normalized integer.
 func packUnorm(x: f32, scale: f32)->u32
 {
     var v = x
-    if Det.isNaN(v)
+    if Math.isNaN(v)
     {
         v = 0.0
     }
 
     v = Math.clamp(v, 0.0, 1.0)
-    return cast(u32, Det.roundEven(v * scale))
+    return cast(u32, Math.roundEven(v * scale))
 }
 
 // Executes an extended instruction of the GLSL.std.450 set.
 //
-// `rec` is `[op, d, glslOp, resultWords, argCount, (slot, words)*]`. Every use of the reproducible
-// math goes through the `det*` functions, so the integrator wires SoftGpu.Det here only.
+// `rec` is `[op, d, glslOp, resultWords, argCount, (slot, words)*]`.
 #[Swag.Safety(.All, false)]
 func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
 {
@@ -95,19 +58,19 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Round:
         for i in n
         {
-            f[d + i] = Det.round(f[a + i])
+            f[d + i] = Math.round(f[a + i])
         }
 
     case GlslOp.RoundEven:
         for i in n
         {
-            f[d + i] = Det.roundEven(f[a + i])
+            f[d + i] = Math.roundEven(f[a + i])
         }
 
     case GlslOp.Trunc:
         for i in n
         {
-            f[d + i] = Det.trunc(f[a + i])
+            f[d + i] = Math.trunc(f[a + i])
         }
 
     case GlslOp.FAbs:
@@ -137,19 +100,19 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Floor:
         for i in n
         {
-            f[d + i] = Det.floor(f[a + i])
+            f[d + i] = Math.floor(f[a + i])
         }
 
     case GlslOp.Ceil:
         for i in n
         {
-            f[d + i] = Det.ceil(f[a + i])
+            f[d + i] = Math.ceil(f[a + i])
         }
 
     case GlslOp.Fract:
         for i in n
         {
-            f[d + i] = Det.fract(f[a + i])
+            f[d + i] = Math.fract(f[a + i])
         }
 
     case GlslOp.Radians:
@@ -167,121 +130,121 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Sin:
         for i in n
         {
-            f[d + i] = Det.sin(f[a + i])
+            f[d + i] = Math.sin(f[a + i])
         }
 
     case GlslOp.Cos:
         for i in n
         {
-            f[d + i] = Det.cos(f[a + i])
+            f[d + i] = Math.cos(f[a + i])
         }
 
     case GlslOp.Tan:
         for i in n
         {
-            f[d + i] = Det.tan(f[a + i])
+            f[d + i] = Math.tan(f[a + i])
         }
 
     case GlslOp.Asin:
         for i in n
         {
-            f[d + i] = Det.asin(f[a + i])
+            f[d + i] = Math.asin(f[a + i])
         }
 
     case GlslOp.Acos:
         for i in n
         {
-            f[d + i] = Det.acos(f[a + i])
+            f[d + i] = Math.acos(f[a + i])
         }
 
     case GlslOp.Atan:
         for i in n
         {
-            f[d + i] = Det.atan(f[a + i])
+            f[d + i] = Math.atan(f[a + i])
         }
 
     case GlslOp.Sinh:
         for i in n
         {
-            f[d + i] = Det.sinh(f[a + i])
+            f[d + i] = Math.sinh(f[a + i])
         }
 
     case GlslOp.Cosh:
         for i in n
         {
-            f[d + i] = Det.cosh(f[a + i])
+            f[d + i] = Math.cosh(f[a + i])
         }
 
     case GlslOp.Tanh:
         for i in n
         {
-            f[d + i] = Det.tanh(f[a + i])
+            f[d + i] = Math.tanh(f[a + i])
         }
 
     case GlslOp.Asinh:
         for i in n
         {
-            f[d + i] = Det.asinh(f[a + i])
+            f[d + i] = Math.asinh(f[a + i])
         }
 
     case GlslOp.Acosh:
         for i in n
         {
-            f[d + i] = Det.acosh(f[a + i])
+            f[d + i] = Math.acosh(f[a + i])
         }
 
     case GlslOp.Atanh:
         for i in n
         {
-            f[d + i] = Det.atanh(f[a + i])
+            f[d + i] = Math.atanh(f[a + i])
         }
 
     case GlslOp.Atan2:
         for i in n
         {
-            f[d + i] = Det.atan2(f[a + i], f[b + i])
+            f[d + i] = Math.atan2(f[a + i], f[b + i])
         }
 
     case GlslOp.Pow:
         for i in n
         {
-            f[d + i] = Det.pow(f[a + i], f[b + i])
+            f[d + i] = Math.pow(f[a + i], f[b + i])
         }
 
     case GlslOp.Exp:
         for i in n
         {
-            f[d + i] = Det.exp(f[a + i])
+            f[d + i] = Math.exp(f[a + i])
         }
 
     case GlslOp.Log:
         for i in n
         {
-            f[d + i] = Det.log(f[a + i])
+            f[d + i] = Math.log(f[a + i])
         }
 
     case GlslOp.Exp2:
         for i in n
         {
-            f[d + i] = Det.exp2(f[a + i])
+            f[d + i] = Math.exp2(f[a + i])
         }
 
     case GlslOp.Log2:
         for i in n
         {
-            f[d + i] = Det.log2(f[a + i])
+            f[d + i] = Math.log2(f[a + i])
         }
 
     case GlslOp.Sqrt:
         for i in n
         {
-            f[d + i] = Det.sqrt(f[a + i])
+            f[d + i] = Math.sqrt(f[a + i])
         }
 
     case GlslOp.InverseSqrt:
         for i in n
         {
-            f[d + i] = Det.inverseSqrt(f[a + i])
+            f[d + i] = 1.0 / Math.sqrt(f[a + i])
         }
 
     case GlslOp.Determinant:
@@ -296,7 +259,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
         else
         {
-            f[d] = mad(f[a], f[a + 3], -(f[a + 2] * f[a + 1]))
+            f[d] = Math.mulAdd(f[a], f[a + 3], -(f[a + 2] * f[a + 1]))
         }
 
     case GlslOp.MatrixInverse:
@@ -311,7 +274,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
         else
         {
-            let det = mad(f[a], f[a + 3], -(f[a + 2] * f[a + 1]))
+            let det = Math.mulAdd(f[a], f[a + 3], -(f[a + 2] * f[a + 1]))
             let inv = 1.0 / det
             let m00 = f[a]
             let m10 = f[a + 1]
@@ -330,9 +293,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         let tmpf = asF32(tmp)
         for i in n
         {
-            let r = Det.modf(f[a + i])
-            tmpf[i]  = r.whole
-            f[d + i] = r.fraction
+            let whole = Math.trunc(f[a + i])
+            tmpf[i]  = whole
+            f[d + i] = f[a + i] - whole
         }
 
         m.storeValue(mod, lane, mem[b], mem[b + 1], n, NoValue, 0, tmp)
@@ -341,9 +304,27 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         let tmp = m.tmp.storage()
         for i in n
         {
-            let r = Det.frexp(f[a + i])
-            f[d + i] = r.significand
-            tmp[i]   = cast #bit (u32, r.exponent)
+            let value = f[a + i]
+            var exponent = 0_s32
+            var significand = value
+            if value != 0 and Math.isFinite(value)
+            {
+                exponent = cast(s32, Math.floor(Math.log2(cast(f64, Math.abs(value))))) + 1
+                let magnitude = cast(f64, Math.abs(value)) / Math.exp2(cast(f64, exponent))
+                if magnitude < 0.5
+                {
+                    exponent -= 1
+                }
+                else if magnitude >= 1
+                {
+                    exponent += 1
+                }
+
+                significand = cast(f32, cast(f64, value) / Math.exp2(cast(f64, exponent)))
+            }
+
+            f[d + i] = significand
+            tmp[i]   = cast #bit (u32, exponent)
         }
 
         m.storeValue(mod, lane, mem[b], mem[b + 1], n, NoValue, 0, tmp)
@@ -351,17 +332,35 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.ModfStruct:
         for i in n / 2
         {
-            let r = Det.modf(f[a + i])
-            f[d + n / 2 + i] = r.whole
-            f[d + i]         = r.fraction
+            let whole = Math.trunc(f[a + i])
+            f[d + n / 2 + i] = whole
+            f[d + i]         = f[a + i] - whole
         }
 
     case GlslOp.FrexpStruct:
         for i in n / 2
         {
-            let r = Det.frexp(f[a + i])
-            f[d + i]         = r.significand
-            s[d + n / 2 + i] = r.exponent
+            let value = f[a + i]
+            var exponent = 0_s32
+            var significand = value
+            if value != 0 and Math.isFinite(value)
+            {
+                exponent = cast(s32, Math.floor(Math.log2(cast(f64, Math.abs(value))))) + 1
+                let magnitude = cast(f64, Math.abs(value)) / Math.exp2(cast(f64, exponent))
+                if magnitude < 0.5
+                {
+                    exponent -= 1
+                }
+                else if magnitude >= 1
+                {
+                    exponent += 1
+                }
+
+                significand = cast(f32, cast(f64, value) / Math.exp2(cast(f64, exponent)))
+            }
+
+            f[d + i]         = significand
+            s[d + n / 2 + i] = exponent
         }
 
     case GlslOp.FMin:
@@ -403,13 +402,17 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.NMin:
         for i in n
         {
-            f[d + i] = nanMin(f[a + i], f[b + i])
+            let lhs = f[a + i]
+            let rhs = f[b + i]
+            f[d + i] = Math.isNaN(lhs) ? rhs : (Math.isNaN(rhs) ? lhs : Math.min(lhs, rhs))
         }
 
     case GlslOp.NMax:
         for i in n
         {
-            f[d + i] = nanMax(f[a + i], f[b + i])
+            let lhs = f[a + i]
+            let rhs = f[b + i]
+            f[d + i] = Math.isNaN(lhs) ? rhs : (Math.isNaN(rhs) ? lhs : Math.max(lhs, rhs))
         }
 
     case GlslOp.FClamp:
@@ -436,7 +439,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.NClamp:
         for i in n
         {
-            f[d + i] = nanMin(nanMax(f[a + i], f[b + i]), f[c + i])
+            f[d + i] = Math.clamp(f[a + i], f[b + i], f[c + i])
         }
 
     case GlslOp.FMix:
@@ -445,7 +448,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
             // x * (1 - a) + y * a, each product rounded before the sum.
             let one = 1.0 - f[c + i]
             let q   = f[b + i] * f[c + i]
-            f[d + i] = mad(f[a + i], one, q)
+            f[d + i] = Math.mulAdd(f[a + i], one, q)
         }
 
     case GlslOp.Step:
@@ -459,20 +462,20 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         {
             let q = (f[c + i] - f[a + i]) / (f[b + i] - f[a + i])
             let t = q < 0.0 ? 0.0 : (q > 1.0 ? 1.0 : q)
-            let u = mad(-2.0, t, 3.0)
+            let u = Math.mulAdd(-2.0, t, 3.0)
             f[d + i] = t * t * u
         }
 
     case GlslOp.Fma:
         for i in n
         {
-            f[d + i] = Det.fma(f[a + i], f[b + i], f[c + i])
+            f[d + i] = Math.fma(f[a + i], f[b + i], f[c + i])
         }
 
     case GlslOp.Ldexp:
         for i in n
         {
-            f[d + i] = Det.ldexp(f[a + i], s[b + i])
+            f[d + i] = cast(f32, cast(f64, f[a + i]) * Math.exp2(cast(f64, s[b + i])))
         }
 
     case GlslOp.PackSnorm4x8:
@@ -526,10 +529,10 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var sum = f[a] * f[a]
         for i in 1 until w
         {
-            sum = mad(f[a + i], f[a + i], sum)
+            sum = Math.mulAdd(f[a + i], f[a + i], sum)
         }
 
-        f[d] = Det.sqrt(sum)
+        f[d] = Math.sqrt(sum)
 
     case GlslOp.Distance:
         let w    = rec[6]
@@ -538,15 +541,15 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         for i in 1 until w
         {
             diff = f[a + i] - f[b + i]
-            sum  = mad(diff, diff, sum)
+            sum  = Math.mulAdd(diff, diff, sum)
         }
 
-        f[d] = Det.sqrt(sum)
+        f[d] = Math.sqrt(sum)
 
     case GlslOp.Cross:
-        let x = mad(f[a + 1], f[b + 2], -(f[a + 2] * f[b + 1]))
-        let y = mad(f[a + 2], f[b], -(f[a] * f[b + 2]))
-        let z = mad(f[a], f[b + 1], -(f[a + 1] * f[b]))
+        let x = Math.mulAdd(f[a + 1], f[b + 2], -(f[a + 2] * f[b + 1]))
+        let y = Math.mulAdd(f[a + 2], f[b], -(f[a] * f[b + 2]))
+        let z = Math.mulAdd(f[a], f[b + 1], -(f[a + 1] * f[b]))
         f[d]     = x
         f[d + 1] = y
         f[d + 2] = z
@@ -555,10 +558,10 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var sum = f[a] * f[a]
         for i in 1 until n
         {
-            sum = mad(f[a + i], f[a + i], sum)
+            sum = Math.mulAdd(f[a + i], f[a + i], sum)
         }
 
-        let len = Det.sqrt(sum)
+        let len = Math.sqrt(sum)
         for i in n
         {
             f[d + i] = f[a + i] / len
@@ -568,7 +571,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var dot = f[b] * f[c]
         for i in 1 until n
         {
-            dot = mad(f[b + i], f[c + i], dot)
+            dot = Math.mulAdd(f[b + i], f[c + i], dot)
         }
 
         for i in n
@@ -580,13 +583,13 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var dot = f[b] * f[a]
         for i in 1 until n
         {
-            dot = mad(f[b + i], f[a + i], dot)
+            dot = Math.mulAdd(f[b + i], f[a + i], dot)
         }
 
         let t = 2.0 * dot
         for i in n
         {
-            f[d + i] = mad(-t, f[b + i], f[a + i])
+            f[d + i] = Math.mulAdd(-t, f[b + i], f[a + i])
         }
 
     case GlslOp.Refract:
@@ -594,10 +597,10 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         var dot = f[b] * f[a]
         for i in 1 until n
         {
-            dot = mad(f[b + i], f[a + i], dot)
+            dot = Math.mulAdd(f[b + i], f[a + i], dot)
         }
 
-        let k = mad(-(eta * eta), mad(-dot, dot, 1.0), 1.0)
+        let k = Math.mulAdd(-(eta * eta), Math.mulAdd(-dot, dot, 1.0), 1.0)
         if k < 0.0
         {
             for i in n
@@ -607,10 +610,10 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         }
         else
         {
-            let t = mad(eta, dot, Det.sqrt(k))
+            let t = Math.mulAdd(eta, dot, Math.sqrt(k))
             for i in n
             {
-                f[d + i] = mad(eta, f[a + i], -(t * f[b + i]))
+                f[d + i] = Math.mulAdd(eta, f[a + i], -(t * f[b + i]))
             }
         }
 
@@ -641,11 +644,11 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
 
 // Returns `a * b - c * d`, each product rounded before the subtraction.
 #[Swag.Inline]
-func diff2(a, b, c, d: f32)->f32 => Swag.mulAdd(a, b, -(c * d))
+func diff2(a, b, c, d: f32)->f32 => Math.mulAdd(a, b, -(c * d))
 
 // Returns `a * x - b * y + c * z`, evaluated left to right with each product rounded first.
 #[Swag.Inline]
-func tri(a, x, b, y, c, z: f32)->f32 => Swag.mulAdd(c, z, Swag.mulAdd(-b, y, a * x))
+func tri(a, x, b, y, c, z: f32)->f32 => Math.mulAdd(c, z, Math.mulAdd(-b, y, a * x))
 
 // Returns the determinant of a 3 by 3 matrix stored by columns.
 func determinant3(m: [*] f32)->f32
@@ -653,7 +656,7 @@ func determinant3(m: [*] f32)->f32
     let c0 = diff2(m[4], m[8], m[7], m[5])
     let c1 = diff2(m[7], m[2], m[1], m[8])
     let c2 = diff2(m[1], m[5], m[4], m[2])
-    return mad(m[6], c2, mad(m[3], c1, m[0] * c0))
+    return Math.mulAdd(m[6], c2, Math.mulAdd(m[3], c1, m[0] * c0))
 }
 
 // Returns the determinant of a 4 by 4 matrix stored by columns.
@@ -672,11 +675,11 @@ func determinant4(m: [*] f32)->f32
     let c1  = diff2(m[8], m[14], m[12], m[10])
     let c0  = diff2(m[8], m[13], m[12], m[9])
     var acc = s0 * c5
-    acc = mad(-s1, c4, acc)
-    acc = mad(s2, c3, acc)
-    acc = mad(s3, c2, acc)
-    acc = mad(-s4, c1, acc)
-    acc = mad(s5, c0, acc)
+    acc = Math.mulAdd(-s1, c4, acc)
+    acc = Math.mulAdd(s2, c3, acc)
+    acc = Math.mulAdd(s3, c2, acc)
+    acc = Math.mulAdd(-s4, c1, acc)
+    acc = Math.mulAdd(s5, c0, acc)
     return acc
 }
 
@@ -686,7 +689,7 @@ func inverse3(out, m: [*] f32)
     let c00 = diff2(m[4], m[8], m[7], m[5])
     let c01 = diff2(m[7], m[2], m[1], m[8])
     let c02 = diff2(m[1], m[5], m[4], m[2])
-    let det = mad(m[6], c02, mad(m[3], c01, m[0] * c00))
+    let det = Math.mulAdd(m[6], c02, Math.mulAdd(m[3], c01, m[0] * c00))
     let inv = 1.0 / det
     let r0  = c00 * inv
     let r1  = c01 * inv
@@ -734,7 +737,7 @@ func inverse4(out, m: [*] f32)
     let t1  = tri(m[1], a2323, m[9], a0323, m[13], a0223)
     let t2  = tri(m[1], a1323, m[5], a0323, m[13], a0123)
     let t3  = tri(m[1], a1223, m[5], a0223, m[9], a0123)
-    let det = mad(-m[12], t3, mad(m[8], t2, mad(-m[4], t1, m[0] * t0)))
+    let det = Math.mulAdd(-m[12], t3, Math.mulAdd(m[8], t2, Math.mulAdd(-m[4], t1, m[0] * t0)))
     let inv = 1.0 / det
     let r00 = t0 * inv
     let r01 = -t1 * inv

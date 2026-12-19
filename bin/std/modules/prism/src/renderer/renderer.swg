@@ -80,6 +80,7 @@ struct Renderer
     viewDescriptors:     HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
     viewCompositionSources:  HashTable!{u32, Descriptor}
     viewCompositionEntries:  Array!{u32}
+    alphaCaptures:          Array!{u32}
     batchOverlays:       Array!{IRenderOverlay}
 
     device:                              IDevice

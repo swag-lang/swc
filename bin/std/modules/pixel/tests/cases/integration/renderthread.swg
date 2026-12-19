@@ -5,14 +5,13 @@ using Core, Core.Math
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "render-worker-test", title: "Render worker test", width: 64, height: 64})
-    expect window.showOffScreen()
     var backend: RenderOgl
+    backend.setOffscreen()
     var worker:  RenderThread
     worker.start(ref backend)
     defer worker.close()
     let renderer: IRenderer = ref worker
-    var context = expect renderer.createContext(window.nativeRenderHandle(), 64, 64)
+    var context = expect renderer.createContext(null, 64, 64)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()

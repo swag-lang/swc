@@ -53,12 +53,10 @@ func renderStrokeScratch(renderer: *RenderOgl, target: *RenderTarget, splitSubmi
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "pixel-stroke-scratch", title: "Stroke scratch test",
-                                          width: StrokeScratchWidth, height: StrokeScratchHeight})
-    expect window.showOffScreen()
     var renderer: RenderOgl
+    renderer.setOffscreen()
     let gpu:      IRenderer = ref renderer
-    var context = expect gpu.createContext(window.nativeRenderHandle(), StrokeScratchWidth, StrokeScratchHeight)
+    var context = expect gpu.createContext(null, StrokeScratchWidth, StrokeScratchHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

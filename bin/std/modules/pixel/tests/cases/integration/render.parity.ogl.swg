@@ -6,11 +6,10 @@ using Core
 // Execute the same recorded scenes on both backends, including the first GPU frame.
 func assertPortableParity(scene: RenderParityScene, name: string)
 {
-    var window = expect Env.createWindow({identifier: name, title: "Pixel renderer parity", width: 360, height: 168})
-    expect window.showOffScreen()
     var ogl: RenderOgl
+    ogl.setOffscreen()
     let gpu: IRenderer = ref ogl
-    var context        = expect gpu.createContext(window.nativeRenderHandle(), 360, 168)
+    var context        = expect gpu.createContext(null, 360, 168)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

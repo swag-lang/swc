@@ -7,11 +7,10 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "pixel-clip-feedback-test", title: "Pixel clipping test", width: 96, height: 64})
-    expect window.showOffScreen()
     var renderer: RenderOgl
+    renderer.setOffscreen()
     let gpu:      IRenderer = ref renderer
-    var context = expect gpu.createContext(window.nativeRenderHandle(), 96, 64)
+    var context = expect gpu.createContext(null, 96, 64)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

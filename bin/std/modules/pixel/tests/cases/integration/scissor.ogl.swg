@@ -8,11 +8,10 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "pixel-scissor-test", title: "Pixel scissor test", width: 32, height: 24})
-    expect window.showOffScreen()
     var renderer: RenderOgl
+    renderer.setOffscreen()
     let gpu:      IRenderer = ref renderer
-    var context = expect gpu.createContext(window.nativeRenderHandle(), 32, 24)
+    var context = expect gpu.createContext(null, 32, 24)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

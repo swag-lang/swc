@@ -6,11 +6,10 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "pixel-readback-test", title: "Pixel readback test", width: 64, height: 48})
-    expect window.showOffScreen()
     var renderer: RenderOgl
+    renderer.setOffscreen()
     let gpu:      IRenderer = ref renderer
-    var context = expect gpu.createContext(window.nativeRenderHandle(), 64, 48)
+    var context = expect gpu.createContext(null, 64, 48)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

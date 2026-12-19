@@ -134,11 +134,10 @@ alias ScaledScene = func||(IRenderer, f32, InterpolationMode)->Image
 // Draws `scene` with both renderers at every scale and sampling mode.
 func assertScalingParity(scene: ScaledScene, name: string)
 {
-    var window = expect Env.createWindow({identifier: name, title: "Pixel scaling parity", width: ScaledTargetWidth, height: ScaledTargetHeight})
-    expect window.showOffScreen()
     var ogl: RenderOgl
+    ogl.setOffscreen()
     let gpu: IRenderer = ref ogl
-    var context        = expect gpu.createContext(window.nativeRenderHandle(), ScaledTargetWidth, ScaledTargetHeight)
+    var context        = expect gpu.createContext(null, ScaledTargetWidth, ScaledTargetHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

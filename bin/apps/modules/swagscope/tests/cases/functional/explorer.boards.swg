@@ -305,4 +305,18 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(archive.excerpt == "data/\ndocs/\n")
     let telemetry = read("bin/hex-telemetry.bin")
     Swag.require(telemetry.head.count == 24 and byteRows(telemetry.head.toSlice()).length == 91)
+
+    let archivePath = Gui.Testing.tempFilePath("scope-archive-names-", ".zip")
+    defer discard catch File.delete(archivePath)
+    var archiveEntries: [6] ZipFixtureEntry
+    const FolderEntries: [6] string = ["a/one.txt", "b/one.txt", "c/one.txt", "d/one.txt", "e/one.txt", "f/one.txt"]
+    for name, index in FolderEntries
+    {
+        archiveEntries[index].name = name
+    }
+
+    discard expect File.writeAllBytes(archivePath, buildZipEntries(archiveEntries).toSlice())
+    var manyFolders = ExplorerEntry{name: "folders.zip", path: archivePath}
+    Swag.require(probeEntry(ref manyFolders) and manyFolders.members == 6 and
+                 manyFolders.excerpt == "a/\nb/\nc/\nd/\ne/\n")
 }

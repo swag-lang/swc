@@ -640,6 +640,11 @@ private func archiveNames(zip: *const Viewers.Archive.Zip)->String
                 folders.add(String.from(top))
             }
         }
+
+        if folders.count == ProbeArchiveNames
+        {
+            break
+        }
     }
 
     var result: #returntype

@@ -129,6 +129,15 @@ impl AnimationInstance
         .write(world)
     }
 
+    // Samples the players and updates node transforms without writing to a render world.
+    mtd evaluateNodes()
+    {
+        if .rig
+        {
+            .pose()
+        }
+    }
+
     // Returns the rig the instance poses.
     mtd const animationRig()->*const AnimationRig => unwrap .rig
 

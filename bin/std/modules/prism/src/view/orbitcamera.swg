@@ -128,25 +128,37 @@ impl OrbitCamera
                 continue
             }
 
-            let transform = ref transforms[index]
-            let eye       = transform.transformPoint({})
-            let back      = eye - transform.transformPoint({0, 0, -1})
-            if back.isZero()
+            let focus = .target
+            if .applyAuthoredPose(ref transforms[index], camera.verticalFov, ref focus)
             {
-                continue
+                return true
             }
-
-            let direction = back.normalized()
-            let elevation = Math.toDegrees(Math.asin(Math.clamp(direction.y, -1, 1)))
-            .yaw         = Angle.fromRadians(Math.atan2(direction.x, direction.z))
-            .pitch       = Angle.fromDegrees(Math.clamp(elevation, -MaxPitch, MaxPitch))
-            .verticalFov = camera.verticalFov
-            .distance    = Math.max((eye - .target).dot(direction), .sceneRadius * 0.1)
-            .target      = eye - .offset()
-            return true
         }
 
         return false
+    }
+
+    internal mtd applyAuthoredPose(transform: *const Matrix4x4, verticalFov: Angle, focus: maybe *const Vector3 = null)->bool
+    {
+        let eye  = transform.transformPoint({})
+        let back = eye - transform.transformPoint({0, 0, -1})
+        if back.isZero() or not back.isFinite() or not eye.isFinite()
+        {
+            return false
+        }
+
+        let direction = back.normalized()
+        let elevation = Math.toDegrees(Math.asin(Math.clamp(direction.y, -1, 1)))
+        .yaw         = Angle.fromRadians(Math.atan2(direction.x, direction.z))
+        .pitch       = Angle.fromDegrees(Math.clamp(elevation, -MaxPitch, MaxPitch))
+        .verticalFov = verticalFov
+        if focus
+        {
+            .distance = Math.max((eye - deref focus).dot(direction), .sceneRadius * 0.1)
+        }
+
+        .target = eye - .offset()
+        return true
     }
 
     // Turns the camera around the target by `yaw` and `pitch`.

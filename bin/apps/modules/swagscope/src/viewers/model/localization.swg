@@ -32,6 +32,11 @@ struct Texts
     ui_CameraControls:             string = "% · Left drag to orbit · Right drag to look · Middle drag to pan · Scroll to zoom at the pointer"
     ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to orbit"
     cmd_ResetCamera:               string = "Recenter Camera"
+    cmd_SelectCamera:              string = "Select Camera"
+    cmd_ReadCameras:                string = "List Cameras"
+    ui_Camera:                     string = "Camera"
+    ui_FreeCamera:                 string = "Free Camera"
+    ui_CameraNumber:               string = "Camera %"     // Perspective camera without a name.
     cmd_FrameTimings:              string = "Frame Timings"
     cmd_ShowSettings:              string = "Model Settings"
     cmd_ChangeSettings:            string = "Change Model Settings"
@@ -42,6 +47,7 @@ struct Texts
     ui_ViewSettingsReset:          string = "View settings reset."
     ui_Degrees:                    string = "%°"     // An angle in degrees.
     ui_Animation:                  string = "Animation"
+    cmd_ReplayAnimation:           string = "Replay Animation"
     ui_Play:                       string = "Play"
     ui_Clip:                       string = "Clip"
     ui_ClipNumber:                 string = "Clip %"     // Clip without a name, with its position from 1.

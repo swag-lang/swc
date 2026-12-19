@@ -260,7 +260,8 @@ private impl RenderWorld
         let targetFirst = .targetFirst[mesh]
         let targetLast  = .targetFirst[mesh + 1]
         let targets     = targetFirst < targetLast ? .targetBoxes[targetFirst until targetLast] : .targetBoxes.toSlice()
-        let morphed     = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
+        let base        = .meshBoxes[mesh].toBounds()
+        let morphed     = weights.count == 0 ? base : morphedBounds(base, targets, weights)
         let source      = instances[0].slot
         let skinned     = .jointCounts[source] != 0
         var bounds      = morphed

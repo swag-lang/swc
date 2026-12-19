@@ -1009,6 +1009,7 @@ impl VulkanDevice
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
+        buffers.reserve(commands.count)
         for buffer, index in commands
         {
             // Every submission ends with its writes visible to the host, for readbacks. The barrier
@@ -1043,6 +1044,7 @@ impl VulkanDevice
         }
 
         var waitInfos: Array!{VkSemaphoreSubmitInfo}
+        waitInfos.reserve(4)
         for value, waited in required where value
         {
             waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .queues[waited].timeline, value: value, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})

@@ -255,6 +255,7 @@ impl IDevice for VulkanDevice
         }
 
         var regions: Array!{VkImageCopy}
+        regions.reserve(count)
         for level in count
         {
             let width  = Math.max(from.image.width >> (sourceLevel + level), 1)
@@ -795,6 +796,8 @@ impl IDevice for VulkanDevice
         let queue      = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBuffer}
         var lanes:   Array!{u32}
+        buffers.reserve(desc.lists.count)
+        lanes.reserve(desc.lists.count)
         defer #fail
         {
             for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
@@ -1612,6 +1615,7 @@ internal impl VulkanDevice
     {
         let heapType = try .memory.heapType()
         var result   = MemoryRequirements{alignment: 1, placeable: true}
+        offsets.reserve(images.count)
         for image in images
         {
             let requirements = .imageRequirements(image.info)

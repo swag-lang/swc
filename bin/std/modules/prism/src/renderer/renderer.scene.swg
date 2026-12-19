@@ -129,6 +129,8 @@ impl Renderer
         // Scene materials keep their index; the default material moves after them.
         .materials.clear()
         .materialTable.clear()
+        .materials.reserve(scene.materials.count + 1)
+        .materialTable.reserve(scene.materials.count + 1)
         for material in scene.materials
         {
             .addMaterial(scene, material)
@@ -370,6 +372,8 @@ impl Renderer
         try .startStreaming(scene, usage.toSlice(), firstImage, firstMaterial, firstPrimitive, source)
         .samplers.add(samplers.toSlice())
         .samplerEntries.add(entries.toSlice())
+        .materials.reserve(.materials.count + scene.materials.count)
+        .materialTable.reserve(.materialTable.count + scene.materials.count)
         for material in scene.materials
         {
             .addMaterial(scene, material, firstImage, firstSampler)

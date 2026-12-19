@@ -105,11 +105,12 @@ impl Renderer
         })
         let features    = .device.features()
         let needsDemand = .hasStreamingDemand()
+        let worldSlots  = world.slotCount()
         var culling     = false
         var seeding: maybe *const ClusterSeedSet
         for view in views
         {
-            let filter = .cullFilter(ref view.settings, false, world.slotCount())
+            let filter = .cullFilter(ref view.settings, false, worldSlots)
             culling = culling or filter.active
             if filter.clusters and not seeding
             {
@@ -146,7 +147,7 @@ impl Renderer
 
             let frame = ref .cameraFrames[index]
             frame.follow(state)
-            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, world.slotCount(), seeding))
+            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, worldSlots, seeding))
             if needsDemand
             {
                 .frameJobs.precede(cull, prepare)

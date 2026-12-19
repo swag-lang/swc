@@ -304,7 +304,8 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     let notebook = read("ipynb/field-notes.ipynb")
     Swag.require(notebook.cells == 3)
     let table = read("csv/sample.csv")
-    Swag.require(Utf8.startsWith(table.excerpt, "city\ttemperature\tcondition\nParis\t22\tclear\n") and table.lines == 4)
+    Swag.require(table.excerpt == "city\ttemperature\tcondition\nParis\t22\tclear\nReykjavik\t8\train\nTokyo\t29\thumid\n" and
+                 table.lines == 4)
     let letter = read("rtf/christmas-carol.rtf")
     Swag.require(not letter.title.isEmpty() and not Utf8.contains(letter.title, "\\"))
     let archive = read("zip/archive.zip")

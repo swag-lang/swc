@@ -28,8 +28,9 @@ impl ProbeFocus
         let inverse = projection.inverted()
         let near    = inverse.transformPoint({0, 0, -1})
         let middle  = inverse.transformPoint({0, 0, 0})
-        let forward = (middle - near).normalized()
-        let step    = (middle - near).length()
+        let segment = middle - near
+        let forward = segment.normalized()
+        let step    = segment.length()
         let start   = (inverse.transformPoint({1, 0, -1}) - near).length()
         let end     = (inverse.transformPoint({1, 0, 0}) - middle).length()
         let far     = inverse.transformVector({0, 0, 1, 1})

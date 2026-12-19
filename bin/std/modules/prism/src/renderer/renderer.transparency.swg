@@ -12,8 +12,8 @@ internal impl Renderer
             return false
         }
 
-        var captures: Array!{u32}
-        captures.reserve(keys.count)
+        .alphaCaptures.clear()
+        .alphaCaptures.reserve(keys.count)
         var ready = true
         for key in keys
         {
@@ -26,19 +26,21 @@ internal impl Renderer
                 ready = false
             }
 
-            captures.add(capture)
+            .alphaCaptures.add(capture)
         }
 
         if not ready
         {
+            .alphaCaptures.clear()
             return false
         }
 
         for key, index in keys
         {
-            .drawPipelines[key & DrawIndexMask].shading = captures[index]
+            .drawPipelines[key & DrawIndexMask].shading = .alphaCaptures[index]
         }
 
+        .alphaCaptures.clear()
         return true
     }
 

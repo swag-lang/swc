@@ -1182,6 +1182,8 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 
     Swag.require(markdownIndex != Swag.U32.Max)
     window.selectViewer(markdownIndex)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView is Markdown.View)
     window.showSearch()
     window.searchBox.setText(Query)
     completeViewerSearch(ref host, window)

@@ -1034,7 +1034,8 @@ private impl ShadowMaps
             .requests.add(ShadowRequest{cast(u32, index), pixels})
         }
 
-        .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 : a.importance < b.importance ? 1 : 0)
+        .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :
+                                                         a.importance < b.importance ? 1 : a.bound <=> b.bound)
 
         var budget = settings.localViews
         for request in .requests

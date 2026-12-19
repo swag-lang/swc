@@ -243,6 +243,24 @@ func scatteredLights(count: u32)->RenderWorld
     Swag.require(grid.header.sections[0] == LightGrid.HeaderTexels and grid.header.sections[1] == LightGrid.HeaderTexels + 7 * LightGrid.LightTexels)
 }
 
+// Equal directional lights keep their lower world slots when the four-light budget is full.
+#test
+{
+    var world: RenderWorld
+    for 6
+    {
+        discard world.addLight(Light{kind: .Directional, intensity: 10}, Matrix4x4.createIdentity())
+    }
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    Swag.require(grid.directional.count == LightGrid.MaxDirectionalLights)
+    for index in LightGrid.MaxDirectionalLights
+    {
+        Swag.require(grid.directional[index] == index)
+    }
+}
+
 // An exposure that brightens the frame lets a light without range reach farther.
 #test
 {

@@ -120,6 +120,13 @@ const FogVolumeTexels = 4_u32
 // make it jump.
 const FogMaxFrameTime = 0.1_f32
 
+// A world slot breaks equal-distance ties without rounding its u32 index through a float.
+struct FogVolumeCandidate
+{
+    distance: f32
+    slot:     u32
+}
+
 // The light the volumetric fog scatters.
 struct FogLighting
 {
@@ -479,18 +486,28 @@ impl ScreenSpaceLighting
         }
 
         let eye = camera.view.inverted().transformPoint({0, 0, 0})
-        var nearest: Array!{Vector2}     // Distance to the volume, then its slot.
+        var nearest: Array!{FogVolumeCandidate}     // Distance to the volume, then its slot.
         for slot in world.fogVolumes.records.count where world.fogVolumes.records[slot].live
         {
             let record   = ref world.fogVolumes.records[slot]
             let distance = (record.center - eye).length() - record.radius
             if record.volume.density > 0 and distance < far
             {
-                nearest.add({distance, cast(f32, slot)})
+                if not nearest.count
+                {
+                    nearest.reserve(Math.min(cast(u64, world.fogVolumes.liveCount), cast(u64, MaxFogVolumes)))
+                }
+
+                nearest.add({distance, cast(u32, slot)})
             }
         }
 
-        nearest.sort(func(a, b: Vector2)->s32 => a.x < b.x ? -1 : a.x > b.x ? 1 : 0)
+        if nearest.count > 1
+        {
+            nearest.sort(func(a, b: FogVolumeCandidate)->s32 => a.distance < b.distance ? -1 :
+                                                                a.distance > b.distance ? 1 :
+                                                                a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0)
+        }
         let count = cast(u32, Math.min(nearest.count, cast(u64, MaxFogVolumes)))
         if not count
         {
@@ -500,7 +517,7 @@ impl ScreenSpaceLighting
         .fogVolumeTexels.clear()
         for i in count
         {
-            let record = ref world.fogVolumes.records[cast(u32, nearest[i].y)]
+            let record = ref world.fogVolumes.records[nearest[i].slot]
             let m      = record.toLocal.m
             for column in 3
             {

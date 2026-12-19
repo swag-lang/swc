@@ -1,0 +1,10 @@
+{
+  "windows-x64": {
+    "file": "scope_shaderc.lib",
+    "sha256": "77be7135e140c8d64325630aa2eede02acfdd6697a6b8656b0cc3c51c2bcd785"
+  },
+  "linux-x64": {
+    "file": "scope_shaderc.a",
+    "sha256": "3873cbe2006fced2e25ca7153df02692994ffba0b645cd95ddf45be255e5480b"
+  }
+}

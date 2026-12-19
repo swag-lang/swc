@@ -2,13 +2,19 @@
 
 using Core
 
-// Identifiers that only the device layer may name: graphics API modules and their platform glue.
+// Identifiers that backend implementations may name: graphics APIs and their platform glue.
 const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "Egl"]
 
-// Returns whether `relative`, a path under `src`, lies in a backend directory `device/<api>/`.
-// The tests live outside `src` and may name a backend to exercise it.
+// Returns whether `relative` is backend implementation code: a device backend, its selector,
+// or View's Vulkan-specific worker that owns and routes the backend device.
 func mayNameGraphicsApi(relative: string)->bool
 {
+    if relative == "device/selection.swg" or relative == "device\\selection.swg" or
+       relative == "view/view.swg" or relative == "view\\view.swg"
+    {
+        return true
+    }
+
     if not Utf8.startsWith(relative, "device/") and not Utf8.startsWith(relative, "device\\")
     {
         return false
@@ -97,11 +103,16 @@ func graphicsApiNamed(source: string)->string
     Swag.require(graphicsApiNamed("let x = 1 // Ogl\nusing Vulkan") == "Vulkan")
     Swag.require(graphicsApiNamed("") == "")
     Swag.require(mayNameGraphicsApi("device/vulkan/device.swg"))
+    Swag.require(mayNameGraphicsApi("device/selection.swg"))
+    Swag.require(mayNameGraphicsApi("device\\selection.swg"))
+    Swag.require(mayNameGraphicsApi("view/view.swg"))
+    Swag.require(mayNameGraphicsApi("view\\view.swg"))
+    Swag.require(not mayNameGraphicsApi("view/viewhelper.swg"))
     Swag.require(not mayNameGraphicsApi("device/device.swg"))
     Swag.require(not mayNameGraphicsApi("renderer/renderer.swg"))
 }
 
-// Only the device layer talks to a graphics API: no portable source of the module names one.
+// Only backend implementation code may name a graphics API; portable renderer code may not.
 #test
 {
     let moduleRoot = unwrap Path.directoryName(testSourceRoot())

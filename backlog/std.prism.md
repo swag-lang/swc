@@ -6467,6 +6467,24 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   pixel out of the previous raster on the frames whose jitter points outward, and every history
   dropped them. It now keeps them on the border: 0.28 on the top row, 0.45 on the left column, and
   the mean change between frames falls from 0.028 to 0.024 over four rooms.
+- Evidence: on ArcadeGlow at 320 x 188 in Vulkan Release on an RTX 4050 Laptop GPU, the
+  diffuse diagnostic uses 24 x 14 block means and a common reference averaged over frames
+  289 to 320 of two baseline runs. Adapting the cold gather blend to its local noise lowers
+  the mean RGB error at frames 8, 16 and 32 from 2.266, 1.747 and 1.194 to 2.055, 1.639 and
+  1.126 codes over two runs. First-frame variation across 100, 70, 85, 50, 100, 70 and 100 %
+  averages 0.372 code with either shader. The mean error against the common reference at
+  those transitions goes from 0.358 to 0.372 code. Interpolating the history state in the
+  same footprint as radiance reduced the jumps slightly but increased the reference error
+  further. [Vulkan regression](../bin/std/modules/prism/tests/cases/integration/finalgather.scale.swg).
+- Evidence: a shared ArcadeGlow tape compares Prism with NRD RELAX 4.18.0 in Vulkan Release. The
+  filters are close at frame 16. RELAX has lower late pixel error and Prism has lower frame-to-frame
+  variation through the six forced scale changes. GPU timestamps include each filter's passes and
+  leave the shared rays outside the timed interval.
+  [ArcadeGlow RELAX comparison](../bench/render-benchmark/reports/prism-nrd-relax-arcade-glow.md).
+- Evidence: weighting the wide gather taps by local coverage reduces the late pixel error on
+  that same capture from 2.444 to 2.233 RGB codes and the one-pixel gradient error from 0.767 to
+  0.751. The mean jump at a scale change increases by 0.008 code. Using cubic reprojection instead
+  produced conspicuous temporal variation on the settled view.
 - Next: report the deviation per pixel beside the mean change, with the borders apart, and a map
   of it. A column that stays high is a silhouette along the border, as on the right of ArcadeGlow.
 - Evidence: after a camera stop, more pixels are darker than the settled image than brighter:

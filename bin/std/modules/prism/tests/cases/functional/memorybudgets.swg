@@ -413,6 +413,8 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 #test
 {
     Swag.require(formatBytes(0) == "0 MiB")
+    Swag.require(formatBytes(4) == "4 B")
+    Swag.require(formatBytes(64 * 1024) == "64.0 KiB")
     Swag.require(formatBytes(MiB / 2) == "1 MiB")
     Swag.require(formatBytes(1023 * MiB) == "1023 MiB")
     Swag.require(formatBytes(GiB - 1) == "1.00 GiB")

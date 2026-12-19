@@ -227,6 +227,10 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var renderer = studioRenderer(ref device)
     render(ref device, ref renderer, ref scene)
 
+    let memory = renderer.memoryReport()
+    Swag.require(memory.meshResident > 0)
+    Swag.require(memory.imageResident == 4 * 4)
+
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2)
     let firstColor  = draws[0].textures[unit(.BaseColor)]

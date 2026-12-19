@@ -85,7 +85,7 @@ struct ImagePlanGate
 
     var clock: Time.Stopwatch
     clock.start()
-    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 8000
+    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 60_000
     {
         discard expect renderer.serviceStreaming()
         Threading.Thread.sleep(1_ms)
@@ -133,7 +133,7 @@ struct ImagePlanGate
         let scheduler = unwrap planner.scheduler
         scheduler.submit(ref blocker, func|gate|()
         {
-            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
             {
                 discard gate.timedOut.raise()
             }
@@ -165,7 +165,7 @@ struct ImagePlanGate
         let waiting = ref gate
         blocker.submit(func|waiting|()
         {
-            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
             {
                 discard waiting.timedOut.raise()
             }

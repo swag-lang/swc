@@ -487,13 +487,17 @@ impl ScreenSpaceLighting
 
         let eye = camera.view.inverted().transformPoint({0, 0, 0})
         var nearest: Array!{FogVolumeCandidate}     // Distance to the volume, then its slot.
-        nearest.reserve(Math.min(cast(u64, world.fogVolumes.liveCount), cast(u64, MaxFogVolumes)))
         for slot in world.fogVolumes.records.count where world.fogVolumes.records[slot].live
         {
             let record   = ref world.fogVolumes.records[slot]
             let distance = (record.center - eye).length() - record.radius
             if record.volume.density > 0 and distance < far
             {
+                if not nearest.count
+                {
+                    nearest.reserve(Math.min(cast(u64, world.fogVolumes.liveCount), cast(u64, MaxFogVolumes)))
+                }
+
                 nearest.add({distance, cast(u32, slot)})
             }
         }

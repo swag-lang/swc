@@ -418,11 +418,11 @@ internal impl Renderer
             .aliasing     = me.settings.aliasTransients
             d.sceneColor  = .createTarget("scene color", d.sceneColorDesc, descriptors: true)
             d.display     = .importTarget("display", d.target)
-            var inputTargets: Array!{TargetHandle}
+            var inputTargets: HashSet!{u32}
             inputTargets.reserve(me.targetTextures.count)
-            for input in me.targetTextures where not inputTargets.contains(input.target)
+            for input in me.targetTextures where not inputTargets.contains(input.target.id)
             {
-                inputTargets.add(input.target)
+                discard inputTargets.add(input.target.id)
                 d.inputs.add(.importTarget("view texture", input.target))
             }
         }

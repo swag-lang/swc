@@ -451,14 +451,19 @@ internal impl HlodBuild
                 fail Errors.BadParameterError{"invalid HLOD placement"}
             }
 
-            if not .byMesh.contains(mesh)
+            var batch: u64
+            if let found = .byMesh.tryFind(mesh)
             {
-                .byMesh.add(mesh, .batches.count)
+                batch = found.value
+            }
+            else
+            {
+                batch = .batches.count
+                .byMesh.add(mesh, batch)
                 .batches.add(HlodBatch{mesh})
             }
 
-            let found = unwrap .byMesh.tryFind(mesh)
-            .batches[found.value].instances.add(HlodInstance{.groups, placement.transform})
+            .batches[batch].instances.add(HlodInstance{.groups, placement.transform})
         }
 
         .groups += 1

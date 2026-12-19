@@ -420,6 +420,7 @@ impl IRenderOverlay for Overlay
         {
             stored.add(graph.importBuffer("debug batch", batch.buffer))
         }
+        let storedSlice = stored.toSlice()
 
         // The culling pass reads the bounds of every block and writes the arguments the draws read.
         var output: OverlayBuffer
@@ -450,7 +451,7 @@ impl IRenderOverlay for Overlay
         if screenBlocks < argBlocks
         {
             let pass = graph.addDraw("debug draw", ref .drawer)
-            useDrawBuffers(graph, pass, buffer, arguments, shapes, stored.toSlice())
+            useDrawBuffers(graph, pass, buffer, arguments, shapes, storedSlice)
         }
 
         if screenBlocks
@@ -458,7 +459,7 @@ impl IRenderOverlay for Overlay
             .screenDrawer.draw       = ref .drawer
             .screenDrawer.outputSize = {cast(f32, context.outputWidth), cast(f32, context.outputHeight)}
             let pass = graph.addScreenDraw("debug draw screen", ref .screenDrawer)
-            useDrawBuffers(graph, pass, buffer, arguments, shapes, stored.toSlice())
+            useDrawBuffers(graph, pass, buffer, arguments, shapes, storedSlice)
         }
     }
 

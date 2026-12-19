@@ -430,13 +430,14 @@ impl ViewCommands
                                                   player.paused = input.paused
                                               }
 
+                                              let nextPlayers = next.toSlice()
                                               if provider.acceptPlayers
                                               {
-                                                  try provider.acceptPlayers(next.toSlice())
+                                                  try provider.acceptPlayers(nextPlayers)
                                               }
 
                                               players.clear()
-                                              players.add(next.toSlice())
+                                              players.add(nextPlayers)
                                               provider.view.setAnimation(players.toSlice())
                                               if receive
                                               {

@@ -4958,7 +4958,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   core; nine full runs and 24 runs of that file alone, three and four at once, passed.
 - Evidence (19/12): after `2f9a9f5c02`, 100 consecutive Release invocations of the focused
   culling stress selection passed (two tests per run); the full Prism `stress` tag pass also
-  passed 34 tests. The repetitions used the default runtime pool, without additional CPU load.
+  passed 34 tests. Twenty further focused Release runs pinned to one CPU passed; the earlier
+  100 repetitions used the default runtime pool, without additional CPU load.
 - Next: run the test in a loop under full CPU load, with the parallel culling of `ViewCulling`
   and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
 - Done when: the cause is fixed and the stress test passes a hundred times in a row under load.

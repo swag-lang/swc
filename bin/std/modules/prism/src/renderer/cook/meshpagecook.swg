@@ -458,6 +458,7 @@ namespace MeshPageCook
 
         let triangles = reduced.count / 3
         let order     = mortonOrder(positions.toSlice(), reduced, box)
+        let orderSlice = order.toSlice()
         let count     = (triangles + ClusterTriangles - 1) / ClusterTriangles
         result.clusters.reserve(count)
         for part in count
@@ -466,7 +467,7 @@ namespace MeshPageCook
             let end   = (part + 1) * triangles / count
             var cluster: Array!{u32}
             cluster.reserve((end - start) * 3)
-            for key in order.toSlice()[start until end]
+            for key in orderSlice[start until end]
             {
                 let triangle = (key & 0xFFFF_FFFF) * 3
                 for corner in 3

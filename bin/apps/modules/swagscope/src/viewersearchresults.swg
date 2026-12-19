@@ -882,6 +882,38 @@ impl ViewerSearchResults
                              context: SearchResultContextRequest,
                              result: *SearchResultSamples) fail
     {
+        // A left buffer can still start inside a UTF-8 rune or on a UTF-16 low surrogate.
+        func leadingPartialRune(bytes: [..] const u8, offset: u64, encoding: Text.Encoding)->u64
+        {
+            if offset == 0 and Text.hasBom(bytes, encoding)
+            {
+                return Text.bomLength(encoding)
+            }
+
+            if encoding == .Utf8
+            {
+                var start: u64
+                while start < bytes.count and bytes[start] & 0xC0 == 0x80
+                {
+                    start += 1
+                }
+
+                return start
+            }
+
+            if (encoding == .Utf16Le or encoding == .Utf16Be) and bytes.count >= 2
+            {
+                let littleEndian = Math.make16(bytes[1], bytes[0])
+                let unit         = encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian)
+                if unit >= Utf16.Surr2 and unit < Utf16.Surr3
+                {
+                    return 2
+                }
+            }
+
+            return 0
+        }
+
         let {match, radius} = context
         if match.offset > size or match.length > size - match.offset
         {
@@ -928,39 +960,6 @@ impl ViewerSearchResults
         {
             result.after += '…'
         }
-    }
-
-    // Subtracting a multiple of four preserves source code-unit alignment. A left buffer can
-    // still start inside a UTF-8 rune or on the trailing half of a UTF-16 surrogate pair.
-    private func leadingPartialRune(bytes: [..] const u8, offset: u64, encoding: Text.Encoding)->u64
-    {
-        if offset == 0 and Text.hasBom(bytes, encoding)
-        {
-            return Text.bomLength(encoding)
-        }
-
-        if encoding == .Utf8
-        {
-            var start: u64
-            while start < bytes.count and bytes[start] & 0xC0 == 0x80
-            {
-                start += 1
-            }
-
-            return start
-        }
-
-        if (encoding == .Utf16Le or encoding == .Utf16Be) and bytes.count >= 2
-        {
-            let littleEndian = Math.make16(bytes[1], bytes[0])
-            let unit         = encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian)
-            if unit >= Utf16.Surr2 and unit < Utf16.Surr3
-            {
-                return 2
-            }
-        }
-
-        return 0
     }
 
     mtd opDrop()

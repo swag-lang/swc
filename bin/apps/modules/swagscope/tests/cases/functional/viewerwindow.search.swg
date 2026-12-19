@@ -139,9 +139,18 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     window.findNext()
     discard host.render(window)
 
-    let editor   = code.editor
-    let viewport = editor.localToSurface(editor.clientRect())
-    let match    = editor.selectionRect()
+    let editor = code.editor
+    var viewport = editor.localToSurface(editor.clientRect())
+    var match    = editor.selectionRect()
+    for 16 where match.x < viewport.x + editor.marginLeft or
+                  match.right() > viewport.right() - editor.marginRight
+    {
+        discard host.render(window)
+        host.pump()
+        viewport = editor.localToSurface(editor.clientRect())
+        match    = editor.selectionRect()
+    }
+
     Swag.require(editor.selectedText() == query)
     Swag.require(match.x >= viewport.x + editor.marginLeft)
     Swag.require(match.right() <= viewport.right() - editor.marginRight)

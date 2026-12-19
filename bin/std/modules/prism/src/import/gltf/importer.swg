@@ -113,7 +113,8 @@ internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportO
 
     var json: Array!{u8}
     json.resize(layout.json.size)
-    if not try read(layout.json.offset, json.toSlice())
+    let jsonSlice = json.toSlice()
+    if not try read(layout.json.offset, jsonSlice)
     {
         fail invalidError("GLB JSON chunk is truncated")
     }
@@ -127,7 +128,7 @@ internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportO
         .loadedBytes   = json.count
     }
 
-    return try importDocument(ref parser, json.toSlice())
+    return try importDocument(ref parser, jsonSlice)
 }
 
 private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail

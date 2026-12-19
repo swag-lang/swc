@@ -60,7 +60,7 @@ impl RenderOptions
         view.setHud(hud)
     }
 
-    // Returns the bytes `item` edits as an offset in these options, or null when it edits none of them.
+    // Returns the byte range `item` edits in these options, or an invalid range if it edits none.
     internal mtd const offsetOf(item: *PropertiesItem)->{offset: u64, size: u64, valid: bool}
     {
         if item.data == null or item.type == null

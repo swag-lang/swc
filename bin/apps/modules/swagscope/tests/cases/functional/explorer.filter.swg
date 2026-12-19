@@ -2,6 +2,26 @@
 
 using Core, Gui
 
+// Combined file-kind filters resolve each file once and keep folders navigable.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, false, films: false, width: 960, height: 640)
+    let explorer = unwrap window.explorer
+    explorer.entries.add({name: "image.png", path: "image.png", attempted: true})
+    explorer.entries.add({name: "movie.mp4", path: "movie.mp4", attempted: true})
+    explorer.entries.add({name: "Documents", path: "Documents", directory: true, attempted: true})
+    showBoard(ref host, window, "Projects", "Documents")
+
+    explorer.setKindFilter(.Videos)
+    Swag.require(explorer.shown.count == 2)
+    Swag.require(explorer.entries[explorer.shown[0]].directory or explorer.entries[explorer.shown[1]].directory)
+    explorer.setKindFilter(.Images)
+    Swag.require(explorer.shown.count == 3)
+    explorer.setKindFilter(.Videos)
+    Swag.require(explorer.shown.count == 2)
+}
+
 // The folder filter keeps its place through focus changes, resizing and the sheet once opened.
 // Escape returns to the listing while the field and its query stay visible.
 #test

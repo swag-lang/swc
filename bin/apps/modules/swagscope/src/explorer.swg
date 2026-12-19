@@ -1018,28 +1018,8 @@ impl Explorer
 
     mtd hasKindFilter()->bool => .kindFilter != .All or .additionalKindFilters != 0
 
-    private mtd matchesFileKind(index: u64, filter: ExplorerKindFilter)->bool
+    private mtd matchesFileKind(key: string, glyph: s32, filter: ExplorerKindFilter)->bool
     {
-        let entry = ref .entries[index]
-        if filter == .Folders
-        {
-            return entry.directory
-        }
-
-        if entry.directory
-        {
-            return false
-        }
-
-        var pluginIndex: u64
-        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
-        if not .window.index.namePlugin(lookup, ref pluginIndex)
-        {
-            return false
-        }
-
-        let key   = .window.index.plugins[pluginIndex].key
-        let glyph = .theme().fileGlyph(entry.name, false, 16).index
         switch filter
         {
         case .Videos:
@@ -2657,7 +2637,16 @@ impl Explorer
             return true
         }
 
-        if .kindFilter != .All and .matchesFileKind(index, .kindFilter)
+        var pluginIndex: u64
+        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
+        if not .window.index.namePlugin(lookup, ref pluginIndex)
+        {
+            return false
+        }
+
+        let key   = .window.index.plugins[pluginIndex].key
+        let glyph = .theme().fileGlyph(entry.name, false, 16).index
+        if .kindFilter != .All and .matchesFileKind(key, glyph, .kindFilter)
         {
             return true
         }
@@ -2666,7 +2655,7 @@ impl Explorer
                                                      filter != .kindFilter and
                                                      (.additionalKindFilters & .kindFilterBit(filter)) != 0
         {
-            if .matchesFileKind(index, filter)
+            if .matchesFileKind(key, glyph, filter)
             {
                 return true
             }

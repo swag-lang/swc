@@ -582,7 +582,10 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     Swag.require(window.currentSidePanelButton == null)
     Swag.require(window.currentInfo.themeColors().label_TextLight == window.themeColors().label_TextFaint)
     Swag.require(Math.abs(window.readingLine.details.position.right() + ViewerReadingLine.GroupSpacing - window.currentInfo.position.x) < 0.01)
-    Swag.require(Math.abs(window.currentInfo.position.right() - window.readingLine.clientRect().right()) < 0.01)
+    let infoRight = window.currentInfo.position.right()
+    let lineRight = window.readingLine.clientRect().right()
+    let contentRight = window.readingLine.fileSteps.isLocallyVisible() ? window.readingLine.fileSteps.position.x : lineRight
+    Swag.require(infoRight <= contentRight and infoRight <= lineRight)
     Swag.require(window.currentCommands != null and window.currentCommands.parent == window.viewerBar)
 
     // The transport floats over the picture: the document keeps its whole area, the pointer

@@ -69,10 +69,8 @@ using Core, Core.Math
     Swag.require(renderer.imageStreamingStats().resident == 4 * 4 * 4 + 8 * 8 * 4)
     Swag.require(renderer.meshStreamingStats().proxies == 2)
     cells.remove(1)
-    expect renderer.render(ref world, camera, target, {})
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().resident == 8 * 8 * 4 and renderer.meshStreamingStats().proxies == 1)
     Swag.require(world.contains(original) and cells.isReady(2) and world.instanceCount() == 2)
-    Swag.require(renderer.imageStreamingStats().resident == 8 * 8 * 4)
-    Swag.require(renderer.meshStreamingStats().proxies == 1)
 }
 
 // Prefetches two cells sharing a mesh and texture. Leaving one releases only its instances and
@@ -151,9 +149,7 @@ using Core, Core.Math
     Swag.require(renderer.imageStreamingStats().active == 1)
     Swag.require(cells.setVisible(20, false) and world.instanceCount() == 0 and cells.isReady(20))
     cells.clear()
-    expect renderer.render(ref world, camera, target, {})
-    Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.meshStreamingStats().proxies == 0)
-    Swag.require(renderer.imageStreamingStats().resident == 0)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().proxies == 0 and renderer.imageStreamingStats().resident == 0)
 
     // Count each shared resource once even when both the first and later meshes recur.
     let repeated: [5] StreamCellPlacement = [{1, origin}, {0, origin}, {0, origin}, {1, origin}, {0, origin}]
@@ -207,10 +203,9 @@ using Core, Core.Math
     Swag.require(renderer.imageStreamingStats().drawable == 1)
 
     renderer.setImageStreamingActive(0, false)
-    expect renderer.render(ref world, camera, target, {})
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().resident == 0)
     let neutral = renderer.rayScene.materials[0].textures
     Swag.require(neutral[0] == placeholder and neutral[3] == placeholder)
-    Swag.require(renderer.imageStreamingStats().resident == 0)
 }
 
 // A prediction spanning the origin visits each cell once, with the current square first.

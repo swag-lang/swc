@@ -585,11 +585,12 @@ private impl Renderer
     // resident cut in `.meshClusterResident`.
     mtd demandMeshClusters(dag: *const MeshClusterDag, frustum: Frustum3)
     {
+        let wanted = .meshClusterRefine.toSlice()
         .meshClusterResident.clear()
-        .meshClusterResident.add(.meshClusterRefine.toSlice())
+        .meshClusterResident.add(wanted)
         dag.keepResident(ref .meshClusterResident, frustum)
         .meshClusterDemand.clear()
-        dag.demand(.meshClusterRefine.toSlice(), .meshClusterResident.toSlice(), ref .meshClusterDemand)
+        dag.demand(wanted, .meshClusterResident.toSlice(), ref .meshClusterDemand)
     }
 
     // Plans the camera's draws of a dense primitive by a cut of its cluster hierarchy. When the

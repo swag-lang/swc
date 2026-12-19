@@ -260,6 +260,7 @@ struct VirtualShadowMaps
     invalidations: Array!{VirtualInvalidation}
     staleAll:      bool                   // Whether the next frame makes every drawn page stale.
     redrawAll:     bool                   // Whether the next frame draws every drawn page again, which serves the frames meanwhile.
+    hardCuts:      bool                   // Whether the last update used the tighter hard-shadow cluster tolerance.
     clearState:    bool                   // Whether the next frame starts the state of the GPU over: every page free.
     input:         Array!{u32}            // The input of the current frame, but its template records.
     uncaptured:    bool                   // Whether no frame took the input of the last update.
@@ -965,6 +966,13 @@ impl VirtualShadowMaps
     {
         .serial += 1
         .invalidations.clear()
+        let hard = not settings.softShadows
+        if .serial > 1 and hard != .hardCuts
+        {
+            .redrawDrawn()
+        }
+
+        .hardCuts = hard
         if .uncaptured
         {
             .clearState = true

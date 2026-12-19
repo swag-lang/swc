@@ -156,6 +156,108 @@ vec4 quadrantPDF(uint slot, vec3 normal)
     return mix(world, 0.15 + 0.40 * (energy + 1e-6) / (total + 4e-6), trust * 0.65);
 }
 
+// Depth-tested accumulation age of this receiver. A geometrically compatible
+// atlas probe on a neighboring pixel does not prove that this pixel was visible.
+float priorRadianceLength(ScreenView view, vec3 position)
+{
+    if (probeHistory.y == 0u || passParams.w == 0u || (probeHistory.w & 1u) == 0u ||
+        ((probeHistory.w & 2u) != 0u && fetchTexel(probeHistory.z, ivec2(0), 0).x > 0.5))
+        return 0.0;
+
+    vec4 clip = view.previousViewProjection * vec4(position, 1.0);
+    if (clip.w <= 0.0)
+        return 0.0;
+    vec2 uv = (clip.xy / clip.w + view.jitter.zw) * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return 0.0;
+
+    ivec2 size = textureExtent(probeHistory.y, 0);
+    vec2 address = uv * vec2(size) - 0.5;
+    vec2 fraction = fract(address);
+    ivec2 base = ivec2(floor(address));
+    float total = 0.0;
+    float samples = 0.0;
+    float tolerance = uintBitsToFloat(passExtra.w) * clip.w;
+    for (int y = 0; y < 2; ++y)
+    for (int x = 0; x < 2; ++x)
+    {
+        ivec2 cell = clamp(base + ivec2(x, y), ivec2(0), size - 1);
+        float depth = fetchTexel(probeHistory.y, cell, 0).x;
+        if (abs(depth - clip.w) > tolerance)
+            continue;
+        vec2 tent = 1.0 - abs(vec2(x, y) - fraction);
+        float weight = tent.x * tent.y;
+        total += weight;
+        samples += weight * fetchTexel(passParams.w, cell, 0).x;
+    }
+    return total >= 0.25 ? samples / total : 0.0;
+}
+
+// A nearby atlas match only describes geometry. Let the cached direction fade
+// once the depth-tested screen history has accumulated enough lighting samples.
+bool guideProbabilities(ScreenView view, GatherPoint point, uint slot, out vec4 lower, out vec4 upper)
+{
+    lower = vec4(0.0);
+    upper = vec4(0.0);
+    bool weakMatch = priorCount[slot] < 0.75;
+    float transition = weakMatch ? 1.0 : 0.0;
+    if (!weakMatch && WORLD_CACHE != 0u)
+        transition = 1.0 - smoothstep(3.0, 12.0, priorRadianceLength(view, point.position));
+    if (transition <= 0.0)
+        return false;
+
+    uint entry;
+    float support = WORLD_CACHE != 0u ? worldGatherPrior(point.position, point.normal, entry) : 0.0;
+    vec4 a, b;
+    float energy = 0.0;
+    if (support > 0.03)
+    {
+        for (uint i = 0u; i < 4u; ++i)
+        {
+            a[i] = max(0.0, traceLuminance(worldGatherEntry(entry).radiance[i].rgb));
+            b[i] = max(0.0, traceLuminance(worldGatherEntry(entry).radiance[i + 4u].rgb));
+        }
+        energy = dot(a + b, vec4(1.0));
+        if (energy <= 1e-5)
+            support = 0.0;
+    }
+    bool available = support > 0.03;
+    if (!weakMatch && !available)
+        return false;
+
+    vec4 guide = guides[slot];
+    vec3 axis = guide.xyz * tangentFrame(point.normal);
+    for (uint sector = 0u; sector < 8u; ++sector)
+    {
+        const float Diagonal = 0.70710678;
+        float radius = sector < 4u ? 0.5 : 0.86;
+        vec2 signXY = vec2((sector & 1u) != 0u ? -1.0 : 1.0,
+                           (sector & 2u) != 0u ? -1.0 : 1.0);
+        vec3 direction = vec3(signXY * (radius * Diagonal), sqrt(1.0 - radius * radius));
+        float projection = max(0.0, dot(axis, direction));
+        if (sector < 4u)
+            lower[sector] = projection * projection;
+        else
+            upper[sector - 4u] = projection * projection;
+    }
+
+    float total = dot(lower + upper, vec4(1.0));
+    float fallback = total > 1e-5 ? smoothstep(0.04, 0.35, guide.w) : 0.0;
+    lower = mix(vec4(0.125), lower / max(total, 1e-5), fallback);
+    upper = mix(vec4(0.125), upper / max(total, 1e-5), fallback);
+    if (available)
+    {
+        float trust = smoothstep(0.03, 0.45, support);
+        lower = mix(lower, a / energy, trust);
+        upper = mix(upper, b / energy, trust);
+    }
+    // Fade back toward an even allocation as the depth-matched history matures.
+    float guidedMass = 0.68 * transition;
+    lower = mix(vec4(0.125), lower, guidedMass);
+    upper = mix(vec4(0.125), upper, guidedMass);
+    return available || fallback > 0.0;
+}
+
 void main()
 {
     ScreenView view = SCREEN_VIEW(passTables.x);
@@ -230,7 +332,14 @@ void main()
         imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(point.position, 1.0));
         imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 1), vec4(point.normal, point.light));
         imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 2), vec4(vec2(point.pixel), point.footprint, point.error));
-        imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 3), vec4(vec2(priorCell[slot]), priorCount[slot], 0.0));
+        vec4 lower, upper;
+        bool guided = guideProbabilities(view, point, slot, lower, upper);
+        imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 3), vec4(vec2(priorCell[slot]), priorCount[slot], guided ? 1.0 : 0.0));
+        if (guided)
+        {
+            imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 8), lower);
+            imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 9), upper);
+        }
         imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 4), quadrantPDF(slot, point.normal));
         for (int i = 0; i < 3; ++i)
             imageStore(IMAGE_RGBA32F(passParams.x), cell + ivec2(0, 5 + i), vec4(radianceMoments[slot][i], 0.0));

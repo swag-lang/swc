@@ -166,11 +166,6 @@ private func booleanValue(token: *const Package.Token)->bool
     return value == "1" or value == "true"
 }
 
-private func sizeValue(token: *const Package.Token)->u32
-{
-    return catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
-}
-
 private func groupAxis(group: *const ChartGroup, axes: [..] const ChartAxis, category: bool)->maybe *const ChartAxis
 {
     for id in group.axes where id != Swag.U64.Max
@@ -618,7 +613,7 @@ impl SlideChart
                 else if token.isElement("defRPr") or token.isElement("rPr")
                 {
                     inTextProps = not token.empty
-                    let size = sizeValue(ref token)
+                    let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
                     if inTitle
                     {
                         if size and (not model.titleSize or token.isElement("rPr"))

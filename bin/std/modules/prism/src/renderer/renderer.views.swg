@@ -265,6 +265,7 @@ impl Renderer
         }
 
         var entries: Array!{u32}
+        entries.reserve(views.count)
         for view in views
         {
             var found = sources.tryFind(view.source.id)

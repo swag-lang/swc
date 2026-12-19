@@ -119,6 +119,7 @@ private func captureTagBinImageType()->Guid128 => previewGuid("f82a6014-8c76-404
 // Adds a background or original image, including images from the TagBin migration pilot.
 private func addCaptureImage(reader: *Scc.Reader, chunk: *const Scc.ChunkInfo, label: string, previews: *Array!{Preview})
 {
+    let tagBinImageType = captureTagBinImageType()
     catch
     {
         var preview: Preview
@@ -126,7 +127,7 @@ private func addCaptureImage(reader: *Scc.Reader, chunk: *const Scc.ChunkInfo, l
         {
             preview.image = try SccImage.read(reader, chunk.id)
         }
-        else if chunk.typeId == captureTagBinImageType()
+        else if chunk.typeId == tagBinImageType
         {
             let bytes = try reader.readChunk(chunk.id)
             try TagBin.decodeNamed(bytes.toSlice(), ref preview.image, Image, chunk.typeId)
@@ -152,21 +153,30 @@ func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
     var openErrorOutcome: Swag.Error
     catch reader.initialize(fileName) into openErrorOutcome
     let openError = openErrorOutcome.value()
-    if openError != null or reader.kind() != captureContainerKind()
+    if openError != null
     {
         return
     }
 
+    let containerKind = captureContainerKind()
+    if reader.kind() != containerKind
+    {
+        return
+    }
+
+    let previewRole    = capturePreviewRole()
+    let backgroundRole = captureBackgroundRole()
+    let originalRole   = captureOriginalRole()
     for ref chunk in reader.chunks() where previews.count < PreviewLimit
     {
-        if chunk.roleId != capturePreviewRole() and
-           chunk.roleId != captureBackgroundRole() and
-           chunk.roleId != captureOriginalRole()
+        if chunk.roleId != previewRole and
+           chunk.roleId != backgroundRole and
+           chunk.roleId != originalRole
         {
             continue
         }
 
-        if chunk.roleId == capturePreviewRole()
+        if chunk.roleId == previewRole
         {
             let bytes = catch reader.readChunk(chunk.id) { continue }
             let image = catch Image.decode("preview.png", bytes.toSlice()) { continue }
@@ -175,7 +185,7 @@ func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
             preview.label = texts().ui_Preview
             previews.add(#move preview)
         }
-        else if chunk.roleId == captureBackgroundRole()
+        else if chunk.roleId == backgroundRole
         {
             addCaptureImage(ref reader, chunk, "Background", previews)
         }

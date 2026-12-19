@@ -436,13 +436,16 @@ func createViewer(host: Viewer.Host)
 // the Open XML slide reader cannot decode.
 func loadPresentationFile(fileName: string)->Presentation fail
 {
-    let extension = String.toLower(Path.extension(fileName))
-    if extension == ".ppt" or extension == ".pps"
+    let extension = Path.extension(fileName) orelse ""
+    if Latin1.compare(extension, ".ppt", ignoreCase: true) == 0 or
+       Latin1.compare(extension, ".pps", ignoreCase: true) == 0
     {
         fail Errors.UnsupportedFormatError{texts().err_LegacyFormat}
     }
 
-    if extension == ".pot" or extension == ".potx" or extension == ".potm"
+    if Latin1.compare(extension, ".pot", ignoreCase: true) == 0 or
+       Latin1.compare(extension, ".potx", ignoreCase: true) == 0 or
+       Latin1.compare(extension, ".potm", ignoreCase: true) == 0
     {
         fail Errors.UnsupportedFormatError{texts().err_TemplateFormat}
     }

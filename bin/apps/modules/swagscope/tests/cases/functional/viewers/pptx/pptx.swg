@@ -25,7 +25,7 @@ using Core, Gui, Gui.Testing, Viewers
 // Legacy presentations and templates receive specific read-only format errors.
 #test
 {
-    for extension in [".ppt", ".pps"]
+    for extension in [".ppt", ".pps", ".PPT", ".PPS"]
     {
         var loadError: Swag.Error
         discard catch Pptx.loadPresentationFile(Format.toString("deck%", extension)) into loadError
@@ -33,7 +33,7 @@ using Core, Gui, Gui.Testing, Viewers
         Swag.require(Errors.message(loadError.value()) == Pptx.texts().err_LegacyFormat)
     }
 
-    for extension in [".pot", ".potx", ".potm"]
+    for extension in [".pot", ".potx", ".potm", ".POT", ".POTX", ".POTM"]
     {
         var loadError: Swag.Error
         discard catch Pptx.loadPresentationFile(Format.toString("template%", extension)) into loadError

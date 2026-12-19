@@ -459,6 +459,7 @@ impl RayTracingScene
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()
         let count    = Math.min(.proxyBuilds.count, 8)
+        handles.reserve(count)
         var consumed = 0_u64
         let builds = .proxyBuilds.toSlice()
         for build in builds[0 until count]
@@ -518,6 +519,7 @@ impl RayTracingScene
             return
         }
 
+        .placements.reserve(scene.ordered.count)
         for instance in scene.ordered
         {
             var placement = RayPlacement{primitive: instance.primitive}

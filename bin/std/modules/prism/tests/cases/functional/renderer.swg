@@ -1078,7 +1078,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
         waiting.restart()
         while not prepared.isRaised() and waiting.elapsedMilliseconds() < 10000
         {
-            Threading.Thread.yield()
+            Threading.Thread.sleep(1_ms)
         }
 
         overlapped = prepared.isRaised()
@@ -1135,7 +1135,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
         waiting.restart()
         while not prepared.isRaised() and waiting.elapsedMilliseconds() < 10000
         {
-            Threading.Thread.yield()
+            Threading.Thread.sleep(1_ms)
         }
 
         held = prepared.isRaised()
@@ -1224,7 +1224,7 @@ impl IOverlayRecorder for HoldingOverlay
         waiting.restart()
         while (.renderer.lodEye - .eye).length() > 1e-4 and waiting.elapsedMilliseconds() < 10000
         {
-            Threading.Thread.yield()
+            Threading.Thread.sleep(1_ms)
         }
 
         .overlapped = (.renderer.lodEye - .eye).length() <= 1e-4

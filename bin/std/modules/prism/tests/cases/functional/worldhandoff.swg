@@ -202,7 +202,7 @@ func changeWorld(thread: *const Threading.Thread)
 
     while not run.handoff.publish(ref run.source)
     {
-        Threading.Thread.yield()
+        Threading.Thread.sleep(1_ms)
     }
 
     Swag.atomicStore(ref run.done, 1_u32)
@@ -263,7 +263,7 @@ func changeWorld(thread: *const Threading.Thread)
                 break
             }
 
-            Threading.Thread.yield()
+            Threading.Thread.sleep(1_ms)
         }
 
         thread.wait()

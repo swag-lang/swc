@@ -194,6 +194,7 @@ void main()
 
     uint serial = vsmInput[0];
     uint group  = light * VSM_MAX_LEVELS + level;
+    uint ranges = vsmGroup(light, level);
     while (bits != 0u)
     {
         uint local = first % VSM_LEVEL_PAGES + uint(findLSB(bits));
@@ -202,6 +203,13 @@ void main()
         uint entry = vsmState[VSM_ENTRIES + (light * VSM_MAX_LEVELS + level) * VSM_LEVEL_PAGES + local];
         if (entry == 0u)
         {
+            if (!vsmInside(vsmPageOf(light, level, local), ranges + 2u))
+            {
+                atomicOr(vsmState[vsmCounter(VSM_COUNT_OUTSIDE)], 1u << group);
+                atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
+                continue;
+            }
+
             uint index = atomicAdd(vsmState[vsmGroupCounter(group, 0u)], 1u);
             if (index < VSM_LIST_CAPACITY)
                 vsmState[VSM_MISSES + group * VSM_LIST_CAPACITY + index] = local;
@@ -218,12 +226,21 @@ void main()
 
         uint index = atomicAdd(vsmState[vsmGroupCounter(group, 1u)], 1u);
         if (index < VSM_LIST_CAPACITY)
+        {
             vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + index] = physical;
+            if (vsmInside(vsmPageOf(light, level, local), ranges + 2u))
+            {
+                // Reserve slots for resident requests first. These counters will be reset to
+                // count the assigned full and moving slots after admission.
+                bool moving = vsmInput[8] != 0u && (entry & VSM_STATIC) != 0u;
+                atomicAdd(vsmState[vsmGroupCounter(group, moving ? 4u : 2u)], 1u);
+            }
+        }
     }
 }
 #endif
 
-// One workgroup gives a physical page to each miss, the coarsest level first, taking the free
+// One workgroup gives a physical page to each miss it can draw, the coarsest level first, taking the free
 // pages then those asked for the longest ago and not by this frame, so that a full pool never
 // evicts a page the frame samples; then fills the slots of each level with its requests, within
 // the rectangle its casters cover, and counts the resident pages. A request past the slots of its
@@ -277,12 +294,47 @@ void main()
     for (uint slot = thread; slot < VSM_MAX_SLOTS * 4u; slot += 256u)
         vsmState[VSM_SLOTS + slot] = 0u;
 
-    // The victims, bucket by bucket, each in the order of the physical pages.
+    // Admit misses only into slots and list entries left over by this level's resident
+    // requests, including moving pages that will need a full slot. A miss without room must
+    // not evict cached depth that a later frame could still sample.
+    if (thread == 0u)
+    {
+        uint total = 0u;
+        for (uint order = 0u; order < 32u; order++)
+        {
+            uint group = (order & 1u) * VSM_MAX_LEVELS + (VSM_MAX_LEVELS - 1u - order / 2u);
+            uint ranges = vsmGroup(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS);
+            uint full = vsmInput[ranges + 1u];
+            uint moving = vsmInput[ranges + 9u];
+            uint residentFull = vsmState[vsmGroupCounter(group, 2u)];
+            uint residentMoving = vsmState[vsmGroupCounter(group, 4u)];
+            uint reserved = residentFull + residentMoving - min(residentMoving, moving);
+            uint slots = full - min(full, reserved);
+            uint queued = min(vsmState[vsmGroupCounter(group, 1u)], VSM_LIST_CAPACITY);
+            uint misses = vsmState[vsmGroupCounter(group, 0u)];
+            uint admitted = min(misses, min(slots, VSM_LIST_CAPACITY - queued));
+            vsmOrder[order] = group;
+            vsmFirsts[order] = total;
+            total += admitted;
+            vsmState[vsmGroupCounter(group, 2u)] = 0u;
+            vsmState[vsmGroupCounter(group, 4u)] = 0u;
+            vsmState[vsmGroupCounter(group, 3u)] += misses - admitted;
+        }
+
+        vsmFirsts[32] = total;
+    }
+
+    memoryBarrierBuffer();
+    barrier();
+
+    // The victims, bucket by bucket, each in the order of the physical pages. A frame that
+    // can draw no new pages does no work here.
+    uint misses = vsmFirsts[32];
     uint share = (pages + 255u) / 256u;
     uint begin = min(thread * share, pages);
     uint end   = min(begin + share, pages);
     uint available = 0u;
-    for (uint bucket = 0u; bucket < 32u; bucket++)
+    for (uint bucket = 0u; bucket < 32u && available < misses; bucket++)
     {
         uint count = 0u;
         for (uint physical = begin; physical < end; physical++)
@@ -300,26 +352,12 @@ void main()
         barrier();
     }
 
-    // The misses, the coarsest level first, then the first light first.
     if (thread == 0u)
-    {
-        uint total = 0u;
-        for (uint order = 0u; order < 32u; order++)
-        {
-            uint group = (order & 1u) * VSM_MAX_LEVELS + (VSM_MAX_LEVELS - 1u - order / 2u);
-            vsmOrder[order]  = group;
-            vsmFirsts[order] = total;
-            total += min(vsmState[vsmGroupCounter(group, 0u)], VSM_LIST_CAPACITY);
-        }
-
-        vsmFirsts[32] = total;
         vsmState[vsmCounter(VSM_COUNT_AVAILABLE)] = available;
-    }
 
     memoryBarrierBuffer();
     barrier();
 
-    uint misses = vsmFirsts[32];
     for (uint index = thread; index < misses; index += 256u)
     {
         uint order = 0u;
@@ -332,6 +370,7 @@ void main()
         if (index >= available)
         {
             atomicAdd(vsmState[vsmCounter(VSM_COUNT_UNPLACED)], 1u);
+            atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
             continue;
         }
 
@@ -353,6 +392,7 @@ void main()
         vsmState[at + 2u] = uint(page.y);
         vsmState[at + 3u] = serial;
         vsmState[vsmEntry(light, level, page)] = physical + 1u;
+        atomicAdd(vsmState[vsmGroupCounter(group, 0u)], 0xFFFFFFFFu);
         uint request = atomicAdd(vsmState[vsmGroupCounter(group, 1u)], 1u);
         if (request < VSM_LIST_CAPACITY)
             vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + request] = physical;
@@ -375,7 +415,7 @@ void main()
             ivec2 page     = ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u]));
             if (!vsmInside(page, ranges + 2u))
             {
-                atomicAdd(vsmState[vsmCounter(VSM_COUNT_OUTSIDE)], 1u);
+                atomicOr(vsmState[vsmCounter(VSM_COUNT_OUTSIDE)], 1u << group);
                 atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
                 continue;
             }

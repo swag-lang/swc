@@ -114,6 +114,7 @@ func failed(error: Swag.Error)->bool => error.value() != null
     bad.shaders.glslFragment = "void main() { not glsl }"
     discard catch gpu.createPipeline(bad) into error
     Swag.require(failed(error))
+    Swag.require(Utf8.contains(Errors.message(error.value()), "test.cpudevice.targets' (fragment)"))
 
     var mesh = desc
     mesh.shaders.glslMesh = "void main() {}"

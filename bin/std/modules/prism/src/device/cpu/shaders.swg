@@ -95,7 +95,7 @@ impl CpuDevice
     }
 
     // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread.
-    mtd loadStage(source: Vulkan.Shader.Source)->Array!{u32} fail
+    mtd loadStage(source: Vulkan.Shader.Source, name: string)->Array!{u32} fail
     {
         var clock: Time.Stopwatch
         clock.start()
@@ -103,7 +103,7 @@ impl CpuDevice
         var cooked = .shaderCache.cook(source)
         if cooked.origin == .Missing
         {
-            fail Vulkan.Shader.CompileError{Errors.mkString(cooked.error)}
+            fail shaderStageError(name, source.stage, cooked.error)
         }
 
         return #move cooked.words
@@ -323,8 +323,8 @@ impl CpuDevice
 
         let vertexText   = try .stageText(desc.shaders.glslVertex)
         let fragmentText = try .stageText(desc.shaders.glslFragment)
-        var vertex       = try .loadStage(.stageSource(vertexText, .Vertex, "vertex"))
-        var fragment     = try .loadStage(.stageSource(fragmentText, .Fragment, "fragment"))
+        var vertex       = try .loadStage(.stageSource(vertexText, .Vertex, "vertex"), desc.shaders.name)
+        var fragment     = try .loadStage(.stageSource(fragmentText, .Fragment, "fragment"), desc.shaders.name)
         let vertexWords  = vertex.toSlice()
 
         // Fragment inputs take the locations of the vertex outputs of the same name.
@@ -364,7 +364,7 @@ impl CpuDevice
         }
 
         let text  = try .stageText(desc.shaders.glslCompute)
-        let words = try .loadStage(.stageSource(text, .Compute, "compute"))
+        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
         let stageWords = words.toSlice()
         let stage      = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]

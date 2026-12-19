@@ -97,7 +97,7 @@ impl VulkanPreparedPipeline
 
         if .compute
         {
-            let words = catch device.shaderCache.load(device.stageSource(.vertex, .Compute, "compute")) orelse Array!{u32}{}
+            let words = catch device.loadStage(device.stageSource(.vertex, .Compute, "compute"), .state.name, blocking: false) orelse Array!{u32}{}
             if words.isEmpty()
             {
                 return
@@ -108,8 +108,8 @@ impl VulkanPreparedPipeline
             return
         }
 
-        var vertex   = catch device.shaderCache.load(device.stageSource(.vertex, .Vertex, "vertex")) orelse Array!{u32}{}
-        var fragment = catch device.shaderCache.load(device.stageSource(.fragment, .Fragment, "fragment")) orelse Array!{u32}{}
+        var vertex   = catch device.loadStage(device.stageSource(.vertex, .Vertex, "vertex"), .state.name, blocking: false) orelse Array!{u32}{}
+        var fragment = catch device.loadStage(device.stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false) orelse Array!{u32}{}
         if vertex.isEmpty() or fragment.isEmpty()
         {
             return
@@ -183,11 +183,11 @@ impl VulkanCookJob
                 return {#move knownVertex.words, #move knownFragment.words}
             }
 
-            return {try device.shaderCache.load(device.stageSource(.fallback.vertex, .Vertex, "fallback-vertex")),
-                    try device.shaderCache.load(device.stageSource(.fallback.fragment, .Fragment, "fallback-fragment"))}
+            return {try device.loadStage(device.stageSource(.fallback.vertex, .Vertex, "fallback-vertex"), .state.name, blocking: false),
+                    try device.loadStage(device.stageSource(.fallback.fragment, .Fragment, "fallback-fragment"), .state.name, blocking: false)}
         }
 
-        return {try device.shaderCache.load(vertex), try device.shaderCache.load(fragment)}
+        return {try device.loadStage(vertex, .state.name, blocking: false), try device.loadStage(fragment, .state.name, blocking: false)}
     }
 }
 

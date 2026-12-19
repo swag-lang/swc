@@ -403,15 +403,15 @@ const Far  = Vector3{0.5, 0.5, -6}
                  maps.stats.waiting == 1 and
                  maps.stats.drawn == 0)
 
-    // The page that takes the room of another waits for a slot, which the next frame gives it.
+    // A miss without a slot waits and keeps the depth it would otherwise evict.
     clearMarks(ref bench)
     mark(ref bench, near, Near)
-    runFrame(ref bench)
-    Swag.require(maps.stats.requested == 1 and maps.stats.evicted == 1 and maps.stats.drawn == 0)
-    Swag.require(maps.stats.resident == 1 and maps.stats.waiting == 1)
+    runFrame(ref bench, budget: 0)
+    Swag.require(maps.stats.requested == 1 and maps.stats.evicted == 0 and maps.stats.drawn == 0)
+    Swag.require(maps.stats.resident == 2 and maps.stats.waiting == 1)
     runFrame(ref bench)
     Swag.require(maps.stats.drawn == 1 and
-                 maps.stats.evicted == 0 and
+                 maps.stats.evicted == 1 and
                  maps.stats.resident == 2 and
                  maps.stats.waiting == 0)
 }
@@ -525,6 +525,32 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     return result
 }
 
+// First use and a light rotation have no previous requests. Guessed pages must still obey the
+// full-page limit even when many more slots are available to moving casters.
+#test
+{
+    var maps: VirtualShadowMaps
+    var world: RenderWorld
+    twoTriangles(ref world)
+    maps.resetPool(1024)
+    var bounds: Bounds
+    bounds.add(Vector3{-20, -1, -20})
+    bounds.add(Vector3{20, 4, 20})
+    var light: [1] VirtualLightInput = [{0, {0, -1, 0}, bounds}]
+    var settings = ShadowSettings{softShadows: false, virtual: {enabled: true, pagesPerFrame: 256, fullPagesPerFrame: 4}}
+    let camera = benchCamera({0, 2, 5})
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 4)
+
+    light[0].direction = {0, 0, -1}
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 4)
+
+    settings.virtual.fullPagesPerFrame = 0
+    maps.update(ref world, camera, light, settings)
+    Swag.require(maps.slots == 0)
+}
+
 // The pages the depth of a frame may ask for bound the casters each level draws: the frustum
 // between the distances whose pixels mark the level, nearer for the finest levels, which the
 // pixels nearer than the finest level's footprint mark too. A level is bounded by the window
@@ -614,13 +640,14 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     defer closeBench(ref bench)
     let maps   = ref bench.maps
     let behind = Vector3{0, 0, 20}
-    let page   = pageOf(ref bench.placed, 6, behind)
-    Swag.require(not bench.placed.lights[0].regions[6].holds(page.x, page.y))
-    mark(ref bench, 6, behind, anywhere: true)
+    let level  = 6_u32
+    let page   = pageOf(ref bench.placed, level, behind)
+    Swag.require(not bench.placed.lights[0].regions[level].holds(page.x, page.y))
+    mark(ref bench, level, behind, anywhere: true)
     runFrame(ref bench)
-    Swag.require(maps.stats.requested == 1 and maps.stats.drawn == 0 and maps.stats.waiting == 1 and maps.outside)
+    Swag.require(maps.stats.requested == 1 and maps.stats.drawn == 0 and maps.stats.waiting == 1 and maps.outsideGroups == (1_u32 << level))
     runFrame(ref bench)
-    Swag.require(maps.stats.drawn == 1 and maps.stats.waiting == 0 and not maps.outside)
+    Swag.require(maps.stats.drawn == 1 and maps.stats.waiting == 0 and maps.outsideGroups == 0)
     runFrame(ref bench)
     Swag.require(maps.stats.cached == 1 and maps.stats.slots == 0)
 }

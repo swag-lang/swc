@@ -874,8 +874,8 @@ impl GpuClusterCut
 
     // Header words that count the words of the value pool the seeded casters asked for, the seeds
     // the instance culling appended for gated views and the words of the value pool the camera's
-    // gated views asked for, room or not, and the instances that found no seed and drew their
-    // classic level.
+    // gated views asked for, room or not, and the views that fell back to a classic level when no
+    // seed was available.
     const CasterPoolWord = 6_u64
     const SeedsWord      = 7_u64
     const CameraPoolWord = 8_u64
@@ -3031,9 +3031,9 @@ impl Renderer
     // camera views ([[ClusterSeedPrimitive.FeedbackWords]]), and the counters of its `header`: the
     // seeds and the words of the value pools it asked for. The classic levels they drew stream as
     // those of the CPU's draws do ([[shadowLevel]], [[cameraLevels]]). Each room takes what that
-    // frame asked for ([[MeasuredRoom]]): one that held less grows past it, and the pages of the
-    // virtual shadow maps, which that frame may have drawn with classic levels in place of
-    // clusters, are drawn again; one that held far more for several frames shrinks.
+    // frame asked for ([[MeasuredRoom]]): one that held less grows past it and one that held far
+    // more for several frames shrinks. A shadow view that lacked room can have cached classic
+    // geometry in place of clusters. Camera-only pools have no effect on that cache.
     mtd readSeedFeedback(last: *const ClusterCutFrame, header, words: [..] const u32)
     {
         let culling = ref .gpuCulling
@@ -3047,16 +3047,16 @@ impl Renderer
             return
         }
 
-        var overflows = false
+        var shortSeeds, shortCamera, shortShadow = false
         if last.seedsFull
         {
-            overflows = culling.seedRoom.observeShare(header[GpuClusterCut.SeedsWord], last.gatedSeeds, last.seedsFull) or overflows
-            overflows = culling.cameraPool.observeShare(header[GpuClusterCut.CameraPoolWord], last.gatedPool, last.poolFull) or overflows
+            shortSeeds  = culling.seedRoom.observeShare(header[GpuClusterCut.SeedsWord], last.gatedSeeds, last.seedsFull)
+            shortCamera = culling.cameraPool.observeShare(header[GpuClusterCut.CameraPoolWord], last.gatedPool, last.poolFull)
         }
 
         if last.casterPoolFull
         {
-            overflows = culling.casterPool.observeShare(header[GpuClusterCut.CasterPoolWord], last.casterPoolWords, last.casterPoolFull) or overflows
+            shortShadow = culling.casterPool.observeShare(header[GpuClusterCut.CasterPoolWord], last.casterPoolWords, last.casterPoolFull)
         }
 
         let streaming = .meshStreaming
@@ -3077,13 +3077,13 @@ impl Renderer
             {
                 culling.classicCameras  += feedback[0]
                 culling.overflowCameras += feedback[1]
-                overflows = culling.cameraRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or overflows
+                shortCamera = culling.cameraRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or shortCamera
             }
             else
             {
                 culling.classicCasters  += feedback[0]
                 culling.overflowCasters += feedback[1]
-                overflows = culling.casterRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or overflows
+                shortShadow = culling.casterRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or shortShadow
             }
 
             // A primitive whose levels changed since keeps its demand from the draws to come.
@@ -3110,9 +3110,14 @@ impl Renderer
             }
         }
 
-        if overflows or culling.overflowCasters or culling.overflowCameras or culling.overflowSeeds
+        if shortSeeds or shortCamera or shortShadow or culling.overflowCasters or culling.overflowCameras or culling.overflowSeeds
         {
             culling.overflows += 1
+        }
+
+        // A missing shared seed may be from a shadow view even when its caster pool had room.
+        if shortShadow or culling.overflowCasters or culling.overflowSeeds
+        {
             .shadows.virtual.redrawDrawn()
         }
     }

@@ -89,8 +89,8 @@ func sameBytes(path: string, bytes: [..] const u8)->bool
     return complete and read.toSlice() == bytes
 }
 
-// Waits long enough for the next write time to differ, which orders eviction.
-func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(20))
+// Some filesystems round write times to two seconds; wait beyond that before ordering eviction.
+func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
 
 // A payload written under a key reads back from a cooked pack, under that key and kind only, as
 // a second cache over the same directory finds it once the write is done. A read of the cache that

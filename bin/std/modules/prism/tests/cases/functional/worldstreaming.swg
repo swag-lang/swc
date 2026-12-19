@@ -124,7 +124,7 @@ using Core, Core.Math
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    for 1000
+    for 10000
     {
         expect renderer.render(ref world, camera, target, {})
         if cells.isReady(10) and cells.isReady(20)

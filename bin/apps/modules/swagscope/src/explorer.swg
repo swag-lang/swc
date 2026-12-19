@@ -2741,13 +2741,13 @@ impl Explorer
                 continue
             }
 
-            if not criteria.matches(ref .entries[index])
+            let entry = ref .entries[index]
+            if not criteria.matches(entry)
             {
                 continue
             }
 
-            let name = .entries[index].fileStoreId.isNull() ?
-                       .entries[index].name.toString() : .entries[index].fileStoreText.toString()
+            let name = entry.fileStoreId.isNull() ? entry.name.toString() : entry.fileStoreText.toString()
             if nameQuery.count
             {
                 let matchesName = options.regularExpression ? regex.nextMatch(name).found : literal.isMatch(name)

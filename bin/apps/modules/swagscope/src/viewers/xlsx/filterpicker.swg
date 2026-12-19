@@ -51,6 +51,7 @@ impl FilterValuePicker
 
         with picker.previous = IconButton.create(picker.footer, picker.theme().icon(.ChevronLeft, themeRowIconSize(metrics)), {0, 0, size, size})
         {
+            .updateFlags(.IconOnly)
             .dockStyle  = .Left
             .toolTip    = texts().ui_FilterPrevious
             .sigPressed += func|picker|(_)
@@ -65,6 +66,7 @@ impl FilterValuePicker
 
         with picker.next = IconButton.create(picker.footer, picker.theme().icon(.ChevronRight, themeRowIconSize(metrics)), {0, 0, size, size})
         {
+            .updateFlags(.IconOnly)
             .dockStyle  = .Right
             .toolTip    = texts().ui_FilterNext
             .sigPressed += func|picker|(_)

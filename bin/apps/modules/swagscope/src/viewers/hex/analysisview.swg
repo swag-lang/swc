@@ -439,6 +439,7 @@ private impl AnalysisView
 
         with .closeButton = IconButton.create(header, .theme().icon(.WndClose, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
+            .updateFlags(.IconOnly)
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisClose
             .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.closeAnalysis") }
@@ -446,6 +447,7 @@ private impl AnalysisView
 
         with .algorithmsButton = IconButton.create(header, .theme().icon(.Options, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
+            .updateFlags(.IconOnly)
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisAlgorithms
             .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.analysisOptions") }
@@ -453,6 +455,7 @@ private impl AnalysisView
 
         with .cancelButton = IconButton.create(header, .theme().icon(.Stop, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
+            .updateFlags(.IconOnly)
             .dockStyle = .Right
             .toolTip   = texts().ui_AnalysisCancel
             .hide()
@@ -461,6 +464,7 @@ private impl AnalysisView
 
         with .analyzeButton = IconButton.create(header, .theme().icon(.Play, rowIconSize), Math.Rectangle{0, 0, compactSize, compactSize})
         {
+            .updateFlags(.IconOnly)
             .dockStyle  = .Right
             .toolTip    = texts().ui_AnalysisRun
             .sigPressed += func|view = me|(_) { view.commandTarget.sendCommandEvent("scope.hex.runAnalysis") }

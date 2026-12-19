@@ -222,6 +222,20 @@ func iconButtonHeadlessReset()
     Swag.require(IconButtonHeadlessCheckCount == 2)
 }
 
+// Command names remain available on icon bars without changing their layout.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 120)
+    let bar    = IconBar.create(ref host.root, 16)
+    let button = bar.addToggleButton(host.theme.icon(.Remove), "remove")
+    let size   = button.itf.measureContent({})
+    button.setText("Remove")
+    let namedSize = button.itf.measureContent({})
+    Swag.require(button.flags.has(.IconOnly) and button.flags.has(.Toggle))
+    Swag.require(size.x == namedSize.x and size.y == namedSize.y)
+}
+
 // A radio button can only be set, never unset, by user activation.
 #test
 {

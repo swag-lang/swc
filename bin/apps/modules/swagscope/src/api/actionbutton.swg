@@ -8,7 +8,7 @@ func createActionButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.
 {
     let metrics = parent.themeMetrics()
     let size    = themeActionButtonSize(metrics)
-    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: flags)
+    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: flags | .IconOnly)
 }
 
 // Creates an icon-only button that opens a menu or a sheet: no arrow, the opened surface anchors to
@@ -17,7 +17,7 @@ func createActionMenuButton(parent: *Wnd, icon: ThemeIcons)->*IconButton
 {
     let metrics = parent.themeMetrics()
     let size    = themeActionButtonSize(metrics)
-    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: .CenterContent)
+    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: .CenterContent | .IconOnly)
 }
 
 // Creates the menu part of a split command: `icon` repeats the action beside it, and the arrow says
@@ -27,7 +27,7 @@ func createActionDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
     let metrics = parent.themeMetrics()
     let width   = themeDropDownButtonWidth(metrics)
     let height  = themeActionButtonSize(metrics)
-    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, width, height}, flags: .CenterContent)
+    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, width, height}, flags: .CenterContent | .IconOnly)
 }
 
 // Creates the button that opens the option sheet of a viewer: an icon alone, so no arrow.
@@ -53,7 +53,7 @@ func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags
     with let result = IconButton.create(parent,
                                         parent.theme().icon(icon, themeRowIconSize(metrics)),
                                         Math.Rectangle{0, 0, ReadingCellSize, ReadingCellSize},
-                                        flags: flags | .CenterContent)
+                                        flags: flags | .CenterContent | .IconOnly)
     {
         .dockStyle = .Left
         .maxSize.y = ReadingCellSize
@@ -90,7 +90,7 @@ func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
     with let result = IconButton.create(parent,
                                         parent.theme().icon(icon, themeRowIconSize(metrics)),
                                         Math.Rectangle{0, 0, ReadingCellSize + 2 * metrics.btnIcon_SpacingArrowH, ReadingCellSize},
-                                        flags: .CenterContent)
+                                        flags: .CenterContent | .IconOnly)
     {
         .dockStyle = .Left
         .maxSize.y = ReadingCellSize
@@ -129,6 +129,14 @@ func setOptionsBadge(button: *IconButton, badge: string)
     }
 
     button.setText(badge)
+    if badge.count
+    {
+        button.updateFlags(remove: .IconOnly)
+    }
+    else
+    {
+        button.updateFlags(.IconOnly)
+    }
 
     let metrics = button.themeMetrics()
     var width   = themeActionButtonSize(metrics)

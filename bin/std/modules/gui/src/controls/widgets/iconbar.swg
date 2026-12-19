@@ -130,7 +130,7 @@ impl IconBar
         sizedIcon.sizeX, sizedIcon.sizeY = .iconSize
 
         let size   = .iconSize + 2 * .itemPadding
-        let button = IconButton.create(me, sizedIcon, Math.Rectangle{0, 0, size, size}, id, flags)
+        let button = IconButton.create(me, sizedIcon, Math.Rectangle{0, 0, size, size}, id, flags | .IconOnly)
         button.dockStyle = .orientation == .Vertical ? .Top : .Left
         button.setForm(.orientation == .Horizontal ? .RoundedRectangle : .Rectangle)
         button.setCheckIndicator(.orientation == .Horizontal ? .Frame : .Left)

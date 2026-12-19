@@ -161,7 +161,7 @@ impl ViewerFileCaption
 func createViewCloseButton(parent: *Wnd)->*IconButton
 {
     let icon        = parent.theme().icon(.WndClose, parent.themeMetrics().chevron_Size)
-    with let button = IconButton.create(parent, icon, id: "scope.view.close", flags: .Overlay | .CenterContent)
+    with let button = IconButton.create(parent, icon, id: "scope.view.close", flags: .Overlay | .CenterContent | .IconOnly)
     {
         .focusPolicy = .None
         .setForm(.RoundedRectangle)

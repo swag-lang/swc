@@ -55,7 +55,7 @@ impl PlaybackButton
             .wndFlags          |= .ActivatesOnKey | .FocusRing
             .padding           = metrics.btnIcon_Padding
             .toolTip           = appStrings().ui_PlayMode
-            .updateFlags(.CenterContent)
+            .updateFlags(.CenterContent | .IconOnly)
             .enable(playback.isAvailable())
             .refreshIcon()
             .sigPressed += func(button) { button.showOptions() }

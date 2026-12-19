@@ -465,12 +465,14 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 {
     var host: Testing.HeadlessHost
     let window = homeWindow(ref host, false)
-    let file   = String.from(window.home.rows[0].file)
+    var file   = String.from(window.home.rows[0].file)
+    Path.normalize(ref file)
 
     window.queueFile(file.toString(), offerForgetMissing: true)
     Swag.require(window.home.isLocallyVisible())
     completeViewerWindowClassification(ref host, window)
-    Swag.require(not window.home.isLocallyVisible() and Path.equals(window.openingFile.absoluteFileName, file))
+    Swag.require(not window.home.isLocallyVisible() and Path.equals(window.openingFile.absoluteFileName, file),
+                 Format.toString("Recent file % opened as %, home visible %", file, window.openingFile.absoluteFileName, window.home.isLocallyVisible()).toString())
     completeQueuedViewerFile(ref host, window)
     Swag.require(Path.equals(window.currentFile, file) and window.currentView is Markdown.View)
     discard host.renderSettled(ref host.surfaceWnd)

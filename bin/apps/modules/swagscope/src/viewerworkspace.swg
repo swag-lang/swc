@@ -345,7 +345,7 @@ impl ViewerWorkspace
         }
 
         result.createMediaControls()
-        with result.newTabButton = IconButton.create(result.surface.wnd, result.surface.app.theme.icon(.Plus, result.surface.app.theme.metrics.wnd_CaptionButtonGlyph), id: TabCommands.New)
+        with result.newTabButton = IconButton.create(result.surface.wnd, result.surface.app.theme.icon(.Plus, result.surface.app.theme.metrics.wnd_CaptionButtonGlyph), id: TabCommands.New, flags: .IconOnly)
         {
             .setForm(.RoundedRectangle)
             .focusPolicy = .None
@@ -360,7 +360,7 @@ impl ViewerWorkspace
             case KeyEvent as key:
                 return key.target != null and workspace.routeSceneKey(key, key.target)
 
-            case DragDropEvent as drag where drag.data.hasFiles() and workspace.documentCount() > 1:
+            case DragDropEvent as drag where drag.data.hasFiles() and (workspace.isTiled() or workspace.documentCount() > 1):
 
                 // A cell owns its file drops. An explorer still ignores its own drag.
                 let explorer = workspace.activeDocument().explorer

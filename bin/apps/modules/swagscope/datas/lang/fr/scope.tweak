@@ -689,6 +689,28 @@ help_XlsxPivotPage  Choisir le filtre de page d’un tableau croisé.
 help_XlsxGoToPage  Aller à une page imprimée de la feuille.
 help_XlsxPrevious  Aller à la feuille précédente.
 help_XlsxNext  Aller à la feuille suivante.
+help_ModelOptions  Ouvrir les options d’affichage et d’inspection du modèle.
+help_ModelConfigure  Modifier les réglages de rendu, d’animation et d’inspection du modèle.
+help_ModelNaturalLighting  Afficher le modèle avec son éclairage naturel.
+help_ModelNeutralLighting  Afficher le modèle sous un éclairage neutre.
+help_ModelRenderNormals  Inspecter les normales d’ombrage du modèle.
+help_ModelRenderRoughness  Inspecter la rugosité des matériaux.
+help_ModelRenderOcclusion  Inspecter l’occlusion ambiante du modèle.
+help_ModelSolarSky  Éclairer le modèle avec un ciel procédural à l’heure solaire choisie.
+help_ModelDisableSky  Retirer le ciel de l’environnement du modèle.
+help_ModelEnvironmentLeft  Tourner l’éclairage de l’environnement vers la gauche.
+help_ModelEnvironmentRight  Tourner l’éclairage de l’environnement vers la droite.
+help_ModelExposureUp  Augmenter l’exposition du modèle.
+help_ModelExposureDown  Réduire l’exposition du modèle.
+help_ModelGrid  Afficher ou masquer la grille au sol sous le modèle.
+help_ModelWireframe  Afficher ou masquer les arêtes de la géométrie du modèle.
+help_ModelBounds  Afficher ou masquer les boîtes englobantes du modèle.
+help_ModelNormals  Afficher ou masquer les normales géométriques du modèle.
+help_ModelResetOptions  Rétablir les réglages par défaut de la vue du modèle.
+help_ModelEnvironmentBackground  Afficher ou masquer le ciel derrière le modèle.
+help_ModelTextureSky  Éclairer le modèle avec la texture d’environnement.
+help_ModelEarlierSolarTime  Avancer le ciel procédural vers une heure solaire antérieure.
+help_ModelLaterSolarTime  Avancer le ciel procédural vers une heure solaire ultérieure.
 help_XlsxGrid  Afficher ou masquer le quadrillage.
 help_XlsxReadText  Lire à voix haute la cellule sélectionnée.
 help_XlsxSetZoom  Régler le zoom de la feuille sur un pourcentage.

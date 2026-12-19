@@ -941,3 +941,24 @@ using Core, Gui, Audio
     Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
     Swag.require(home.exploreButton.position.bottom() <= home.clientRect().bottom())
 }
+// The empty pane beside an Explorer accepts a file drop.
+#test
+{
+    let other = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
+    let folder = unwrap Path.directoryName(other)
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+    workspace.setLayout(.SideBySide)
+    let scene = unwrap workspace.scene()
+    var point = workspace.localToSurface(workspace.gridCellRect(scene, 1).center())
+    host.surface.surfaceToScreen(ref point)
+    Swag.require(host.dragFilesOver(point, [other.toString()]) == .Copy)
+    Swag.require(workspace.dropView == 1)
+    Swag.require(host.dropFiles(point, [other.toString()]) == .Copy)
+    completeQueuedViewerFile(ref host, unwrap scene.views[1].document)
+    Swag.require(workspace.scene() == scene and scene.views.count == 2)
+    Swag.require(workspace.primary.isExploring() and scene.views[1].path == other)
+}

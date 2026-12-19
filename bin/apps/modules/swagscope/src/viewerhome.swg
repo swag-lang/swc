@@ -364,6 +364,7 @@ impl ViewerHome
                                                                     removeSize},
                                                      "scope.home.remove")
         {
+            .updateFlags(.IconOnly)
             .toolTip    = texts.home_RemoveRecent
             .sigPressed += func|home = result|(_) { home.removeHovered() }
             .hide()

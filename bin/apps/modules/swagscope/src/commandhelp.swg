@@ -9,6 +9,28 @@ func commandHelp(id: string)->string
 {
     switch id
     {
+    case "scope.model.options": return appStrings().help_ModelOptions
+    case "scope.model.configure": return appStrings().help_ModelConfigure
+    case "scope.model.naturalLighting": return appStrings().help_ModelNaturalLighting
+    case "scope.model.neutralLighting": return appStrings().help_ModelNeutralLighting
+    case "scope.model.renderView.normals": return appStrings().help_ModelRenderNormals
+    case "scope.model.renderView.roughness": return appStrings().help_ModelRenderRoughness
+    case "scope.model.renderView.ambientOcclusion": return appStrings().help_ModelRenderOcclusion
+    case "scope.model.enableSolarSky": return appStrings().help_ModelSolarSky
+    case "scope.model.environment.off": return appStrings().help_ModelDisableSky
+    case "scope.model.environmentLeft": return appStrings().help_ModelEnvironmentLeft
+    case "scope.model.environmentRight": return appStrings().help_ModelEnvironmentRight
+    case "scope.model.exposureUp": return appStrings().help_ModelExposureUp
+    case "scope.model.exposureDown": return appStrings().help_ModelExposureDown
+    case "scope.model.grid": return appStrings().help_ModelGrid
+    case "scope.model.wireframe": return appStrings().help_ModelWireframe
+    case "scope.model.bounds": return appStrings().help_ModelBounds
+    case "scope.model.normals": return appStrings().help_ModelNormals
+    case "scope.model.resetOptions": return appStrings().help_ModelResetOptions
+    case "scope.model.environmentBackground": return appStrings().help_ModelEnvironmentBackground
+    case "scope.model.environment.texture": return appStrings().help_ModelTextureSky
+    case "scope.model.earlierSolarTime": return appStrings().help_ModelEarlierSolarTime
+    case "scope.model.laterSolarTime": return appStrings().help_ModelLaterSolarTime
     case "scope.open":                           return appStrings().help_Open
     case "scope.explore":                        return appStrings().help_Explore
     case "scope.print":                          return appStrings().help_Print

@@ -359,7 +359,10 @@ impl Viewer.Host for ViewerPluginHost
     {
         if .infoParent is ViewerReadingLine as line
         {
-            Swag.assert(line.probe == null)
+            if let probe = line.probe
+            {
+                return probe
+            }
             with let result = Label.create(line, "", {0, 0, 0, ViewerReadingLine.Height}, id, .SecondaryText)
             {
                 .style.setFont(line.theme().createDefaultFontFs(12), .Regular)
@@ -440,7 +443,7 @@ impl Viewer.Host for ViewerPluginHost
         }
 
         let actionSize = themeActionButtonSize(.infoParent.themeMetrics())
-        with .session.sidePanelButton = IconButton.create(.infoParent, icon, Math.Rectangle{0, 0, actionSize, actionSize}, flags: .Toggle)
+        with .session.sidePanelButton = IconButton.create(.infoParent, icon, Math.Rectangle{0, 0, actionSize, actionSize}, flags: .Toggle | .IconOnly)
         {
             .toolTip = toolTip
             .setCheckIndicator(.Frame)

@@ -560,9 +560,9 @@ private func addPageNavigation(dlg: *FormDlg, view: *ImageView, layout: *Layout,
     nav.wndFlags    |= .FocusRing
 
     let size     = Math.Rectangle{0, 0, metrics.control_DialogHeight, metrics.control_DialogHeight}
-    let previous = IconButton.create(nav, theme.icon(.ChevronLeft, metrics.chevron_Size), size, "gui.print.preview.previous", .CenterContent)
+    let previous = IconButton.create(nav, theme.icon(.ChevronLeft, metrics.chevron_Size), size, "gui.print.preview.previous", .CenterContent | .IconOnly)
     let count    = Label.create(nav, Format.toString(tr.print_PreviewPage, layout.pageCount, layout.pageCount), id: "gui.print.preview.count", flags: .SecondaryText)
-    let next     = IconButton.create(nav, theme.icon(.ChevronRight, metrics.chevron_Size), size, "gui.print.preview.next", .CenterContent)
+    let next     = IconButton.create(nav, theme.icon(.ChevronRight, metrics.chevron_Size), size, "gui.print.preview.next", .CenterContent | .IconOnly)
     previous.setForm(.RoundedRectangle)
     next.setForm(.RoundedRectangle)
     previous.focusPolicy = .None

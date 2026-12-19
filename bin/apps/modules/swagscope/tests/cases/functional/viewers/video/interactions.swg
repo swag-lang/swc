@@ -1,6 +1,6 @@
 #global private
 
-using Core, Pixel, Gui, Video, Viewers
+using Core, Pixel, Gui, Video, Viewers, Audio
 
 // Collects the subtitle file the viewer is loading, however busy the machine is.
 //
@@ -312,4 +312,41 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     let playingMenu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
     defer playingMenu.destroy()
     Swag.require(playingMenu.items[1]!.disabled)
+}
+// Opening a video starts playback and transport actions remain icon-only as state changes.
+#test
+{
+    let file = expect videoPreviewFile("scope-transport-icons.y4m", 16)
+    defer catch File.delete(file)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, file, false)
+    let view = assume cast(*Film.Panel, window.currentView)
+    waitForVideoFrame(view)
+    Swag.require(view.playing)
+    for 2
+    {
+        Swag.require(view.bottomVeil.playButton.flags.has(.IconOnly))
+        Swag.require(view.bottomVeil.muteButton.flags.has(.IconOnly))
+        Swag.require(view.bottomVeil.optionsButton.flags.has(.IconOnly))
+        Swag.require(view.bottomVeil.tracksButton.flags.has(.IconOnly))
+        view.togglePlayback()
+    }
+}
+
+// A video opened beside a document starts playing in its own pane.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let document = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
+    let video = scopeTestFixturePath("avi/sample.avi")
+    workspace.openScene([document, video], .SideBySide)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    let film = assume cast(*Film.Panel, scene.views[1].document!.currentView)
+    waitForVideoFrame(film)
+    Swag.require(film.playing)
 }

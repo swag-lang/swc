@@ -253,7 +253,9 @@ using Core, Gui, Pixel, Audio
     let scene = unwrap workspace.scene()
     let a     = unwrap ScenePlayer.from(scene.views[0].document).film
     let b     = unwrap ScenePlayer.from(scene.views[1].document).film
-    Swag.require(scene.linked and not a.playing and not b.playing)
+    Swag.require(scene.linked and a.playing and b.playing)
+    workspace.setScenePlaying(false)
+    Swag.require(not a.playing and not b.playing)
     Swag.require(not a.sceneSilent and b.sceneSilent)
     host.keyPress(.Right, .Control)
     for 400
@@ -364,6 +366,7 @@ using Core, Gui, Pixel, Audio
     host.clickWnd(workspace.mediaTransport)
     Swag.require(checked and scene.layout == .Grid2 and not host.capturedOptionSheet())
 
+    workspace.setScenePlaying(false)
     document.revealViewerBar()
     var point = short.playButton.surfaceRect().center()
     Swag.require(host.surfaceWnd.windowAt(point.x, point.y) == short.playButton)
@@ -506,7 +509,8 @@ using Core, Gui, Pixel, Audio
 
     let document = workspace.activeDocument()
     let film     = unwrap ScenePlayer.from(document).film
-    Swag.require(film.hasFrame and not film.playing and not film.autoPlayPending)
+    Swag.require(film.hasFrame and film.playing and not film.autoPlayPending)
+    workspace.setScenePlaying(false)
     Swag.require(workspace.mediaPlayPause.isLocallyVisible() and not workspace.mediaLinks.isLocallyVisible())
     let edit = EditBox.create(document, "Find", {16, 16, 120, 28})
     edit.setFocus()

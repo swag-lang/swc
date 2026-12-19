@@ -330,11 +330,6 @@ impl ViewerWorkspace
                         Math.Point{area.width * scale, area.height * scale} : Math.Point{}
             player.film.sceneManaged = .isMediaScene()
             player.film.sceneOwnsEnd = .usesSharedEnd(scene)
-            if scene.views.count > 1
-            {
-                player.film.autoPlayPending = false
-            }
-
             if not player.film.sceneManaged
             {
                 player.film.clearSceneClock()

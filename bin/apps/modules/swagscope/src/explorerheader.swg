@@ -61,7 +61,7 @@ impl ExplorerChip
             .hide()
         }
 
-        with result.close = IconButton.create(result, parent.theme().icon(.WndClose, parent.themeMetrics().chevron_Size), flags: .Overlay | .CenterContent)
+        with result.close = IconButton.create(result, parent.theme().icon(.WndClose, parent.themeMetrics().chevron_Size), flags: .Overlay | .CenterContent | .IconOnly)
         {
             .focusPolicy = .None
             .setForm(.RoundedRectangle)

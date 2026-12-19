@@ -325,9 +325,10 @@ impl CpuDevice
         let fragmentText = try .stageText(desc.shaders.glslFragment)
         var vertex       = try .loadStage(.stageSource(vertexText, .Vertex, "vertex"))
         var fragment     = try .loadStage(.stageSource(fragmentText, .Fragment, "fragment"))
+        let vertexWords  = vertex.toSlice()
 
         // Fragment inputs take the locations of the vertex outputs of the same name.
-        let vertexStage = try Vulkan.Shader.Reflection.parse(vertex.toSlice())
+        let vertexStage = try Vulkan.Shader.Reflection.parse(vertexWords)
         var locations: Array!{Vulkan.Shader.LocationAssignment}
         for output in vertexStage.outputs
         {
@@ -335,7 +336,6 @@ impl CpuDevice
         }
 
         try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
-        let vertexWords   = vertex.toSlice()
         let fragmentWords = fragment.toSlice()
         let stages: [2] Vulkan.Shader.Reflection = [vertexStage, try Vulkan.Shader.Reflection.parse(fragmentWords)]
         try VulkanDevice.checkBindings(stages)

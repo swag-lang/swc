@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Collect placements across distinct blocks so each source primitive is read,
 // simplified and remapped once. Disk exports stage a small set of sources at a time.

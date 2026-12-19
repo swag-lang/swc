@@ -1,4 +1,4 @@
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // A single temporary stream for finished blocks that cannot rely on a local pack.
 // The regional index fixes the final offsets only after all counts are known.

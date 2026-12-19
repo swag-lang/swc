@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // A single edit in a sparse region cooks exactly one block. The other 255
 // reuse the same local tier even after moving the entire region on the grid.

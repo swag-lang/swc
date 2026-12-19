@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Cubes small enough to bake and read back quickly, with every kind of level.
 const SmallEnvironment = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32, sheenSize: 16, sheenSamples: 16, irradianceSize: 8}

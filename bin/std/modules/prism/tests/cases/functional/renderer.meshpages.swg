@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 func pageTestCamera()->OrbitCamera => {target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
 

@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// What a [[Assets.Cook.Cache]] may do with a tier.
+// What a [[Prism.Cook.Cache]] may do with a tier.
 enum TierAccess
 {
     Read          // Results are looked up, never written.
@@ -11,7 +11,7 @@ enum TierAccess
     ReadWrite     // Results are looked up and written.
 }
 
-// One directory a [[Assets.Cook.Cache]] keeps results in.
+// One directory a [[Prism.Cook.Cache]] keeps results in.
 struct Tier
 {
     public
@@ -22,7 +22,7 @@ struct Tier
     }
 }
 
-// Settings of a [[Assets.Cook.Cache]].
+// Settings of a [[Prism.Cook.Cache]].
 struct CacheOptions
 {
     public
@@ -37,7 +37,7 @@ struct CacheOptions
     }
 }
 
-// Counters of a [[Assets.Cook.Cache]].
+// Counters of a [[Prism.Cook.Cache]].
 struct CacheStats
 {
     public
@@ -74,7 +74,7 @@ impl Lookup
     // Returns whether the result was found.
     mtd const isHit()->bool => .path.count != 0
 
-    // Returns the bytes [[Assets.Cook.Cache.requestLookup]] delivers for this lookup.
+    // Returns the bytes [[Prism.Cook.Cache.requestLookup]] delivers for this lookup.
     mtd const encode()->Array!{u8}
     {
         var result: #returntype
@@ -84,7 +84,7 @@ impl Lookup
         return result
     }
 
-    // Parses the data of a request of [[Assets.Cook.Cache.requestLookup]].
+    // Parses the data of a request of [[Prism.Cook.Cache.requestLookup]].
     func decode(data: [..] const u8)->Lookup fail
     {
         var reader = ByteReader{bytes: data}
@@ -96,7 +96,7 @@ impl Lookup
     }
 }
 
-// One result kept in a tier, as [[Assets.Cook.Cache.entries]] lists it.
+// One result kept in a tier, as [[Prism.Cook.Cache.entries]] lists it.
 struct CacheEntry
 {
     public
@@ -113,29 +113,29 @@ struct CacheEntry
 Keeps cooked results in tiers of directories, finds them by key, and remembers the content of the
 source files.
 
-Each result is a pack ([[Assets.Streaming.Pack.Writer]]) named `<cooker>-<key>.swagpack`, written by
-a [[Assets.Cook.Cooker]] whose identity is the pack's producer and whose key gives the pack's key.
+Each result is a pack ([[Prism.Streaming.Pack.Writer]]) named `<cooker>-<key>.swagpack`, written by
+a [[Prism.Cook.Cooker]] whose identity is the pack's producer and whose key gives the pack's key.
 A lookup tries the tiers in order: a local tier answers from its directory; a shared tier, on a
-network volume that other machines fill, answers within [[Assets.Cook.CacheOptions.sharedTimeout]]
+network volume that other machines fill, answers within [[Prism.Cook.CacheOptions.sharedTimeout]]
 or counts as a miss, and is then skipped for a while, so that a slow or unreachable volume never
 blocks its caller for long. A result found in a shared tier is checked whole, then copied to the
 first writable local tier, or read where it is. A file is found only when its header, version,
 index, producer, key and size are right, and a copy also checks every chunk: a damaged, cut or
 foreign file is a miss and is never copied.
 
-[[Assets.Cook.Cache.publish]] writes a result to every writable local tier, then, in the background,
+[[Prism.Cook.Cache.publish]] writes a result to every writable local tier, then, in the background,
 to every writable shared tier. Each write goes to a temporary file of the same directory renamed
 over the final name, so no reader sees a file partly written, and two machines or threads that
 publish the same key write the same bytes: whichever rename comes last wins, harmlessly. Local
-tiers are bounded by [[Assets.Cook.CacheOptions.localBudget]], evicting the least recently used
+tiers are bounded by [[Prism.Cook.CacheOptions.localBudget]], evicting the least recently used
 results; shared tiers are never evicted, which is a decision for whoever administers them.
 
-Cooking is asynchronous through a [[Assets.Streaming.Loader]]: [[Assets.Cook.Cache.requestLookup]]
+Cooking is asynchronous through a [[Prism.Streaming.Loader]]: [[Prism.Cook.Cache.requestLookup]]
 computes the key of a recipe and finds its result on loader workers, hashing on those workers the
 inputs the source index does not know, read through the loader's source in batches. The owner
 then reads the result, or cooks it in the decode of a loader request keyed by the result's key,
 so that identical cooks in flight run once, by priority, cancelled when their last holder
-releases them, and publishes it from there unless it was cancelled. [[Assets.Cook.Graph]] cooks a
+releases them, and publishes it from there unless it was cancelled. [[Prism.Cook.Graph]] cooks a
 hierarchy of assets through the same cache.
 
 A cache is opened in place, must not move once open, and must outlive the requests and graphs
@@ -328,7 +328,7 @@ impl Cache
 
     // Finds the result of `cooker` under `key` in the tiers, in order.
     //
-    // A shared tier is waited for at most [[Assets.Cook.CacheOptions.sharedTimeout]].
+    // A shared tier is waited for at most [[Prism.Cook.CacheOptions.sharedTimeout]].
     mtd lookup(cooker: Cooker, key: Key)->Lookup
     {
         var result = Lookup{key: key}
@@ -396,7 +396,7 @@ impl Cache
         .put(name, bytes.toSlice())
     }
 
-    // Returns the manifests of the readable local tiers, for a [[Assets.Cook.ReverseIndex]].
+    // Returns the manifests of the readable local tiers, for a [[Prism.Cook.ReverseIndex]].
     mtd manifests()->Array!{Manifest}
     {
         var result: #returntype
@@ -471,7 +471,7 @@ impl Cache
     }
 
     // Requests the lookup of `recipe` through `loader`, at `priority`; its data, once ready, is a
-    // [[Assets.Cook.Lookup]] ([[Assets.Cook.Lookup.decode]]).
+    // [[Prism.Cook.Lookup]] ([[Prism.Cook.Lookup.decode]]).
     //
     // The inputs are stamped on the calling thread. Those the source index does not know are read
     // through `source` and hashed on the loader's workers; then a worker computes the key and

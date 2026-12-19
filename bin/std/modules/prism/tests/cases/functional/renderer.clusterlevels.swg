@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Adds the edges of `geometry` to `edges`, its vertices named by position in `vertices`, so that
 // an edge two clusters share counts twice.

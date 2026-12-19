@@ -1,6 +1,6 @@
 #global private
 
-using Core, Assets
+using Core
 
 // A generated shader can span thousands of lines. Measure the source registration
 // shared by cache hits and misses without invoking shaderc or reading the pack.
@@ -9,9 +9,9 @@ using Core, Assets
 {
     let directory = emptyTestDirectory("shaderkeys")
     defer discard catch Directory.delete(directory, recurse: true)
-    discard expect File.writeAllText(Path.combine(directory, Vulkan.Shader.ToolchainFileName), "test\n")
+    discard expect File.writeAllText(Path.combine(directory, ShaderToolchainFileName), "test\n")
     let tiers: [1] Cook.Tier = [{path: directory, access: .Read}]
-    var cache: Vulkan.Shader.Cache
+    var cache: ShaderCache
     cache.open({cook: {tiers: tiers}, compile: false})
 
     var unix, windows: String

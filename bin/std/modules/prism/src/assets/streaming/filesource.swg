@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// How a [[Assets.Streaming.FileSource]] performs its reads.
+// How a [[Prism.Streaming.FileSource]] performs its reads.
 enum FileSourceBackend
 {
     Automatic     // The I/O ring of the system where it is available, else threads.
@@ -11,7 +11,7 @@ enum FileSourceBackend
     Ring          // The I/O ring of the system, `io_uring` on Linux; where it is unavailable, reads fail.
 }
 
-// Settings of a [[Assets.Streaming.FileSource]].
+// Settings of a [[Prism.Streaming.FileSource]].
 //
 // `queueDepth` bounds the reads the ring keeps in flight; the system may round it up, and a depth
 // it refuses (above 32768 entries on Linux) makes the ring unavailable.
@@ -20,7 +20,7 @@ enum FileSourceBackend
 // destination aligned the same way with room for the range rounded up to whole 4 KiB blocks,
 // straight from the device into the destination (`O_DIRECT` on Linux): the page cache keeps no
 // copy and the bytes are not copied from it, which suits data read once, such as the chunks of a
-// [[Assets.Streaming.Pack.Source]], whose staging memory has that alignment. Other ranges, and files
+// [[Prism.Streaming.Pack.Source]], whose staging memory has that alignment. Other ranges, and files
 // whose file system refuses direct reads, are read through the page cache.
 struct FileSourceOptions
 {
@@ -56,7 +56,7 @@ struct FileSource
     next:      AtomicValue!{u32}
 }
 
-// One I/O thread of a [[Assets.Streaming.FileSource]] and the reads waiting for it.
+// One I/O thread of a [[Prism.Streaming.FileSource]] and the reads waiting for it.
 #[Swag.NoDoc]
 #[Swag.NoCopy]
 struct FileLane
@@ -70,7 +70,7 @@ struct FileLane
     files:    Array!{FileLaneFile}
 }
 
-// A read waiting on a [[Assets.Streaming.FileLane]], with the queue that receives it: batches of
+// A read waiting on a [[Prism.Streaming.FileLane]], with the queue that receives it: batches of
 // several owners, such as several pack sources, can share a lane.
 #[Swag.NoDoc]
 struct FileLaneRead

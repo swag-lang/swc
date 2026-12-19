@@ -1,4 +1,4 @@
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // How an image file without levels (PNG, JPEG) is cooked once into a pack, so that later runs
 // stream it by level as they stream KTX2 (std.prism.024).
@@ -9,7 +9,7 @@ using Core, Core.Math, Assets
 // descriptor gives the format and the size of level zero ([[CookedTextureDescriptor]]).
 //
 // The pack is a result of the cooker `prism-texture` in the cook cache of the renderer
-// ([[Assets.Cook.Cache]], std.assets.001): its key hashes the content of the file, the format, the
+// ([[Prism.Cook.Cache]], std.assets.001): its key hashes the content of the file, the format, the
 // filtering and the build. A cook is plain data, captured by the decode that cooks; the cache
 // belongs to the renderer, which outlives the decodes.
 struct TextureCook

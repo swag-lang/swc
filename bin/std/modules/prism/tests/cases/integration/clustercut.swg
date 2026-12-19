@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Returns the cluster hierarchy of the waves of `cells` cells a side, 41,472 triangles by default,
 // read from a pack cooked in memory.

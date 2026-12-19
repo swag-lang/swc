@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Draws the uploaded `scene` once into `target` and reads the result.
 func drawFrame(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, target: Prism.TargetHandle)->Pixel.Image

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // What one frame of a [[Prism.View]] publishes.
 private struct ViewFrameRecord

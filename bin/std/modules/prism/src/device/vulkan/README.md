@@ -63,7 +63,7 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   names retained so this remap and resource matching work as before. A stage that declares a
   resource other than the tables fails pipeline creation: shaders read push constants and the
   tables only.
-- SPIR-V is cooked by `Vulkan.Shader.Cache` on `Assets.Cook`: a stage is an asset keyed by its text, every
+- SPIR-V is cooked by `Prism.ShaderCache` on `Prism.Cook`: a stage is an asset keyed by its text, every
   file it includes, its defines, the target environment, the compiler and the device features in
   the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
   read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else

@@ -28,7 +28,7 @@ enum Dialect
 
 // The input of one shader compilation: GLSL text, its stage and its variant definitions.
 //
-// Every field is borrowed for the duration of a call. A [[Vulkan.Shader.Cache]] expands the
+// Every field is borrowed for the duration of a call. A shader cache expands the
 // `#include "name"` lines of the text before it compiles; [[Vulkan.Shader.Compiler.compile]] alone
 // does not.
 struct Source

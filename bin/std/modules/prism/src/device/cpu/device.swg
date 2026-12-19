@@ -1,6 +1,6 @@
 #global public
 
-using Core, Assets
+using Core
 
 // Entries of the texture, buffer and storage texture tables of a [[Prism.CpuDevice]].
 internal const CpuTableEntries = 16384_u32
@@ -291,7 +291,7 @@ struct CpuDevice
         queueValues: [3] u64     // Last ticket value given on each queue.
         clock:       u64         // Nanoseconds of the timestamp clock.
 
-        shaderCache:    Vulkan.Shader.Cache
+        shaderCache:    ShaderCache
         identity:       String     // Identity the features report.
         shaderPath:     String
         shaderFeatures: String          // Device features in every shader key.
@@ -337,7 +337,7 @@ impl CpuDevice
     }
 
     // Returns the cache of the cooked shaders of the device.
-    mtd shaders()->*Vulkan.Shader.Cache => ref .shaderCache
+    mtd shaders()->*ShaderCache => ref .shaderCache
 
     // Returns the bytes behind a fake device address, from the address to the end of its buffer, or
     // an empty slice when no buffer holds it.

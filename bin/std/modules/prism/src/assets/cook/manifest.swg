@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// One dependency a [[Assets.Cook.Manifest]] records.
+// One dependency a [[Prism.Cook.Manifest]] records.
 struct ManifestDependency
 {
     public
@@ -14,14 +14,14 @@ struct ManifestDependency
     }
 }
 
-// What a cooked result was made from, written beside it by a [[Assets.Cook.Graph]].
+// What a cooked result was made from, written beside it by a [[Prism.Cook.Graph]].
 //
 // A manifest is stored under the source key of its result, which the recipe alone gives, so a
 // later lookup finds it before it knows the final key. It serves two purposes: for a cooker that
 // discovers dependencies while it cooks, it lists them, so that the next lookup computes the final
 // key from their keys without cooking again; and it records the inputs and dependencies by name,
 // so that the assets to cook again when a source changes are known without cooking
-// ([[Assets.Cook.ReverseIndex]]).
+// ([[Prism.Cook.ReverseIndex]]).
 struct Manifest
 {
     public

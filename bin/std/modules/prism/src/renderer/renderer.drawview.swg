@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // What the phases that draw one view share: the view requested, the settings its frame needs and the
 // resources its graph declares. The phases of [[Prism.Renderer.drawView]] read and write it in order.

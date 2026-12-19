@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// Cooks the assets of one kind ([[Assets.Cook.Cooker]]) for a [[Assets.Cook.Graph]].
+// Cooks the assets of one kind ([[Prism.Cook.Cooker]]) for a [[Prism.Cook.Graph]].
 interface ICooker
 {
     // Returns the kind of result and its version.
@@ -13,10 +13,10 @@ interface ICooker
     //
     // A cooker absent here, such as a compiler that a shipped program does not include, is never
     // started: its results are still found in every tier, and an asset that no tier holds is
-    // [[Assets.Cook.AssetState]] `Missing` rather than failed, so that its owner uses a fallback.
+    // [[Prism.Cook.AssetState]] `Missing` rather than failed, so that its owner uses a fallback.
     mtd isAvailable()->bool
 
-    // Cooks the asset of `context` into its pack ([[Assets.Cook.CookContext.pack]]).
+    // Cooks the asset of `context` into its pack ([[Prism.Cook.CookContext.pack]]).
     //
     // Runs on a worker, possibly at the same time as other cooks, and possibly more than once for
     // one asset: a cook that asks for a dependency not cooked yet fails, and runs again once that
@@ -24,7 +24,7 @@ interface ICooker
     mtd cook(context: *CookContext) fail
 }
 
-// Describes the assets of a [[Assets.Cook.Graph]] by name.
+// Describes the assets of a [[Prism.Cook.Graph]] by name.
 interface IAssetProvider
 {
     // Describes asset `name` in `recipe` and returns its cooker.
@@ -89,7 +89,7 @@ impl CookContext
     mtd recipe()->*const Recipe => ref .node.recipe
 }
 
-// Where an asset of a [[Assets.Cook.Graph]] stands.
+// Where an asset of a [[Prism.Cook.Graph]] stands.
 enum AssetState
 {
     Unknown     // Not in the graph.
@@ -99,7 +99,7 @@ enum AssetState
     Missing     // No tier holds it and it was not cooked: its cooker is unavailable, the graph only looks up, or a dependency is missing.
 }
 
-// What a [[Assets.Cook.Graph]] made of one asset.
+// What a [[Prism.Cook.Graph]] made of one asset.
 struct AssetResult
 {
     public
@@ -112,7 +112,7 @@ struct AssetResult
     }
 }
 
-// Counters of a [[Assets.Cook.Graph]].
+// Counters of a [[Prism.Cook.Graph]].
 struct GraphStats
 {
     public
@@ -127,7 +127,7 @@ struct GraphStats
     }
 }
 
-// How a [[Assets.Cook.Graph]] runs.
+// How a [[Prism.Cook.Graph]] runs.
 struct GraphOptions
 {
     public
@@ -168,9 +168,9 @@ struct GraphNode
 }
 
 /*
-Cooks a hierarchy of assets, the dependencies first, through a [[Assets.Cook.Cache]].
+Cooks a hierarchy of assets, the dependencies first, through a [[Prism.Cook.Cache]].
 
-An asset is a name; an [[Assets.Cook.IAssetProvider]] gives its recipe and its cooker. Its
+An asset is a name; an [[Prism.Cook.IAssetProvider]] gives its recipe and its cooker. Its
 dependencies are other assets: those the recipe declares, and those the cooker discovers while it
 cooks, such as the textures a material names once it is parsed. The key of an asset hashes the
 keys of its dependencies, so a change deep in the hierarchy changes every key above it, and an
@@ -179,14 +179,14 @@ unchanged subtree is found in any tier instead of being cooked.
 A dependency discovered while cooking cannot enter the key of the recipe, which is known before
 the cook. The key is therefore computed in two steps: the source key hashes the cooker, the
 parameters, the inputs and the declared dependencies; a manifest stored under the source key
-([[Assets.Cook.Manifest]]) lists the dependencies the cook discovered; the final key hashes the
+([[Prism.Cook.Manifest]]) lists the dependencies the cook discovered; the final key hashes the
 source key and the current keys of those dependencies. A later lookup reads the manifest, keys
 the dependencies it lists, and finds the result without cooking. This is sound because what a
 cook discovers is a function of what its source key covers: a parse of the same inputs names the
 same dependencies, so the manifest of a source key stays true, while a change in a discovered
 dependency changes the final key.
 
-[[Assets.Cook.Graph.run]] schedules the assets on the workers of the runtime as their dependencies
+[[Prism.Cook.Graph.run]] schedules the assets on the workers of the runtime as their dependencies
 settle, independent ones in parallel. An asset reached through several parents is one node,
 cooked once; two assets of one key cook once. A cook that asks for a dependency not cooked yet
 stops and runs again once it is. A cycle fails the asset that closes it, with the cycle in its
@@ -194,15 +194,15 @@ error; a failed asset fails every asset that depends on it, each error giving th
 assets down to the first failure.
 
 The graph needs a cache with a writable tier, where it writes each result and its manifest. A
-[[Assets.Cook.ReverseIndex]] built from the manifests tells which assets a changed source file
+[[Prism.Cook.ReverseIndex]] built from the manifests tells which assets a changed source file
 affects, without cooking.
 
-Whether an asset can be cooked is a property of its cooker ([[Assets.Cook.ICooker.isAvailable]]),
+Whether an asset can be cooked is a property of its cooker ([[Prism.Cook.ICooker.isAvailable]]),
 apart from failure: an asset of an unavailable cooker that no tier holds is missing, not failed,
 and so is every asset above it, so that the owner uses a fallback and can cook it later where the
-cooker exists. [[Assets.Cook.GraphOptions]] `cook` off makes every cooker unavailable: the graph
+cooker exists. [[Prism.Cook.GraphOptions]] `cook` off makes every cooker unavailable: the graph
 then only looks up, which costs the stamps of the inputs and a few small reads. With `concurrent`
-off, the graph runs on the thread that calls [[Assets.Cook.Graph.run]], one asset at a time, and
+off, the graph runs on the thread that calls [[Prism.Cook.Graph.run]], one asset at a time, and
 never runs other work of the process there: a frame thread looks up that way without picking a
 long cook of another graph from the pool, and a cook thread of its own keeps its cooks away from
 the pool.
@@ -243,7 +243,7 @@ impl Graph
         }
     }
 
-    // Adds asset `name` and every asset it declares, so that [[Assets.Cook.Graph.run]] cooks them.
+    // Adds asset `name` and every asset it declares, so that [[Prism.Cook.Graph.run]] cooks them.
     mtd add(name: string)
     {
         .mutex.lock()
@@ -868,7 +868,7 @@ struct ReverseIndex
 
 impl ReverseIndex
 {
-    // Builds the index of `manifests`, normally [[Assets.Cook.Cache.manifests]].
+    // Builds the index of `manifests`, normally [[Prism.Cook.Cache.manifests]].
     func build(manifests: [..] const Manifest)->ReverseIndex
     {
         var result: #returntype

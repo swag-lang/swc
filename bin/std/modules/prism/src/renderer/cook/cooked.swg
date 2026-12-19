@@ -1,6 +1,6 @@
-using Core, Assets
+using Core
 
-// The sections of the packs Prism cooks ([[Assets.Streaming.Pack.Writer]]): one file format for
+// The sections of the packs Prism cooks ([[Prism.Streaming.Pack.Writer]]): one file format for
 // everything it derives from source assets (std.prism.024).
 enum CookedSection: u32
 {
@@ -17,7 +17,7 @@ enum CookedSection: u32
 // of a section changes, so that packs of the previous layout are not found.
 const CookedLayout = 2_u32
 
-// Returns the cooker of Prism named `name` ([[Assets.Cook.Cooker]]): its version is the layout of
+// Returns the cooker of Prism named `name` ([[Prism.Cook.Cooker]]): its version is the layout of
 // the sections, and every key of Prism also hashes [[buildIdentity]].
 func cookerOf(name: string)->Cook.Cooker => {name: name, version: CookedLayout}
 

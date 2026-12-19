@@ -727,7 +727,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let cache   = cookDirectory()
     defer catch Directory.delete(cache, true)
     let options = CookOptions{directory: cache}
-    var stats: Assets.Cook.CacheStats
+    var stats: Prism.Cook.CacheStats
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, cook: options)
     discard expect catalog.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: options, cookStats: ref stats)
     Swag.require(stats.localHits == 2 and not stats.misses)

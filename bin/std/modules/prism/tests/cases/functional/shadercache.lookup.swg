@@ -1,6 +1,6 @@
 #global private
 
-using Core, Assets
+using Core
 
 // Without a compiler and without a tier that lists one, nothing is found and nothing is cooked:
 // a lookup is missing and a load fails, saying why.
@@ -9,7 +9,7 @@ using Core, Assets
     let directory = emptyTestDirectory("nocompiler")
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]
-    var cache: Vulkan.Shader.Cache
+    var cache: ShaderCache
     cache.open({cook: {tiers: tiers}, compile: false})
     Swag.require(not cache.canCompile() and cache.toolchain() == "")
 
@@ -21,7 +21,7 @@ using Core, Assets
     discard catch cache.load({text: text, stage: .Compute}) into failure
     Swag.require(failure.value() != null)
     Swag.require(cache.stats().missing == 2 and cache.stats().compiled == 0)
-    Swag.require(not File.exists(Path.combine(directory, Vulkan.Shader.ToolchainFileName)))
+    Swag.require(not File.exists(Path.combine(directory, ShaderToolchainFileName)))
 }
 
 // A tier lists the compilers of its shaders; a cache without a compiler keys its lookups with
@@ -30,9 +30,9 @@ using Core, Assets
 {
     let directory = emptyTestDirectory("toolchains")
     defer discard catch Directory.delete(directory, recurse: true)
-    discard expect File.writeAllText(Path.combine(directory, Vulkan.Shader.ToolchainFileName), "first\r\nsecond\n\nfirst\n")
+    discard expect File.writeAllText(Path.combine(directory, ShaderToolchainFileName), "first\r\nsecond\n\nfirst\n")
     let tiers: [1] Cook.Tier = [{path: directory, access: .Read}]
-    var cache: Vulkan.Shader.Cache
+    var cache: ShaderCache
     cache.open({cook: {tiers: tiers}, compile: false})
     Swag.require(cache.toolchain() == "first")
     let found = cache.find({text: "#version 450\nvoid main() {}\n", stage: .Compute})
@@ -42,9 +42,9 @@ using Core, Assets
 // An include line names a file between quotes, with any spacing around the directive.
 #test
 {
-    Swag.require(Vulkan.Shader.Cache.includedName("#include \"common.glsl\"") == "common.glsl")
-    Swag.require(Vulkan.Shader.Cache.includedName("  #  include   \"dir/a.glsl\"  ") == "dir/a.glsl")
-    Swag.require(Vulkan.Shader.Cache.includedName("#include <system.glsl>") == "")
-    Swag.require(Vulkan.Shader.Cache.includedName("#define include \"x\"") == "")
-    Swag.require(Vulkan.Shader.Cache.includedName("// #include \"x\"") == "")
+    Swag.require(ShaderCache.includedName("#include \"common.glsl\"") == "common.glsl")
+    Swag.require(ShaderCache.includedName("  #  include   \"dir/a.glsl\"  ") == "dir/a.glsl")
+    Swag.require(ShaderCache.includedName("#include <system.glsl>") == "")
+    Swag.require(ShaderCache.includedName("#define include \"x\"") == "")
+    Swag.require(ShaderCache.includedName("// #include \"x\"") == "")
 }

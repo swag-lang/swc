@@ -122,15 +122,57 @@ glTF coordinates are right-handed, Y up, and measured in meters. OBJ leaves axes
 exporter, so its coordinates are preserved as authored. Colors in materials are linear. A
 [[Prism.View]] owns its graphics context and must be used from one thread at a time. Importers and
 backends report malformed input and driver failures through `fail`.
+
+## Stream and cook assets
+
+The asset pipeline lives here, beside the renderer that uses it most, and talks to no graphics
+API: [[Prism.Streaming]] and [[Prism.Cook]] stay free of the device layer, so a tool, a server or
+a future engine that cooks other kinds of assets plugs its own resource kinds in.
+
+- [[Prism.Streaming]] schedules reads. [[Prism.Streaming.Loader]] takes requests for byte
+  ranges of named resources, each with a priority, dependencies, a coalescing key and an optional
+  decode function, reads them in batches through an [[Prism.Streaming.ISource]]
+  ([[Prism.Streaming.FileSource]] on `io_uring` or I/O threads,
+  [[Prism.Streaming.MemorySource]]), decodes them on worker threads and delivers them through
+  [[Prism.Streaming.Loader.pump]] on the thread the owner chooses.
+- [[Prism.Streaming.Pack]] is the cooked container, the storage counterpart of a source: one
+  versioned file of named resources cut in chunks that are each compressed and checked alone, so
+  that any range is read and decompressed chunk by chunk.
+  [[Prism.Streaming.Pack.Writer]] writes one, [[Prism.Streaming.Pack.Index]] reads its tables
+  and [[Prism.Streaming.Pack.Source]] serves it to a loader. The guide below describes the
+  format.
+- [[Prism.Cook]] derives packs from sources. [[Prism.Cook.Cache]] finds a result by a key
+  that hashes the content of its inputs in local, baked and shared tiers, and
+  [[Prism.Cook.Graph]] cooks a hierarchy of assets, dependencies first, each key once.
+  [[Prism.ShaderCache]] cooks GLSL into SPIR-V the same way.
+
+```swag
+var memory: Prism.Streaming.MemorySource
+memory.add("greeting", "hello")
+var loader = Prism.Streaming.Loader.create({manual: true})
+let request = loader.request({source: ref memory, resource: "greeting", size: 5})
+var delivered: Array!{Prism.Streaming.Request}
+loader.pump(ref delivered)
+Swag.assert(loader.state(request) == .Ready and cast(string, loader.data(request)) == "hello")
+loader.release(request)
+```
+
+A loader, a pack source and a cook cache must not move once they are in use. Reads and cooks
+report missing files, damaged packs and failed decodes through `fail` or through the failed state
+of their request; a damaged or foreign cooked result is a miss, never an error.
 */
 
-#import("assets")
 #import("core")
 #import("gui")
 #import("pixel")
 #import("softgpu")
 #import("truetype")
 #import("vulkan")
+
+#static if #os == Swag.TargetOs.Linux
+{
+    #import("linux")
+}
 
 #run
 {

@@ -1,9 +1,13 @@
 # Assets Backlog
 
-This backlog covers `std/assets`: streaming (`Assets.Streaming`), the pack format
-(`Assets.Streaming.Pack`) and cooking (`Assets.Cook`), the asset pipeline shared by renderers,
-audio, gameplay data, tools and servers. Renderer residency and Prism's cookers stay in
-[std.prism.md](std.prism.md) (std.prism.024); the task graph a frame runs on stays in
+This backlog covers the asset pipeline, which lives in `std/prism` under `src/assets/`: streaming
+(`Prism.Streaming`), the pack format (`Prism.Streaming.Pack`) and cooking (`Prism.Cook`). It began
+as the `std/assets` module; the owner merged it into Prism, because any engine that cooks or
+streams assets depends on Prism, so a later cooker finds the pipeline wherever Prism is, and a
+module of its own only made Vulkan depend on it. The shader cache moved with it
+(`Prism.ShaderCache`), so `std/vulkan` depends on core alone again. The entries below keep their
+identifiers and describe the pipeline as it was decided. Renderer residency and Prism's cookers
+stay in [std.prism.md](std.prism.md) (std.prism.024); the task graph a frame runs on stays in
 [std.core.md](std.core.md). [README.md](README.md) has the whole layout.
 
 Read [design-swag-bin-modules](../.agents/skills/design-swag-bin-modules/SKILL.md) before
@@ -13,8 +17,8 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.001 — Cook assets once, by content, into tiers shared between machines
 
-- Decision: cooking is an engine service, `Assets.Cook` in `std/assets` (`src/cook/`), beside
-  `Assets.Streaming`, whose pack is its result format and whose loader runs its asynchronous
+- Decision: cooking is an engine service, `Prism.Cook` in `std/prism` (`src/assets/cook/`), beside
+  `Prism.Streaming`, whose pack is its result format and whose loader runs its asynchronous
   work; Prism, and later the game engine, audio and thumbnails, only declare cookers. It lived in
   core first; the owner moved streaming, packs and cooking out of both core and Prism into the
   `assets` module, which depends on core alone: they serve audio, physics, gameplay data, tools
@@ -79,7 +83,7 @@ acting on an entry that proposes a boundary change.
     the key never depends on whether the cooker could run. `GraphOptions.concurrent` off runs the
     graph on the caller's thread, for a caller that must not help the pool with unrelated work
     (a frame thread, a cook thread of its own).
-  - Shaders (built, std.prism.024 Stage 4b): `Vulkan.Shader.Cache` is a `Assets.Cook` cache. A stage is an
+  - Shaders (built, std.prism.024 Stage 4b): `Prism.ShaderCache` is a `Prism.Cook` cache. A stage is an
     asset of the `shader` cooker: its key hashes the text, the dialect, the stage, the defines of
     the permutation, the target environment (`vulkan1.3 spirv1.6`), the compiler name and version
     (shaderc and its library version) and the device features that change the prelude
@@ -140,7 +144,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.002 — Batch OS reads on every platform
 
-- Evidence: `Assets.Streaming.FileSource` submits batches to an `io_uring` ring on Linux
+- Evidence: `Prism.Streaming.FileSource` submits batches to an `io_uring` ring on Linux
   (`src/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
   the pack source above it do not change with the backend (std.prism.024, Stage 6). What
   remains, measured or designed there:

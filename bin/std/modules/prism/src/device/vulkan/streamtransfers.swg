@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Vulkan, Assets
+using Core, Vulkan
 
 // Asset transfers use the graphics queue's ordering with their own recording pool and timeline.
 enum VulkanStreamCopyKind

@@ -381,7 +381,7 @@ acting on an entry that proposes a boundary change.
   run as `Swag.Work` and a waiting thread helps through `Swag.helpUntil`. A job cannot wait for the
   completion of work outside the graph (a resource load running as another graph), nothing reports
   where the time of a frame went, and the spawn of a job takes the graph mutex.
-  Resource loading does not need a graph edge to an external completion: `Assets.Streaming.Loader`
+  Resource loading does not need a graph edge to an external completion: `Prism.Streaming.Loader`
   advances its requests on the threads that finish their stages and delivers them through
   `pump`, which a frame job calls, so a frame picks up a finished load the frame it completes
   without waiting (std.prism.024).

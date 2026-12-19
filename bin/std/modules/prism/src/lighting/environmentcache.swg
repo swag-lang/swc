@@ -1,4 +1,4 @@
-using Core, Assets
+using Core
 
 // What a file of an [[EnvironmentCache]] holds.
 enum BakeKind: u32
@@ -15,7 +15,7 @@ struct EnvironmentCacheStats
 }
 
 // Results of an [[Prism.EnvironmentBaker]] kept in the cook cache of the renderer
-// ([[Assets.Cook.Cache]], std.assets.001), so that a later process reads them back instead of
+// ([[Prism.Cook.Cache]], std.assets.001), so that a later process reads them back instead of
 // computing them again (std.prism.019).
 //
 // A result is a pack of one resource, in the environment or BRDF table section, whose payload the
@@ -27,7 +27,7 @@ struct EnvironmentCacheStats
 // A write packs, compresses and publishes the payload on a worker of the shared pool, so the
 // thread that baked it does not wait for the disk. The cook cache writes each file to a temporary
 // name renamed over the final one, so a reader never sees a file partly written, and bounds its
-// local tier by [[Assets.Cook.CacheOptions.localBudget]], evicting the least recently written or
+// local tier by [[Prism.Cook.CacheOptions.localBudget]], evicting the least recently written or
 // read files first, those of keys no longer computed included; the first write also removes the
 // files of the format before the cook cache, which nothing reads. A read of a result still being
 // written waits for its write; [[Prism.EnvironmentCache.wait]] and dropping the cache wait for

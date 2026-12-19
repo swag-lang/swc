@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Errors, Assets
+using Core, Core.Errors
 
 // Only one view owns the process-wide scheduler capture at a time.
 private var g_SnapshotMutex:  Swag.Mutex

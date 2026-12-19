@@ -154,7 +154,7 @@ to share their local and shared cache tiers. Both use the same local budget.
 
 ```swag
 let options = Prism.CookOptions{directory: "cache", shared: "team-cache"}
-var stats: Assets.Cook.CacheStats
+var stats: Prism.Cook.CacheStats
 let blocks = try catalog.buildHlodLevel(leaves.toSlice(), 128,
     cook: options, cookStats: ref stats)
 ```

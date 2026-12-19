@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Head of the descriptor of the cluster hierarchy of a dense primitive, followed by its groups,
 // then its clusters ([[CookedClusterGroup]], [[CookedCluster]]).

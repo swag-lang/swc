@@ -25,7 +25,7 @@ struct SourceStamp
     }
 }
 
-// Counters of a [[Assets.Cook.SourceIndex]].
+// Counters of a [[Prism.Cook.SourceIndex]].
 struct SourceIndexStats
 {
     public
@@ -51,10 +51,10 @@ struct SourceIndexStats
 // an entry is "racy": it is not recorded, and the range is hashed again on its next use, until
 // the file is older than the racy window. A tool that sets a file's write time back to an earlier
 // stamp after changing it, with the same size on the same inode, defeats the index; where that
-// can happen, [[Assets.Cook.CacheOptions.verifySources]] hashes every input each time.
+// can happen, [[Prism.Cook.CacheOptions.verifySources]] hashes every input each time.
 //
 // The index is safe to use from several threads. It is saved to a file of its own, normally in
-// the local tier of a [[Assets.Cook.Cache]], through a temporary file and a rename.
+// the local tier of a [[Prism.Cook.Cache]], through a temporary file and a rename.
 #[Swag.NoCopy]
 struct SourceIndex
 {

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // One occupied node of a sparse HLOD grid. All levels share the base grid origin.
 struct HlodCell

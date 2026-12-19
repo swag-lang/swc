@@ -1,13 +1,13 @@
 #global public
 #global namespace Streaming.Pack
 
-using Swag, Core, Assets.Streaming
+using Swag, Core, Prism.Streaming
 
 // The header and tables of a pack, parsed from the start of its file.
 //
-// A loader reads the first [[Assets.Streaming.Pack.HeaderSize]] bytes, asks
-// [[Assets.Streaming.Pack.Index.indexSize]] how many bytes the index needs, reads them, and parses
-// them; [[Assets.Streaming.Pack.Index.load]] does it at once from a file.
+// A loader reads the first [[Prism.Streaming.Pack.HeaderSize]] bytes, asks
+// [[Prism.Streaming.Pack.Index.indexSize]] how many bytes the index needs, reads them, and parses
+// them; [[Prism.Streaming.Pack.Index.load]] does it at once from a file.
 struct Index
 {
     public readonly
@@ -28,7 +28,7 @@ struct Index
 impl Index
 {
     // Returns how many bytes from the start of the file hold the index, given at least its first
-    // [[Assets.Streaming.Pack.HeaderSize]] bytes.
+    // [[Prism.Streaming.Pack.HeaderSize]] bytes.
     //
     // Fails with [[Core.Errors.InvalidFormatError]] when `prefix` is shorter or is not a pack, and
     // with [[Core.Errors.UnsupportedFormatError]] when the pack has another format version.
@@ -54,7 +54,7 @@ impl Index
     }
 
     // Parses the index from a prefix of a pack holding at least
-    // [[Assets.Streaming.Pack.Index.indexSize]] bytes.
+    // [[Prism.Streaming.Pack.Index.indexSize]] bytes.
     //
     // Fails when the header, a table or the hash of the index is not valid; the payload is not
     // read, each chunk is checked against its hash when it is read.
@@ -152,7 +152,7 @@ impl Index
     // Returns the number of resources.
     mtd const resourceCount()->u32 => cast(u32, .resources.count)
 
-    // Returns the index of resource `name`, or [[Assets.Streaming.Pack.NoResource]] when absent.
+    // Returns the index of resource `name`, or [[Prism.Streaming.Pack.NoResource]] when absent.
     mtd const find(name: string)->u32
     {
         let found = .byName.tryFind(name)

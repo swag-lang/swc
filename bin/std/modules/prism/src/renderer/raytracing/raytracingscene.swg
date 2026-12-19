@@ -201,6 +201,8 @@ impl RayTracingScene
         .indices   = try device.createBuffer(BufferDesc{size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
 
         .proxyInputs.resize(scene.primitives.count)
+        .bottoms.reserve(scene.primitives.count)
+        .building.reserve(scene.primitives.count)
         for primitive, index in scene.primitives
         {
             if not primitive.triangleCount

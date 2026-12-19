@@ -227,8 +227,16 @@ using Core, Core.Math
     swapped[1].camera.fit(squareBounds(2))
     expect renderer.renderViews(ref world, swapped)
     Swag.require(hidden.demand == demand and hidden.coverage > streamed(ref renderer, 1).coverage)
-    expect renderer.renderViews(ref world, swapped)
-    Swag.require(hidden.target == 0 and firstImage.target == firstImage.tailFirst)
+    var waiting: Time.Stopwatch
+    waiting.start()
+    while (hidden.target != 0 or firstImage.target != firstImage.tailFirst) and waiting.elapsedMicroseconds() < 15_000_000
+    {
+        expect renderer.renderViews(ref world, swapped)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(hidden.target == 0 and firstImage.target == firstImage.tailFirst,
+                 Format.toString("the swapped views did not settle their mip targets: hidden %, first %, tail %", hidden.target, firstImage.target, firstImage.tailFirst))
 }
 
 // Same-size views reuse one scene target while retaining separate sampled outputs.

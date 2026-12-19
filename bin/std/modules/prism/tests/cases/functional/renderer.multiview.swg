@@ -192,13 +192,13 @@ using Core, Core.Math
     let farState  = unwrap renderer.views[views[1].view.slot - 1].state
     var timer: Time.Stopwatch
     timer.start()
-    while nearState.drawnTriangles <= farState.drawnTriangles
+    while nearState.drawnTriangles <= farState.drawnTriangles and timer.elapsedMicroseconds() < 60_000_000
     {
         expect renderer.renderViews(ref world, views)
-        Swag.require(timer.elapsedMicroseconds() < 60_000_000, "the near view did not receive a finer level")
         Threading.Thread.sleep(1_ms)
     }
 
+    Swag.require(nearState.drawnTriangles > farState.drawnTriangles, "the near view did not receive a finer level")
     let mesh      = ref streaming.meshes[0]
     let nearScale = mesh.scale
     Swag.require(farState.drawnTriangles > 0 and mesh.seen)
@@ -263,13 +263,15 @@ using Core, Core.Math
 
     var timer: Time.Stopwatch
     timer.start()
-    while streamed(ref renderer, 0).stage != .Complete or streamed(ref renderer, 2).residentBytes == 0
+    while (streamed(ref renderer, 0).stage != .Complete or streamed(ref renderer, 2).residentBytes == 0) and
+          timer.elapsedMicroseconds() < 60_000_000
     {
         expect renderer.renderViews(ref world, views)
-        Swag.require(timer.elapsedMicroseconds() < 60_000_000, "the visible image did not receive its finest mip")
         Threading.Thread.sleep(1_ms)
     }
 
+    Swag.require(streamed(ref renderer, 0).stage == .Complete and streamed(ref renderer, 2).residentBytes > 0,
+                 "the visible image did not receive its finest mip")
     let hidden = streamed(ref renderer, 2)
     Swag.require(hidden.resident == hidden.tailFirst and hidden.target == hidden.tailFirst)
 

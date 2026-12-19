@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // GPU bytes of the levels of a streamed test texture, RGBA8: its tail, levels 128 down to 1,
 // and its level zero.
@@ -143,7 +143,7 @@ const LevelBytes = 262_144_u64
         Swag.require(streamed(ref renderer, 1).format == .Bc7)
         let scalar   = streamed(ref renderer, 0)
         let key      = scalar.cook.key
-        let pack     = expect Assets.Streaming.Pack.Index.load(renderer.cookCache!.localPath(TextureCook.cooker(), key))
+        let pack     = expect Prism.Streaming.Pack.Index.load(renderer.cookCache!.localPath(TextureCook.cooker(), key))
         let resource = pack.find(TextureCook.Resource)
         Swag.require(pack.part(resource, pack.partCount(resource) - 1).size == TextureFormat.Bc4.byteCount(17, 9))
         if pass

@@ -2684,8 +2684,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   blocks that cannot turn bottom-up go up top-down, and the base shader flips their vertical
   texture coordinate while readback reverses their rows. It keeps decoding ETC2 and ASTC on the
   CPU.
-- Decision: streaming is two layers. The generic part is `Assets.Streaming` in `std/assets`, the
-  module that also holds the pack format (`Assets.Streaming.Pack`) and cooking (`Assets.Cook`,
+- Decision: streaming is two layers. The generic part is `Prism.Streaming` in `std/prism` (`src/assets/`; it began as the `std/assets`
+  module, merged into Prism, see std.assets.md), which also holds the pack format (`Prism.Streaming.Pack`) and cooking (`Prism.Cook`,
   std.assets.001) and depends on nothing but core (threads, files, Zstandard, hashing). It began
   in core; the owner moved it out: streaming and cooking are engine capabilities shared by audio,
   physics, gameplay data, tools and servers without a GPU, so they cannot live in Prism, and they
@@ -2758,7 +2758,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   same key, which already hashes the device and the filter shaders; `EnvironmentCache` keeps its
   read and write contract and reads its payload through the container's reader (an `ISource`),
   and a file of the old format is treated as a miss and rewritten once.
-- Stage 1 (done): `Assets.Streaming` (loader, batched `ISource`, `FileSource`, `MemorySource`) with
+- Stage 1 (done): `Prism.Streaming` (loader, batched `ISource`, `FileSource`, `MemorySource`) with
   headless tests of priority, reprioritization, cancellation in each stage, coalescing,
   dependencies, failure propagation, budget back-pressure and a stress run; `Pixel.Ktx2Levels`
   reads one KTX2 level from its own byte range; `ImportOptions.deferImageFiles` leaves external
@@ -2847,7 +2847,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   lazily when deferring. `Renderer.upload` streams such primitives
   (`src/renderer/streaming/meshstreaming.swg`): one loader request per range, keyed by an xxHash64 of its
   place and encoding so shared ranges read once, meshopt views decoded by the range's decode
-  function, then a request of zero bytes (new in `Assets.Streaming`: it reads nothing and decodes
+  function, then a request of zero bytes (new in `Prism.Streaming`: it reads nothing and decodes
   once its dependencies are ready) that decodes the primitive and builds its vertex streams on
   the worker; each frame writes the ready primitives within `setMeshUploadBudget` (64 MiB by
   default, at least one a frame), and a primitive not resident is not drawn or shadowed.
@@ -2879,7 +2879,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (edge collapse under a quadric error, attribute seams and borders locked, an error bound per
   level) at cook time, store the levels coarsest first, stream the coarsest with the box and draw
   the finest resident level the screen error asks for; `MSFT_lod` then maps onto the same levels.
-- Stage 4 (done): the cooked container is `Assets.Streaming.Pack` (`std/assets` `src/pack/`), not
+- Stage 4 (done): the cooked container is `Prism.Streaming.Pack` (`std/prism` `src/assets/pack/`), not
   a Prism type: it depends only on core (files, Zstandard, xxHash64), it is the storage
   counterpart of `ISource`, and any consumer that derives data from sources (audio, GUI
   thumbnails) can cook into it; section kinds are `u32` tags the
@@ -2992,7 +2992,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   on coarse mips. The uncooked RGBA8 upload builds mips on the GPU.
 - Stage 4b (done): the three cookers run on the assets cook cache (std.assets.001). Textures
   (`prism-texture`), mesh levels (`prism-mesh`) and environments and the BRDF table
-  (`prism-environment`, `prism-brdf`) are results of `Assets.Cook.Cache`, keyed by the MD5 of the
+  (`prism-environment`, `prism-brdf`) are results of `Prism.Cook.Cache`, keyed by the MD5 of the
   content of their sources (the image file, the byte ranges of a primitive, the panorama's
   pixels), their parameters and the compiler build, never by path or time; packs of the earlier
   names and producers are not found. An image or primitive starts with a lookup through its
@@ -3118,7 +3118,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   (one run 8.1 s) against 2.2 to 7.0 s; the scene reads 31.6 MB in about 45 reads, and decode
   and lavapipe frames dominate.
 - Stage 6 staging (done): the loader's reads land in a `StagingArena`
-  (`std/assets` `src/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
+  (`std/prism` `src/assets/streaming/staging.swg`): page-aligned blocks in size classes (whole pages up to
   16 KiB, then four classes per doubling, so at most a quarter is wasted), kept on a free list per
   class once used, and trimmed largest first so that free blocks never exceed the budget left
   beside the bytes held; `LoaderStats.stagingCapacity` reports them. Sources receive the whole
@@ -3158,7 +3158,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   385 MB read with at most 268.4 MB of staging (256 MiB budget); under 64 MiB, at most 67.02 MB
   resident (budget 67.11 MB), 11 levels evicted, 126 MB read, full detail at frame 5; under
   24 MiB, at most 25.08 MB, 42 MB read, full detail at frame 4.
-- Stage 6 remaining: batched OS reads on every platform, in `Assets.Streaming`, are
+- Stage 6 remaining: batched OS reads on every platform, in `Prism.Streaming`, are
   std.assets.002.
 - Stage 7 (done): generated levels of detail and mesh priorities from the frame.
   `Scene.MeshSimplifier` (`src/scene/geometry/simplifier.swg`) reduces an indexed mesh by quadric edge
@@ -3169,7 +3169,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   vertices (an attribute seam) moves only along its seam, both vertices at once, each onto the
   vertex of its own side, and a position held by more is locked. It reports the largest error
   it accepted, and stops at a target index count or an error bound. `MeshCook`
-  (`src/renderer/cook/meshcook.swg`) cooks each deferred primitive into its own `Assets.Streaming` pack
+  (`src/renderer/cook/meshcook.swg`) cooks each deferred primitive into its own `Prism.Streaming` pack
   (`mesh-<key>.swagpack` in the cache directory, keyed by the primitive's recipe, ranges and the
   size and time of its files, section `MeshBuffers`): level 0 as imported, then up to seven
   coarser levels that halve the triangles under an error of at most half the box radius, each

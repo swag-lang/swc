@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// The `io_uring` ring of a [[Assets.Streaming.FileSource]], and the I/O thread that drives it.
+// The `io_uring` ring of a [[Prism.Streaming.FileSource]], and the I/O thread that drives it.
 //
 // Posting reads only queues them and wakes the thread: an eventfd read stays armed in the ring,
 // so the thread sleeps in one place, `io_uring_enter`, whether it waits for reads or for work.

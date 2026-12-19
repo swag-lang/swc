@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Two independently cooked blocks. A changed placement invalidates just one
 // block, even when both use the same source. A warm export survives cache removal.

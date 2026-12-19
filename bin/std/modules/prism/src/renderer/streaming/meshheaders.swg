@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Assets
+using Core
 
 // A prefix held by a loader request, with the layout and source it prepares for publication.
 struct MeshPackHeader

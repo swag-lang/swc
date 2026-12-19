@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Assets
+using Core
 
 // Shares I/O workers across asset requests and runs residency plans off the frame thread.
 // Asset loaders decode on the runtime pool and return ready work through their plan packets.

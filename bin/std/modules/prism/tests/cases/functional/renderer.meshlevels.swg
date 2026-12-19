@@ -303,7 +303,7 @@ func checkCookedLevels(subdivisions: u32)
     let path     = writeSpheresDocument(ref files, 1, 0)
     var scene    = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var bytes:  Array!{u8}
-    var source: Assets.Streaming.MemorySource
+    var source: Prism.Streaming.MemorySource
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
     expect renderer.upload(ref scene)

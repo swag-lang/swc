@@ -1,7 +1,7 @@
 #global public
 #global namespace Streaming.Pack
 
-using Swag, Core, Assets.Streaming
+using Swag, Core, Prism.Streaming
 
 // Builds a pack in memory: its resources, grouped by section, then its chunked payload.
 //
@@ -17,7 +17,7 @@ struct Writer
     names:     HashTable!{String, u32}
 }
 
-// A named resource for [[Assets.Streaming.Pack.Writer.addBatch]]. The caller
+// A named resource for [[Prism.Streaming.Pack.Writer.addBatch]]. The caller
 // keeps the parts and descriptor alive until the call returns.
 struct ResourceInput
 {
@@ -61,7 +61,7 @@ impl Writer
     }
 
     // Copies the resources of `inputs` in parallel and registers them in input
-    // order. As with repeated calls to [[Assets.Streaming.Pack.Writer.add]],
+    // order. As with repeated calls to [[Prism.Streaming.Pack.Writer.add]],
     // the last occurrence of a name replaces its earlier content.
     mtd addBatch(inputs: [..] const ResourceInput)
     {

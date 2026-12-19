@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// The I/O ring of a [[Assets.Streaming.FileSource]] on Windows, not written yet: the source reads on
+// The I/O ring of a [[Prism.Streaming.FileSource]] on Windows, not written yet: the source reads on
 // its threads there. The design of its Windows 11 I/O ring is std.prism.024, stage 6.
 #[Swag.NoCopy]
 struct FileRing {}

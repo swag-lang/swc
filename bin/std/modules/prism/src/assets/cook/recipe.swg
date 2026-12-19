@@ -6,18 +6,18 @@ using Swag, Core
 // What one cooked result is made from: its cooker, the parameters that change its output, the
 // byte ranges of source files it reads, and the other cooks it depends on.
 //
-// The key of the result ([[Assets.Cook.Recipe.sourceKey]]) hashes the cooker and its version, the
+// The key of the result ([[Prism.Cook.Recipe.sourceKey]]) hashes the cooker and its version, the
 // parameters, the content digest of every input in order, never its path, and the key of every
 // dependency in order. Parameters are labelled values: the target format, the capabilities of a
 // device that change the output, a flag of the cooker. Dependencies are named: in a
-// [[Assets.Cook.Graph]], each name is another asset, cooked first, whose key enters this one.
+// [[Prism.Cook.Graph]], each name is another asset, cooked first, whose key enters this one.
 struct Recipe
 {
     public
     {
         cooker:       Cooker             // What cooks the result, by name and version.
         inputs:       Array!{Input}      // Source ranges read, in order.
-        parameters:   Array!{u8}         // Labelled values, as [[Assets.Cook.Recipe.addParameter]] wrote them.
+        parameters:   Array!{u8}         // Labelled values, as [[Prism.Cook.Recipe.addParameter]] wrote them.
         dependencies: Array!{String}     // Names of the assets of a graph this cook depends on, known before it cooks.
     }
 }
@@ -60,7 +60,7 @@ impl Recipe
     //
     // For a cooker that discovers more dependencies while it cooks, this is the source key: the
     // key of the result also hashes the keys of what it discovered
-    // ([[Assets.Cook.Recipe.finalKey]]).
+    // ([[Prism.Cook.Recipe.finalKey]]).
     mtd const sourceKey(digests: [..] const Hash.Md5.Digest, dependencyKeys: [..] const Key)->Key
     {
         Swag.assert(digests.count == .inputs.count and dependencyKeys.count == .dependencies.count)

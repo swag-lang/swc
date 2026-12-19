@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Assets
+using Core
 
 // A local snapshot of a small, resident scene's native BLAS and initial TLAS.
 struct RayAccelerationCook

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Assets, Vulkan
+using Core, Vulkan
 
 // Vertex buffer slots a command list may bind.
 internal const MaxVertexSlots = 8_u32
@@ -98,7 +98,7 @@ struct GpuMemoryBudgetError
 // Where the device has them, it also enables storage images of the extended formats
 // (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Prism.IDevice.features]]
 // reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their
-// SPIR-V is a cooked asset ([[Vulkan.Shader.Cache]]): the device finds it in its tiers (the local one under
+// SPIR-V is a cooked asset ([[Prism.ShaderCache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
 // it with shaderc when the library is installed. A pipeline whose shaders no tier holds and that
 // names fallback shaders found in a tier is created from them at once, while its own shaders cook
@@ -168,7 +168,7 @@ struct VulkanDevice
     structures: Array!{VulkanStructure}
     heaps:      Array!{VulkanHeap}
 
-    shaderCache:       Vulkan.Shader.Cache
+    shaderCache:       ShaderCache
     shaderFeatures:    String     // Device features in every shader key.
     pipelineCache:     VkPipelineCache
     imageExecutor:     Swag.Executor
@@ -275,7 +275,7 @@ impl VulkanDevice
     }
 
     // Returns the cache of the cooked shaders of the device.
-    mtd shaders()->*Vulkan.Shader.Cache => ref .shaderCache
+    mtd shaders()->*ShaderCache => ref .shaderCache
 
     mtd opDrop()
     {

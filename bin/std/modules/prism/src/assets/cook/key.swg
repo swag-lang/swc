@@ -22,7 +22,7 @@ struct Cooker
 
 impl Cooker
 {
-    // Returns the producer identity a pack of this cooker carries ([[Assets.Streaming.Pack.Index.producer]]).
+    // Returns the producer identity a pack of this cooker carries ([[Prism.Streaming.Pack.Index.producer]]).
     mtd const producer()->u64
     {
         let version: [1] u32 = [.version]
@@ -58,7 +58,7 @@ impl Key
 
     // Returns the first 8 bytes of the key as a little-endian number.
     //
-    // It is the key a pack stores in its header ([[Assets.Streaming.Pack.Index.key]]).
+    // It is the key a pack stores in its header ([[Prism.Streaming.Pack.Index.key]]).
     mtd const value64()->u64
     {
         var result: u64
@@ -66,7 +66,7 @@ impl Key
         return Math.littleEndianToNative(result)
     }
 
-    // Returns the key written as 32 hexadecimal digits by [[Assets.Cook.Key.toString]].
+    // Returns the key written as 32 hexadecimal digits by [[Prism.Cook.Key.toString]].
     //
     // Fails with [[Core.Errors.InvalidFormatError]] when `text` is not 32 hexadecimal digits.
     func parse(text: string)->Key fail
@@ -111,10 +111,10 @@ private impl Key
     }
 }
 
-// Computes a [[Assets.Cook.Key]] from labelled values, in order.
+// Computes a [[Prism.Cook.Key]] from labelled values, in order.
 //
 // Each value is written with its label and its size, so that no two sequences of values give the
-// same bytes to the digest. [[Assets.Cook.Recipe.sourceKey]] uses it; a cooker that computes a key from
+// same bytes to the digest. [[Prism.Cook.Recipe.sourceKey]] uses it; a cooker that computes a key from
 // data in memory, such as an image it was given, uses it directly.
 //
 // ```swag

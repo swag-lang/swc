@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // The graph of a lit scene for each quality level: what the presets turn on, at the sample count,
 // shadow budget and screen-space resolution each one sets, with every effect of the preset running

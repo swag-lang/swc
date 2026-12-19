@@ -6,7 +6,7 @@ using Swag, Core
 /*
 Loads byte ranges of resources asynchronously, by priority, and hands them back ready to use.
 
-A request names a range of a resource on an [[Assets.Streaming.ISource]], a priority, the
+A request names a range of a resource on an [[Prism.Streaming.ISource]], a priority, the
 requests it depends on, and an optional decode function that turns the bytes read into the bytes
 its owner uses, such as the GPU blocks of one texture level. A request of zero bytes reads
 nothing: its decode composes the data of the requests it depends on, such as a mesh built from the
@@ -14,14 +14,14 @@ byte ranges of its vertex arrays. The loader reads the most urgent
 requests first, a bounded number at a time and within a staging memory budget, gives the reads to
 their source in batches, then, on the runtime pool at `Background` priority, checks and
 decompresses what the source did not and decodes, and delivers the results through
-[[Assets.Streaming.Loader.pump]], on the thread that calls it, typically once per frame. Use
-[[Assets.Streaming.Loader.tryBatch]] to skip the pump when a worker is updating the loader. Reads
+[[Prism.Streaming.Loader.pump]], on the thread that calls it, typically once per frame. Use
+[[Prism.Streaming.Loader.tryBatch]] to skip the pump when a worker is updating the loader. Reads
 land in page-aligned staging memory that the loader keeps from one read to the next, within its
 budget, so a read does not pay the page faults of fresh memory; a range with nothing to check,
 decode or inflate is ready as it lands and is delivered from that memory.
 
-Each call to [[Assets.Streaming.Loader.request]] returns a handle that its holder releases with
-[[Assets.Streaming.Loader.release]]. Requests with the same nonzero `key` share one load: each
+Each call to [[Prism.Streaming.Loader.request]] returns a handle that its holder releases with
+[[Prism.Streaming.Loader.release]]. Requests with the same nonzero `key` share one load: each
 holder gets its own handle, the load runs at the highest priority of its holders, and it is
 cancelled once every holder has released it. A cancelled load stops at the end of the stage it is
 in, frees its memory, and is never delivered. A request that depends on others decodes once they
@@ -80,7 +80,7 @@ private struct ReadDispatcher
     advance:  bool
 }
 
-// Limits of a [[Assets.Streaming.Loader]].
+// Limits of a [[Prism.Streaming.Loader]].
 struct LoaderOptions
 {
     public
@@ -94,7 +94,7 @@ struct LoaderOptions
     }
 }
 
-// Names one holder's claim on a load of a [[Assets.Streaming.Loader]]; the zero value names none.
+// Names one holder's claim on a load of a [[Prism.Streaming.Loader]]; the zero value names none.
 //
 // A handle stays valid until its holder releases it; afterwards its generation no longer matches
 // and every query answers as for a released request.
@@ -127,10 +127,10 @@ enum RequestState
     Waiting      // Read, waiting for the requests it depends on.
     Decoding     // Decompressed and decoded on a worker.
     Ready        // Its data can be used, until the handle is released.
-    Failed       // It could not be read or decoded; [[Assets.Streaming.Loader.error]] says why.
+    Failed       // It could not be read or decoded; [[Prism.Streaming.Loader.error]] says why.
 }
 
-// Describes a request given to [[Assets.Streaming.Loader.request]].
+// Describes a request given to [[Prism.Streaming.Loader.request]].
 struct RequestDesc
 {
     public
@@ -145,7 +145,7 @@ struct RequestDesc
         key:        u64                                   // Identity shared by identical requests, which then load once; zero for none.
         after:      [..] const Request = []               // Requests whose data the decode reads; they must be ready first.
         decode:     maybe func||(*DecodeContext) fail     // Turns the bytes read into the data delivered; null delivers them as read.
-        parameters: [..] const u8      = []               // Bytes the loader keeps for the decode ([[Assets.Streaming.DecodeContext.parameters]]), for what does not fit in the captures of its closure.
+        parameters: [..] const u8      = []               // Bytes the loader keeps for the decode ([[Prism.Streaming.DecodeContext.parameters]]), for what does not fit in the captures of its closure.
     }
 }
 
@@ -153,13 +153,13 @@ struct RequestDesc
 //
 // The function runs on a worker. It reads `input` and the data of the requests it depends on,
 // and fills `output`, which becomes the data of the request. A long decode can return early when
-// [[Assets.Streaming.DecodeContext.isCancelled]] answers true.
+// [[Prism.Streaming.DecodeContext.isCancelled]] answers true.
 struct DecodeContext
 {
     public
     {
         input:      [..] const u8 = ""     // The bytes read, decompressed.
-        parameters: [..] const u8 = ""     // The parameters of the request, as [[Assets.Streaming.RequestDesc.parameters]] gave them.
+        parameters: [..] const u8 = ""     // The parameters of the request, as [[Prism.Streaming.RequestDesc.parameters]] gave them.
         output:     Array!{u8}             // The data delivered; empty until the function fills it.
     }
 
@@ -179,7 +179,7 @@ impl DecodeContext
     mtd const isCancelled()->bool => (unwrap .entry).cancelled.isRaised()
 }
 
-// Counters of a [[Assets.Streaming.Loader]], as [[Assets.Streaming.Loader.stats]] reports them.
+// Counters of a [[Prism.Streaming.Loader]], as [[Prism.Streaming.Loader.stats]] reports them.
 struct LoaderStats
 {
     public
@@ -370,7 +370,7 @@ impl Loader
     // The highest-priority queued requests then fill the available read slots together. Reads
     // already submitted and worker decodes can continue during the callback. Batches can nest
     // or overlap on several threads. New reads start when the last callback returns, or at the
-    // next [[Assets.Streaming.Loader.pump]] for a manual loader. The callback must return without
+    // next [[Prism.Streaming.Loader.pump]] for a manual loader. The callback must return without
     // waiting for a read from this loader.
     mtd batch(action: func||())
     {
@@ -404,7 +404,7 @@ impl Loader
     // Runs `action` when an asynchronous loader can grant immediate access to its requests.
     //
     // Returns false without running `action` when the loader is busy or lacks a submission
-    // worker. [[Assets.Streaming.LoaderOptions.submitOnWorker]] enables this worker for native,
+    // worker. [[Prism.Streaming.LoaderOptions.submitOnWorker]] enables this worker for native,
     // automatic loaders. The worker starts requests queued in `action`, including when `action`
     // fails. The callback may pump, inspect delivered data and enqueue requests. It must return
     // promptly and may neither wait on a load nor call `tryBatch` recursively on this loader.

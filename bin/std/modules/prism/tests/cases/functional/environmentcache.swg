@@ -1,6 +1,6 @@
 #global private
 
-using Core, Assets
+using Core
 
 // Returns a directory of its own under the temporary directory of the test run.
 func freshCacheDirectory()->String

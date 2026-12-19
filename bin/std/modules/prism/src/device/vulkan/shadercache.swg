@@ -1,33 +1,31 @@
 #global public
-#global namespace Shader
-
-using Core, Assets
+using Core, Vulkan, Vulkan.Shader
 
 // The cooker of compiled shaders: one SPIR-V module per pack, resource `spirv`.
 const ShaderCooker = Cook.Cooker{name: "shader", version: 2}
 
 // The cooker of include files: the text of one file with its own includes expanded, resource
 // `text`.
-const IncludeCooker = Cook.Cooker{name: "shader-include", version: 1}
+const ShaderIncludeCooker = Cook.Cooker{name: "shader-include", version: 1}
 
 // Name of the file, in a local tier, that lists the compilers whose shaders the tier holds, one
 // identity per line.
-const ToolchainFileName = "shader-toolchains.txt"
+const ShaderToolchainFileName = "shader-toolchains.txt"
 
-// Settings of a [[Vulkan.Shader.Cache]].
-struct CacheOptions
+// Settings of a [[Prism.ShaderCache]].
+struct ShaderCacheOptions
 {
     public
     {
         cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
         compile: bool = true           // Whether to cook what no tier holds. Discovers shaderc when no compiler is supplied.
-        compiler: maybe ICompiler      // Application compiler used when `compile` is true. It must outlive the cache.
+        compiler: maybe Shader.ICompiler      // Application compiler used when `compile` is true. It must outlive the cache.
         includeDirectories: [..] const string = []     // Directories `#include "name"` searches after the directory of the including file.
     }
 }
 
-// Where [[Vulkan.Shader.Cache.find]] or [[Vulkan.Shader.Cache.load]] got a shader.
-enum Origin
+// Where [[Prism.ShaderCache.find]] or [[Prism.ShaderCache.load]] got a shader.
+enum ShaderOrigin
 {
     Missing     // No tier holds it and it was not cooked.
     Found       // A tier held it.
@@ -39,14 +37,14 @@ struct CookedShader
 {
     public
     {
-        origin: Origin
+        origin: ShaderOrigin
         words:  Array!{u32}     // The SPIR-V words; empty when missing.
         error:  String          // Why it is missing or could not be cooked.
     }
 }
 
-// Counters of a [[Vulkan.Shader.Cache]].
-struct CacheStats
+// Counters of a [[Prism.ShaderCache]].
+struct ShaderCacheStats
 {
     public
     {
@@ -59,43 +57,43 @@ struct CacheStats
 }
 
 /*
-Cooks GLSL into SPIR-V through a [[Assets.Cook.Cache]]: a compiled shader is an asset like any
+Cooks GLSL into SPIR-V through a [[Prism.Cook.Cache]]: a compiled shader is an asset like any
 other, found by the content it is made from in any tier, and compiled only when no tier holds it.
 
 The key of a shader hashes its text with line endings normalized, its stage, entry point,
 dialect, [[Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
 ([[Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
 ([[Vulkan.Shader.ICompiler.compilerIdentity]]), along with the key of every included file. Included files are
-discovered dependencies of a [[Assets.Cook.Graph]]: each file is an asset of its own, keyed by its
+discovered dependencies of a [[Prism.Cook.Graph]]: each file is an asset of its own, keyed by its
 content and includes, and a manifest beside the shader lists them. A later lookup finds the shader
 without reading its text again, and a changed include cooks again exactly the shaders above it
-([[Assets.Cook.ReverseIndex]]).
+([[Prism.Cook.ReverseIndex]]).
 
 A cache without a compiler (`compile` off, or shaderc not installed) still finds what any tier
 holds. Its keys then name the compilers listed by the local tiers in
-[[Vulkan.Shader.ToolchainFileName]]: a baked set shipped read-only with a program lists the compiler
+[[Prism.ShaderToolchainFileName]]: a baked set shipped read-only with a program lists the compiler
 that cooked it, so a program that ships no compiler finds the shaders its build cooked. A cache
 with a compiler looks the shaders of its own compiler up first, then those of the listed ones,
 and cooks with its own.
 
-[[Vulkan.Shader.Cache.find]] only looks up, on the calling thread, and never compiles: a frame uses it
-and draws with a fallback while [[Vulkan.Shader.Cache.load]] cooks on another thread. The cache is
+[[Prism.ShaderCache.find]] only looks up, on the calling thread, and never compiles: a frame uses it
+and draws with a fallback while [[Prism.ShaderCache.load]] cooks on another thread. The cache is
 opened in place, must not move once open, and is safe to use from several threads; compilations
 on different threads run in parallel, each with a shaderc compiler of its own.
 
 ```swag
 let tiers: [1] Cook.Tier = [{path: "cache/shaders"}]
-var cache: Vulkan.Shader.Cache
+var cache: Prism.ShaderCache
 cache.open({cook: {tiers: tiers}})
 let words = try cache.load({text: computeText, stage: .Compute})
 ```
 */
 #[Swag.NoCopy]
-struct Cache
+struct ShaderCache
 {
     store:           Cook.Cache
-    compiler:        Compiler
-    provider:        maybe ICompiler
+    compiler:        Shader.Compiler
+    provider:        maybe Shader.ICompiler
     observerLock:    Swag.Mutex     // Guards the compile observer.
     hasCompiler:     bool
     toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
@@ -105,7 +103,7 @@ struct Cache
     shaderCooker:    ShaderAssetCooker
     includeCooker:   IncludeAssetCooker
     countersLock:    Swag.Mutex
-    counters:        CacheStats
+    counters:        ShaderCacheStats
     loadFailure:     String     // Why no compiler is available, when `compile` asked for one.
     compileObserver: maybe func||()
 }
@@ -130,16 +128,16 @@ struct ShaderAsset
 #[Swag.NoDoc]
 struct ShaderAssetCooker
 {
-    cache: maybe *Cache
+    cache: maybe *ShaderCache
 }
 
 #[Swag.NoDoc]
 struct IncludeAssetCooker
 {
-    cache: maybe *Cache
+    cache: maybe *ShaderCache
 }
 
-impl Cache
+impl ShaderCache
 {
     // Prefix of the names of include assets, before the path of the file.
     const IncludePrefix = "include:"
@@ -147,9 +145,9 @@ impl Cache
     // Opens the tiers of `options`, selects the supplied or discovered compiler when `compile`
     // is enabled, and reads the compiler identities from the local tiers.
     //
-    // A missing compiler is not an error: [[Vulkan.Shader.Cache.compilerError]] tells why, and only the
+    // A missing compiler is not an error: [[Prism.ShaderCache.compilerError]] tells why, and only the
     // tiers answer.
-    mtd open(options: CacheOptions)
+    mtd open(options: ShaderCacheOptions)
     {
         .store.open(options.cook)
         .shaderCooker  = {me}
@@ -166,7 +164,7 @@ impl Cache
             {
                 catch
                 {
-                    .compiler = try Compiler.load()
+                    .compiler = try Shader.Compiler.load()
                     .provider = ref .compiler
                 }
                 as error
@@ -218,7 +216,7 @@ impl Cache
     mtd cookCache()->*Cook.Cache => ref .store
 
     // Returns the counters of the cache.
-    mtd stats()->CacheStats
+    mtd stats()->ShaderCacheStats
     {
         .countersLock.lock()
         defer .countersLock.unlock()
@@ -272,7 +270,7 @@ impl Cache
         return .run(source, 0, true)
     }
 
-    // Returns the SPIR-V of `source`, as [[Vulkan.Shader.Cache.cook]] does.
+    // Returns the SPIR-V of `source`, as [[Prism.ShaderCache.cook]] does.
     //
     // Fails with the compiler's diagnostics when the source does not compile, and when no tier
     // holds the shader and no compiler is loaded.
@@ -293,7 +291,7 @@ impl Cache
     }
 }
 
-internal impl Cache
+internal impl ShaderCache
 {
     // Looks `source` up, or cooks it, under the compiler `toolchain` of the list.
     mtd run(source: Source, toolchain: u64, cook: bool)->CookedShader
@@ -462,7 +460,7 @@ internal impl Cache
     // Adds the compilers the local tier `directory` lists.
     mtd readToolchains(directory: string)
     {
-        let path = Path.combine(directory, ToolchainFileName)
+        let path = Path.combine(directory, ShaderToolchainFileName)
         if not File.exists(path)
         {
             return
@@ -488,7 +486,7 @@ internal impl Cache
     // Lists the compiler of the cache in the writable local tier `directory`.
     mtd recordToolchain(directory: string)
     {
-        let path = Path.combine(directory, ToolchainFileName)
+        let path = Path.combine(directory, ShaderToolchainFileName)
         var text = catch File.readAllText(path) orelse String{}
         let identity = .toolchains[0].toString()
         for line in Tokenize.splitLines(text) where Latin1.trim(line) == identity
@@ -522,7 +520,7 @@ internal impl Cache
             var asset: String = IncludePrefix
             asset += path
             let cooked = try context.dependency(asset)
-            let bytes  = try readResource(cooked, IncludeCooker, "text")
+            let bytes  = try readResource(cooked, ShaderIncludeCooker, "text")
             result += cast(string, bytes.toSlice())
         }
 
@@ -604,7 +602,7 @@ internal impl Cache
     }
 }
 
-impl Cook.IAssetProvider for Cache
+impl Cook.IAssetProvider for ShaderCache
 {
     mtd impl describe(name: string, recipe: *Cook.Recipe)->Cook.ICooker fail
     {
@@ -655,7 +653,7 @@ impl Cook.ICooker for ShaderAssetCooker
 
 impl Cook.ICooker for IncludeAssetCooker
 {
-    mtd impl identity()->Cook.Cooker => IncludeCooker
+    mtd impl identity()->Cook.Cooker => ShaderIncludeCooker
     mtd impl isAvailable()->bool     => true
 
     mtd impl cook(context: *Cook.CookContext) fail

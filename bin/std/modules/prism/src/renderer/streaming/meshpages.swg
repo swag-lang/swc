@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // A cluster of the hierarchy of a dense primitive, as its pack lists it. Each cluster streams on
 // its own: a view reads only the clusters it draws, and those that stand in for them while they

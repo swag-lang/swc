@@ -1,6 +1,6 @@
 #global private
 
-using Core, Assets
+using Core
 
 // shaderc compiles a variant at run time; its reflection matches the source, the cache cooks it
 // once under the compiler's identity and finds it after, and diagnostics come back as a compile
@@ -29,7 +29,7 @@ using Core, Assets
     let directory = emptyTestDirectory("compiler")
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]
-    var cache: Vulkan.Shader.Cache
+    var cache: ShaderCache
     cache.open({cook: {tiers: tiers}, compiler: ref compiler})
     Swag.require(cache.canCompile() and cache.toolchain() == compiler.identity)
     Swag.require(cache.find(source).origin == .Missing)
@@ -117,7 +117,7 @@ using Core, Assets
     let directory = emptyTestDirectory("dialect")
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]
-    var cache: Vulkan.Shader.Cache
+    var cache: ShaderCache
     cache.open({cook: {tiers: tiers}})
     discard expect cache.load({text: Vertex, stage: .Vertex, dialect: .Implicit})
     Swag.require(cache.find({text: Vertex, stage: .Vertex, dialect: .Implicit}).origin == .Found)
@@ -132,7 +132,7 @@ func writeShaderFile(directory: string, name: string, text: string)
 }
 
 // Loads each of `sources` through `cache` and returns how many shaders it compiled.
-func loadAll(cache: *Vulkan.Shader.Cache, sources: [..] const Vulkan.Shader.Source)->u64
+func loadAll(cache: *ShaderCache, sources: [..] const Vulkan.Shader.Source)->u64
 {
     let before = cache.stats().compiled
     for source in sources
@@ -171,13 +171,13 @@ func loadAll(cache: *Vulkan.Shader.Cache, sources: [..] const Vulkan.Shader.Sour
 
     scope
     {
-        var cold: Vulkan.Shader.Cache
+        var cold: ShaderCache
         cold.open({cook: {tiers: tiers, racyWindow: 0}, includeDirectories: roots})
         Swag.require(loadAll(ref cold, sources) == 3 and cold.stats().includes == 3)
     }
 
     // Warm: every shader found, from the manifests, without reading a source or compiling.
-    var cache: Vulkan.Shader.Cache
+    var cache: ShaderCache
     cache.open({cook: {tiers: tiers, racyWindow: 0}, includeDirectories: roots})
     for source in sources
     {
@@ -228,7 +228,7 @@ func loadAll(cache: *Vulkan.Shader.Cache, sources: [..] const Vulkan.Shader.Sour
     {
         let local = Path.combine(directory, "first")
         let tiers: [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
-        var first: Vulkan.Shader.Cache
+        var first: ShaderCache
         first.open({cook: {tiers: tiers}})
         discard expect first.load(source)
         Swag.require(first.stats().compiled == 1)
@@ -239,7 +239,7 @@ func loadAll(cache: *Vulkan.Shader.Cache, sources: [..] const Vulkan.Shader.Sour
     {
         let local = Path.combine(directory, "second")
         let tiers:  [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
-        var second: Vulkan.Shader.Cache
+        var second: ShaderCache
         second.open({cook: {tiers: tiers}})
         Swag.require(second.find(source).origin == .Found)
         Swag.require(second.stats().compiled == 0 and second.stats().cook.sharedHits == 1)
@@ -247,10 +247,10 @@ func loadAll(cache: *Vulkan.Shader.Cache, sources: [..] const Vulkan.Shader.Sour
 
     let baked = Path.combine(directory, "baked")
     expect Directory.create(baked, recurse: true)
-    writeShaderFile(baked, Vulkan.Shader.ToolchainFileName, Format.toString("%\n", toolchain))
+    writeShaderFile(baked, ShaderToolchainFileName, Format.toString("%\n", toolchain))
     let local = Path.combine(directory, "third")
     let tiers: [3] Cook.Tier = [{path: local}, {path: baked, access: .Read}, {path: shared, shared: true}]
-    var third: Vulkan.Shader.Cache
+    var third: ShaderCache
     third.open({cook: {tiers: tiers}, compile: false})
     Swag.require(not third.canCompile() and third.toolchain() == toolchain)
     let words = expect third.load(source)

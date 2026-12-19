@@ -5,7 +5,7 @@ using Core, Core.Math
 // Builders of the files and scenes the image streaming tests read.
 
 // Waits for an asset stream loader to become idle, failing if it does not settle.
-func waitForStreamLoader(loader: *Assets.Streaming.Loader)
+func waitForStreamLoader(loader: *Prism.Streaming.Loader)
 {
     var timer: Time.Stopwatch
     timer.start()

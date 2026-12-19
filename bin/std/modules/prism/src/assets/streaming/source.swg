@@ -3,12 +3,12 @@
 
 using Swag, Core
 
-// How the bytes of a [[Assets.Streaming.Read]] are stored at their source.
+// How the bytes of a [[Prism.Streaming.Read]] are stored at their source.
 //
 // A source that decompresses a codec itself, in software or in hardware, says so through
-// [[Assets.Streaming.ISource.decompresses]]; the loader decompresses `Zstd` on the CPU before the
+// [[Prism.Streaming.ISource.decompresses]]; the loader decompresses `Zstd` on the CPU before the
 // decode of the request, and fails a read of another codec that its source did not decompress.
-// The values are those a [[Assets.Streaming.Pack.Writer]] stores in the chunk table of a pack.
+// The values are those a [[Prism.Streaming.Pack.Writer]] stores in the chunk table of a pack.
 enum Codec: u32
 {
     None     = 0     // Stored as they are used.
@@ -18,14 +18,14 @@ enum Codec: u32
     BcPack   = 4     // Reserved for the Xbox storage stack, which decompresses it in hardware.
 }
 
-// Where a [[Assets.Streaming.Read]] delivers its bytes.
+// Where a [[Prism.Streaming.Read]] delivers its bytes.
 enum ReadTarget
 {
     Staging     // Into `destination`, memory of the loader.
     Device      // Into a GPU buffer the owner names by `deviceTarget`, for a source that writes there directly.
 }
 
-// One chunk of a [[Assets.Streaming.Read]] left to the loader to check and decompress.
+// One chunk of a [[Prism.Streaming.Read]] left to the loader to check and decompress.
 //
 // A source that does neither lists the chunks of a read in `Read.chunks`.
 struct ReadChunk
@@ -42,10 +42,10 @@ struct ReadChunk
     }
 }
 
-// One byte-range read of a batch given to an [[Assets.Streaming.ISource]].
+// One byte-range read of a batch given to an [[Prism.Streaming.ISource]].
 //
 // The loader fills the request fields and owns the record; the source fills the outcome and
-// hands the record back through [[Assets.Streaming.CompletionQueue.push]] exactly once. A source
+// hands the record back through [[Prism.Streaming.CompletionQueue.push]] exactly once. A source
 // that decompresses `codec` writes `outputSize` bytes into `destination` and sets
 // `decompressed`; otherwise it writes the `size` stored bytes. The bytes start at the first byte
 // of `destination`, which may be larger: a source may write past them up to its end, such as a
@@ -54,7 +54,7 @@ struct ReadChunk
 // A source that stores a range as independent chunks, each with its codec and hash, as a pack
 // does, may instead put their stored bytes in `stored` and list them in `chunks`: the loader then
 // checks and decompresses them into `destination` on a decode worker
-// ([[Assets.Streaming.Read.unpackChunks]]), so that the thread completing the I/O only moves bytes.
+// ([[Prism.Streaming.Read.unpackChunks]]), so that the thread completing the I/O only moves bytes.
 struct Read
 {
     public
@@ -168,7 +168,7 @@ impl Read
 // Where a source returns the reads it has completed, in batches.
 //
 // Pushing a batch wakes the loader that owns the queue, on the pushing thread, so the next stage
-// of the requests starts without waiting for the next [[Assets.Streaming.Loader.pump]]. Any thread
+// of the requests starts without waiting for the next [[Prism.Streaming.Loader.pump]]. Any thread
 // may push. The queue must outlive every read pushed to it.
 #[Swag.NoCopy]
 struct CompletionQueue

@@ -51,7 +51,6 @@ Commands report errors through their `VkResult`; [[Vulkan.check]] turns an error
 destroyed by the caller before its parent, and the [[Vulkan.Loader]] must outlive every table.
 */
 
-#import("assets")
 #import("core")
 
 #run

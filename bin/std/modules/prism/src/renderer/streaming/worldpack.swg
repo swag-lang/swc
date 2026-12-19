@@ -1,6 +1,6 @@
 #global public
 
-using Core, Assets
+using Core
 
 // Metadata of a self-contained world pack whose geometry and images can be streamed later.
 //

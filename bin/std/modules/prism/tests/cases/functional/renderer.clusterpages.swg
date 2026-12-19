@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Assets
+using Core, Core.Math
 
 // Largest angle between a direction and the octahedral direction of 12 bits a coordinate that
 // stands for it: the grid of the octahedral square is 2/4095 wide, and the nearest of the four

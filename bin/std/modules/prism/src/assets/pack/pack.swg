@@ -1,7 +1,7 @@
 #global public
 #global namespace Streaming.Pack
 
-using Swag, Core, Assets.Streaming
+using Swag, Core, Prism.Streaming
 
 // Identifies a pack: "SWAGPACK" read as a little-endian u64.
 const Magic = 0x4B43415047415753_u64
@@ -18,7 +18,7 @@ const Alignment = 4096_u64
 // Bytes of the header, at the start of the file, that give the size of the index.
 const HeaderSize = 64_u64
 
-// What [[Assets.Streaming.Pack.Index.find]] returns for a name the pack does not hold.
+// What [[Prism.Streaming.Pack.Index.find]] returns for a name the pack does not hold.
 const NoResource = Swag.U32.Max
 
 // One byte range of a resource of a pack, counted once decompressed.
@@ -31,14 +31,14 @@ struct Range
     }
 }
 
-// One chunk of a pack, as [[Assets.Streaming.Pack.Index.chunk]] describes it.
+// One chunk of a pack, as [[Prism.Streaming.Pack.Index.chunk]] describes it.
 struct Chunk
 {
     public
     {
-        fileOffset: u64       // First byte of the chunk in the file, a multiple of [[Assets.Streaming.Pack.Alignment]].
+        fileOffset: u64       // First byte of the chunk in the file, a multiple of [[Prism.Streaming.Pack.Alignment]].
         storedSize: u32       // Bytes of the chunk in the file.
-        outputSize: u32       // Bytes of the chunk once decompressed, at most [[Assets.Streaming.Pack.ChunkSize]].
+        outputSize: u32       // Bytes of the chunk once decompressed, at most [[Prism.Streaming.Pack.ChunkSize]].
         codec:      Codec     // Storage of the chunk.
         start:      u64       // First byte of the chunk in its resource, once decompressed.
     }

@@ -1,17 +1,17 @@
 #global public
 #global namespace Streaming.Pack
 
-using Swag, Core, Assets.Streaming
+using Swag, Core, Prism.Streaming
 
-// Serves the resources of one pack as an [[Assets.Streaming.ISource]], reading its chunks through
+// Serves the resources of one pack as an [[Prism.Streaming.ISource]], reading its chunks through
 // another source.
 //
 // The resource of a read is the name of a resource of the pack, its range counts bytes of that
 // resource once decompressed, and its codec is `None`. Each batch becomes one batch of reads of
 // the inner source, one read per range of consecutive chunks, into page-aligned staging memory the
-// source keeps from one read to the next. Chunks start on [[Assets.Streaming.Pack.Alignment]]
+// source keeps from one read to the next. Chunks start on [[Prism.Streaming.Pack.Alignment]]
 // boundaries, so an inner source that reads past the page cache can read them (see
-// [[Assets.Streaming.FileSourceOptions.direct]]). Whole uncompressed chunks that are contiguous in
+// [[Prism.Streaming.FileSourceOptions.direct]]). Whole uncompressed chunks that are contiguous in
 // the file can be read straight into caller-owned memory and checked there. Otherwise, the stored
 // chunks are copied to the read (`Read.stored` and `Read.chunks`) and its loader checks
 // each chunk against its hash and decompresses it on a decode worker: the thread that completes
@@ -38,7 +38,7 @@ struct Source
     stagingPeak:  u64
 }
 
-// One read of a [[Assets.Streaming.Pack.Source]] and the read of its chunks.
+// One read of a [[Prism.Streaming.Pack.Source]] and the read of its chunks.
 #[Swag.NoDoc]
 #[Swag.NoCopy]
 struct SourceRead
@@ -80,7 +80,7 @@ impl Source
     // Reads resource `name` whole, waiting for it.
     //
     // For callers that need a small resource now, such as a cache; a streaming owner reads through
-    // a [[Assets.Streaming.Loader]] instead.
+    // a [[Prism.Streaming.Loader]] instead.
     mtd readResource(name: string)->Array!{u8} fail
     {
         let found = .index.find(name)

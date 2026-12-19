@@ -314,13 +314,16 @@ private impl AnimationInstance
             }
 
             let nodeWorld = .worlds[mesh.node]
+            var morphed = mesh.bounds
             if mesh.weightCount
             {
-                world.setMorphWeights(handle, .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount])
+                let weights = .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount]
+                world.setMorphWeights(handle, weights)
+
+                let targets = rig.targetBoxes.toSlice()[mesh.targetFirst until mesh.targetFirst + mesh.weightCount]
+                morphed = morphedBounds(mesh.bounds, targets, weights)
             }
 
-            let targets = rig.targetBoxes.toSlice()[mesh.targetFirst until mesh.targetFirst + mesh.weightCount]
-            let morphed = morphedBounds(mesh.bounds, targets, .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount])
             if mesh.skin == NoSkin
             {
                 if mesh.weightCount

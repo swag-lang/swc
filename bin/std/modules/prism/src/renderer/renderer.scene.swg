@@ -84,6 +84,7 @@ impl Renderer
                     {
                         desc.format = compressed.format.srgbVariant()
                         .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .uploadedTextureBytes += textureBytes(desc)
                         .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
                     }
 
@@ -91,6 +92,7 @@ impl Renderer
                     {
                         desc.format          = compressed.format
                         .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .uploadedTextureBytes += textureBytes(desc)
                         .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
                     }
 
@@ -104,6 +106,7 @@ impl Renderer
             if uses[index].color
             {
                 .colorTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .uploadedTextureBytes += textureBytes(desc)
                 .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
             }
 
@@ -111,6 +114,7 @@ impl Renderer
             {
                 desc.format          = .Rgba8
                 .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .uploadedTextureBytes += textureBytes(desc)
                 .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
             }
         }
@@ -396,6 +400,7 @@ impl Renderer
     {
         let buffers = try .createGeometry(geometry)
         .publishGeometry(index, geometry, buffers)
+        .meshLevelBytes += buffers.bytes
     }
 
     // Makes a complete set of vertex streams and indices drawable.
@@ -544,6 +549,7 @@ internal impl Renderer
 
         .meshLevels.clear()
         .meshLevelBytes = 0
+        .uploadedTextureBytes = 0
         .clusterPages.releaseAll(.device)
         .clusterTables.release(.device)
         .clusterResidencyDirty = false
@@ -620,6 +626,40 @@ internal impl Renderer
     {
         return image < textures.count ? textures[image] : TextureHandle{}
     }
+}
+
+// Counts the texel storage of a scene texture, including the mip chain built by the device.
+private func textureBytes(desc: TextureDesc)->u64
+{
+    var width  = desc.width
+    var height = desc.height
+    var levels = desc.levels
+    var bytes  = 0_u64
+    while width and height
+    {
+        bytes += desc.format.byteCount(width, height)
+        if levels
+        {
+            levels -= 1
+            if not levels
+            {
+                break
+            }
+        }
+        else if not desc.mipmaps
+        {
+            break
+        }
+
+        if width == 1 and height == 1
+        {
+            break
+        }
+        width  = Math.max(width >> 1, 1)
+        height = Math.max(height >> 1, 1)
+    }
+
+    return bytes * desc.imageCount()
 }
 
 private impl Renderer

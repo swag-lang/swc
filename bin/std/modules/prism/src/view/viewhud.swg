@@ -249,7 +249,7 @@ internal impl ViewHudState
 
         if showImages
         {
-            hud.set(.TopRight, ImagesKey, DebugDraw.HudMessage{category: "Images", runs: lines.images, icon: .Textures}, forever)
+            hud.set(.TopRight, ImagesKey, DebugDraw.HudMessage{category: "Textures", runs: lines.images, icon: .Textures}, forever)
         }
 
         if showSize and resolution.outputWidth != 0

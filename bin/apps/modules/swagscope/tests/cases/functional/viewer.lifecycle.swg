@@ -145,7 +145,8 @@ struct SnapshotRetirementGate
     let polls = reads
     window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     window.updateLoadingIndicator()
-    Swag.require(reads == polls and overlay.label.text() == appStrings().ui_Loading)
+    Swag.require(reads == polls, "the replacement must not poll the retiring viewer")
+    Swag.require(overlay.label.text() == Format.toString(appStrings().ui_LoadingFile, "sample.md"), overlay.label.text())
     Swag.require(not overlay.detail.text().count and not overlay.detail.isLocallyVisible())
 
     host.fireTimer(window.startupTimer)

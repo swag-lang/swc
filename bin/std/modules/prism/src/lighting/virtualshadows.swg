@@ -285,6 +285,7 @@ struct VirtualShadowMaps
     changes:     Array!{u32}
     fallbackCasters: HashSet!{u32}     // Primitives whose shadow cut overflowed since this view last drew.
     geometry:    Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
+    streamedParts: Array!{VirtualPlacement}     // Only changed primitives within those instances.
     streamed:    Array!{u32}     // Instances whose streamed geometry changed since then.
 
     // The GPU side.
@@ -308,6 +309,7 @@ struct VirtualShadowMaps
     marking:       bool     // Whether the current frame marks the pages it samples.
 
     // The culling of the casters of each page slot ([[Renderer.planVirtualSlotDraws]]).
+    binJobs:        u32     // Mesh runs to distribute to the slots of their level.
     slotDraws:      BufferHandle     // The indirect draws of the slots, then the instance pool.
     slotDrawsEntry: Descriptor
     slotDrawWords:  u64
@@ -486,6 +488,11 @@ impl VirtualShadowMaps
                                   cast(u32, VirtualCounter.PoolUsed),
                                   cast(u32, VirtualCounter.Short))
         result += Format.toString("#define VSM_CULL_HEADER %u\n#define VSM_CULL_SLOT_WORDS %u\n#define VSM_TEMPLATE_WORDS %u\n#define VSM_NO_VIEW %u\n", CullHeader, CullSlotWords, TemplateWords, NoView)
+        if mode == "VIRTUAL_CULL"
+        {
+            result += cast(string, ClusterPagePool.Source)
+        }
+
         result += cast(string, copy ? CopySource : PageSource)
         return result
     }
@@ -891,7 +898,7 @@ impl VirtualShadowMaps
         return {stage: stage, markPipeline: .markPipeline, pagePipelines: .pagePipelines, copyPipeline: filters ? .filterCopy : .copyPipeline, clear: frame.clear,
                 state: .stateEntry.index, input: frame.inputEntry.index, marks: .marksEntry.index, lateEntry: .lateEntry.index, records: .recordsEntry.index,
                 lightData: lightData, staging: filters ? .stagingFilter[layer].index : .stagingEntry.index, pages: .pages, columns: .poolSize / PageTexels,
-                slots: frame.stats.slots, slotTable: frame.tableEntry.index, slotDraws: .slotDrawsEntry.index,
+                slots: frame.stats.slots, binJobs: .binJobs, slotTable: frame.tableEntry.index, slotDraws: .slotDrawsEntry.index,
                 staticEntry: .staticEntry.index, stagingRows: .stagingRows}
     }
 
@@ -1006,9 +1013,21 @@ impl VirtualShadowMaps
         }
 
         .invalidateChanges(world)
-        for slot in streamed where slot < world.boxes.count
+        if .streamedParts.count
         {
-            .invalidatePieces(.placed[slot], false)
+            for part in .streamedParts
+            {
+                .invalidatePieces(part, false)
+            }
+
+            .streamedParts.clear()
+        }
+        else
+        {
+            for slot in streamed where slot < world.boxes.count
+            {
+                .invalidatePieces(.placed[slot], false)
+            }
         }
 
         .flushDeferred()
@@ -2137,6 +2156,7 @@ struct VirtualPagePass
     pages:                 u32     // Physical pages of the pool.
     columns:               u32     // Pages across the pool.
     slots:                 u32     // Page slots of the frame.
+    binJobs:               u32
     slotTable:             u32     // Buffer table entries of the table of the culling of the slots, of its output,
     slotDraws:             u32
     culled:                u32     // of the culled buffer of the shadow views, of the culling record of each instance slot,
@@ -2264,7 +2284,7 @@ impl VirtualPagePass
         {
             .dispatchPages(commands, 4, .slots, buffers)
             commands.barrier(Barrier.ofBuffer(records, .ShaderWrite, .ShaderWrite))
-            .dispatchPages(commands, 6, .slots, [.state, .slotTable, .records, .slotDraws], [.culled, .boxes, .cut, 0])
+            .dispatchPages(commands, 6, .slots + .binJobs, [.state, .slotTable, .records, .slotDraws], [.culled, .boxes, .cut, 0])
             commands.barrier(Barrier.ofBuffer(state, .ShaderWrite, .ShaderWrite))
         }
 

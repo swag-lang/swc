@@ -93,7 +93,7 @@ struct MeshClusterDag
     groups:    Array!{MeshClusterGroup}
     clusters:  Array!{MeshCluster}
     parents:   Array!{u32}
-    residency: u64     // Changes whenever one of its clusters comes to the GPU or leaves it.
+    residency: u64     // Arrival stamp for cached depth. Releasing storage does not change the surface.
 }
 
 // Demand of a shadow view for a cluster.
@@ -933,7 +933,6 @@ private impl Renderer
         .clusterPages.release(.device, cluster.place)
         cluster.place             = {}
         cluster.resident          = false
-        dag.residency             += 1
         streaming.residentRegions -= 1
         streaming.releasedRegions += 1
         .clusterResidencyDirty    = true

@@ -896,11 +896,27 @@ internal impl Renderer
             if frame.stats.slots
             {
                 let staging = .importTexture("virtual shadow staging", virtual.staging, .ShaderRead)
-                for ref pass in passes.shadowPasses where pass.group != VirtualShadowMaps.NoGroup
+                // Capture all gates before recording. The following frame may resize
+                // the planner's arrays while these command lists are still being built.
+                passes.shadowRows.reserve(virtual.slots)
+                for ref page in passes.shadowPasses where page.group != VirtualShadowMaps.NoGroup
                 {
-                    pass.atlas    = staging
-                    pass.slotGate = virtual.slotGates[pass.pageSlot]
-                    let shadow = .addPass("virtual shadow page")
+                    page.atlas    = staging
+                    page.slotGate = virtual.slotGates[page.pageSlot]
+                }
+
+                for ref pass, index in passes.shadowPasses where pass.group != VirtualShadowMaps.NoGroup
+                {
+                    let group = virtual.groups[pass.group]
+                    let column = pass.pageSlot % VirtualShadowMaps.StagingColumns
+                    if pass.pageSlot != group.first and column != 0
+                    {
+                        continue
+                    }
+
+                    let span = Math.min(group.first + group.count - pass.pageSlot, VirtualShadowMaps.StagingColumns - column)
+                    passes.shadowRows.add({passes.shadowPasses.toSlice()[index until index + span]})
+                    let shadow = .addPass("virtual shadow row")
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, d.shadowCulled)
                     readCulledDraws(graph, shadow, slotDraws)
@@ -911,8 +927,9 @@ internal impl Renderer
 
                     .read(shadow, records)
                     .use(shadow, staging, .DepthTarget)
-                    .splitPass(shadow, pass.itemCount())
-                    recorders.add(pass)
+                    // Bound indirect commands even when the previous row was empty.
+                    .splitPass(shadow, pass.itemCount() * span, maxItems: 512)
+                    recorders.add(passes.shadowRows.backPtr())
                 }
 
                 // The still casters of the full slots are drawn: their depths go to the static

@@ -776,12 +776,15 @@ struct ClusterCasterFeedback
 // ([[Renderer.prepareClusterDraws]]).
 struct ClusterSeedCaster
 {
+    mesh:         u32
     primitive:    u32
     pipeline:     u32     // Its paged shadow pipeline, which draws its clusters,
     classic:      u32     // and its shadow pipeline, which draws its classic levels.
     slots:        u64     // Instance slots that place it.
     room:         u32     // Draws each of its cluster buckets holds in a view.
     classicFirst: u32     // Its first bucket in the classic run of a view.
+    run:          u32     // First caster of the shared paged depth run.
+    drawRoom:     u32     // Combined capacity at that first caster, zero elsewhere.
 }
 
 // The pipelines of the camera's passes that draw a classic level of a primitive.
@@ -1732,6 +1735,7 @@ impl ClusterCutItem
 // clusters ([[ClusterSeeding]]), each one draw of its indices with the primitive's shadow pipeline.
 struct ShadowClusterBucket
 {
+    pageBin:      u32 = NoLevel     // Word of its compact draw list within a page slot, when binned.
     view:         u32     // The shadow view.
     primitive:    u32
     pipeline:     u32     // Its shadow pipeline.
@@ -2701,7 +2705,7 @@ impl Renderer
                         }
 
                         let clusters = cast(u64, .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount)
-                        shadowCasters.add({primitive: primitive,
+                        shadowCasters.add({mesh: cast(u32, mesh), primitive: primitive,
                                            pipeline: pipeline,
                                            classic: classic,
                                            slots: slots,
@@ -2712,6 +2716,34 @@ impl Renderer
                 }
             }
 
+            // Opaque depth needs only the chunk and pipeline. The instance, page and
+            // depth offset travel with each draw. Keep the per-primitive reservation
+            // and feedback separate, including the fallback if a reservation fails.
+            var leaders: HashTable!{u32, u32}
+            for ref caster, number in shadowCasters
+            {
+                caster.run      = cast(u32, number)
+                caster.drawRoom = caster.room
+                if shadowCache.key(caster.pipeline).alphaMode() != .Opaque
+                {
+                    continue
+                }
+
+                if let found = leaders.tryFind(caster.pipeline)
+                {
+                    let head = ref shadowCasters[found.value]
+                    if cast(u64, head.drawRoom) + caster.room <= 8192
+                    {
+                        head.drawRoom += caster.room
+                        caster.run     = head.run
+                        caster.drawRoom = 0
+                        continue
+                    }
+                }
+
+                leaders.add(caster.pipeline, caster.run)
+            }
+
             for shadowViews.count
             {
                 for caster in shadowCasters
@@ -2719,7 +2751,7 @@ impl Renderer
                     for chunk in chunks
                     {
                         let valid = .clusterPages.chunks[chunk].words.isValid()
-                        buckets.add({capacity: valid ? caster.room : 0})
+                        buckets.add({capacity: valid ? caster.drawRoom : 0})
                     }
                 }
 
@@ -2811,7 +2843,7 @@ impl Renderer
                 let entry     = .clusterTables.meshes[meshIndex]
                 let slots     = caster.slots * shadowViews.count
                 let record    = ref culling.seeds[caster.primitive]
-                record.shadow = cast(u32, index) * chunks
+                record.shadow = caster.run * chunks
                 record.gate   = cast(u32, gateWords.count)
                 seeds.seeds   += slots
                 casterPool    += slots * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
@@ -2959,9 +2991,40 @@ impl Renderer
                 meshPipelines.add(shadowMeshes ? try .meshPipelineOfKey(shadowCache.key(caster.pipeline)) : PipelineCache.Missing)
             }
 
+            // The camera does not determine the classic level of a directional
+            // shadow. Bound each mesh's possible scales once per level, then omit
+            // commands for levels that the GPU cannot select. A large instance
+            // population keeps the entirely GPU-driven path.
+            var scales: Array!{Vector2}
+            let bounded = table.cullRecords.count == world.slotCount() and world.slotCount() * shadowViews.count <= 65536 and .meshFirst.count <= 65536
+            if bounded
+            {
+                scales.resize(.meshFirst.count)
+            }
+
             var at = shadowSeedFirst
             for view in shadowViews
             {
+                let shadow = ref .shadows.views[view]
+                let narrow = bounded and shadow.paged
+                if narrow
+                {
+                    scales.fill(Vector2{Swag.F32.Max, -1})
+                    let planes = CullPlanes.from(shadow.viewProjection)
+                    let pixels = shadowTexels(shadow).pixels
+                    for record, instance in table.cullRecords where record.mesh != NoMesh and record.mesh < scales.count
+                    {
+                        if planes.classify({record.center, record.extent}) == .Outside
+                        {
+                            continue
+                        }
+
+                        let scale = largestScale(world.transforms[instance]) * pixels
+                        scales[record.mesh].x = Math.min(scales[record.mesh].x, scale)
+                        scales[record.mesh].y = Math.max(scales[record.mesh].y, scale)
+                    }
+                }
+
                 for caster, index in shadowCasters
                 {
                     for chunk in chunks
@@ -2982,11 +3045,32 @@ impl Renderer
                 for caster in shadowCasters
                 {
                     let gpu = ref .primitives[caster.primitive]
+                    let scale = narrow ? scales[caster.mesh] : Vector2{}
+                    var first = gpu.levelResident
+                    var last = gpu.levelCount - 1
+                    if narrow and scale.y >= 0 and not world.primitiveBoxes[caster.primitive].isEmpty()
+                    {
+                        let levels = streaming.meshes[streaming.byPrimitive[caster.primitive]].levels.toSlice()
+                        // The shader searches from the coarsest level down. Include
+                        // both sides of any floating-point threshold and always
+                        // keep the finest resident fallback for a seed shortage.
+                        while last > gpu.levelResident and (.meshShadowError == 0 or levels[last].error * scale.x * 0.9999 > .meshShadowError)
+                        {
+                            last -= 1
+                        }
+
+                        first = last
+                        while first > gpu.levelResident and (.meshShadowError == 0 or levels[first].error * scale.y * 1.0001 > .meshShadowError)
+                        {
+                            first -= 1
+                        }
+                    }
+
                     for level in gpu.levelCount
                     {
                         let bucket = buckets[at]
                         at += 1
-                        if bucket.capacity
+                        if bucket.capacity and (not narrow or (scale.y >= 0 and (level == gpu.levelResident or (level >= first and level <= last))))
                         {
                             culling.shadowBuckets.add({view: cast(u32, view), primitive: caster.primitive, pipeline: caster.classic, chunk: ClusterPagePool.NoChunk,
                                                        position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,

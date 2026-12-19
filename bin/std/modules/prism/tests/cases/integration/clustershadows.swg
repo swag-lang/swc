@@ -405,7 +405,7 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
 
 // Draws every page of the virtual shadow maps of `renderer` again, until a frame draws none, and
 // returns that frame with the most shadow views that seeded their casters in a frame.
-func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32}
+func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32, bins: u32}
 {
     var result: #returntype
     renderer.shadows.virtual.invalidateDrawn()
@@ -413,6 +413,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         result.seeded = Math.max(result.seeded, seededShadowViews(renderer).pages)
+        result.bins = Math.max(result.bins, renderer.shadows.virtual.binJobs)
         discard expect gpu.readTarget(target)
         let stats = renderer.virtualShadowStats()
         if stats.primed != 0 and stats.drawn == 0
@@ -442,7 +443,7 @@ func pagedWaves(files: *DocumentFiles)->{scene: Scene, world: RenderWorld, camer
 
 // Draws the pages of the virtual shadow maps of `renderer` once its clusters settle under the
 // cascades, then every page again, and returns that last frame.
-func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32}
+func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32, bins: u32}
 {
     renderer.settings.shadows.virtual.enabled = false
     let cuts = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0 or renderer.meshStreamingStats().drawnRegions > 0
@@ -490,6 +491,14 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
     let stats    = cpu.virtualShadowStats()
     Swag.require(stats.requested == pages.requested and stats.resident == pages.resident, "the seeded casters change the pages asked for or resident")
     Swag.require(seeded.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the casters seeded in the pages shadow other pixels than those the CPU cuts")
+    if gpu.features().meshShaders and gpu.features().storageBuffers
+    {
+        var mesh = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, meshShaders: true, virtual: true)
+        let binned = settlePages(gpu, ref mesh, ref waves.world, waves.camera, target)
+        Swag.require(binned.bins > 0, "no level distributed its clusters to pages")
+        Swag.require(binned.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the compact mesh task lists change the shadowed pixels")
+    }
+
     Console.printf("seeded cluster pages: % pages asked for, % resident, up to % pages seed their casters in a frame, the same pixels as the CPU's casters\n",
                    stats.requested,
                    stats.resident,

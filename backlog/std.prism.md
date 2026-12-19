@@ -6830,6 +6830,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   25.59. On that cascade traversal no sampled visible resource lacked drawable data.
   At most two images and four classic primitives wanted more detail. A GPU cluster cut
   may already supply it. The tighter tolerance is now restricted to hard shadows.
+- Grouped staging rows reproduced an Arc device loss with 182664 commands in 83 lists.
+  The last completed graphics submission held 164222 commands in 147 lists. A hard
+  limit of 512 draw items per list survived the same replay. Validation independently
+  caught a stale dynamic vertex stride when a pipeline with no vertex inputs ran
+  between indexed draws. Clear the encoder's cached bindings at that transition.
+  The device fault did not identify an instruction or establish a unique cause.
+- Opaque cuts share runs by pipeline and chunk. A compute workgroup projects the
+  bounds of a run's clusters or instances once per level and fills compact lists for
+  intersecting tiles. Preserve original draw indices for transforms and depth offsets.
+  The 16 MiB list budget falls back to conservative bucket tests. The rasterizer
+  still processes a cluster in each tile it overlaps. Retain cached depth on eviction
+  and invalidate the changed primitives of an instance on refinement. The seeded
+  virtual page test checks mesh task output against CPU-selected casters pixel for pixel.
+- Swag Scope Release on Arc, same High settings, fixed 659x339 to 1317x678, Bistro
+  33 to 49 s. Two traversals gave 16.00 and 16.65 displayed frames/s. On the turn
+  at 38 to 43 s they gave 14.90 and 15.95 frames/s, 8.05 and 3.63 ms median virtual
+  passes, 14.26 and 11.99 ms p95, 3.5 and 3 pages waiting at the median. On the
+  second traversal 147 of 147 pages were cached one second after seeking to 41 s.
+  Another run of the same executable fell below one frame/s while Windows reported
+  12 percent of maximum CPU frequency. Passes outside shadows also exceeded 100 ms.
+  Do not attribute the entire speedup to the renderer or count this as meeting the
+  target at 960x720. Overlap, peak invalidation and system slowdowns remain open.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
   budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,

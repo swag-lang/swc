@@ -164,7 +164,7 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
     graph.balance.minPartTicks = 1
     graph.balance.tuner.level  = GraphTuner.Highest
     graph.balance.tuner.kept   = GraphTuner.Highest
-    for frame in 7
+    for frame in 10
     {
         device.submissions.clear()
         graph.begin()
@@ -172,7 +172,10 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
         var pass  = UnevenPass{shown, Items / 2}
         let drawn = graph.addPass("uneven")
         graph.write(drawn, shown)
-        graph.splitPass(drawn, Items)
+        // After measuring the skew, impose a hard limit on the same pass.
+        // The previous density must never make a light part exceed the limit.
+        let limit = frame >= 7 ? 97_u32 : 0_u32
+        graph.splitPass(drawn, Items, maxItems: limit)
         let recorders: [1] IRenderPass = [ref pass]
         expect graph.execute(gpu, recorders)
 
@@ -187,6 +190,7 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
         for submission, index in device.submissions
         {
             Swag.require(submission.resumed == (index > 0) and submission.suspended == (index + 1 < lists))
+            Swag.require(not limit or result.perList[index] <= limit)
         }
 
         // The pass stays whole below `itemsPerList` items until two frames have measured it, the
@@ -199,7 +203,7 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
         }
 
         Swag.require(lists >= 2)
-        if frame >= 3
+        if frame >= 3 and not limit
         {
             Swag.require(result.perList[0] > result.perList[lists - 1])
         }

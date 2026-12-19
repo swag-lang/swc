@@ -51,14 +51,9 @@ impl ShadowPass
     const NoRecord = Swag.U32.Max
 
     mtd const itemCount()->u32 => cast(u32, .keys.count + .culled.buckets.count + .clusters.count)
-}
 
-impl IRenderPass for ShadowPass
-{
-    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    mtd const recordCasters(commands: *CommandList, record: u32, items: GraphItems)
     {
-        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
-        let record = .pageRecord != NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
         let keys   = .keys.count
         let first  = Math.min(cast(u64, items.first), keys)
         let end    = cast(u64, items.first) + items.count
@@ -83,7 +78,46 @@ impl IRenderPass for ShadowPass
         {
             let start   = Math.max(cast(u64, items.first), culled) - culled
             let buckets = .clusters[start until end - culled]
-            recordShadowClusterDraws(.renderer, .cut, buckets, commands, record, gate.counts(start))
+            recordShadowClusterDraws(.renderer, .cut, buckets, commands, record, gate.counts(start), gate.binBase)
+        }
+    }
+}
+
+impl IRenderPass for ShadowPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
+        .recordCasters(commands, graph.writeRecord(commands, .frame), items)
+        commands.endPass()
+    }
+}
+
+// One contiguous run of tiles of a level. The graph splits by draw, not by
+// page: even a single tile may contain thousands of indirect commands.
+struct ShadowRowPass
+{
+    pages: [..] const ShadowPass
+}
+
+impl IRenderPass for ShadowRowPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        let head = ref .pages[0]
+        let tile = head.tile
+        commands.beginDepthPass({graph.texture(head.atlas)}, {tile.x, tile.y, tile.size * cast(u32, .pages.count), tile.size})
+        let stride = head.itemCount()
+        var start = items.first
+        let end = start + items.count
+        while start < end
+        {
+            let page = ref .pages[start / stride]
+            let offset = start % stride
+            let count = Math.min(end - start, stride - offset)
+            commands.setRegion({page.tile.x, page.tile.y, tile.size, tile.size})
+            page.recordCasters(commands, page.pageRecord, {offset, count})
+            start += count
         }
 
         commands.endPass()

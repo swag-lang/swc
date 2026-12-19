@@ -217,13 +217,23 @@ void main()
             taskCounts[lane] = 0u;
         barrier();
     }
-    if (position < meshRunLength())
+    uint run = meshRunLength();
+#if defined(PASS_SHADOW) && defined(CLUSTER_PAGES)
+    if (meshCutRun() && prismPush.meshOcclusion.y != 0u)
+    {
+        uint bin = prismPush.meshOcclusion.y;
+        run = prismBuffer(prismMeshCutWords, prismPush.meshOcclusion.x).words[bin + 3u];
+        if (position < run)
+            record = prismBuffer(prismMeshCutWords, prismPush.meshOcclusion.x).words[bin + 4u + position];
+    }
+#endif
+    if (position < run)
     {
         MeshClusterRecord cluster = meshCluster(record);
         uint outcome = 0u;
         bool visible = clusterVisible(cluster);
 #if defined(PASS_SHADOW) && defined(CLUSTER_PAGES)
-        if (prismPush.meshOcclusion.x != 0u && meshCutRun())
+        if (prismPush.meshOcclusion.x != 0u && prismPush.meshOcclusion.y == 0u && meshCutRun())
             visible = shadowPageClusterVisible(cluster);
 #endif
         if (!visible)

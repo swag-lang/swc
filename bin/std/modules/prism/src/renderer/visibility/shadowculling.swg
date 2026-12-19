@@ -417,7 +417,7 @@ impl Renderer
 // classic level draws that level's indices from its buffers, one draw per caster. With `counts`, a
 // page slot of the virtual shadow maps reads the count of the draws of each bucket from `counts`,
 // one word a bucket, which the GPU zeroes for a slot without a page ([[Renderer.planVirtualSlotDraws]]).
-func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32, counts: DrawGate = {})
+func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32, counts: DrawGate = {}, binBase: u32 = 0)
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
@@ -449,6 +449,15 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             push.clusters              = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
             push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
             push.occlusion[0]          = counts.isValid() ? 1 : 0   // Enables packed cluster bounds testing against a virtual page.
+            if binBase and bucket.pageBin != NoLevel
+            {
+                let bin = binBase + bucket.pageBin
+                push.occlusion = [counts.entry, bin, 0, 0]
+                commands.setPushConstants(push)
+                commands.drawMeshTasksIndirect(counts.buffer, cast(u64, bin) * #sizeof(u32), 1)
+                continue
+            }
+
             commands.setPushConstants(push)
             let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
             if renderer.device.features().indirectCount
@@ -482,14 +491,23 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
 
             commands.setIndexBuffer(level.indices, .U32)
             commands.setPushConstants(constants)
-            commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
-            continue
+        }
+        else
+        {
+            // Each caster is one draw of the corners of its page.
+            commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+            commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 
-        // Each caster is one draw of the corners of its page, from the corner address of the page.
-        commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
-        commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
-        commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
+        if binBase and bucket.pageBin != NoLevel
+        {
+            let bin = cast(u64, binBase + bucket.pageBin)
+            commands.drawIndexedIndirectCount(counts.buffer, (bin + 4) * #sizeof(u32), counts.buffer, (bin + 3) * #sizeof(u32), bucket.capacity)
+        }
+        else
+        {
+            commands.drawIndexedIndirectCount(cut.buffer, cast(u64, bucket.arguments) * #sizeof(u32), countBuffer, countOffset, bucket.capacity)
+        }
     }
 }
 

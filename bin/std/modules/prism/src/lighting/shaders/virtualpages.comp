@@ -618,10 +618,127 @@ void vsmCullTemplates(uint first, uint count, uint target, bool filled)
     }
 }
 
+// One workgroup per run for all full slots of a level. Project each cluster
+// or instance once, then append its task index or indexed draw to the tiles
+// it reaches. Each list has capacity for the entire run. The job holds the
+// first slot, span, count address, capacity, instance and argument addresses,
+// chunk descriptor (all bits set for indexed draws) and per-slot list offset.
+shared uint vsmKept[VSM_MAX_SLOTS];
+shared vec2 vsmShift[VSM_MAX_SLOTS];
+shared uint vsmBin[VSM_MAX_SLOTS];
+shared uint vsmLive[VSM_MAX_SLOTS];
+
+void vsmBinRun(uint job)
+{
+    uint thread = gl_LocalInvocationIndex;
+    uint at = vsmTable[6] + job * 8u;
+    uint first = vsmTable[at];
+    uint span = vsmTable[at + 1u];
+    uint count = min(vsmCut[vsmTable[at + 2u]], vsmTable[at + 3u]);
+    uint instances = vsmTable[at + 4u];
+    uint arguments = vsmTable[at + 5u];
+    uint entry = vsmTable[at + 6u];
+    uint offset = vsmTable[at + 7u];
+    for (uint i = thread; i < span; i += 64u)
+    {
+        uint slot = first + i;
+        uint record = slot * VSM_RECORD_WORDS;
+        vsmKept[i] = 0u;
+        vsmLive[i] = vsmState[VSM_SLOTS + slot * 4u];
+        vsmShift[i] = vec2(uintBitsToFloat(vsmRecords[record + 12u]), uintBitsToFloat(vsmRecords[record + 13u]));
+        vsmBin[i] = vsmTable[VSM_CULL_HEADER + vsmTable[1] + slot * VSM_CULL_SLOT_WORDS + 14u] + offset;
+    }
+    barrier();
+
+    uint origin = first * VSM_RECORD_WORDS;
+    vec3 x = vec3(uintBitsToFloat(vsmRecords[origin]), uintBitsToFloat(vsmRecords[origin + 4u]), uintBitsToFloat(vsmRecords[origin + 8u]));
+    vec3 y = vec3(uintBitsToFloat(vsmRecords[origin + 1u]), uintBitsToFloat(vsmRecords[origin + 5u]), uintBitsToFloat(vsmRecords[origin + 9u]));
+    for (uint draw = thread; draw < count; draw += 64u)
+    {
+        vec2 middle = vec2(0.0), radius = vec2(1.0);
+        if (entry == 0xffffffffu)
+        {
+            uint box = vsmCut[instances + draw] * 2u;
+            vec3 center = vsmBoxes[box].xyz;
+            vec3 extent = vsmBoxes[box + 1u].xyz;
+            middle = vec2(dot(x, center), dot(y, center));
+            radius += vec2(dot(abs(x), extent), dot(abs(y), extent));
+            radius += 1e-5 * (abs(middle) + radius + 1.0);
+            if (extent.x < 0.0)
+                radius = vec2(3.4e38);
+        }
+        else
+        {
+            uint page = vsmCut[arguments + draw * 5u + 3u] >> ClusterPageCornerBits;
+            uint bits = clusterPageWord(entry, page, ClusterPageLayout);
+            float step = clusterPagePower(clusterPageExponent(clusterPageWord(entry, page, ClusterPageExponents), 0u));
+            vec3 low, high;
+            for (uint axis = 0u; axis < 3u; ++axis)
+            {
+                float minimum = float(int(clusterPageWord(entry, page, ClusterPagePositionMin + axis)));
+                uint width = (bits >> (axis * 5u)) & 31u;
+                low[axis] = minimum * step;
+                high[axis] = (minimum + float((1u << width) - 1u)) * step;
+            }
+
+            uint model = vsmCut[instances + draw] * 8u;
+            vec3 center = 0.5 * (low + high);
+            vec3 extent = 0.5 * (high - low);
+            vec2 scale = vec2(0.0);
+            for (uint col = 0u; col < 4u; ++col)
+            {
+                vec3 v = prismBuffer(virtualBoxes, vsmTable[7]).boxes[model + col].xyz;
+                vec2 axis = vec2(dot(x, v), dot(y, v));
+                middle += axis * (col == 3u ? 1.0 : center[col]);
+                if (col < 3u)
+                    radius += abs(axis) * extent[col];
+                scale += vec2(dot(abs(x), abs(v)), dot(abs(y), abs(v))) * (col == 3u ? 1.0 : max(abs(low[col]), abs(high[col])));
+            }
+
+            radius += 1e-5 * (scale + abs(middle) + 1.0);
+        }
+
+        for (uint i = 0u; i < span; ++i)
+        {
+            if (vsmLive[i] != 0u && (vsmLive[0] == 0u || all(lessThanEqual(abs(middle + vsmShift[i]), radius))))
+            {
+                uint rank = atomicAdd(vsmKept[i], 1u);
+                // Preserve firstInstance: the vertex stage still uses the original
+                // draw's slot and caster offset in the level cut.
+                if (entry == 0xffffffffu)
+                {
+                    for (uint k = 0u; k < 5u; ++k)
+                        vsmOutput[vsmBin[i] + 4u + rank * 5u + k] = vsmCut[arguments + draw * 5u + k];
+                }
+                else
+                    vsmOutput[vsmBin[i] + 4u + rank] = draw;
+            }
+        }
+    }
+
+    barrier();
+    for (uint i = thread; i < span; i += 64u)
+    {
+        uint bin = vsmBin[i];
+        vsmOutput[bin] = (vsmKept[i] + 31u) / 32u;
+        vsmOutput[bin + 1u] = 1u;
+        vsmOutput[bin + 2u] = 1u;
+        vsmOutput[bin + 3u] = vsmKept[i];
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], vsmKept[i]);
+    }
+    if (thread == 0u)
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], count * span);
+}
+
 void main()
 {
     uint slot     = gl_WorkGroupID.x;
     uint thread   = gl_LocalInvocationIndex;
+    if (slot >= vsmTable[0])
+    {
+        vsmBinRun(slot - vsmTable[0]);
+        return;
+    }
     uint buckets  = vsmTable[1];
     uint at       = VSM_CULL_HEADER + buckets + slot * VSM_CULL_SLOT_WORDS;
     uint physical = vsmState[VSM_SLOTS + slot * 4u];
@@ -707,16 +824,72 @@ void main()
 
     barrier();
 
-    // The clusters of the view the cut chose, for a slot with a page.
-    uint counts = vsmTable[5] + vsmTable[at + 6u] * 2u;
-    uint cut    = draws + buckets * 5u;
-    for (uint index = thread; index < vsmTable[at + 7u]; index += 64u)
+    // Distribute the level's buckets across its full slots. One lane reads a
+    // bucket once and projects its bounds once. Pages differ only by translation.
+    if (vsmTable[at + 7u] != 0u)
     {
-        uint clusters = min(vsmCut[vsmTable[counts + index * 2u]], vsmTable[counts + index * 2u + 1u]);
-        vsmOutput[cut + index] = filled ? clusters : 0u;
-        atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], clusters);
-        if (filled)
-            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], clusters);
+        uint first = vsmTable[at + 12u];
+        uint span = vsmTable[at + 13u];
+        uint counts = vsmTable[5] + vsmTable[at + 6u] * 4u;
+        uint base = VSM_CULL_HEADER + buckets + first * VSM_CULL_SLOT_WORDS;
+        uint origin = first * VSM_RECORD_WORDS;
+        vec3 axisX = vec3(uintBitsToFloat(vsmRecords[origin]), uintBitsToFloat(vsmRecords[origin + 4u]), uintBitsToFloat(vsmRecords[origin + 8u]));
+        vec3 axisY = vec3(uintBitsToFloat(vsmRecords[origin + 1u]), uintBitsToFloat(vsmRecords[origin + 5u]), uintBitsToFloat(vsmRecords[origin + 9u]));
+        uint seen = 0u, accepted = 0u;
+        for (uint index = thread + (slot - first) * 64u; index < vsmTable[at + 7u]; index += span * 64u)
+        {
+            uint info = counts + index * 4u;
+            if (vsmTable[info + 3u] != 0u)
+                continue;
+            uint n = min(vsmCut[vsmTable[info]], vsmTable[info + 1u]);
+            uint list = vsmTable[info + 2u];
+            bool bounded = prismPush.params.y != 0u && n != 0u && n <= 128u && vsmState[VSM_SLOTS + first * 4u] != 0u;
+            vec2 lo = vec2(3.4e38), hi = -lo;
+            if (bounded)
+            {
+                uint last = 0xffffffffu;
+                for (uint j = 0u; j < n; ++j)
+                {
+                    uint instance = vsmCut[list + j];
+                    if (instance == last)
+                        continue;
+                    last = instance;
+                    vec3 center = vsmBoxes[instance * 2u].xyz;
+                    vec3 extent = vsmBoxes[instance * 2u + 1u].xyz;
+                    if (extent.x < 0.0)
+                    {
+                        bounded = false;
+                        break;
+                    }
+                    vec2 middle = vec2(dot(axisX, center), dot(axisY, center));
+                    vec2 radius = vec2(dot(abs(axisX), extent), dot(abs(axisY), extent));
+                    radius += 1e-5 * (abs(middle) + radius + 1.0);
+                    lo = min(lo, middle - radius);
+                    hi = max(hi, middle + radius);
+                }
+            }
+
+            seen += n * span;
+            uint target = vsmTable[base + 8u] + (keys + thin + buckets) * 5u + index;
+            uint stride = span > 1u ? vsmTable[base + VSM_CULL_SLOT_WORDS + 8u] - vsmTable[base + 8u] : 0u;
+            for (uint page = 0u; page < span; ++page)
+            {
+                uint tile = first + page;
+                bool keep = n != 0u && vsmState[VSM_SLOTS + tile * 4u] != 0u;
+                if (keep && bounded)
+                {
+                    uint shift = tile * VSM_RECORD_WORDS + 12u;
+                    vec2 delta = vec2(uintBitsToFloat(vsmRecords[shift]), uintBitsToFloat(vsmRecords[shift + 1u]));
+                    keep = all(lessThanEqual(lo + delta, vec2(1.0))) && all(greaterThanEqual(hi + delta, vec2(-1.0)));
+                }
+                vsmOutput[target + page * stride] = keep ? n : 0u;
+                accepted += keep ? n : 0u;
+            }
+        }
+        if (seen != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], seen);
+        if (accepted != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], accepted);
     }
 
     // A slot whose instances the pool could not hold leaves its page to a later frame.

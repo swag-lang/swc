@@ -6,6 +6,7 @@ using Core, Core.Math
 // the slots ([[Renderer.planVirtualSlotDraws]]); empty when the slot does not draw through it.
 struct VirtualSlotGate
 {
+    binBase:     u32     // First word of compact draw lists in this slot, zero for the original draws.
     buffer:      BufferHandle     // The output of the culling: the indirect draws of the slots, then the instance pool.
     entry:       u32     // Its buffer table entry.
     keyBytes:    u64     // Byte of the arguments of the slot's first caster key,
@@ -53,7 +54,7 @@ impl VirtualSlotGate
 // ([[Renderer.planVirtualSlotDraws]]), holds a header, the list offset of each bucket culled on
 // the GPU, a record of each slot, then the template of each caster key of each group, its indexed
 // arguments and the world box of its instance, and for each bucket of the cut of each group the
-// word of its count in the cut buffer and its capacity. The output holds, per slot, the arguments
+// word of its count, its capacity and the first instance word in the cut buffer, followed by a flag for compact draws. The output holds, per slot, the arguments
 // of its caster keys, of its light-filtering caster keys and of the buckets of its view, then the
 // counts of its buckets of the cut, then the instance pool. The pool starts at `InitialPool`
 // instances and grows to what a frame kept; a frame whose slots need more leaves the pages of
@@ -62,7 +63,7 @@ impl VirtualShadowMaps
 {
     const InitialPool   = 4096_u32
     const CullHeader    = 16_u32     // Words of the header of the table.
-    const CullSlotWords = 12_u32     // Words of the record of a slot in the table.
+    const CullSlotWords = 15_u32     // Words of the record of a slot in the table.
     const TemplateWords = 12_u32     // Words of a template: five of arguments, one unused, the center and half extents of a box.
     const NoView        = Swag.U32.Max
 
@@ -152,6 +153,29 @@ impl Renderer
         // The templates of the caster keys of each group, then the counts of the cut.
         var templates: Array!{u32}
         var counts:    Array!{u32}
+        var jobs:      Array!{u32}
+        const MaxWords = 4_u32 * 1024 * 1024
+        var room = cast(u64, MaxWords)     // At most 16 MiB of compact lists a frame.
+        var lastView = NoLevel
+        var position = 0_u32
+        for ref bucket in .gpuCulling.shadowBuckets
+        {
+            if bucket.view != lastView
+            {
+                position = 0
+                lastView = bucket.view
+            }
+
+            bucket.pageBin = NoLevel
+            let indexed = bucket.meshPipeline == PipelineCache.Missing
+            let canBin = not indexed or (bucket.capacity > 1 and .drawTable().cullRecords.count == d.world.slotCount())
+            if canBin and bucket.capacity <= 8192 and position + bucket.capacity * 5 + 4 <= MaxWords
+            {
+                bucket.pageBin = position
+                position += bucket.capacity * (indexed ? 5_u32 : 1_u32) + 4
+            }
+        }
+
         var output = 0_u32
         var result:    {culled: u32, boxes: u32, cut: u32}
         virtual.slotGates.resize(cast(u64, virtual.slots))
@@ -178,11 +202,35 @@ impl Renderer
             .addSlotTemplates(d.world, filters, ref templates)
             let movingFirst = cast(u32, templates.count / VirtualShadowMaps.TemplateWords)
             .addSlotTemplates(d.world, moving, ref templates)
-            let countFirst = cast(u32, counts.count / 2)
+            var binWords = 0_u32
+            for bucket in clusters where bucket.pageBin != NoLevel
+            {
+                binWords = bucket.pageBin + bucket.capacity * (bucket.meshPipeline == PipelineCache.Missing ? 5_u32 : 1_u32) + 4
+            }
+
+            let needed = cast(u64, binWords) * group.count
+            if not group.count or needed > room or jobs.count / 8 + clusters.count > 65000
+            {
+                binWords = 0
+            }
+            else
+            {
+                room -= needed
+            }
+
+            let countFirst = cast(u32, counts.count / 4)
             for bucket in clusters
             {
                 counts.add(bucket.count)
                 counts.add(bucket.capacity)
+                counts.add(bucket.position)
+                let bin = binWords and bucket.pageBin != NoLevel
+                counts.add(bin ? 1_u32 : 0_u32)
+                if bin
+                {
+                    let job: [8] u32 = [group.first, group.count, bucket.count, bucket.capacity, bucket.position, bucket.arguments, bucket.meshPipeline == PipelineCache.Missing ? NoLevel : bucket.meshBuffers[0], bucket.pageBin]
+                    jobs.add(job)
+                }
             }
 
             let culledOnGpu = culled.buckets.count != 0
@@ -195,6 +243,10 @@ impl Renderer
             if clusters.count
             {
                 result.cut = .gpuCulling.captured().entry
+                if .drawTable().cullRecords.count == d.world.slotCount()
+                {
+                    result.boxes = .drawTable().cullBuffer.descriptor.index
+                }
             }
 
             // A moving slot draws the casters of the moving instances alone, over the static
@@ -218,12 +270,20 @@ impl Renderer
                 words[at + 9]    = movingFirst
                 words[at + 10]   = cast(u32, moving.count)
                 words[at + 11]   = output + cast(u32, base) + buckets * 5 + words[at + 7]
+                words[at + 12]   = group.first
+                words[at + 13]   = group.count
                 gate.keyBytes    = cast(u64, output) * #sizeof(u32)
                 gate.filterBytes = gate.keyBytes + cast(u64, words[at + 1]) * DrawGate.ArgumentBytes
                 gate.bucketBytes = gate.filterBytes + cast(u64, words[at + 3]) * DrawGate.ArgumentBytes
                 gate.countBytes  = gate.bucketBytes + buckets * DrawGate.ArgumentBytes
                 gate.movingBytes = cast(u64, words[at + 11]) * #sizeof(u32)
                 output           = words[at + 11] + cast(u32, moving.count) * 5
+                gate.binBase     = full and binWords ? output : 0
+                words[at + 14]   = gate.binBase
+                if full
+                {
+                    output += binWords
+                }
             }
         }
 
@@ -235,6 +295,10 @@ impl Renderer
         words.add(templates.toSlice())
         words[5] = cast(u32, words.count)
         words.add(counts.toSlice())
+        words[6] = cast(u32, words.count)
+        words[7] = .drawTable().buffer.descriptor.index
+        words.add(jobs.toSlice())
+        virtual.binJobs = cast(u32, jobs.count / 8)
 
         try virtual.prepareSlotDraws(.device, output)
         try virtual.writeSlotTable(.device, d.virtualSlot, words.toSlice())

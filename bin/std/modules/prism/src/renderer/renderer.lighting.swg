@@ -96,12 +96,13 @@ internal impl Renderer
     }
 
     // Lists in `shadows.virtual.streamed` the instances of `world` whose streamed geometry changed
-    // since the last frame of the virtual shadow maps: a level of detail or a cluster of one of
-    // their primitives came to the GPU or left it, which changes what the pages under them draw.
+    // since the last frame of the virtual shadow maps. A finer level or new cluster
+    // can improve their depth. Eviction alone leaves that depth usable without its source.
     mtd streamedGeometryChanges(world: *const RenderWorld)
     {
         let virtual = ref .shadows.virtual
         virtual.streamed.clear()
+        virtual.streamedParts.clear()
         if not .meshStreaming
         {
             return
@@ -116,13 +117,14 @@ internal impl Renderer
             let gpu  = ref .primitives[mesh.primitive]
             let held = VirtualGeometry{gpu.levelResident, gpu.indexCount, mesh.clusters.residency}
             let last = ref virtual.geometry[index]
-            if held.resident != last.resident or
-               held.indexCount != last.indexCount or
+            if held.resident < last.resident or
+               (held.resident == last.resident and held.indexCount != last.indexCount) or
                held.clusters != last.clusters
             {
-                deref last = held
                 discard changed.add(mesh.primitive)
             }
+
+            deref last = held
         }
 
         if not changed.count
@@ -132,10 +134,16 @@ internal impl Renderer
 
         for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
         {
+            let first = virtual.streamedParts.count
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where changed.contains(primitive)
             {
+                let box = world.primitiveBoxes[primitive]
+                virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot]})
+            }
+
+            if virtual.streamedParts.count != first
+            {
                 virtual.streamed.add(cast(u32, slot))
-                break
             }
         }
     }

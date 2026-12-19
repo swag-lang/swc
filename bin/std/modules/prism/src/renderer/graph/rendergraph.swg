@@ -165,6 +165,7 @@ struct GraphPassEntry
     items:        u32      // Items of the pass.
     firstList:    u32      // First command list of the pass, in `lists`.
     listCount:    u32      // Command lists of the pass: its parts.
+    maxItems:     u32      // Hard bound per list, zero to use the adaptive split alone.
     firstPart:    u32      // Number of the first part of the pass among the parts of the execution, for its records.
     firstBound:   u32      // First item bound of its parts, in `bounds`: `listCount + 1` positions.
     cost:         u32      // One more than the index of the measured cost of the pass in `balance`, zero when unmeasured.
@@ -724,11 +725,12 @@ impl RenderGraph
     // Declares that the work of `pass` is `itemCount` items its recorder can record by ranges, so
     // that the graph may split it into parts recorded and translated in parallel; see
     // [[IRenderPass]].
-    mtd splitPass(pass: GraphPass, itemCount: u32)
+    mtd splitPass(pass: GraphPass, itemCount: u32, maxItems: u32 = 0)
     {
         let entry = ref .passes[pass.id - 1]
         entry.split = true
         entry.items = itemCount
+        entry.maxItems = maxItems
     }
 
     // Declares that `pass` reads the content of `resource`: samples a target or a texture, reads a
@@ -1470,7 +1472,15 @@ private impl RenderGraph
                 passEntry.listCount = Math.max(passEntry.items / .itemsPerList, 1)
             }
 
-            if balanced
+            // Equal spans guarantee the bound even if previous measurements
+            // predicted very little work in part of the range.
+            if passEntry.maxItems and passEntry.items
+            {
+                let minimum = 1 + (passEntry.items - 1) / passEntry.maxItems
+                passEntry.listCount = Math.max(passEntry.listCount, minimum)
+            }
+
+            if balanced and not passEntry.maxItems
             {
                 cost.cut(passEntry.items, passEntry.listCount, ref .bounds)
             }

@@ -57,17 +57,17 @@ internal struct RenderedViewFrame
 #[Swag.Opaque, Swag.NoCopy, Swag.ReflectPublic]
 struct View
 {
-    shaderCompiler:   maybe Vulkan.Shader.ICompiler
-    thread:       Threading.Thread
-    deviceThread: Swag.Executor     // Runs the device jobs of the frames and reads them back.
-    wake:         Sync.Event        // Signaled when the owner leaves work for the worker.
-    ready:        Sync.Event        // Signaled when the worker started, or published a frame.
-    pickReady:    Sync.Event        // Signaled when the worker answered a pick request.
-    activity:     ViewActivityLog
+    shaderCompiler: maybe Vulkan.Shader.ICompiler
+    thread:         Threading.Thread
+    deviceThread:   Swag.Executor     // Runs the device jobs of the frames and reads them back.
+    wake:           Sync.Event        // Signaled when the owner leaves work for the worker.
+    ready:          Sync.Event        // Signaled when the worker started, or published a frame.
+    pickReady:      Sync.Event        // Signaled when the worker answered a pick request.
+    activity:       ViewActivityLog
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
-    handoffMutex: Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
-    handoff:      maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
-    mutex:        Swag.Mutex     // Guards every field below.
+    handoffMutex:   Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
+    handoff:        maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
+    mutex:          Swag.Mutex     // Guards every field below.
 
     startupFailed:    bool             // Terminal failure before the view could process requests.
     scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
@@ -163,8 +163,8 @@ impl View
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
-        result.sharedFrames = sharedFrames
-        result.fallbacks    = shaderFallbacks
+        result.sharedFrames   = sharedFrames
+        result.fallbacks      = shaderFallbacks
         result.shaderCompiler = shaderCompiler
         result.wake.init()
         result.ready.init()
@@ -1052,19 +1052,18 @@ internal impl View
                 {
                     catch
                     {
-                        try renderViewRequest(
-                            ref renderer,
-                            ref worlds,
-                            mirrored,
-                            view,
-                            slot.target,
-                            request,
-                            drawn.toSlice(),
-                            ref frame.picking,
-                            null,
-                            ref work,
-                            vulkan,
-                            ref output)
+                        try renderViewRequest(ref renderer,
+                                              ref worlds,
+                                              mirrored,
+                                              view,
+                                              slot.target,
+                                              request,
+                                              drawn.toSlice(),
+                                              ref frame.picking,
+                                              null,
+                                              ref work,
+                                              vulkan,
+                                              ref output)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1104,19 +1103,19 @@ internal impl View
                     {
                         output.complete(view, ref renderer, vulkan, failure)
                     }
-                    try renderViewRequest(
-                        ref renderer,
-                        ref worlds,
-                        mirrored,
-                        view,
-                        target,
-                        request,
-                        drawn.toSlice(),
-                        ref frame.picking,
-                        overlapped ? completed : null,
-                        ref work,
-                        vulkan,
-                        ref output)
+
+                    try renderViewRequest(ref renderer,
+                                          ref worlds,
+                                          mirrored,
+                                          view,
+                                          target,
+                                          request,
+                                          drawn.toSlice(),
+                                          ref frame.picking,
+                                          overlapped ? completed : null,
+                                          ref work,
+                                          vulkan,
+                                          ref output)
                 } as error
                 {
                     overlapped     = false

@@ -179,6 +179,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
     instance.players.add(Prism.AnimationPlayer{clip: 0})
 
     var camera: Prism.OrbitCamera
+
     // The animation poses the joints around the offset cube. The source mesh bounds are at the origin.
     camera.target      = CubeOffset
     camera.distance    = 5

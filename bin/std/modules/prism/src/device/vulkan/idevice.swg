@@ -201,7 +201,7 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .texture(texture) { return; }
         var garbage: VulkanGarbage
-        garbage.afterStream = owned.lastStream
+        garbage.afterStream   = owned.lastStream
         garbage.preparedImage = owned.prepared
         garbage.images.add(owned.image.image)
         garbage.allocations.add(owned.image.allocation)
@@ -1098,7 +1098,7 @@ internal impl VulkanDevice
     mtd writeTextureFromBuffer(view: TextureView, source: BufferHandle, offset: u64) fail
     {
         let (texture, width, height) = try .textureView(view)
-        let size = texture.format.byteCount(width, height)
+        let size  = texture.format.byteCount(width, height)
         let owned = try .buffer(source)
         if offset > owned.size or size > owned.size - offset
         {
@@ -1107,12 +1107,20 @@ internal impl VulkanDevice
 
         if .captureTransfers
         {
-            try .captureStreamImage(texture, view.level, arrayLayer(texture.dimension, view), width, height, [],
-                                    owned, offset, size, texture.format.byteCount(1, 1))
+            try .captureStreamImage(texture,
+                                    view.level,
+                                    arrayLayer(texture.dimension, view),
+                                    width,
+                                    height,
+                                    [],
+                                    owned,
+                                    offset,
+                                    size,
+                                    texture.format.byteCount(1, 1))
             return
         }
 
-        var staging = VulkanStaging{owned.buffer, offset, unwrap owned.allocation.mapped + offset}
+        var staging   = VulkanStaging{owned.buffer, offset, unwrap owned.allocation.mapped + offset}
         let alignment = texture.format.byteCount(1, 1)
         if offset % alignment
         {
@@ -1120,12 +1128,12 @@ internal impl VulkanDevice
             // Rebase a misaligned mip on the GPU before copying it into its image.
             staging = try .transient(size, 16)
             let commands = try .uploadCommands()
-            let copy = VkBufferCopy{srcOffset: offset, dstOffset: staging.offset, size: size}
+            let copy     = VkBufferCopy{srcOffset: offset, dstOffset: staging.offset, size: size}
             .vkd.vkCmdCopyBuffer(commands, owned.buffer, staging.buffer, 1, ref copy)
             let barrier = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_COPY_BIT,
-                                            srcAccessMask: .VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                            dstStageMask: .VK_PIPELINE_STAGE_2_COPY_BIT,
-                                            dstAccessMask: .VK_ACCESS_2_TRANSFER_READ_BIT}
+                                           srcAccessMask: .VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                           dstStageMask: .VK_PIPELINE_STAGE_2_COPY_BIT,
+                                           dstAccessMask: .VK_ACCESS_2_TRANSFER_READ_BIT}
             let dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
             .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
         }

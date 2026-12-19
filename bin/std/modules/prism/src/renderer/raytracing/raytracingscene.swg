@@ -41,7 +41,7 @@ struct RayTracingScene
     proxyBuilds:      Array!{RayProxyBuild}
     proxyBuilding:    Array!{RayProxyBuild}
     proxyTicket:      SubmitTicket
-    entering:         u64              // Next entry of a traced scene batch still being published.
+    entering:         u64     // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
     instanceRevision: u64     // Instance table these placements represent.
@@ -59,9 +59,9 @@ struct RayTracingScene
 // The inputs of the bottom level of a primitive traced through a proxy level of detail.
 struct RayProxyInputs
 {
-    positions: BufferHandle     // Its positions, three floats each.
-    indices:   BufferHandle     // Three of its vertex indices per triangle record, in record order.
-    pending:   AccelerationStructureHandle
+    positions:      BufferHandle     // Its positions, three floats each.
+    indices:        BufferHandle     // Three of its vertex indices per triangle record, in record order.
+    pending:        AccelerationStructureHandle
     uploadSequence: u64
 }
 
@@ -224,7 +224,7 @@ impl RayTracingScene
         var positions, indices: Array!{u8}
         positions.resize(cast(u64, span.vertexCount) * 3 * #sizeof(f32))
         indices.resize(cast(u64, record.triangleCount) * 3 * #sizeof(u32))
-        let xyz  = cast([*] f32, unwrap positions.buffer)
+        let xyz     = cast([*] f32, unwrap positions.buffer)
         let corners = cast([*] u32, unwrap indices.buffer)
         for vertex, index in scene.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount]
         {
@@ -243,14 +243,14 @@ impl RayTracingScene
         let inputs = ref .proxyInputs[primitive]
         if device is VulkanDevice as vk where vk.captureTransfers
         {
-            let batch = try vk.streamBatch()
+            let batch         = try vk.streamBatch()
             let positionBytes = positions.toSlice()
             let indexBytes    = indices.toSlice()
             batch.payloads.add(#move positions)
             batch.payloads.add(#move indices)
             inputs.uploadSequence = batch.sequence
-            inputs.positions = try device.createBuffer({size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
-            inputs.indices   = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
+            inputs.positions      = try device.createBuffer({size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
+            inputs.indices        = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
         }
         else
         {
@@ -265,7 +265,7 @@ impl RayTracingScene
                                                      indexCount: record.triangleCount * 3,
                                                      opaque: not testsHit}]
         let fastBuild = .preferFastBuild and record.triangleCount <= FastBuildTriangleLimit
-        let bottom = try device.createAccelerationStructure({level: .Bottom, geometries: geometries, preferFastBuild: fastBuild})
+        let bottom    = try device.createAccelerationStructure({level: .Bottom, geometries: geometries, preferFastBuild: fastBuild})
         if device is VulkanDevice and not Swag.jit()
         {
             inputs.pending = bottom
@@ -382,7 +382,7 @@ impl RayTracingScene
 
         var commands: CommandList
         .proxyBuilding.clear()
-        let count = Math.min(.proxyBuilds.count, 4)
+        let count    = Math.min(.proxyBuilds.count, 4)
         var consumed = 0_u64
         for build in .proxyBuilds.toSlice()[0 until count]
         {

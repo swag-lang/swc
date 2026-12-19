@@ -90,10 +90,10 @@ impl Renderer
 
                     if uses[index].data
                     {
-                        desc.format          = compressed.format
-                        .dataTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        desc.format           = compressed.format
+                        .dataTextures[index]  = try .device.createTexture(desc, compressed.blocks.toSlice())
                         .uploadedTextureBytes += textureBytes(desc)
-                        .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
+                        .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
                     }
 
                     continue
@@ -112,10 +112,10 @@ impl Renderer
 
             if uses[index].data
             {
-                desc.format          = .Rgba8
-                .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                desc.format           = .Rgba8
+                .dataTextures[index]  = try .device.createTexture(desc, pixels.pixels.toSlice())
                 .uploadedTextureBytes += textureBytes(desc)
-                .dataEntries[index]  = try .device.createTextureDescriptor(.dataTextures[index])
+                .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
             }
         }
 
@@ -406,7 +406,7 @@ impl Renderer
     // Makes a complete set of vertex streams and indices drawable.
     internal mtd publishGeometry(index: u32, geometry: GeometryView, buffers: GeometryBuffers)
     {
-        let gpu      = ref .primitives[index]
+        let gpu = ref .primitives[index]
         gpu.vertices = buffers.vertices
         gpu.extras   = buffers.extras
         gpu.indices  = buffers.indices
@@ -548,7 +548,7 @@ internal impl Renderer
         }
 
         .meshLevels.clear()
-        .meshLevelBytes = 0
+        .meshLevelBytes       = 0
         .uploadedTextureBytes = 0
         .clusterPages.releaseAll(.device)
         .clusterTables.release(.device)
@@ -655,6 +655,7 @@ private func textureBytes(desc: TextureDesc)->u64
         {
             break
         }
+
         width  = Math.max(width >> 1, 1)
         height = Math.max(height >> 1, 1)
     }

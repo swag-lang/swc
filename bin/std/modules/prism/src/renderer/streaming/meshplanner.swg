@@ -198,18 +198,18 @@ struct MeshPlanEntry
     count:    u64
     levels:   [..] const MeshPlanLevel = []
 
-    stage:     StreamedMeshStage
-    packless:  bool
-    seen:      bool
-    proxy:     u32
-    resident:  u32
-    drawn:     u32
-    keep:      u32
-    keepAge:   u32
-    scale:     f32
-    shadow:    f32
-    coverage:  f32
-    priority:  f32
+    stage:    StreamedMeshStage
+    packless: bool
+    seen:     bool
+    proxy:    u32
+    resident: u32
+    drawn:    u32
+    keep:     u32
+    keepAge:  u32
+    scale:    f32
+    shadow:   f32
+    coverage: f32
+    priority: f32
 
     target: u32
     needed: u32
@@ -220,19 +220,19 @@ struct MeshPlanEntry
 #[Swag.NoCopy]
 struct MeshPlanner
 {
-    scheduler: maybe *StreamingScheduler
-    work:     Swag.Work
-    scratch:  MeshPlanScratch
-    clusters: ClusterPlanner
-    headers:  MeshHeaderQueue
+    scheduler:  maybe *StreamingScheduler
+    work:       Swag.Work
+    scratch:    MeshPlanScratch
+    clusters:   ClusterPlanner
+    headers:    MeshHeaderQueue
     retireWork: Swag.Work
 
-    entries: Array!{MeshPlanEntry}
-    levels:  Array!{MeshPlanLevel}
-    active:  Array!{u32}
-    running: bool
-    input:   u64
-    output:  u64
+    entries:       Array!{MeshPlanEntry}
+    levels:        Array!{MeshPlanLevel}
+    active:        Array!{u32}
+    running:       bool
+    input:         u64
+    output:        u64
     clusterBudget: u64
 
     nextDelivery: u64
@@ -287,10 +287,10 @@ impl MeshPlanner
             return
         }
 
-        let planner    = me
-        let levelError = streaming.levelError
+        let planner     = me
+        let levelError  = streaming.levelError
         let shadowError = streaming.shadowError
-        let wholeBytes = streaming.wholeBytes
+        let wholeBytes  = streaming.wholeBytes
         .running = true
         let scheduler = unwrap .scheduler
         scheduler.submit(ref .work, func|planner, budget, wholeBytes, levelError, shadowError|()
@@ -302,7 +302,7 @@ impl MeshPlanner
             }
 
             planner.clusterBudget = planner.scratch.planMeshes!{MeshPlanEntry}(planner.entries.toSlice(), planner.active.toSlice(), budget,
-                                                               wholeBytes, levelError, shadowError)
+                                                                               wholeBytes, levelError, shadowError)
         })
     }
 }
@@ -321,8 +321,11 @@ impl Renderer
                 let entry = ref planner.entries[planner.output]
                 planner.output += 1
                 let mesh = ref streaming.meshes[entry.index]
-                if not streaming.active.positions[entry.index] or mesh.levelRevision != entry.revision or
-                   mesh.levels.count != entry.count or mesh.priority != entry.priority or mesh.stage != entry.stage
+                if not streaming.active.positions[entry.index] or
+                   mesh.levelRevision != entry.revision or
+                   mesh.levels.count != entry.count or
+                   mesh.priority != entry.priority or
+                   mesh.stage != entry.stage
                 {
                     continue
                 }
@@ -354,7 +357,9 @@ impl Renderer
             }
 
             let end = Math.min(meshes.delivered.count, planner.nextDelivery + 32)
-            while planner.nextDelivery < end and planner.headers.waiting.count < 64 and clock.elapsedMicroseconds() < 1100
+            while planner.nextDelivery < end and
+                  planner.headers.waiting.count < 64 and
+                  clock.elapsedMicroseconds() < 1100
             {
                 meshes.deliver(meshes.delivered[planner.nextDelivery])
                 planner.nextDelivery += 1
@@ -379,7 +384,9 @@ impl Renderer
 
         planner.headers.dispatch(streaming, unwrap planner.scheduler)
 
-        if not planner.retireWork.isPending() and not streaming.retiredPacks.isEmpty() and streaming.loader.isIdle()
+        if not planner.retireWork.isPending() and
+           not streaming.retiredPacks.isEmpty() and
+           streaming.loader.isIdle()
         {
             let pack = streaming.retiredPacks[0]
             if pack.isIdle()

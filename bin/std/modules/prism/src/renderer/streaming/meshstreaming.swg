@@ -157,10 +157,10 @@ internal impl GeometryBuffers
 // the renderer publishes the buffers or releases the request.
 internal struct MeshTransfer
 {
-    device:  maybe IDevice
-    request: Streaming.Request
-    level:   u32
-    buffers: GeometryBuffers
+    device:   maybe IDevice
+    request:  Streaming.Request
+    level:    u32
+    buffers:  GeometryBuffers
     progress: u64
 }
 
@@ -182,11 +182,11 @@ internal impl MeshTransfer
     // multiples of four, including those of a transfer that resumed after a budget change.
     mtd write(geometry: GeometryView, room: u64, spent: *u64, transferred: *u64) fail
     {
-        let device = unwrap .device
+        let device  = unwrap .device
         let streams = geometry.streams()
         let targets = [.buffers.vertices, .buffers.extras, .buffers.indices]
-        var base = 0_u64
-        var left = room & ~3_u64
+        var base    = 0_u64
+        var left    = room & ~3_u64
         for stream, index in streams
         {
             if .progress < base + stream.count and left
@@ -194,10 +194,10 @@ internal impl MeshTransfer
                 let first = .progress - base
                 let size  = Math.min(left, stream.count - first)
                 try device.writeBuffer(targets[index], first, stream[first until first + size])
-                .progress += size
-                deref spent += size
+                .progress         += size
+                deref spent       += size
                 deref transferred += size
-                left -= size
+                left              -= size
             }
 
             base += stream.count
@@ -258,9 +258,9 @@ internal struct StreamedMesh
     cookPath:         String                      // File of its pack, once a lookup found it.
     looking:          bool                        // Whether `head` is the lookup of its pack.
     stage:            StreamedMeshStage
-    preparingHead:    Streaming.Request                // Identity of a header owned by the preparation worker.
-    head:             Streaming.Request                // The first bytes of its pack, while they are read.
-    request:          Streaming.Request                // Its whole geometry, decoded or cooked.
+    preparingHead:    Streaming.Request     // Identity of a header owned by the preparation worker.
+    head:             Streaming.Request     // The first bytes of its pack, while they are read.
+    request:          Streaming.Request     // Its whole geometry, decoded or cooked.
     uploadRequest:    Streaming.Request
     uploadBuffers:    GeometryBuffers
     uploadSequence:   u64
@@ -325,13 +325,13 @@ internal struct MeshStreaming
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     transferDevice:  maybe IDevice
-    transfer:        MeshTransfer            // One large delivery reserves its buffers across frames.
+    transfer:        MeshTransfer     // One large delivery reserves its buffers across frames.
     delivered:       Array!{Streaming.Request}
-    byPrimitive:     Array!{u32}                   // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
-    bytes:           u64                           // Bytes of geometry written since the upload.
-    wholeBytes:      u64                           // Bytes of the buffers of the primitives written whole, without levels.
-    levelError:      f32 = 1                       // Screen pixels a level's error may cover where it is drawn.
-    shadowError:     f32 = 1                       // Shadow texels a caster's level error may cover.
+    byPrimitive:     Array!{u32}     // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
+    bytes:           u64             // Bytes of geometry written since the upload.
+    wholeBytes:      u64             // Bytes of the buffers of the primitives written whole, without levels.
+    levelError:      f32 = 1         // Screen pixels a level's error may cover where it is drawn.
+    shadowError:     f32 = 1         // Shadow texels a caster's level error may cover.
     planner:         maybe *MeshPlanner
     planScratch:     MeshPlanScratch
     evicted:         u32                           // Levels dropped for the memory budget since the upload.
@@ -436,8 +436,8 @@ internal impl MeshStreaming
     // decodes deliver: in the background they would queue behind the pipelines cooked ahead and the
     // hierarchies of traced proxies, which the pool admits one at a time on a busy processor.
     func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32,
-                                                                                     decodePriority: .Normal,
-                                                                                     submitOnWorker: submitOnWorker})
+                                                                                      decodePriority: .Normal,
+                                                                                      submitOnWorker: submitOnWorker})
 
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()
@@ -457,13 +457,14 @@ internal impl MeshStreaming
             planner.headers.clear()
             planner.clusters.running = false
             planner.clearPlan()
-            planner.nextRequest = 0
+            planner.nextRequest  = 0
             planner.nextDelivery = 0
             planner.nextUpload   = 0
             planner.nextCleanup  = 0
         }
 
         .transfer.release()
+
         // Replacing the loader waits for the decodes in flight, which read the files of `meshes`,
         // and for the reads of the packs.
         .loader = loaderOf(.planner != null)
@@ -702,7 +703,7 @@ internal impl MeshStreaming
                 if mesh.uploadRequest == request
                 {
                     mesh.uploadBuffers.release(unwrap .transferDevice)
-                    mesh.uploadRequest = {}
+                    mesh.uploadRequest  = {}
                     mesh.uploadSequence = 0
                 }
             }
@@ -767,7 +768,7 @@ internal impl MeshStreaming
         {
             let request = mesh.head
             .owners.remove(request.id())
-            mesh.head          = {}
+            mesh.head = {}
             mesh.preparingHead = request
             planner.headers.waiting.add({mesh: index, request: request, path: mesh.cookPath,
                                          cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)})
@@ -805,18 +806,18 @@ internal impl MeshStreaming
             mesh.resident = cast(u32, header.levels.count)
         }
 
-        mesh.proxy  = proxyLevelOf(header.levels.toSlice(), mesh.proxyBound)
-        mesh.target = Math.min(mesh.resident, mesh.proxy)
-        mesh.reopen = false
-        mesh.cuts   = not header.clusters.isEmpty()
+        mesh.proxy         = proxyLevelOf(header.levels.toSlice(), mesh.proxyBound)
+        mesh.target        = Math.min(mesh.resident, mesh.proxy)
+        mesh.reopen        = false
+        mesh.cuts          = not header.clusters.isEmpty()
         mesh.levelRevision += 1
-        mesh.levels = #move header.levels
-        mesh.pack   = header.pack
-        header.pack = null
+        mesh.levels        = #move header.levels
+        mesh.pack          = header.pack
+        header.pack        = null
         if mesh.cuts and mesh.clusters.isEmpty()
         {
-            mesh.clusters = #move header.clusters
-            .hasClusters  = true
+            mesh.clusters    = #move header.clusters
+            .hasClusters     = true
             .clusterRevision += 1
 
             // The first classic detail request uses the new hierarchy's visibility.
@@ -2057,7 +2058,7 @@ internal impl Renderer
     mtd const meshUploadRoom(spent: u64)->u64
     {
         return spent ? .meshUploadBudget - Math.min(spent, .meshUploadBudget) :
-                       Math.max(.meshUploadBudget, MeshStreaming.MinUploadBytes)
+               Math.max(.meshUploadBudget, MeshStreaming.MinUploadBytes)
     }
 
     // Writes a geometry now if it fits. A geometry larger than an empty frame's budget
@@ -2094,9 +2095,11 @@ internal impl Renderer
         }
 
         let transfer = ref streaming.transfer
-        let bytes = view.byteCount()
-        let partial = transfer.matches(delivery.request, level) or bytes > room
-        if partial and not transfer.matches(delivery.request, level) and (bytes <= .meshUploadRoom(0) or transfer.request.isValid())
+        let bytes    = view.byteCount()
+        let partial  = transfer.matches(delivery.request, level) or bytes > room
+        if partial and
+           not transfer.matches(delivery.request, level) and
+           (bytes <= .meshUploadRoom(0) or transfer.request.isValid())
         {
             return {}
         }
@@ -2116,8 +2119,8 @@ internal impl Renderer
         var buffers: GeometryBuffers
         if not partial
         {
-            deref spent += bytes
-            buffers = try .createGeometry(view)
+            deref spent     += bytes
+            buffers         = try .createGeometry(view)
             streaming.bytes += bytes
         }
         else
@@ -2136,17 +2139,17 @@ internal impl Renderer
                 return {}
             }
 
-            buffers = transfer.buffers
+            buffers        = transfer.buffers
             deref transfer = {}
         }
 
         if vulkan
         {
             streaming.transferDevice = .device
-            mesh.uploadBuffers  = buffers
-            mesh.uploadRequest  = delivery.request
-            mesh.uploadLevel    = level
-            mesh.uploadSequence = vulkan.streamDraft!.sequence
+            mesh.uploadBuffers       = buffers
+            mesh.uploadRequest       = delivery.request
+            mesh.uploadLevel         = level
+            mesh.uploadSequence      = vulkan.streamDraft!.sequence
             return {}
         }
 
@@ -2170,14 +2173,15 @@ internal impl Renderer
             if streaming.planner and delivery.level < streamed.proxy
             {
                 let resident = .meshResidentBytes()
-                if delivery.level < streamed.target or resident >= .meshMemoryBudget or
+                if delivery.level < streamed.target or
+                   resident >= .meshMemoryBudget or
                    geometry.view.byteCount() > .meshMemoryBudget - resident
                 {
                     return
                 }
             }
 
-            let buffers  = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent)
+            let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent)
             if buffers.vertices.isValid()
             {
                 .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers)
@@ -2211,7 +2215,7 @@ internal impl Renderer
                 .rayScene.stage(streamed.primitive, geometry.view, 0, streamed.proxyBound)
             }
 
-            streamed.wholeBytes = buffers.bytes
+            streamed.wholeBytes  = buffers.bytes
             streaming.wholeBytes += buffers.bytes
             streamed.whole       = true
         }
@@ -2229,7 +2233,7 @@ internal impl Renderer
 
                 .releaseLevels(streamed.primitive)
                 streamed.proxy          = proxyLevelOf(levels.toSlice(), streamed.proxyBound)
-                streamed.levelRevision += 1
+                streamed.levelRevision  += 1
                 streamed.levels         = #move levels
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request

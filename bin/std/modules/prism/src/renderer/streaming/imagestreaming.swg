@@ -8,22 +8,22 @@ struct ImageStreamingStats
 {
     public
     {
-        images:         u32     // Images the renderer streams.
-        active:         u32     // Images currently allowed to load and reside.
-        drawable:       u32     // Of them, those with levels read from their file on the GPU.
-        complete:       u32     // Those with every level on the GPU.
-        failed:         u32     // Those that stopped on an error; their resident levels stay.
-        settled:        u32     // Those that hold every level the memory budget gives them.
-        visible:        u32     // Those the last frame drew.
-        visibleSettled: u32     // Those the last frame drew that are settled.
-        changes:        u64     // Changes of resident levels since the upload: raises and drops.
-        evicted:        u64     // Levels dropped since the upload to stay within the memory budget.
-        resident:       u64     // Bytes of GPU memory the textures of the streamed images hold.
-        mappedUploadBytes: u64  // Bytes of prepared levels uploaded from mapped reads since the scene upload.
-        bc1:            u32     // Streamed images resident as BC1.
-        bc5:            u32     // Streamed images resident as BC5.
-        bc7:            u32     // Streamed images resident as BC7.
-        loader:         Streaming.LoaderStats     // Counters of the loader that reads and decodes them.
+        images:            u32     // Images the renderer streams.
+        active:            u32     // Images currently allowed to load and reside.
+        drawable:          u32     // Of them, those with levels read from their file on the GPU.
+        complete:          u32     // Those with every level on the GPU.
+        failed:            u32     // Those that stopped on an error; their resident levels stay.
+        settled:           u32     // Those that hold every level the memory budget gives them.
+        visible:           u32     // Those the last frame drew.
+        visibleSettled:    u32     // Those the last frame drew that are settled.
+        changes:           u64     // Changes of resident levels since the upload: raises and drops.
+        evicted:           u64     // Levels dropped since the upload to stay within the memory budget.
+        resident:          u64     // Bytes of GPU memory the textures of the streamed images hold.
+        mappedUploadBytes: u64     // Bytes of prepared levels uploaded from mapped reads since the scene upload.
+        bc1:               u32     // Streamed images resident as BC1.
+        bc5:               u32     // Streamed images resident as BC5.
+        bc7:               u32     // Streamed images resident as BC7.
+        loader:            Streaming.LoaderStats     // Counters of the loader that reads and decodes them.
     }
 }
 
@@ -147,7 +147,7 @@ internal struct StreamedImage
     tailFirst:    u32                              // Largest level of the tail, read as one request.
     resident:     u32                              // First resident level; `levels.levelCount` before the tail.
     requests:     Array!{Streaming.Request}        // Request of each level not yet resident; the tail's at `tailFirst`.
-    mapped:       Array!{maybe *ImageUpload}        // Buffers of the live requests that read directly into upload memory.
+    mapped:       Array!{maybe *ImageUpload}       // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:     String                           // File of its cooked pack, once a lookup found it.
     looking:      bool                             // Whether `head` is the lookup of its cooked pack.
@@ -155,72 +155,72 @@ internal struct StreamedImage
     pack:         maybe *Streaming.Pack.Source     // The cooked pack its levels are read from.
 
     // Residency within the memory budget (imageresidency.swg).
-    format:        TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
-    formatKnown:   bool
-    normalZ:       NormalZBinding
-    preparation:  maybe *VulkanImagePreparation
+    format:         TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
+    formatKnown:    bool
+    normalZ:        NormalZBinding
+    preparation:    maybe *VulkanImagePreparation
     preparingFirst: u32
     preparingFrom:  u32
     preparingDrop:  bool
     preparingFrame: u64
     transfer:       ImageTransfer
-    wholeWidth:    u32     // Size of an image read whole, once resident.
-    wholeHeight:   u32
-    demand:        f32 = UnseenDemand     // Log2 of the most screen pixels one texture unit covered in the last frame.
-    coverage:      f32                    // Fraction of the screen its draws covered in the last frame, at most one.
-    urgency:       f32 = UnseenDemand     // `need` its requests were last given priorities from.
-    target:        u32                    // Finest level the plan keeps resident.
-    dropTo:        u32                    // First level kept by the evictions of the current frame.
-    residentBytes: u64                    // GPU bytes its textures hold.
-    raisedFrame:   u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
+    wholeWidth:     u32     // Size of an image read whole, once resident.
+    wholeHeight:    u32
+    demand:         f32 = UnseenDemand     // Log2 of the most screen pixels one texture unit covered in the last frame.
+    coverage:       f32                    // Fraction of the screen its draws covered in the last frame, at most one.
+    urgency:        f32 = UnseenDemand     // `need` its requests were last given priorities from.
+    target:         u32                    // Finest level the plan keeps resident.
+    dropTo:         u32                    // First level kept by the evictions of the current frame.
+    residentBytes:  u64                    // GPU bytes its textures hold.
+    raisedFrame:    u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
 }
 
 // Reads the images of a scene that the importer left in their files, and holds them until the
 // renderer raises their resident levels (std.prism.024).
 internal struct ImageStreaming
 {
-    activity:    maybe *ViewActivityLog
-    loader:      Streaming.Loader
-    source:      Streaming.FileSource
-    retiredPacks: Array!{*Streaming.Pack.Source}    // Kept through reads awaiting source submission.
-    images:      Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
-    active:      StreamingIndices
-    imageCount:  u32
-    planner:     maybe *ImagePlanner
-    delivered:   Array!{Streaming.Request}
-    sampled:     u64
-    compression: TextureCompression
-    changes:     u64
-    cache:       maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
-    onDemand:    bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
-    vulkanBc7:   maybe *VulkanBc7Encoder
-    evicted:     u64
+    activity:     maybe *ViewActivityLog
+    loader:       Streaming.Loader
+    source:       Streaming.FileSource
+    retiredPacks: Array!{*Streaming.Pack.Source}     // Kept through reads awaiting source submission.
+    images:       Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
+    active:       StreamingIndices
+    imageCount:   u32
+    planner:      maybe *ImagePlanner
+    delivered:    Array!{Streaming.Request}
+    sampled:      u64
+    compression:  TextureCompression
+    changes:      u64
+    cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
+    onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
+    vulkanBc7:    maybe *VulkanBc7Encoder
+    evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
-    viewDemandOnly: bool                              // A view batch requests finer mips only for its measured demand.
-    frame:          u64                               // Frames pumped since creation.
-    residentBytes:  u64                               // GPU bytes the textures of every image hold.
-    evictable:      u64                               // Of them, those of levels finer than their image's target.
-    uses:           Array!{ImageUse}                  // Streamed images each scene material reads, material by material.
-    useFirst:       Array!{u32}                       // First of `uses` of each scene material, then their count.
-    bindings:       Array!{ImageBinding}              // Material slots that read streamed images, image by image.
-    bindingFirst:   Array!{u32}                       // First of `bindings` of each image, then their count.
-    texelScales:    Array!{[2] f32}                   // Texture units per local unit of each primitive, by coordinate set.
-    steps:          Array!{PlanStep}                  // Finer levels the plan weighs.
-    keys:           Array!{u64}                       // Order of `steps`.
-    raises:         Array!{PlannedRaise}              // Raises of the current frame.
-    parts:          Array!{ImageUploadPart}            // Data of the levels `raises` gain, largest first per raise.
-    uploads:        ImageUploadPool
-    updateMicros:   u64
-    headerMicros:   u64
-    requestMicros:  u64
-    headersRead:    u32
-    requestsMade:   u32
-    updates:        u32
-    dropsPending:   bool
+    viewDemandOnly:    bool                        // A view batch requests finer mips only for its measured demand.
+    frame:             u64                         // Frames pumped since creation.
+    residentBytes:     u64                         // GPU bytes the textures of every image hold.
+    evictable:         u64                         // Of them, those of levels finer than their image's target.
+    uses:              Array!{ImageUse}            // Streamed images each scene material reads, material by material.
+    useFirst:          Array!{u32}                 // First of `uses` of each scene material, then their count.
+    bindings:          Array!{ImageBinding}        // Material slots that read streamed images, image by image.
+    bindingFirst:      Array!{u32}                 // First of `bindings` of each image, then their count.
+    texelScales:       Array!{[2] f32}             // Texture units per local unit of each primitive, by coordinate set.
+    steps:             Array!{PlanStep}            // Finer levels the plan weighs.
+    keys:              Array!{u64}                 // Order of `steps`.
+    raises:            Array!{PlannedRaise}        // Raises of the current frame.
+    parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
+    uploads:           ImageUploadPool
+    updateMicros:      u64
+    headerMicros:      u64
+    requestMicros:     u64
+    headersRead:       u32
+    requestsMade:      u32
+    updates:           u32
+    dropsPending:      bool
     mappedUploadBytes: u64
-    drops:          PriorityQueue!{PlannedDrop}       // Finest resident levels beyond their plan, least needed first.
-    ready:          PriorityQueue!{ImageDelivery}     // Next available upload per image, most urgent first.
+    drops:             PriorityQueue!{PlannedDrop}       // Finest resident levels beyond their plan, least needed first.
+    ready:             PriorityQueue!{ImageDelivery}     // Next available upload per image, most urgent first.
 }
 
 internal impl ImageStreaming
@@ -307,10 +307,10 @@ internal impl ImageStreaming
         .bindings.clear()
         .bindingFirst.clear()
         .texelScales.clear()
-        .changes       = 0
-        .evicted       = 0
-        .residentBytes = 0
-        .evictable     = 0
+        .changes           = 0
+        .evicted           = 0
+        .residentBytes     = 0
+        .evictable         = 0
         .mappedUploadBytes = 0
     }
 
@@ -552,6 +552,7 @@ internal impl ImageStreaming
         {
             image.mapped.resize(image.levels.levelCount)
         }
+
         image.stage = .Levels
     }
 
@@ -660,6 +661,7 @@ internal impl ImageStreaming
             .requestsMade += 1
             timer.start()
         }
+
         defer .requestMicros += timer.elapsedMicroseconds()
         if image.pack
         {
@@ -754,13 +756,13 @@ internal impl ImageStreaming
         if let planner = .planner where planner.work.isPending()
         {
             var result = planner.stats
-            result.images = .imageCount
-            result.active = cast(u32, .active.items.count)
+            result.images   = .imageCount
+            result.active   = cast(u32, .active.items.count)
             result.resident = .residentBytes
-            result.changes = .changes
-            result.evicted = .evicted
+            result.changes  = .changes
+            result.evicted  = .evicted
             result.mappedUploadBytes = .mappedUploadBytes
-            result.loader = .loader.stats()
+            result.loader   = .loader.stats()
             return result
         }
 
@@ -1136,12 +1138,12 @@ internal impl Renderer
     {
         streaming.frame += 1
         let memoryBudget = trim ? 0_u64 : .imageMemoryBudget
-        let profiler = ref .frameProfiler
+        let profiler     = ref .frameProfiler
         streaming.prepareReads(memoryBudget, profiler, parent)
-        let rank = profiler.beginJob("texture rank", parent)
+        let rank   = profiler.beginJob("texture rank", parent)
         let needed = streaming.planRaises(.imageUploadBudget, memoryBudget)
         profiler.endJob(rank)
-        streaming.updates = 0
+        streaming.updates      = 0
         streaming.updateMicros = 0
         streaming.dropsPending = try .dropLevels(streaming, needed)
     }
@@ -1157,6 +1159,7 @@ internal impl ImageStreaming
     mtd finishPlan()
     {
         .collectPacks()
+
         // An image that waits for no level lets its header go; a later level reads it again.
         for index in .active.items
         {
@@ -1173,7 +1176,6 @@ internal impl ImageStreaming
             }
         }
     }
-
 }
 
 internal impl Renderer
@@ -1183,14 +1185,20 @@ internal impl Renderer
     {
         let image = ref streaming.images[raise.image]
         var first = raise.first
-        if image.transfer.sequence and not image.transfer.dropping and image.transfer.from == image.resident and
-           image.transfer.first >= first and image.transfer.first - first < raise.partCount
+        if image.transfer.sequence and
+           not image.transfer.dropping and
+           image.transfer.from == image.resident and
+           image.transfer.first >= first and
+           image.transfer.first - first < raise.partCount
         {
             first = image.transfer.first
         }
 
-        if image.preparation and not image.preparingDrop and image.preparingFrom == image.resident and
-           image.preparingFirst >= first and image.preparingFirst - first < raise.partCount
+        if image.preparation and
+           not image.preparingDrop and
+           image.preparingFrom == image.resident and
+           image.preparingFirst >= first and
+           image.preparingFirst - first < raise.partCount
         {
             // Finer levels may arrive while the worker builds the image. Keep the range the
             // job was given and leave the finer deliveries ready for the next raise.
@@ -1199,8 +1207,10 @@ internal impl Renderer
 
         if let job = image.preparation
         {
-            if not image.preparingDrop and image.preparingFrom == image.resident and
-               image.preparingFirst == first and job.work.isPending()
+            if not image.preparingDrop and
+               image.preparingFrom == image.resident and
+               image.preparingFirst == first and
+               job.work.isPending()
             {
                 image.preparingFrame = streaming.frame
                 return
@@ -1210,8 +1220,8 @@ internal impl Renderer
         var watch: Time.Stopwatch
         watch.start()
         defer streaming.updateMicros += watch.elapsedMicroseconds()
-        let skip  = first - raise.first
-        let parts = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)
+        let skip   = first - raise.first
+        let parts  = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)
         let before = streaming.imageStatus(image)
         if not (try .raiseResidency(streaming, raise.image, image, first, parts, parent))
         {
@@ -1223,6 +1233,7 @@ internal impl Renderer
         {
             streaming.mappedUploadBytes += part.bytes.count
         }
+
         if image.stage == .Whole
         {
             streaming.stop(image)
@@ -1255,8 +1266,7 @@ internal impl Renderer
     // first, then the levels they held: the materials and the traced scene read the new textures
     // from the next frame on, and the old ones are destroyed once no frame reads them. Records
     // the format of the levels, and the size of an image read whole.
-    mtd raiseResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage, first: u32,
-                       parts: [..] const ImageUploadPart, parent: ProfileJob)->bool fail
+    mtd raiseResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage, first: u32, parts: [..] const ImageUploadPart, parent: ProfileJob)->bool fail
     {
         var heads: Array!{StreamedLevels}
         var delivered = 0_u32
@@ -1276,6 +1286,7 @@ internal impl Renderer
 
                 Memory.copy(ref head, part.bytes.buffer, #sizeof(StreamedLevels))
             }
+
             if heads.count and (head.format != heads[0].format or head.normalZ != heads[0].normalZ)
             {
                 fail Errors.InvalidFormatError{"the levels of a streamed image decoded to different formats"}
@@ -1354,7 +1365,7 @@ internal impl Renderer
             else
             {
                 // The new texture holds the delivered levels, then those the old one held.
-                let old  = color ? .colorTextures[index] : .dataTextures[index]
+                let old = color ? .colorTextures[index] : .dataTextures[index]
                 if not replacement.texture.isValid()
                 {
                     replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
@@ -1367,11 +1378,11 @@ internal impl Renderer
                 var level = 0_u32
                 for part, i in parts
                 {
-                    let head   = heads[i]
+                    let head = heads[i]
                     if let upload = part.mapped
                     {
                         let device = unwrap streaming.uploads.device
-                        var end = part.bytes.count
+                        var end    = part.bytes.count
                         for local in head.levels
                         {
                             let width  = Math.max(head.width >> local, 1)
@@ -1383,6 +1394,7 @@ internal impl Renderer
                             {
                                 upload.submitted = device.queues[0].submitted + 1
                             }
+
                             try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
                             if blue
                             {
@@ -1430,7 +1442,6 @@ internal impl Renderer
                     }
                 }
             }
-
         }
 
         if capturing

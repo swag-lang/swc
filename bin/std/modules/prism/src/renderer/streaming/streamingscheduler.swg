@@ -7,9 +7,9 @@ using Core
 #[Swag.NoCopy]
 struct StreamingScheduler
 {
-    executor: Swag.Executor
+    executor:   Swag.Executor
     memoryWork: Swag.Work
-    heaps: DeviceMemory
+    heaps:      DeviceMemory
     nextSample: u64
 }
 
@@ -35,7 +35,7 @@ impl StreamingScheduler
         }
 
         let memory = .heaps.heapCount ? .heaps : previous
-        let now = Time.monotonicMilliseconds()
+        let now    = Time.monotonicMilliseconds()
         if now >= .nextSample
         {
             .nextSample = now + 100
@@ -45,7 +45,6 @@ impl StreamingScheduler
 
         return memory
     }
-
 }
 
 // A single admission window for device work across all asset types. Checks are between

@@ -7,9 +7,9 @@ using Core
 #[Swag.NoCopy]
 struct ImageUpload
 {
-    buffer:   BufferHandle
-    bytes:    [..] u8 = []
-    released: Swag.AtomicFlag
+    buffer:    BufferHandle
+    bytes:     [..] u8 = []
+    released:  Swag.AtomicFlag
     submitted: u64
 }
 
@@ -41,10 +41,10 @@ impl ImageUploadPool
 
     mtd acquire(size: u64)->maybe *ImageUpload fail
     {
-        let device = unwrap .device
-        let gpu: IDevice = device
-        let completed = device.queues[0].completed
-        let capacity = Memory.align(size, 4096)
+        let device        = unwrap .device
+        let gpu:  IDevice = device
+        let completed     = device.queues[0].completed
+        let capacity      = Memory.align(size, 4096)
         var best: maybe *ImageUpload
         for upload in .buffers where upload.released.isRaised() and upload.submitted <= completed
         {
@@ -62,7 +62,7 @@ impl ImageUploadPool
         }
 
         let budget = Math.max(.budget, capacity)
-        var index = 0_u64
+        var index  = 0_u64
         while .bytes > budget - capacity and index < .buffers.count
         {
             let upload = .buffers[index]
@@ -85,7 +85,7 @@ impl ImageUploadPool
 
         let buffer = try gpu.createBuffer({size: capacity, usage: .CopySource, memory: .Upload}, [])
         defer #fail gpu.destroyBuffer(buffer)
-        let bytes = try gpu.mapBuffer(buffer)
+        let bytes  = try gpu.mapBuffer(buffer)
         let upload = Memory.new!{ImageUpload}()
         upload.buffer = buffer
         upload.bytes  = bytes

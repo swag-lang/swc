@@ -27,7 +27,7 @@ struct PublishedImageStatus
 struct ImagePlanner
 {
     scheduler: maybe *StreamingScheduler
-    work:     Swag.Work
+    work:      Swag.Work
 
     demand:      Array!{ImageDemand}
     demandFrame: u64
@@ -141,10 +141,10 @@ impl ImageStreaming
         planner.sample.resize(planner.demand.count)
         swap(ref planner.sample, ref planner.demand)
         planner.sampleFrame = planner.demandFrame
-        .viewDemandOnly = viewDemandOnly
+        .viewDemandOnly     = viewDemandOnly
         .frame += 1
-        let images = me
-        let budget = trim ? 0_u64 : memoryBudget
+        let images    = me
+        let budget    = trim ? 0_u64 : memoryBudget
         let scheduler = unwrap planner.scheduler
         scheduler.submit(ref planner.work, func|images, planner, budget, uploadBudget|()
         {
@@ -154,9 +154,9 @@ impl ImageStreaming
 
     mtd prepareReads(memoryBudget: u64, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {})
     {
-        .headersRead = 0
-        .headerMicros = 0
-        .requestsMade = 0
+        .headersRead   = 0
+        .headerMicros  = 0
+        .requestsMade  = 0
         .requestMicros = 0
         let images = me
         .loader.batch(func|images, memoryBudget, profiler, parent|()
@@ -219,7 +219,7 @@ impl ImageStreaming
         planner.uploads.sort(ref StreamingUpload.compare)
         .finishPlan()
         planner.nextStats = .readStats()
-        planner.ready = true
+        planner.ready     = true
     }
 }
 
@@ -229,7 +229,7 @@ impl Renderer
     // device thread. Their admission limits are checked between operations.
     mtd takeImagePlan(images: *ImageStreaming, planner: *ImagePlanner, budget: u64) fail
     {
-        images.updates = 0
+        images.updates      = 0
         images.updateMicros = 0
         let valid = planner.ready and planner.budget == budget
         images.discardImagePlan(planner)
@@ -237,12 +237,12 @@ impl Renderer
         {
             images.raises.clear()
             planner.uploads.clear()
-            planner.baseReady = false
+            planner.baseReady   = false
             images.dropsPending = false
             return
         }
 
-        images.requestsMade = 0
+        images.requestsMade  = 0
         images.requestMicros = 0
         let stream = images
         stream.loader.batch(func|stream, planner|()

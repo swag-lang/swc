@@ -769,8 +769,8 @@ internal impl ImageStreaming
     // Requests `count` cooked levels of an image from `first` down, read as one range of its pack.
     mtd requestCookedRange(image: *StreamedImage, first, count: u32)->Streaming.Request
     {
-        let low    = image.levels.range(first + count - 1).offset
-        let high   = image.levels.range(first).offset + image.levels.range(first).size
+        let low  = image.levels.range(first + count - 1).offset
+        let high = image.levels.range(first).offset + image.levels.range(first).size
         var desc = Streaming.RequestDesc{source: unwrap image.pack,
                                          resource: TextureCook.Resource,
                                          offset: low,
@@ -797,7 +797,7 @@ internal impl ImageStreaming
             }
         }
 
-        let job    = CookedLevelDecode{first, count, image.packFormat, image.levels.width, image.levels.height}
+        let job = CookedLevelDecode{first, count, image.packFormat, image.levels.width, image.levels.height}
         desc.decode = func|job|(context: *Streaming.DecodeContext) fail
         {
             try decodeCookedLevels(context, job)

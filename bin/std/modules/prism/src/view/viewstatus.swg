@@ -257,8 +257,8 @@ internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool, streamin
 internal func resetViewCooks(log: *ViewActivityLog)
 {
     Sync.scopedLock(ref log.mutex)
-    log.bc1 = 0
-    log.bc5 = 0
+    log.bc1       = 0
+    log.bc5       = 0
     log.streaming = false
     log.accelerationRestored = false
     for index in log.cooks.count

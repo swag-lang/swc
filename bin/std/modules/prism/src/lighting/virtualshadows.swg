@@ -267,16 +267,16 @@ struct VirtualShadowMaps
     eye:           Vector3                // Camera position of the last update.
 
     // The world as the last update saw it.
-    cursor:   ChangeCursor
-    boxes:    Array!{WorldBox}
-    moving:   Array!{bool}     // Per instance slot, whether its casters were drawn apart from the still ones.
-    placed:   Array!{VirtualPlacement}     // Per instance slot, its box in its own space and its transform.
-    deferred: Array!{VirtualInvalidation}  // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
-    layered:  bool             // Whether the pages keep the depths of their still casters apart: the world has moving instances.
-    movingCount: u32           // Moving instances of the world at the last update.
-    changes:  Array!{u32}
-    geometry: Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
-    streamed: Array!{u32}     // Instances whose streamed geometry changed since then.
+    cursor:      ChangeCursor
+    boxes:       Array!{WorldBox}
+    moving:      Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
+    placed:      Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
+    deferred:    Array!{VirtualInvalidation}     // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
+    layered:     bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
+    movingCount: u32                             // Moving instances of the world at the last update.
+    changes:     Array!{u32}
+    geometry:    Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
+    streamed:    Array!{u32}     // Instances whose streamed geometry changed since then.
 
     // The GPU side.
     state:         BufferHandle
@@ -334,9 +334,9 @@ impl VirtualShadowMaps
     const NoSlot       = Swag.U32.Max
     const NoGroup      = Swag.U32.Max
     const Drawn        = 0x10000_u32
-    const Static       = 0x20000_u32     // Of an entry: the static pool holds the depths of the page's still casters.
-    const Redraw       = 0x40000_u32     // Of a drawn entry: a change made its depths stale; it serves the frames until a slot draws it again.
-    const MovingSlot   = 0x100_u32       // Of the group of a slot: it draws the moving casters alone, over the static depths of its page.
+    const Static       = 0x20000_u32        // Of an entry: the static pool holds the depths of the page's still casters.
+    const Redraw       = 0x40000_u32        // Of a drawn entry: a change made its depths stale; it serves the frames until a slot draws it again.
+    const MovingSlot   = 0x100_u32          // Of the group of a slot: it draws the moving casters alone, over the static depths of its page.
     const RecordTexels = 9_u32              // Texels of a light's record before its level windows.
     const SoftTexels   = PageBorder - 2     // Widest soft filter within the border of a page.
     const WideLevels   = 3_u32              // Most coarser levels a wide penumbra is filtered from.
@@ -344,13 +344,13 @@ impl VirtualShadowMaps
     const TableTexels  = LevelPages / 8     // Texels of a level's page table: two entries per word.
 
     // Events of a light in the input of a frame.
-    const ResetLight = 1_u32     // Every page of the light is free.
+    const ResetLight  = 1_u32     // Every page of the light is free.
     const StaleLight  = 2_u32     // Every drawn page of the light is stale.
     const RedrawLight = 4_u32     // Every drawn page of the light is to draw again, and serves the frames until it is.
 
     // The page slots.
     const MaxSlots       = 256_u32
-    const GuessedSlots   = 2_u32       // Slots a level takes for pages it may draw when the newest completed frame drew fewer.
+    const GuessedSlots   = 2_u32     // Slots a level takes for pages it may draw when the newest completed frame drew fewer.
     const StagingColumns = 16_u32
     const RecordWords    = cast(u32, GraphRecords.RecordBytes / 4)
 
@@ -378,8 +378,8 @@ impl VirtualShadowMaps
     const EarlierWord      = 484_u32     // Of a light, the window of each level at the update before.
     const InverseWord      = 516_u32     // Of a light, the inverse of the transform of a centered page of each level.
     const MaxInvalidations = 4096_u64
-    const MaxPieces        = 8_u32       // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
-    const MaxDeferred      = 64_u64      // Rectangles a level keeps waiting for its turn before they merge.
+    const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
+    const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
 
     const MarkSource = #include("shaders/virtualmark.comp")
     const PageSource = #include("shaders/virtualpages.comp")
@@ -599,7 +599,7 @@ impl VirtualShadowMaps
     {
         if not .markPipeline.isValid()
         {
-            let source    = markSource()
+            let source = markSource()
             .markPipeline = try device.createComputePipeline(markDesc(cast(string, source)))
         }
 
@@ -729,7 +729,7 @@ impl VirtualShadowMaps
         .poolEntry   = {}
         .staticPool  = {}
         .staticEntry = {}
-        .poolSize  = 0
+        .poolSize    = 0
         .resetPool(0)
     }
 
@@ -1005,6 +1005,7 @@ impl VirtualShadowMaps
         {
             .current.movingSlots += group.movingCount
         }
+
         for ref light in .lights where light.active
         {
             light.primed    = true
@@ -1066,7 +1067,9 @@ impl VirtualShadowMaps
         for invalidation in .invalidations
         {
             var found = false
-            for ref entry in merged where entry.light == invalidation.light and entry.level == invalidation.level and entry.moving == invalidation.moving
+            for ref entry in merged where entry.light == invalidation.light and
+                                          entry.level == invalidation.level and
+                                          entry.moving == invalidation.moving
             {
                 entry.rect = entry.rect.merged(invalidation.rect)
                 found      = true
@@ -1366,7 +1369,7 @@ private impl VirtualShadowMaps
     {
         .changes.clear()
         let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
-        .cursor = world.changeCursor()
+        .cursor      = world.changeCursor()
         .movingCount = 0
         for moving in world.moving where moving
         {
@@ -1461,9 +1464,11 @@ private impl VirtualShadowMaps
             case 0:
                 center.x += offset
                 extent.x = step
+
             case 1:
                 center.y += offset
                 extent.y = step
+
             default:
                 center.z += offset
                 extent.z = step
@@ -1663,7 +1668,9 @@ private impl VirtualShadowMaps
                     if not stale
                     {
                         guess = widen ? 0 : all - region.intersection(light.previous[level]).count()
-                        for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level and not invalidation.moving
+                        for invalidation in .invalidations where invalidation.light == slot and
+                                                                 invalidation.level == level and
+                                                                 not invalidation.moving
                         {
                             guess += invalidation.rect.intersection(drawn).count()
                         }
@@ -1678,7 +1685,9 @@ private impl VirtualShadowMaps
                 if .keepsStatic() and not freed and not stale
                 {
                     keep = light.held[level]
-                    for invalidation in .invalidations where invalidation.light == slot and invalidation.level == level and invalidation.moving
+                    for invalidation in .invalidations where invalidation.light == slot and
+                                                             invalidation.level == level and
+                                                             invalidation.moving
                     {
                         hope += invalidation.rect.intersection(drawn).count()
                     }
@@ -1698,7 +1707,7 @@ private impl VirtualShadowMaps
         var grants: [MaxLights] [MaxLevels] u32
         var moving: [MaxLights] [MaxLevels] u32
         var remaining = limit
-        var asked = 0_u32
+        var asked     = 0_u32
         for slot in MaxLights
         {
             for level in MaxLevels
@@ -1730,7 +1739,7 @@ private impl VirtualShadowMaps
             // first when they do not divide, so that no level waits for all the others.
             while true
             {
-                let budget = round & 1 ? remaining : Math.min(remaining, full)
+                let budget  = round & 1 ? remaining : Math.min(remaining, full)
                 var wanting = 0_u32
                 for slot in MaxLights
                 {
@@ -2147,6 +2156,7 @@ impl IRenderPass for VirtualPagePass
             commands.endPass()
 
         case .CopyFilters:
+
             // A moving slot keeps the tints of its page: its light-filtering casters are still.
             let size = .columns * VirtualShadowMaps.FilterTexels
             commands.resumePass(graph.target(.pool))

@@ -97,7 +97,7 @@ impl Renderer
             try .advanceStreaming(profiler, true)
         }
 
-        let prepare  = .addDeviceJob(jobs, func|renderer, world, views, profiler|(_) fail
+        let prepare = .addDeviceJob(jobs, func|renderer, world, views, profiler|(_) fail
         {
             renderer.requestVisibleAssets(world, views, renderer.cameraFrames.toSlice(), profiler)
             renderer.graph.advancePool()

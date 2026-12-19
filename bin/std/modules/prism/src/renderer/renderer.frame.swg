@@ -509,7 +509,7 @@ private impl Renderer
     mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null) fail
     {
         let overlapped = completed != null and .deviceThread != null and not picking
-        let admitting = not prepareScene and (.imageStreaming != null or .meshStreaming != null or .rayScene.uploaded)
+        let admitting  = not prepareScene and (.imageStreaming != null or .meshStreaming != null or .rayScene.uploaded)
         if not overlapped or prepareScene or admitting
         {
             .finishFrames()

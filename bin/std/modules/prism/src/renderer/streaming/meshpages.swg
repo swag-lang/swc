@@ -8,21 +8,21 @@ using Core, Core.Math, Assets
 struct MeshCluster
 {
     uploadSequence: u64
-    bounds:     Bounds
-    cone:       Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]).
-    source:     u32         // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
-    group:      u32         // Group it is a child of.
-    indexCount: u32
-    resource:   u32      // Its geometry in the pack.
-    bytes:      u64      // Bytes of that resource.
-    slot:       u32 = NoLevel     // Entry in Renderer.meshLevels.
-    resident:   bool     // Whether its geometry is on the GPU.
-    wanted:     bool     // Whether a view of the current batch asks for it, or the plan retains it.
-    planned:    bool     // Whether the memory plan of the last batch kept it.
-    priority:   f32
-    needed:     u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
-    request:    Streaming.Request
-    place:      ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
+    bounds:         Bounds
+    cone:           Vector4     // Normal cone of its triangles ([[CookedCluster.cone]]).
+    source:         u32         // Group that produced it; `MeshPageCook.NoGroup` for the original surface.
+    group:          u32         // Group it is a child of.
+    indexCount:     u32
+    resource:       u32      // Its geometry in the pack.
+    bytes:          u64      // Bytes of that resource.
+    slot:           u32 = NoLevel     // Entry in Renderer.meshLevels.
+    resident:       bool     // Whether its geometry is on the GPU.
+    wanted:         bool     // Whether a view of the current batch asks for it, or the plan retains it.
+    planned:        bool     // Whether the memory plan of the last batch kept it.
+    priority:       f32
+    needed:         u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
+    request:        Streaming.Request
+    place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
 
 // A group of the hierarchy: the clusters it merged are its children.
@@ -981,8 +981,8 @@ private impl Renderer
             return
         }
 
-        let data    = streaming.loader.data(cluster.request)
-        let page    = catch ClusterPage.check(data)
+        let data = streaming.loader.data(cluster.request)
+        let page = catch ClusterPage.check(data)
         {
             mesh.clustersFailed = true
             .dropMeshCluster(streaming, dag, number)

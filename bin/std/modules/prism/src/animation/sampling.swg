@@ -66,7 +66,7 @@ func sampleValues(sampler: *const AnimationSampler, time: f32, result: [..] f32)
         }
 
     case .Linear:
-        let t = span.factor
+        let t     = span.factor
         let start = span.key * components
         let end   = span.next * components
         for component in components
@@ -79,15 +79,15 @@ func sampleValues(sampler: *const AnimationSampler, time: f32, result: [..] f32)
     case .CubicSpline:
 
         // Each keyframe stores the in-tangent, the value, then the out-tangent.
-        let t     = span.factor
-        let t2    = t * t
-        let t3    = t2 * t
-        let start = span.key * components * 3
-        let end   = span.next * components * 3
-        let h00   = 2 * t3 - 3 * t2 + 1
-        let h10   = (t3 - 2 * t2 + t) * span.delta
-        let h01   = -2 * t3 + 3 * t2
-        let h11   = (t3 - t2) * span.delta
+        let t            = span.factor
+        let t2           = t * t
+        let t3           = t2 * t
+        let start        = span.key * components * 3
+        let end          = span.next * components * 3
+        let h00          = 2 * t3 - 3 * t2 + 1
+        let h10          = (t3 - 2 * t2 + t) * span.delta
+        let h01          = -2 * t3 + 3 * t2
+        let h11          = (t3 - t2) * span.delta
         let valueStart   = start + components
         let tangentStart = start + components * 2
         let valueEnd     = end + components

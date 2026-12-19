@@ -26,7 +26,7 @@ struct VulkanPipelineState
     depthBias:       f32
     slopeBias:       f32
     variants:        Array!{VulkanVariantFormat}     // Formats compiled with the pipeline, off the frame.
-    name:            String                          // Name of the shader modules, from `ShaderSources.name`.
+    name:            String     // Name of the shader modules, from `ShaderSources.name`.
 }
 
 // The shaders of a pipeline created from its fallback, cooking on the cook thread of the device,
@@ -304,7 +304,9 @@ public impl VulkanDevice
     // creation reports the error.
     mtd preparePipeline(desc: PipelineDesc)
     {
-        if not desc.shaders.name.count or not desc.shaders.glslVertex.count or not desc.shaders.glslFragment.count
+        if not desc.shaders.name.count or
+           not desc.shaders.glslVertex.count or
+           not desc.shaders.glslFragment.count
         {
             return
         }

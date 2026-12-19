@@ -962,9 +962,9 @@ internal impl Renderer
     // drew to the static pool, then those of the page of each moving slot to its staging tile.
     mtd declareStaticCopies(d: *ViewDraw, base: VirtualPagePass, state, staging: GraphResource)
     {
-        let passes    = unwrap d.passes
-        let recorders = ref passes.recorders
-        let virtual   = ref .shadows.virtual
+        let passes     = unwrap d.passes
+        let recorders  = ref passes.recorders
+        let virtual    = ref .shadows.virtual
         with let graph = ref .graph
         {
             let pool = .importTexture("virtual shadow static pool", virtual.staticPool, .ShaderRead)
@@ -981,8 +981,8 @@ internal impl Renderer
             .read(load, state)
             .read(load, pool)
             .use(load, staging, .DepthTarget)
-            passes.virtualLoad                = base
-            passes.virtualLoad.stage          = .LoadStatic
+            passes.virtualLoad       = base
+            passes.virtualLoad.stage = .LoadStatic
             passes.virtualLoad.stagingTexture = staging
             recorders.add(ref passes.virtualLoad)
         }
@@ -1073,8 +1073,8 @@ internal impl Renderer
             return
         }
 
-        let passes    = unwrap d.passes
-        let recorders = ref passes.recorders
+        let passes     = unwrap d.passes
+        let recorders  = ref passes.recorders
         with let graph = ref .graph
         {
             let names: [EmissiveLighting.BufferCount] string = ["emissive surfaces", "emissive previous surfaces",

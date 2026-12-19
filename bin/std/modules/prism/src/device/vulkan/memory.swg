@@ -134,10 +134,11 @@ impl VulkanMemory
         let typeIndex = try .findType(requirements.memoryTypeBits, required, preferred)
         let flags     = .properties.memoryTypes[typeIndex].propertyFlags
         let coherent  = (flags & .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0
+
         // Independent mapped buffers may be filled on different threads. A flush that rounds to
         // an atom must never reach the neighboring buffer.
-        let atom = kind == .Upload and not coherent ? .atomSize : 1
-        let alignment = Math.max(requirements.alignment, atom)
+        let atom           = kind == .Upload and not coherent ? .atomSize : 1
+        let alignment      = Math.max(requirements.alignment, atom)
         let allocationSize = (requirements.size + atom - 1) & ~(atom - 1)
 
         let blockSize = .budget ? Math.clamp(.budget / 16, 64 * 1024_u64, VulkanBlockSize) : VulkanBlockSize

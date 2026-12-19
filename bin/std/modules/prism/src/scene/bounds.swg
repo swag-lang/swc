@@ -23,13 +23,11 @@ impl Bounds
         .min = {
             Math.min(.min.x, point.x),
             Math.min(.min.y, point.y),
-            Math.min(.min.z, point.z),
-        }
+            Math.min(.min.z, point.z)}
         .max = {
             Math.max(.max.x, point.x),
             Math.max(.max.y, point.y),
-            Math.max(.max.z, point.z),
-        }
+            Math.max(.max.z, point.z)}
     }
 
     // Grows the box so that it contains `other`.
@@ -58,8 +56,7 @@ impl Bounds
         return {
             (index & 1) ? .max.x : .min.x,
             (index & 2) ? .max.y : .min.y,
-            (index & 4) ? .max.z : .min.z,
-        }
+            (index & 4) ? .max.z : .min.z}
     }
 
     // Returns the box that contains this one after `transform` maps its eight corners.

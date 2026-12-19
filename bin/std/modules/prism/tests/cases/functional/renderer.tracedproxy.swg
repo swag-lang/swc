@@ -107,7 +107,8 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     proxy.work.submit(func|ref gate|()
     {
         discard expect gate.waitFor(Time.Duration.fromSeconds(5))
-    }, executor: ref executor)
+    },
+                      executor: ref executor)
 
     traced.withdraw(0)
     Swag.require(traced.staged.isEmpty() and traced.stagedTriangles == 0)

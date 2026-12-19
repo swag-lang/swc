@@ -329,7 +329,7 @@ func swungBar(step: u32)->Matrix4x4
 
     let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
     defer gpu.destroyTarget(target)
-    var scene = virtualShadowScene()
+    var scene  = virtualShadowScene()
     let camera = virtualShadowCamera()
 
     var world: Prism.RenderWorld
@@ -337,7 +337,7 @@ func swungBar(step: u32)->Matrix4x4
     var virtual = virtualShadowRenderer(gpu, ref scene, true)
     discard settleVirtualShadows(ref virtual, ref world, camera, target, 8)
 
-    let box        = world.instanceOf(2)
+    let box         = world.instanceOf(2)
     var movingSlots = 0_u32
     for step in 4
     {

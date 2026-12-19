@@ -32,7 +32,7 @@ struct VulkanDeviceOptions
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
         compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled by the application compiler or a discovered shaderc library.
-        shaderCompiler:  maybe Shader.ICompiler // Application compiler borrowed until the device closes when `compileShaders` is true.
+        shaderCompiler:  maybe Shader.ICompiler     // Application compiler borrowed until the device closes when `compileShaders` is true.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
 
         // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
@@ -166,17 +166,17 @@ struct VulkanDevice
     structures: Array!{VulkanStructure}
     heaps:      Array!{VulkanHeap}
 
-    shaderCache:    Vulkan.Shader.Cache
-    shaderFeatures: String     // Device features in every shader key.
-    pipelineCache:  VkPipelineCache
+    shaderCache:       Vulkan.Shader.Cache
+    shaderFeatures:    String     // Device features in every shader key.
+    pipelineCache:     VkPipelineCache
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
-    cookThread:     Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
-    cookJobs:       Array!{*VulkanCookJob}
-    preparedJobs:   Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
-    preparedLock:   Swag.Mutex     // Guards which prepared jobs started, and the jobs on the pool.
-    preparedOnPool: u32            // Prepared jobs submitted to the pool and not finished.
+    cookThread:        Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
+    cookJobs:          Array!{*VulkanCookJob}
+    preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
+    preparedLock:      Swag.Mutex     // Guards which prepared jobs started, and the jobs on the pool.
+    preparedOnPool:    u32            // Prepared jobs submitted to the pool and not finished.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
@@ -194,19 +194,19 @@ struct VulkanDevice
     repeatSampler:  VkSampler
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
-    uploads:  VkCommandBuffer
-    captureTransfers: bool
-    streamSequence: u64
-    streamCompleted: u64
+    uploads:               VkCommandBuffer
+    captureTransfers:      bool
+    streamSequence:        u64
+    streamCompleted:       u64
     streamCompletedSubmit: u64
-    streamDraft: maybe *VulkanStreamBatch
-    streamExecutor: Swag.Executor
-    streamBatches: Array!{maybe *VulkanStreamBatch}
-    streamReleased: Array!{maybe *VulkanStreamBatch}
-    streamChunks: Array!{VulkanStreamChunk}
-    chunks:   Array!{VulkanChunk}
-    garbage:  Array!{VulkanGarbage}
-    readback: VulkanChunk     // Host buffer of readTarget and readTexture.
+    streamDraft:           maybe *VulkanStreamBatch
+    streamExecutor:        Swag.Executor
+    streamBatches:         Array!{maybe *VulkanStreamBatch}
+    streamReleased:        Array!{maybe *VulkanStreamBatch}
+    streamChunks:          Array!{VulkanStreamChunk}
+    chunks:                Array!{VulkanChunk}
+    garbage:               Array!{VulkanGarbage}
+    readback:              VulkanChunk     // Host buffer of readTarget and readTexture.
 
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
@@ -406,8 +406,8 @@ internal impl VulkanDevice
         if .options.validation
         {
             info.pNext = ref messengerInfo
-            info.enabledLayerCount       = 1
-            info.ppEnabledLayerNames     = layerNames.buffer
+            info.enabledLayerCount   = 1
+            info.ppEnabledLayerNames = layerNames.buffer
         }
 
         try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")
@@ -680,7 +680,7 @@ internal impl VulkanDevice
         features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
         .caps.fragmentStores                                = supported.fragmentStoresAndAtomics != 0
         features.features.geometryShader                    = supported.geometryShader
-        .primitiveIds = supported.geometryShader != 0
+        .primitiveIds                                       = supported.geometryShader != 0
         features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE

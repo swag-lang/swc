@@ -483,13 +483,14 @@ impl VulkanEncoder
         let device = .device
         let list   = .list
 
-        let labelled = device.debugNames and list.passName.count != 0 and
+        let labelled = device.debugNames and
+                       list.passName.count != 0 and
                        device.vkd.vkCmdBeginDebugUtilsLabelEXT != null and
                        device.vkd.vkCmdEndDebugUtilsLabelEXT != null
         if labelled
         {
             let name: String = list.passName
-            let label = VkDebugUtilsLabelEXT{pLabelName: name.buffer}
+            let label        = VkDebugUtilsLabelEXT{pLabelName: name.buffer}
             device.vkd.vkCmdBeginDebugUtilsLabelEXT!(.commands, ref label)
         }
 
@@ -1015,7 +1016,9 @@ impl VulkanEncoder
         var area   = VkRect2D{{0, 0}, {target.desc.width, target.desc.height}}
         if region.width
         {
-            if multisampled or region.x + region.width > target.desc.width or region.y + region.height > target.desc.height
+            if multisampled or
+               region.x + region.width > target.desc.width or
+               region.y + region.height > target.desc.height
             {
                 fail Errors.BadParameterError{"a region pass draws into a region of a single-sample target"}
             }
@@ -1042,6 +1045,7 @@ impl VulkanEncoder
             device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
             device.vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
         }
+
         .resolveAtEnd = multisampled and target.desc.resolve.isValid() and index != .suspendedBegin ? command.target : TargetHandle{}
     }
 

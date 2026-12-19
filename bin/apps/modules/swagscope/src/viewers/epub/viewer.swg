@@ -388,6 +388,29 @@ private impl Panel
         .resumeLineFraction    = lineFraction
         .resumeAtStart         = atStart
         .resumePositionPending = false
+
+        // The archive can finish before the host applies the saved chapter.
+        if not .load.isPending() and .fileIdentity == identity and chapter < .book.chapters.count
+        {
+            if chapter != .chapter or not .resource.isEmpty() or not .view
+            {
+                .showChapter(chapter)
+            }
+            else if .resumePositionVersion == 1
+            {
+                .resumePositionPending = true
+                .restoreResumePosition()
+            }
+            else
+            {
+                if .resumeOffset != Swag.U64.Max
+                {
+                    discard .view.revealFileOffset(.resumeOffset, "")
+                }
+
+                .finishResumePosition()
+            }
+        }
     }
 
     mtd finishResumePosition()

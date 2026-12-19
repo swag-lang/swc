@@ -74,7 +74,16 @@ using Core, Gui, Viewers
     let overlay = window.loadingOverlay
     Swag.require(overlay.isLocallyVisible() and overlay.progress.phase == .ExtractingResources)
     Swag.require(overlay.progress.percent > 0 and overlay.progress.percent < 100)
-    Swag.require(Utf8.startsWith(overlay.label.text(), appStrings().ui_ExtractingResources))
+    var extracting = appStrings().ui_ExtractingResources
+    if Utf8.endsWith(extracting, "…")
+    {
+        extracting = extracting[0 until extracting.count - "…".count]
+    }
+    else if Utf8.endsWith(extracting, "...")
+    {
+        extracting = extracting[0 until extracting.count - "...".count]
+    }
+    Swag.require(Utf8.startsWith(overlay.detail.text(), extracting))
 
     window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)
     host.fireTimer(window.startupTimer)

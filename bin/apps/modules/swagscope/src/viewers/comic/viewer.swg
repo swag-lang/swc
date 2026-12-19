@@ -384,6 +384,14 @@ private impl Panel
         .resumeIdentity    = fileIdentity
         .resumePage        = page
         .resumeRightToLeft = rightToLeft
+
+        // A fast archive worker can finish before the host applies the saved reading state.
+        if not .load.isPending() and .book.fileIdentity == fileIdentity and page < .book.pages.count
+        {
+            .rightToLeft    = rightToLeft
+            .edges.mirrored = rightToLeft
+            .showPage(page)
+        }
     }
 
     mtd handlePagingKey(evt: *const KeyEvent)->bool

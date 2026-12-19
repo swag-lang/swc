@@ -753,6 +753,12 @@ impl RayScene
     mtd upload(device: IDevice, scene: *const Scene, renderer: *const Renderer) fail
     {
         .release(device)
+        .materials.reserve(renderer.materials.count)
+        .primitives.reserve(renderer.primitives.count)
+        .deformation.reserve(renderer.primitives.count)
+        .emission.reserve(renderer.primitives.count)
+        .errors.reserve(renderer.primitives.count)
+        .spans.reserve(renderer.primitives.count)
         let defaultMaterial = cast(u32, scene.materials.count)
         for index in renderer.materials.count
         {

@@ -158,7 +158,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     }
 
     renderer.setMeshPriority(second.firstMesh, 1)
-    Swag.helpUntil(func|meshes|()->bool => meshes.loader.isIdle())
+    var loaderWait: Time.Stopwatch
+    loaderWait.start()
+    Swag.helpUntil(func|meshes, ref loaderWait|()->bool => meshes.loader.isIdle() or loaderWait.elapsedMilliseconds() >= 60_000)
+    Swag.require(meshes.loader.isIdle(), "world mesh loader did not become idle")
     var rankedFirst = false
     var priorityWait: Time.Stopwatch
     priorityWait.start()

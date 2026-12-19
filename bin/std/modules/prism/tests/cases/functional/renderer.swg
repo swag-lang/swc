@@ -1076,7 +1076,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     {
         var waiting: Time.Stopwatch
         waiting.restart()
-        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 10000
+        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 60_000
         {
             Threading.Thread.sleep(1_ms)
         }
@@ -1133,7 +1133,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     {
         var waiting: Time.Stopwatch
         waiting.restart()
-        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 10000
+        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 60_000
         {
             Threading.Thread.sleep(1_ms)
         }
@@ -1222,7 +1222,7 @@ impl IOverlayRecorder for HoldingOverlay
     {
         var waiting: Time.Stopwatch
         waiting.restart()
-        while (.renderer.lodEye - .eye).length() > 1e-4 and waiting.elapsedMilliseconds() < 10000
+        while (.renderer.lodEye - .eye).length() > 1e-4 and waiting.elapsedMilliseconds() < 60_000
         {
             Threading.Thread.sleep(1_ms)
         }

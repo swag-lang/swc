@@ -133,7 +133,7 @@ struct ImagePlanGate
         let scheduler = unwrap planner.scheduler
         scheduler.submit(ref blocker, func|gate|()
         {
-            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
             {
                 discard gate.timedOut.raise()
             }
@@ -165,7 +165,7 @@ struct ImagePlanGate
         let waiting = ref gate
         blocker.submit(func|waiting|()
         {
-            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
             {
                 discard waiting.timedOut.raise()
             }

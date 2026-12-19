@@ -6888,8 +6888,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
     claims in each of 84 measured frames against 32,768 slots. A refused claim now restores its
     old timestamp. The regression fills all but one slot and checks the admitted cell and the
     cell immediately after it.
-  - `gathertrace.glsl:61` and `:71`: a screen-traced hit leaves `diffuseTransmission` unset
-    (software path and frames without a top level).
+  - `gatherScreenTrace` now initializes `diffuseTransmission` to zero when it returns a hit from
+    the reflectance buffer. A Vulkan Release dispatch on the RTX 4050 Laptop GPU verified the
+    accepted hit and its zero transmission. This path supplies the software gather and frames
+    without a hardware acceleration structure.
 - Leads, history (`temporal.comp`):
   - `:122` and `:400`: the gather and occlusion histories are read with the linear sampler at the
     jitter-shifted position every frame, with a depth test only: a recursive blur of 5 to 7

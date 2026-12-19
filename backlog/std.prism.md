@@ -6514,6 +6514,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   variation through the six forced scale changes. GPU timestamps include each filter's passes and
   leave the shared rays outside the timed interval.
   [ArcadeGlow RELAX comparison](../bench/render-benchmark/reports/prism-nrd-relax-arcade-glow.md).
+- Evidence: a later RTX 4050 Laptop Vulkan Release run feeds the same diffuse gather, depths and
+  normals to both filters on ArcadeGlow, CourtyardPorch and UplinkSilver, with a camera move and
+  six scale changes. The fixed-size settled mean luminance error against the shared raw average
+  is 1.55, 2.41 and 1.60 codes in Prism and 0.82, 1.19 and 1.00 in RELAX. Through ArcadeGlow's
+  scale changes, the luminance variation between reprojected images is 0.11 to 0.15 codes in
+  Prism and 0.40 to 0.62 in RELAX. Stricter history matching by normal improves settled detail,
+  while the variation on a stationary ArcadeGlow rises from 0.05 to 0.21 codes even when the new
+  matching is limited to still pixels. A same-pixel history lookup after the camera stops has
+  a similar trade-off. Keep the static variation and the first visible frame as separate scores
+  when testing a reconstruction that retains converged details.
 - Evidence: weighting the wide gather taps by local coverage reduces the late pixel error on
   that same capture from 2.444 to 2.233 RGB codes and the one-pixel gradient error from 0.767 to
   0.751. The mean jump at a scale change increases by 0.008 code. Using cubic reprojection instead

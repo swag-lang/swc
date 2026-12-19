@@ -245,6 +245,10 @@ internal impl ViewOutput
         let idle   = not (images.queued or images.reading or images.waiting or images.decoding or
                           meshes.queued or meshes.reading or meshes.waiting or meshes.decoding)
         settleViewCooks(ref view.activity, idle)
+        if record.failure.isEmpty()
+        {
+            view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, images, meshes)
+        }
 
         // The device thread publishes the frame before, whose copy the GPU has had the time of
         // this frame to complete, then copies this frame into a readback buffer. With a later

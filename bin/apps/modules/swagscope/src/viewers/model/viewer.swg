@@ -1961,6 +1961,13 @@ impl ModelView
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .describeTuningCommands(entries)
+        if .view and not entries.query.isEmpty()
+        {
+            entries.addInvocation(ModelCommands.Profile, ["--start"], "Start Profiling", .PlaybackSpeed)
+            entries.addInvocation(ModelCommands.Profile, ["--duration-ms=5000"], "Profile for 5 Seconds", .PlaybackSpeed)
+            entries.addInvocation(ModelCommands.Profile, ["--stop"], "Stop Profiling", .PlaybackSpeed)
+        }
+
         let strings = texts()
         let stops   = .settings.exposureStops
         for id in [ModelCommands.Options, ModelCommands.Reset, ModelCommands.Recenter, ModelCommands.FrameTimings]

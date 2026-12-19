@@ -64,6 +64,7 @@ struct View
     ready:          Sync.Event        // Signaled when the worker started, or published a frame.
     pickReady:      Sync.Event        // Signaled when the worker answered a pick request.
     activity:       ViewActivityLog
+    snapshot:       ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
     handoffMutex:   Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
     handoff:        maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
@@ -179,6 +180,10 @@ impl View
     // Waits for any work already running on the view's thread to finish.
     func close(view: *View)
     {
+        discard view.snapshot.stop()
+
+        // The profiler's names remain valid until the snapshot has written its frame data.
+        view.snapshot.wait()
         view.thread.safeForceEnd()
         view.wake.signal()
         view.thread.wait()
@@ -854,6 +859,7 @@ internal impl View
 
                 pipelineStatistics = view.pipelineStatistics
                 profiling = view.profiling or
+                            view.snapshot.isRecording() or
                             pipelineStatistics or
                             (view.hudSettings.visible and view.hudSettings.frameRate)
                 if newScene

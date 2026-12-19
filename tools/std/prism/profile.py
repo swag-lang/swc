@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""Collect an OS CPU trace and write a compact summary beside Prism's frame data."""
+
+import argparse
+import collections
+import contextlib
+import csv
+import gzip
+import heapq
+import json
+import os
+from pathlib import Path
+import selectors
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+BUCKET_NS = 1_000_000
+RAW_LIMIT = 128 * 1024 * 1024
+TOP = 20
+ROLES = ("prism", "other", "idle")
+HERE = Path(__file__).resolve().parent
+
+
+def executable(variable, default):
+    name = os.environ.get(variable, default)
+    path = shutil.which(name)
+    if path is None:
+        raise RuntimeError(f"Cannot find {name}. Set {variable} to its executable path.")
+    return path
+
+
+def json_file(path, data):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def kernel_events():
+    for root in (Path("/sys/kernel/tracing"), Path("/sys/kernel/debug/tracing")):
+        events = root / "events"
+        if (events / "sched/sched_switch/id").is_file():
+            return events
+    raise RuntimeError("Linux scheduler tracing is unavailable. The recorder needs readable tracefs "
+                       "and permission to use ftrace and system-wide perf events.")
+
+
+def perfetto_config(pid, events):
+    event_names = ["sched/sched_switch", "sched/sched_waking",
+                   "sched/sched_wakeup_new", "sched/sched_process_exit",
+                   "task/task_newtask", "task/task_rename"]
+    event_names += [name for name in ("sched/sched_blocked_reason",
+                                    "syscalls/sys_enter_futex", "syscalls/sys_exit_futex")
+                    if (events / name / "id").is_file()]
+    ftrace_events = "\n".join(f'ftrace_events: "{name}"' for name in event_names)
+    return f"""
+buffers {{ size_kb: 16384 fill_policy: RING_BUFFER }}
+buffers {{ size_kb: 8192 fill_policy: RING_BUFFER }}
+duration_ms: 75000
+write_into_file: true
+file_write_period_ms: 500
+max_file_size_bytes: {RAW_LIMIT}
+builtin_data_sources {{ primary_trace_clock: BUILTIN_CLOCK_MONOTONIC }}
+data_sources {{
+  config {{
+    name: "linux.ftrace"
+    target_buffer: 0
+    ftrace_config {{
+      {ftrace_events}
+      compact_sched {{ enabled: true }}
+    }}
+  }}
+}}
+data_sources {{
+  config {{
+    name: "linux.process_stats"
+    target_buffer: 1
+    process_stats_config {{ scan_all_processes_on_start: true }}
+  }}
+}}
+data_sources {{
+  config {{
+    name: "linux.perf"
+    target_buffer: 1
+    perf_event_config {{
+      timebase {{ frequency: 499 counter: SW_CPU_CLOCK }}
+      ring_buffer_pages: 256
+      ring_buffer_read_period_ms: 20
+      callstack_sampling {{ scope {{ target_pid: {pid} }} user_frames: UNWIND_DWARF }}
+    }}
+  }}
+}}
+"""
+
+
+def check_ready(fd, process):
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_READ)
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline:
+            if selector.select(0.1):
+                if os.read(fd, 1) == b"\0":
+                    return
+                break
+            if process.poll() is not None:
+                break
+    raise RuntimeError("Perfetto could not start all data sources. See collector.log for "
+                       "tracefs or perf_event_open errors.")
+
+
+@contextlib.contextmanager
+def linux_recorder(directory, pid):
+    tracebox = executable("SWAG_PRISM_TRACEBOX", "tracebox")
+    executable("SWAG_PRISM_TRACE_PROCESSOR", "trace_processor_shell")
+    events = kernel_events()
+    config = directory / "perfetto.pbtxt"
+    config.write_text(perfetto_config(pid, events), encoding="utf-8")
+    raw = directory / "cpu.pftrace"
+    read_fd, write_fd = os.pipe()
+    try:
+        with (directory / "collector.log").open("wb") as log:
+            try:
+                process = subprocess.Popen(
+                    [tracebox, "--txt", "-c", str(config), "-o", str(raw),
+                     "--notify-fd", str(write_fd)],
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    pass_fds=(write_fd,),
+                )
+            finally:
+                os.close(write_fd)
+            try:
+                check_ready(read_fd, process)
+                yield
+            finally:
+                if process.poll() is None:
+                    process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    raise RuntimeError("Perfetto did not flush the capture. See collector.log.")
+    finally:
+        os.close(read_fd)
+    if process.returncode:
+        raise RuntimeError("Perfetto failed to save the capture. See collector.log.")
+
+
+def etw_executable():
+    return executable("SWAG_PRISM_ETW", "prism-etw.exe")
+
+
+def record(directory, pid):
+    if sys.platform == "win32":
+        with (directory / "collector.log").open("wb") as log:
+            result = subprocess.run([etw_executable(), "record", str(directory)],
+                                    stdout=log, stderr=subprocess.STDOUT, timeout=88)
+        if result.returncode:
+            raise RuntimeError("ETW could not capture scheduler events. See collector.log.")
+    elif sys.platform.startswith("linux"):
+        with linux_recorder(directory, pid):
+            (directory / "ready").touch()
+            # Prism closes its pipe after writing the frame data. App exits also close the pipe.
+            sys.stdin.buffer.read(1)
+    else:
+        raise RuntimeError("CPU snapshots require Linux or Windows.")
+    if (directory / "capture.json").is_file():
+        report(directory)
+
+
+def perfetto_command(directory, metadata):
+    tool = executable("SWAG_PRISM_TRACE_PROCESSOR", "trace_processor_shell")
+    sql = (HERE / "profile.sql").read_text(encoding="utf-8")
+    for marker, key in (("__PID__", "pid"), ("__START__", "start_ns"), ("__END__", "end_ns")):
+        sql = sql.replace(marker, str(int(metadata[key])))
+    return [tool, "query", "--format", "csv", "-f", "-", str(directory / "cpu.pftrace")], sql
+
+
+def trace_rows(directory, metadata, windows):
+    if windows:
+        command, sql = [etw_executable(), "export", str(directory)], None
+    else:
+        command, sql = perfetto_command(directory, metadata)
+    with (directory / "reporter.log").open("w", encoding="utf-8") as log:
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+                              encoding="utf-8", errors="replace") as process:
+            timeout = threading.Timer(70, process.kill)
+            timeout.start()
+            try:
+                if sql is not None:
+                    process.stdin.write(sql)
+                process.stdin.close()
+                if windows:
+                    for line in process.stdout:
+                        kind, data = line.split("\t", maxsplit=1)
+                        yield kind, json.loads(data)
+                else:
+                    for row in csv.reader(process.stdout):
+                        if len(row) == 2 and row[0] != "kind":
+                            yield row[0], json.loads(bytes.fromhex(row[1]))
+                if process.wait():
+                    raise RuntimeError("Could not read the native CPU trace. See reporter.log.")
+            finally:
+                timeout.cancel()
+                if process.poll() is None:
+                    process.kill()
+
+
+class Occupancy:
+    """Integrate observed scheduler intervals and retain exact zero-Prism gaps."""
+
+    def __init__(self, start, end):
+        self.start = start
+        self.end = end
+        self.buckets = [[0] * ((end - start + BUCKET_NS - 1) // BUCKET_NS) for _ in ROLES]
+        self.changes = collections.defaultdict(lambda: [0, 0])
+        self.cpus = set()
+        self.thread_cpu = collections.Counter()
+
+    def add(self, row):
+        start = max(row["ts"], self.start)
+        end = min(row["end"], self.end)
+        if end <= start:
+            return
+
+        role = row["role"]
+        self.cpus.add(row["cpu"])
+        bucket = self.buckets[ROLES.index(role)]
+        first = (start - self.start) // BUCKET_NS
+        last = (end - self.start - 1) // BUCKET_NS
+        for index in range(first, last + 1):
+            boundary = self.start + index * BUCKET_NS
+            bucket[index] += min(end, boundary + BUCKET_NS) - max(start, boundary)
+
+        if role == "prism":
+            self.thread_cpu[row["tid"]] += end - start
+        if role in ("prism", "idle"):
+            index = 0 if role == "prism" else 1
+            self.changes[start][index] += 1
+            self.changes[end][index] -= 1
+
+    def idle_gaps(self):
+        gaps = {0: [], 1: []}
+        gap_start = None
+        prism = idle = 0
+        for ts, (prism_change, idle_change) in sorted(self.changes.items()):
+            previous = prism if idle > 0 and prism <= 1 else None
+            prism += prism_change
+            idle += idle_change
+            current = prism if idle > 0 and prism <= 1 else None
+            if previous == current:
+                continue
+            if gap_start is not None:
+                entry = (ts - gap_start, gap_start - self.start)
+                heap = gaps[previous]
+                if len(heap) < TOP:
+                    heapq.heappush(heap, entry)
+                else:
+                    heapq.heappushpop(heap, entry)
+            gap_start = ts if current is not None else None
+        return {count: [{"start_ns": start, "duration_ns": duration}
+                        for duration, start in sorted(heap, reverse=True)]
+                for count, heap in gaps.items()}
+
+    def write(self, directory, logical_cpus):
+        with gzip.open(directory / "cpu.csv.gz", "wt", encoding="utf-8", newline="") as file:
+            csv_out = csv.writer(file)
+            csv_out.writerow(("start_ns", "duration_ns", "prism_cpu_ns", "other_cpu_ns",
+                              "idle_cpu_ns", "unobserved_cpu_ns"))
+            for index, observed in enumerate(zip(*self.buckets)):
+                offset = index * BUCKET_NS
+                width = min(BUCKET_NS, self.end - self.start - offset)
+                unknown = max(0, width * logical_cpus - sum(observed))
+                csv_out.writerow((offset, width, *observed, unknown))
+
+        totals = dict(zip(ROLES, (sum(bucket) for bucket in self.buckets)))
+        capacity = logical_cpus * (self.end - self.start)
+        gaps = self.idle_gaps()
+        return {
+            "logical_cpus": logical_cpus,
+            "observed_cpus": sorted(self.cpus),
+            "cpu_ns": totals,
+            "unobserved_cpu_ns": max(0, capacity - sum(totals.values())),
+            "prism_share_of_capacity": round(totals["prism"] / capacity, 6) if capacity else None,
+            "longest_zero_prism_with_idle_cpu": gaps[0],
+            "longest_single_prism_with_idle_cpu": gaps[1],
+        }
+
+
+def normalize_time(row, start):
+    result = {**row, "ts": row["ts"] - start}
+    if "end" in row:
+        result["end"] -= start
+    return result
+
+
+def slowest_frames(directory, capture, occupancy):
+    trace = json.loads((directory / "frames.json").read_text(encoding="utf-8"))
+    frames = [event for event in trace["traceEvents"] if event.get("cat") == "frame"]
+    result = []
+    for frame in sorted(frames, key=lambda event: -event["dur"])[:TOP]:
+        start = capture["frame_origin_ns"] + round(frame["ts"] * 1000)
+        end = start + round(frame["dur"] * 1000)
+        first = max(0, (start - occupancy.start) // BUCKET_NS)
+        last = min(len(occupancy.buckets[0]), (end - occupancy.start + BUCKET_NS - 1) // BUCKET_NS)
+        result.append({
+            "frame": int(frame["name"].split()[-1]),
+            "start_ns": start - occupancy.start,
+            "submit_ns": end - occupancy.start,
+            "duration_ns": end - start,
+            "cpu_ns_in_overlapping_1ms_buckets": {
+                role: sum(buckets[first:last]) for role, buckets in zip(ROLES, occupancy.buckets)
+            },
+        })
+    return result
+
+
+def report(directory):
+    metadata = json.loads((directory / "capture.json").read_text(encoding="utf-8"))
+    start, end = metadata["start_ns"], metadata["end_ns"]
+    if not 0 <= end - start <= 60_000_000_000:
+        raise RuntimeError("Invalid Prism capture time range.")
+    windows = (directory / "cpu.etl").is_file()
+    occupancy = Occupancy(start, end)
+    state_totals = collections.defaultdict(collections.Counter)
+    wake_totals = collections.Counter()
+    wait_reasons = collections.Counter()
+    futex_waits = collections.Counter()
+    names, symbols, loss = {}, collections.defaultdict(dict), []
+    stacks, samples = collections.defaultdict(list), {}
+    trace = {}
+    detail_names = {"state": "thread-states.ndjson.gz", "wake": "wakeups.ndjson.gz"}
+    if not windows:
+        detail_names["futex"] = "futex.ndjson.gz"
+    with contextlib.ExitStack() as context:
+        details = {kind: context.enter_context(gzip.open(directory / name, "wt", encoding="utf-8"))
+                   for kind, name in detail_names.items()}
+        for kind, row in trace_rows(directory, metadata, windows):
+            if kind in details:
+                details[kind].write(json.dumps(normalize_time(row, start), separators=(",", ":")) + "\n")
+            if kind == "trace":
+                trace = row
+            elif kind == "sched":
+                occupancy.add(row)
+            elif kind == "thread":
+                names[row["tid"]] = row["name"]
+            elif kind == "state" and row["end"] > row["ts"]:
+                duration = row["end"] - row["ts"]
+                state_totals[row["tid"]][row["state"]] += duration
+                if row.get("reason") and row["state"] not in ("Running", "R", "R+"):
+                    wait_reasons[(row["tid"], row["reason"], row.get("blocking_stack"))] += duration
+            elif kind == "wake" and row["blocked_ns"]:
+                key = (row["tid"], row["waker_tid"], row["waker_pid"], row.get("waker"), row.get("irq"))
+                wake_totals[key] += row["blocked_ns"]
+            elif kind == "futex_wait":
+                futex_waits[(row["tid"], row["address"])] += row["blocked_ns"]
+            elif kind == "symbol":
+                stack, depth = row.pop("stack"), row.pop("depth")
+                symbols[stack][depth] = row
+            elif kind == "stack":
+                stacks[row["tid"]].append((row["samples"], row["stack"]))
+            elif kind == "sample_count":
+                samples[row["tid"]] = {"count": row["samples"], "with_stack": row["with_stack"]}
+            elif kind == "loss":
+                loss.append(row)
+
+    logical_cpus = max(trace.get("cpus") or metadata.get("logical_cpus") or 0, len(occupancy.cpus), 1)
+    cpu = occupancy.write(directory, logical_cpus)
+    tids = set(names) | set(occupancy.thread_cpu) | set(samples)
+    ordered = sorted(tids, key=lambda tid: (-occupancy.thread_cpu[tid], tid))
+    threads = [{
+        "tid": tid, "name": names.get(tid), "cpu_ns": occupancy.thread_cpu[tid],
+        "state_ns": dict(state_totals[tid]), "samples": samples.get(tid, {"count": 0, "with_stack": 0}),
+        "hot_stacks": [{"samples": count, "leaf_first": [stack[depth] for depth in sorted(stack)]}
+                       for count, callsite in sorted(stacks[tid], reverse=True)[:3]
+                       for stack in [symbols[callsite]]],
+    } for tid in ordered[:TOP]]
+    wake_dependencies = [
+        {"tid": tid, "waker_tid": waker_tid, "waker_pid": waker_pid, "waker": waker,
+         "irq": irq, "blocked_ns": duration}
+        for (tid, waker_tid, waker_pid, waker, irq), duration in wake_totals.most_common(TOP)
+    ]
+    quality = {
+        "trace_bounds_ns": trace,
+        "scheduler_seen": bool(occupancy.cpus),
+        "sample_count": sum(row["count"] for row in samples.values()),
+        "samples_with_stack": sum(row["with_stack"] for row in samples.values()),
+        "loss": loss[:TOP],
+        "loss_record_count": len(loss),
+        "capture_start_observed": trace.get("start", end) <= start,
+        "capture_end_observed": trace.get("end", 0) >= end,
+    }
+    if end > start and not occupancy.cpus:
+        raise RuntimeError("The capture contains no scheduler intervals in the requested time range. "
+                           "See collector.log and reporter.log.")
+    with gzip.open(directory / "stacks.ndjson.gz", "wt", encoding="utf-8") as file:
+        for id, stack in sorted(symbols.items()):
+            entry = {"id": id, "leaf_first": [stack[depth] for depth in sorted(stack)]}
+            file.write(json.dumps(entry, separators=(",", ":")) + "\n")
+
+    json_file(directory / "summary.json", {
+        "schema": 1,
+        "backend": "windows-etw" if windows else "linux-perfetto",
+        "capture": metadata,
+        "cpu": cpu,
+        "quality": quality,
+        "thread_count": len(tids),
+        "threads": threads,
+        "wake_dependencies": wake_dependencies,
+        "blocked_waits": [{"tid": tid, "reason": reason, "stack": stack, "blocked_ns": duration}
+                          for (tid, reason, stack), duration in wait_reasons.most_common(TOP)],
+        "futex_waits": [{"tid": tid, "address": address, "blocked_ns": duration}
+                        for (tid, address), duration in futex_waits.most_common(TOP)],
+        "slowest_frames": slowest_frames(directory, metadata, occupancy),
+        "files": {"native_trace": "cpu.etl" if windows else "cpu.pftrace",
+                  "occupancy": "cpu.csv.gz", "stacks": "stacks.ndjson.gz",
+                  "frames": "frames.json", "streaming": "streaming.ndjson", **detail_names},
+    })
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    capture = commands.add_parser("record")
+    capture.add_argument("directory", type=Path)
+    capture.add_argument("pid", type=int)
+    existing = commands.add_parser("report")
+    existing.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.action == "record":
+            record(args.directory, args.pid)
+        else:
+            report(args.directory)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

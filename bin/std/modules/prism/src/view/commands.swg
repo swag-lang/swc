@@ -159,6 +159,13 @@ impl ViewCommands
         title: "Frame Timings",
         description: "Read frame timings and any captured GPU pipeline statistics."}
 
+    // Controls the process-wide CPU snapshot and reports its progress and output path.
+    const Profile = Commands.Spec{
+        name: "prism.view.profile",
+        title: "Profile Performance",
+        description: "Capture CPU scheduling, sampled stacks and Prism frame timings.",
+        argumentHelp: "Pass --start, --stop or --duration-ms=N (1 to 60000). With no arguments, read the capture status."}
+
     // Reads a [[Prism.ViewMemoryReport]]: the device memory against its budget, the streaming
     // budgets, and the budgets the frames exceed.
     const Memory = Commands.Spec{
@@ -188,7 +195,7 @@ impl ViewCommands
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""
-        let bindings: [10] Commands.Binding = [
+        let bindings: [11] Commands.Binding = [
             {spec: Camera, disabled: cameraDisabled, reason: cameraReason,
              invoke: func|provider = me|(_, arguments, receive) fail
              {
@@ -285,6 +292,14 @@ impl ViewCommands
                         try receive(input.enabled)
                     }
                 }},
+            {spec: Profile, invoke: func|provider = me|(_, arguments, receive) fail
+                {
+                    let result = try profileCommand(provider.view, arguments)
+                    if receive
+                    {
+                        try receive(result)
+                    }
+                }},
             {spec: Timings, invoke: func|provider = me|(name, arguments, receive) fail
                 {
                     try requireNoArguments(name, arguments)
@@ -316,6 +331,36 @@ impl ViewCommands
             try options.registerCommands(catalog, target, label)
         }
     }
+}
+
+private struct ProfileArguments
+{
+    start:      bool
+    stop:       bool
+    durationMs: u32
+}
+
+private func profileCommand(view: *View, arguments: [..] const string)->SnapshotStatus fail
+{
+    if not arguments.count
+    {
+        return view.snapshot.read()
+    }
+
+    var input: ProfileArguments
+    let parsed = try CommandLine.parse(ref input, arguments)
+    if input.stop and not parsed.isSet.start and not parsed.isSet.durationMs
+    {
+        return view.snapshot.stop()
+    }
+
+    if not parsed.isSet.stop and
+       ((input.start and not parsed.isSet.durationMs) or (not parsed.isSet.start and input.durationMs))
+    {
+        return try view.snapshot.start(ref view.hud, input.durationMs)
+    }
+
+    fail BadParameterError{"Use one of --start, --stop or --duration-ms with a positive value"}
 }
 
 private struct PipelineStatisticsArguments

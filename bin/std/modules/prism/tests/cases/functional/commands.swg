@@ -305,3 +305,51 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     catch catalog.run("main", "prism.animation.set", ["--weight", "2"]) into heavy
     Swag.require(heavy.value() != null and players.isEmpty())
 }
+
+// Profile status and invalid combinations are handled by the view command without opening a device.
+#test
+{
+    var view:   Prism.View
+    var camera: Prism.OrbitCamera
+    let provider = Prism.ViewCommands{view: ref view, camera: ref camera,
+                                      cameraChanged: func()->Prism.CameraChange => Prism.CameraChange{}}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "View")
+
+    let name = Prism.ViewCommands.Profile.name
+    var idle = false
+    expect catalog.run("main", name, [], func|ref idle|(value) fail
+    {
+        if value is Prism.SnapshotStatus as status
+        {
+            idle = status.phase == .Idle and not status.frames and status.report.isEmpty()
+        }
+    })
+    Swag.require(idle)
+
+    let encoded = expect Mcp.runTargetCommand(ref catalog, "{\"target\":\"main\",\"name\":\"prism.view.profile\"}")
+    Swag.require(Utf8.contains(encoded, "\"phase\"") and
+                 Utf8.contains(encoded, "\"idle\"") and
+                 Utf8.contains(encoded, "\"report\""),
+                 encoded)
+
+    var mixed: Swag.Error
+    catch catalog.run("main", name, ["--start", "--stop"]) into mixed
+    Swag.require(mixed.value() != null)
+
+    var zero: Swag.Error
+    catch catalog.run("main", name, ["--duration-ms=0"]) into zero
+    Swag.require(zero.value() != null)
+
+    var tooLong: Swag.Error
+    catch catalog.run("main", name, ["--duration-ms=60001"]) into tooLong
+    Swag.require(tooLong.value() != null)
+
+    expect catalog.run("main", name, ["--stop"], func(value) fail
+    {
+        if value is Prism.SnapshotStatus as status
+        {
+            Swag.require(status.phase == .Idle)
+        }
+    })
+}

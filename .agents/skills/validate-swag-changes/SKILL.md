@@ -194,6 +194,10 @@ across modules uses the workspace suite.
 
 ### Standard modules, applications, examples, and the reference
 
+For Prism CPU occupancy or wait analysis, the shared command `prism.view.profile` records a
+process snapshot with frame timings, scheduler events, and sampled stacks. The
+[Prism profiling guide](../../../tools/std/prism/profile.md) gives the setup and report fields.
+
 - Test the owning `bin/std` module. Test an importer only when changing public behavior, ABI,
   exported representation, shared runtime state, or a path the owning module cannot activate.
   Do not walk every importer mechanically.

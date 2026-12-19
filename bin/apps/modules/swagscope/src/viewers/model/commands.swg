@@ -20,6 +20,7 @@ impl ModelCommands
     const MoveCamera   = Prism.ViewCommands.MoveCamera.name
     const SetCamera    = Prism.ViewCommands.Camera.name
     const FrameTimings = Prism.ViewCommands.Timings.name
+    const Profile      = Prism.ViewCommands.Profile.name
     const Animation    = "scope.model.setAnimation"
     const Diagnostic   = "scope.model.setDiagnostic"
     const LoadSky      = "scope.model.environment.load"
@@ -48,8 +49,8 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .RenderModes, .Reset, .Recenter,
-             .FrameTimings, .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
+        case .Options, .RenderModes, .Reset, .Recenter, .FrameTimings,
+             .Profile, .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
             return true
 
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
@@ -191,6 +192,7 @@ impl IActionUI for ModelCommands
         {
         case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .FrameTimings: catch view.showFrameTimings() { return false }
+        case .Profile:      runProfileCommand(view, cxt.arguments)
         case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
         case .Reset, .LoadSky, .ResetSky, .ForgetSkies: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
@@ -201,6 +203,18 @@ impl IActionUI for ModelCommands
         }
 
         return true
+    }
+}
+
+private func runProfileCommand(view: *ModelView, arguments: [..] const string)
+{
+    catch view.runViewCommand(ModelCommands.Profile, arguments) as error
+    {
+        if let prism = view.view
+        {
+            let runs: [1] Prism.DebugDraw.HudRun = [{String.from(Errors.message(error))}]
+            prism.postHudMessage({category: "Profile", runs: runs, icon: .Warning})
+        }
     }
 }
 
@@ -236,7 +250,7 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
 
 private func sharedCommand(id: WndId)->maybe *const Commands.Spec
 {
-    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings]
+    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings, Prism.ViewCommands.Profile]
     for ref spec in specs where spec.name == id
     {
         return spec

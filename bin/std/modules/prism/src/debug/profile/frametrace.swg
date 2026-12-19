@@ -8,7 +8,8 @@ using Core
 // thread, and its GPU passes in the process "Prism GPU", one track per queue. The passes start
 // at [[Prism.FrameStats.gpuStart]] when the clocks are calibrated and at
 // [[Prism.FrameStats.submitNs]] otherwise. Times are microseconds from the
-// start of the first frame added. A frame is added once: adding it again, or an older frame, as
+// start of the first frame added. Event arguments carry the frame index, job relationships,
+// and whether the GPU clock was calibrated. A frame is added once: adding it again, or an older frame, as
 // when the latest statistics did not change between two renders, adds nothing.
 //
 // ```swag
@@ -47,16 +48,43 @@ impl FrameTrace
         .lastFrame = stats.frameIndex
         let frameStart = .microseconds(stats.startNs)
         let submitted  = .microseconds(stats.submitNs)
-        .event(Format.toString("frame %", stats.frameIndex), "frame", 1, 0, frameStart, submitted - frameStart)
-        for job in stats.jobs
+        .event(Format.toString("frame %", stats.frameIndex),
+               "frame",
+               1,
+               0,
+               frameStart,
+               submitted - frameStart,
+               Format.toString("{\"frame_index\":%,\"gpu_calibrated\":%,\"gpu_clock_deviation_ns\":%,\"dropped_jobs\":%}",
+                               stats.frameIndex,
+                               stats.gpuStart.isValid(),
+                               stats.gpuStart.maxDeviationNs,
+                               stats.droppedJobs))
+        for job, index in stats.jobs
         {
-            .event(job.name, "cpu", 1, job.thread, frameStart + job.startMs * 1000, job.cpuMs * 1000)
+            .event(job.name,
+                   "cpu",
+                   1,
+                   job.thread,
+                   frameStart + job.startMs * 1000,
+                   job.cpuMs * 1000,
+                   Format.toString("{\"frame_index\":%,\"job\":%,\"parent\":%,\"waits\":%,\"critical\":%}",
+                                   stats.frameIndex,
+                                   index + 1,
+                                   job.parent,
+                                   job.waits,
+                                   job.critical))
         }
 
         let gpuStart = stats.gpuStart.isValid() ? .microseconds(stats.gpuStart.monotonicNs) : submitted
         for pass in stats.passes
         {
-            .event(pass.name, "gpu", 2, cast(u64, pass.queue) + 1, gpuStart + pass.startMs * 1000, pass.gpuMs * 1000)
+            .event(pass.name,
+                   "gpu",
+                   2,
+                   cast(u64, pass.queue) + 1,
+                   gpuStart + pass.startMs * 1000,
+                   pass.gpuMs * 1000,
+                   Format.toString("{\"frame_index\":%}", stats.frameIndex))
         }
     }
 
@@ -95,7 +123,7 @@ private impl FrameTrace
     mtd const microseconds(nanoseconds: u64)->f64 => (cast(f64, nanoseconds) - cast(f64, .origin)) / 1000
 
     // Appends a complete event of `duration` microseconds.
-    mtd event(name: string, category: string, process: u32, thread: u64, start, duration: f64)
+    mtd event(name: string, category: string, process: u32, thread: u64, start, duration: f64, args: string)
     {
         if .events.length
         {
@@ -104,12 +132,13 @@ private impl FrameTrace
 
         .events += "{\"name\":"
         appendQuoted(ref .events, name)
-        .events += Format.toString(",\"cat\":\"%\",\"ph\":\"X\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"dur\":%{f3}}",
+        .events += Format.toString(",\"cat\":\"%\",\"ph\":\"X\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"dur\":%{f3},\"args\":%}",
                                    category,
                                    process,
                                    thread,
                                    start,
-                                   Math.max(duration, 0.0))
+                                   Math.max(duration, 0.0),
+                                   args)
     }
 }
 

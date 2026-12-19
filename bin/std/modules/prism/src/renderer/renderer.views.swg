@@ -256,6 +256,7 @@ impl Renderer
         let display = .graph.importTarget("composed display", target)
         let pass    = .graph.addPass("compose views")
         var sources: HashTable!{u32, Descriptor}
+        sources.reserve(views.count)
         defer
         {
             for _, descriptor in sources

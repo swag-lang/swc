@@ -743,8 +743,9 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             var noted: f32
             if not notes.isEmpty()
             {
-                noted = Math.min(notesRoom, measureHudRuns(notes.toSlice(), size).x)
-                drawHudRunsRight(writer, notes.toSlice(), {bounds.x, y}, notesRoom, size, noteColor)
+                let noteRuns = notes.toSlice()
+                noted = Math.min(notesRoom, measureHudRuns(noteRuns, size).x)
+                drawHudRunsRight(writer, noteRuns, {bounds.x, y}, notesRoom, size, noteColor)
             }
 
             let labels: [1] HudRun = [{String.from(row.label)}]

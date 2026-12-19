@@ -664,13 +664,12 @@ For a standalone Windows Scope release, audit the built executable and stage it 
 python tools/apps/swagscope/audit-release.py C:\staging\scope --stage-from C:\build\swagscope.exe
 ```
 
-For a Scope build with its own shader compiler, supply Shaderc's headers and static archive to
-`tools/apps/swagscope/build-standalone.py`. Use a Visual Studio x64 developer prompt on Windows
-and a C++ toolchain on Linux. Build Shaderc with the static C++ runtime on Windows. The tool builds
-Scope in Release, links Shaderc into the executable and uses it as Prism's shader compiler.
+Scope builds automatically link the bundled static Shaderc archive on Windows and Linux.
+The launcher verifies and extracts the archive into the workspace build cache. Windows uses the
+Visual C++ x64 linker and Linux uses GCC 14 or later. A Vulkan SDK installation is unnecessary.
 
 ```text
-python tools/apps/swagscope/build-standalone.py --shaderc-include <include-dir> --shaderc-library <archive>
+python tools/tool.py apps build swagscope -bc release
 ```
 
 The parent staging directory must exist. Pass only the directory to recheck a staged release.

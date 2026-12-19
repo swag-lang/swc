@@ -211,10 +211,10 @@ private const ProbeHeadBytes = 24_u64
 // The names an archive's specimen shows, folders first.
 private const ProbeArchiveNames = 5_u64
 
-// Reports whether the lowercased extension is one of `list`.
+// Reports whether `extension` matches one of `list`, ignoring ASCII case.
 private func probeKind(extension: string, list: [..] const string)->bool
 {
-    for one in list where extension == one
+    for one in list where Utf8.compare(extension, one, .Latin1NoCase) == 0
     {
         return true
     }
@@ -272,8 +272,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         return true
     }
 
-    let extension = Path.lowercaseExtension(name)
-    if extension == ".pdf"
+    if Utf8.compare(rawExtension, ".pdf", .Latin1NoCase) == 0
     {
         if entry.size <= 64 * 1024 * 1024
         {
@@ -287,8 +286,8 @@ func probeEntry(entry: *ExplorerEntry)->bool
         return true
     }
 
-    let markdown = probeKind(extension, ProbeMarkdownExtensions)
-    if markdown or probeKind(extension, ProbeCodeExtensions)
+    let markdown = probeKind(rawExtension, ProbeMarkdownExtensions)
+    if markdown or probeKind(rawExtension, ProbeCodeExtensions)
     {
         catch
         {
@@ -344,6 +343,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         return true
     }
 
+    let extension = Path.lowercaseExtension(name)
     // An archive holds files; its directory says how many without unpacking any.
     if extension == ".zip"
     {

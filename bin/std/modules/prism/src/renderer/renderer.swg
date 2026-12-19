@@ -76,6 +76,7 @@ struct Renderer
     viewOutputs:         HashTable!{u32, u64}
     viewHandles:         HashSet!{u32}
     viewSlots:           HashSet!{u64}
+    viewInputTargets:    HashSet!{u32}
     viewDescriptors:     HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
     batchOverlays:       Array!{IRenderOverlay}
 

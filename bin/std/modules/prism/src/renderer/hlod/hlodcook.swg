@@ -265,12 +265,13 @@ impl HlodCook
         var stream = try File.open(path, .Open, .Read, .Read | .Delete)
         var pack: Array!{u8}
         pack.resize(try stream.size())
-        if not try stream.readExactAt(0, pack.toSlice())
+        let payload = pack.toSlice()
+        if not try stream.readExactAt(0, payload)
         {
             fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
         }
 
-        return try unpack(path, key, pack.toSlice())
+        return try unpack(path, key, payload)
     }
 
     private func unpack(path: string, key: Cook.Key, pack: [..] const u8)->Array!{u8} fail

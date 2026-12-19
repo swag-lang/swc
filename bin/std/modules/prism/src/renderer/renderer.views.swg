@@ -106,20 +106,19 @@ impl Renderer
         let features    = .device.features()
         let needsDemand = .hasStreamingDemand()
         var culling     = false
+        var seeding: maybe *const ClusterSeedSet
         for view in views
         {
-            culling = culling or .cullFilter(ref view.settings, false, world.slotCount()).active
-        }
-
-        // Once its pages go to the pool, the instance culling of each view may seed the views of
-        // its cut (std.prism.098), from seeds decided here, before the batch streams.
-        var seeding: maybe *const ClusterSeedSet
-        for view in views where .cullFilter(ref view.settings, false, world.slotCount()).clusters
-        {
-            .poolClusterPages = true
-            .refreshClusterSeeds(ref .batchSeeds, ref .batchSeeds, ref view.settings)
-            seeding = ref .batchSeeds
-            break
+            let filter = .cullFilter(ref view.settings, false, world.slotCount())
+            culling = culling or filter.active
+            if filter.clusters and not seeding
+            {
+                // Once its pages go to the pool, instance culling may seed this view's cut
+                // (std.prism.098). Decide the seeds before the batch streams.
+                .poolClusterPages = true
+                .refreshClusterSeeds(ref .batchSeeds, ref .batchSeeds, ref view.settings)
+                seeding = ref .batchSeeds
+            }
         }
 
         var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)

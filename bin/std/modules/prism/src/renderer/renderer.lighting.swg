@@ -108,7 +108,7 @@ internal impl Renderer
         }
 
         let streaming = .meshStreaming
-        var changed: Array!{u32}
+        var changed: HashSet!{u32}
         virtual.geometry.resize(streaming.meshes.count)
         for mesh, index in streaming.meshes where mesh.primitive < .primitives.count
         {
@@ -120,11 +120,11 @@ internal impl Renderer
                held.clusters != last.clusters
             {
                 deref last = held
-                changed.add(mesh.primitive)
+                discard changed.add(mesh.primitive)
             }
         }
 
-        if changed.isEmpty()
+        if not changed.count
         {
             return
         }

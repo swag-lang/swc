@@ -784,6 +784,19 @@ impl Rasterizer
     #[Swag.Inline]
     mtd const edge(k: u32, x, y: s64)->s64 => .tri.origin[k] + .tri.stepX[k] * x + .tri.stepY[k] * y
 
+    // Tests the four pixel centers together. A negative edge value excludes its lane;
+    // OR combines the sign bits of all three edges before extracting the mask.
+    #[Swag.Inline]
+    mtd const centerCoverage()->u32
+    {
+        let t = ref .tri
+        let e0 = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[0])) + Math.Simd.splatWide(.quadEdge[0] - t.bias[0])
+        let e1 = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[1])) + Math.Simd.splatWide(.quadEdge[1] - t.bias[1])
+        let e2 = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[2])) + Math.Simd.splatWide(.quadEdge[2] - t.bias[2])
+        let outside = cast #bit(Math.Simd.U64x4, e0 | e1 | e2)
+        return (~Math.Simd.bitmask(outside)) & 15
+    }
+
     // Returns the coverage mask of every lane of the quad whose top left pixel is (`qx`, `qy`) and
     // whose edge values at that pixel corner are in `quadEdge`; the result is the union of the masks.
     //
@@ -819,6 +832,22 @@ impl Rasterizer
         {
             coverage[0], coverage[1], coverage[2], coverage[3] = .fullMask
             return .fullMask
+        }
+
+        // The single-sample position is the center. Clipped quads still need the
+        // per-sample viewport and scissor checks below.
+        if .samples == 1 and
+           qx >= .winMinX and qx + 1 <= .winMaxX and
+           qy >= .winMinY and qy + 1 <= .winMaxY and
+           x0 >= .vpMinX and x0 + 512 <= .vpMaxX and
+           y0 >= .vpMinY and y0 + 512 <= .vpMaxY
+        {
+            let mask = .centerCoverage()
+            coverage[0] = mask & 1
+            coverage[1] = (mask >> 1) & 1
+            coverage[2] = (mask >> 2) & 1
+            coverage[3] = (mask >> 3) & 1
+            return mask
         }
 
         var anyMask = 0_u32

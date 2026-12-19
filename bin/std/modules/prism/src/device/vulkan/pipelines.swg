@@ -2,6 +2,8 @@
 
 using Core, Vulkan
 
+private const ProbeStageCount = 3_u32
+
 // The Prism prelude for Vulkan, inserted after the version line that replaces the version line
 // of every stage: `#version 450`, or `#version 460` on a device with ray queries.
 //
@@ -523,10 +525,10 @@ impl VulkanDevice
         }
 
         probe += VulkanProbe
-        var reflections: [3] Vulkan.Shader.Reflection
-        let stages:      [3] Vulkan.Shader.Stage = [.Vertex, .Fragment, .Compute]
-        let mains:       [3] string = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
-        for index in 3
+        var reflections: [ProbeStageCount] Vulkan.Shader.Reflection
+        let stages:      [ProbeStageCount] Vulkan.Shader.Stage = [.Vertex, .Fragment, .Compute]
+        let mains:       [ProbeStageCount] string = [VulkanProbeVertex, VulkanProbeFragment, VulkanProbeCompute]
+        for index in ProbeStageCount
         {
             var text = probe
             text += mains[index]

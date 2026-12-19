@@ -174,7 +174,14 @@ private impl FootnoteMarkupCursor
     }
 }
 
-private func splitMeasuredNoteParts(parts: *Array!{FootnotePart}, limits: *Array!{u64}, notes: [..] const PageFootnote, starts: [..] const u64, lines: [..] const HtmlMeasuredLine, heights: [..] const f32, firstBlock: u64, room: f32)->Array!{f32}
+private func splitMeasuredNoteParts(parts: *Array!{FootnotePart},
+                                   limits: *Array!{u64},
+                                   notes: [..] const PageFootnote,
+                                   starts: [..] const u64,
+                                   lines: [..] const HtmlMeasuredLine,
+                                   heights: [..] const f32,
+                                   firstBlock: u64,
+                                   room: f32)->Array!{f32}
 {
     var result: #returntype
     var split:  Array!{FootnotePart}
@@ -455,7 +462,13 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
     return result
 }
 
-private func fillFootnotePages(plan: *FootnotePagePlan, bodyEnds: [..] const u64, bodyHeights: [..] const f32, noteLimits: [..] const u64, carriedCount: u64, height: f32, carryPastBreak: bool)
+private func fillFootnotePages(plan: *FootnotePagePlan,
+                               bodyEnds: [..] const u64,
+                               bodyHeights: [..] const f32,
+                               noteLimits: [..] const u64,
+                               carriedCount: u64,
+                               height: f32,
+                               carryPastBreak: bool)
 {
     let noteHeights = plan.heights.toSlice()
     var bodyIndex   = 0_u64

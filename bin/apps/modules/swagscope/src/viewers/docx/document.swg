@@ -110,7 +110,11 @@ private func evenPageElements(path: string, parts: *const Package.PartReader)->b
     return false
 }
 
-private func readPageElement(id, kind: string, parts: *const Package.PartReader, relationships: [..] const Package.Relationship, styles: *const StyleCatalog)->HeaderFooterContent
+private func readPageElement(id,
+                             kind: string,
+                             parts: *const Package.PartReader,
+                             relationships: [..] const Package.Relationship,
+                             styles: *const StyleCatalog)->HeaderFooterContent
 {
     var result: #returntype
     if not id.count

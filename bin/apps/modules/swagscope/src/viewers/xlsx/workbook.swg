@@ -183,7 +183,18 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText}, t
     return result
 }
 
-private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, formulaCache: FormulaCache = .None, formula: string = "", inlineRich = Swag.U32.Max, thumbnail = false) fail
+private func appendCell(result: *Sheet,
+                        row: *Row,
+                        column: u32,
+                        value,
+                        kind: string,
+                        shared: *const SharedStrings,
+                        formats: *const CellFormats,
+                        style: u32,
+                        formulaCache: FormulaCache = .None,
+                        formula: string = "",
+                        inlineRich = Swag.U32.Max,
+                        thumbnail = false) fail
 {
     var display      = value
     var richIndex    = inlineRich

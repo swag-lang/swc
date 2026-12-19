@@ -208,10 +208,15 @@ void main()
     uint position = gl_WorkGroupID.x * MESH_CLUSTER_TASK + lane;
     uint record   = meshCutRun() ? position : prismPush.meshClusters.y + position;
     uint meshlets = 0u;
-    if (lane < 4u)
-        taskCounts[lane] = 0u;
-
-    barrier();
+    // GPU cuts use the fourth word for the run count, not a statistics buffer.
+    // Both conditions are push constants, uniform across the task group.
+    bool measure = !meshCutRun() && prismPush.meshClusters.w != 0u;
+    if (measure)
+    {
+        if (lane < 4u)
+            taskCounts[lane] = 0u;
+        barrier();
+    }
     if (position < meshRunLength())
     {
         MeshClusterRecord cluster = meshCluster(record);
@@ -229,12 +234,13 @@ void main()
             outcome = 3u;
         else
             meshlets = (cluster.range.y + MESH_MESHLET_TRIANGLES - 1u) / MESH_MESHLET_TRIANGLES;
-        atomicAdd(taskCounts[outcome], 1u);
+        if (measure)
+            atomicAdd(taskCounts[outcome], 1u);
     }
 
     taskMeshlets[lane] = meshlets;
     barrier();
-    if (lane < 4u && !meshCutRun() && prismPush.meshClusters.w != 0u && taskCounts[lane] != 0u)
+    if (measure && lane < 4u && taskCounts[lane] != 0u)
         atomicAdd(prismBuffer(prismMeshCounters, prismPush.meshClusters.w).counts[lane], taskCounts[lane]);
 
     // Each cluster's meshlets follow those of the clusters before it.

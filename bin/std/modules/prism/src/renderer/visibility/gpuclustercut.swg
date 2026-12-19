@@ -3123,7 +3123,7 @@ impl Renderer
 
         // The per-primitive counters identify the affected casters. Only a shortage
         // without that feedback needs to revisit the entire cache.
-        if (shortShadow and not culling.overflowCasters) or (unseeded & GpuClusterCut.ShadowFallback) != 0
+        if not culling.overflowCasters and (shortShadow or (unseeded & GpuClusterCut.ShadowFallback) != 0)
         {
             .shadows.virtual.redrawDrawn()
         }

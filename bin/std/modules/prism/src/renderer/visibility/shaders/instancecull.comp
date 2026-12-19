@@ -315,6 +315,8 @@ const uint PrimitiveWords  = 12u;
 const uint ShadowWords     = 28u;
 const uint ShadowClassic   = 23u;
 const uint GateWords       = 12u;
+const uint GateFeedback    = 3u;
+const uint FeedbackOverflow = 1u;
 const uint GateLevelWords  = 4u;
 const uint NoGate          = 0xFFFFFFFFu;
 const uint UnseededWord    = 9u;
@@ -346,7 +348,13 @@ void appendClassic(uint slot, uint primitive, uint mirrored, uint view)
     // invalidate the shadow cache. Keep the existing readback layout.
     atomicAdd(WORD(push.seeds, UnseededWord), 1u);
     if (view != 0u)
+    {
+        // Even a seed that did not fit has a gate. Tag its primitive before
+        // returning so the CPU can invalidate only the pages that it covers.
+        uint feedback = WORD(push.cutTable, gate + GateFeedback);
+        atomicAdd(WORD(push.seeds, feedback + FeedbackOverflow), 1u);
         atomicOr(WORD(push.seeds, UnseededWord), 0x80000000u);
+    }
     uint table    = WORD(push.cutTable, push.cutFrame + FrameBuckets) + (bucket + level) * 4u;
     uint capacity = WORD(push.cutTable, table + 3u);
     uint draw     = atomicAdd(WORD(push.seeds, WORD(push.cutTable, table)), 1u);

@@ -597,4 +597,13 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     renderer.readSeedFeedback(ref frame, shadow, feedback)
     Swag.require(renderer.shadows.virtual.fallbackCasters.contains(3))
     Swag.require(not renderer.shadows.virtual.redrawAll)
+
+    frame.casters.clear()
+    frame.casters.add({primitive: 4, room: 2, camera: false})
+    shadow[GpuClusterCut.UnseededWord] = GpuClusterCut.ShadowFallback | 1
+    shadow[GpuClusterCut.CasterPoolWord] = 0
+    let unseeded: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 1, 0, 0, 0]
+    renderer.readSeedFeedback(ref frame, shadow, unseeded)
+    Swag.require(renderer.shadows.virtual.fallbackCasters.contains(4))
+    Swag.require(not renderer.shadows.virtual.redrawAll)
 }

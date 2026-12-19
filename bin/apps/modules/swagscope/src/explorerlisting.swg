@@ -222,10 +222,9 @@ private func probeKind(extension: string, list: [..] const string)->bool
     return false
 }
 
-// Reports whether the path's extension names a picture, without allocating a lowercased copy.
-private func probeImagePath(path: string)->bool
+// Reports whether `extension` names a picture, without allocating a lowercased copy.
+private func probeImageExtension(extension: string)->bool
 {
-    let extension = Path.extension(path) orelse ""
     for candidate in ProbeImageExtensions where Utf8.compare(extension, candidate, .Latin1NoCase) == 0
     {
         return true
@@ -248,16 +247,18 @@ private func readHead(path: string, limit: u64)->Array!{u8} fail
 // was one it reads.
 func probeEntry(entry: *ExplorerEntry)->bool
 {
-    let name      = entry.name.toString()
-    let extension = Path.lowercaseExtension(name)
-    if extension == ".mp3" or extension == ".flac"
+    let name         = entry.name.toString()
+    let rawExtension = Path.extension(name) orelse ""
+    let audio        = Utf8.compare(rawExtension, ".mp3", .Latin1NoCase) == 0 or
+                       Utf8.compare(rawExtension, ".flac", .Latin1NoCase) == 0
+    if audio
     {
         let tags = SoundTags.read(entry.path)
         entry.music = localMusicSummary(ref tags)
         return true
     }
 
-    if probeKind(extension, ProbeImageExtensions)
+    if probeImageExtension(rawExtension)
     {
         // The size of a picture is in its head; the pixels are not decoded.
         catch
@@ -271,6 +272,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         return true
     }
 
+    let extension = Path.lowercaseExtension(name)
     if extension == ".pdf"
     {
         if entry.size <= 64 * 1024 * 1024
@@ -379,7 +381,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         catch
         {
             let zip = try Viewers.Archive.Zip.load(entry.path)
-            for ref member in zip.entries where not member.isDirectory and probeImagePath(member.path)
+            for ref member in zip.entries where not member.isDirectory and probeImageExtension(Path.extension(member.path) orelse "")
             {
                 entry.pages += 1
             }

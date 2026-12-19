@@ -15,10 +15,16 @@ using Core, Core.Math
 
     let first  = expect gpu.createTarget({width: 16, height: 16, sampled: true})
     let second = expect gpu.createTarget({width: 16, height: 16, sampled: true})
-    let output = expect gpu.createTarget({width: 16, height: 16})
+    var output: [2] TargetHandle
+    output[0] = expect gpu.createTarget({width: 16, height: 16})
+    output[1] = expect gpu.createTarget({width: 16, height: 16})
     defer
     {
-        gpu.destroyTarget(output)
+        for target in output
+        {
+            gpu.destroyTarget(target)
+        }
+
         gpu.destroyTarget(second)
         gpu.destroyTarget(first)
     }
@@ -27,7 +33,10 @@ using Core, Core.Math
     camera.fit(scene.bounds())
     let settings = RenderSettings{neutralLighting: true, samples: 1}
     let firstInputs: [2] ViewTexture = [{material: 0, target: first}, {material: 0, slot: .Emissive, target: first}]
-    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: output, settings: settings, textures: firstInputs}]
+    let secondInputs: [2] ViewTexture = [{material: 0, target: second}, {material: 0, slot: .Emissive, target: second}]
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: output[0], settings: settings, textures: firstInputs},
+        {view: renderer.createView(), camera: camera, target: output[1], settings: settings, textures: firstInputs}]
     expect renderer.renderViews(ref world, views)
 
     var imported = 0_u32
@@ -37,8 +46,8 @@ using Core, Core.Math
     }
     Swag.require(imported == 1)
 
-    let secondInputs: [2] ViewTexture = [{material: 0, target: second}, {material: 0, slot: .Emissive, target: second}]
     views[0].textures = secondInputs
+    views[1].textures = secondInputs
     expect renderer.renderViews(ref world, views)
     imported = 0
     for resource in renderer.graph.resources where resource.name == "view texture"

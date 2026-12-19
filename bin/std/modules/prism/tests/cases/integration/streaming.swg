@@ -21,7 +21,9 @@ func drawUntil(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     world.extract(scene)
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
-    for 10000
+    var imageWait: Time.Stopwatch
+    imageWait.start()
+    while imageWait.elapsedMilliseconds() < 60_000
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         if done(renderer.imageStreamingStats())

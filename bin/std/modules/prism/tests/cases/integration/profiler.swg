@@ -232,7 +232,9 @@ func profiledCube()->Prism.Scene
     Swag.require(moved.frameRequest != 0 and Math.abs(camera.yaw.toDegrees() - 10) < 1e-4)
 
     var status: Prism.ViewStatus
-    for 1000
+    var statusWait: Time.Stopwatch
+    statusWait.start()
+    while statusWait.elapsedMilliseconds() < 60_000
     {
         expect catalog.run("main",
                            Prism.ViewCommands.Status.name,

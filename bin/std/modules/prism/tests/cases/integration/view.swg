@@ -88,7 +88,9 @@ func frameEqualitySettings()->Prism.RenderSettings
 
     // The first request may already be drawn: wait for the frame of the second.
     var frame: Pixel.Image
-    for 1000
+    var frameWait: Time.Stopwatch
+    frameWait.start()
+    while frameWait.elapsedMilliseconds() < 60_000
     {
         frame = view.takeFrame()
         if frame.width == 24

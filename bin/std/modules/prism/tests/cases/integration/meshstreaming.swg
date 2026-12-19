@@ -86,7 +86,9 @@ func requireSameFrame(a, b: Pixel.Image)
 
         // One primitive a frame arrives under the budget, until all are resident.
         var resident = 0_u32
-        for 10000
+        var residencyWait: Time.Stopwatch
+        residencyWait.start()
+        while residencyWait.elapsedMilliseconds() < 60_000
         {
             discard drawFrames(gpu, ref renderer, ref deferred, camera, target, 1)
             stats = renderer.meshStreamingStats()

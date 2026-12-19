@@ -239,6 +239,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.setQuality(quality)
+        renderer.settings.resolution.dynamic = false
         renderScreenSpace(ref device, ref renderer, 2, 64, 48)
         let advanced = quality == .High or quality == .UltraHigh
         Swag.require(livePasses(ref renderer, "anti-aliasing") == (advanced ? 1 : 0))

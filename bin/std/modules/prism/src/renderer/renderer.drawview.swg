@@ -672,6 +672,7 @@ internal impl Renderer
         let passes               = unwrap d.passes
         let gbufferPass          = ref passes.gbufferPass
         let recorders            = ref passes.recorders
+        let inputTextures        = d.inputs.toSlice()
         let secondGBufferPass    = ref passes.secondGBufferPass
         let secondVisibilityPass = ref passes.secondVisibilityPass
         let visibilityPass       = ref passes.visibilityPass
@@ -687,7 +688,7 @@ internal impl Renderer
                 d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3), true)
                 gbufferPass.gbuffer = d.gbuffer
                 let gbufferWrite = .addPass("g-buffer")
-                readViewTextures(graph, gbufferWrite, d.inputs.toSlice())
+                readViewTextures(graph, gbufferWrite, inputTextures)
                 readCulledDraws(graph, gbufferWrite, d.culled)
                 .write(gbufferWrite, d.gbuffer)
                 .splitPass(gbufferWrite, gbufferPass.itemCount())
@@ -699,7 +700,7 @@ internal impl Renderer
                     deref secondGBufferPass  = deref gbufferPass
                     secondGBufferPass.second = true
                     let second = .addPass("g-buffer, second phase")
-                    readViewTextures(graph, second, d.inputs.toSlice())
+                    readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     .read(second, d.gbuffer)
                     .write(second, d.gbuffer)
@@ -717,7 +718,7 @@ internal impl Renderer
                 visibilityPass.target = d.visibility
                 visibilityPass.tail   = d.raster.tail
                 let drawn = .addPass("visibility")
-                readViewTextures(graph, drawn, d.inputs.toSlice())
+                readViewTextures(graph, drawn, inputTextures)
                 readCulledDraws(graph, drawn, d.culled)
                 .write(drawn, d.visibility)
                 readVisibilityTail(graph, drawn, d.raster)
@@ -732,7 +733,7 @@ internal impl Renderer
                     secondVisibilityPass.second = true
                     secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, d.culled, d.raster)
                     let second = .addPass("visibility, second phase")
-                    readViewTextures(graph, second, d.inputs.toSlice())
+                    readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     if secondVisibilityPass.tail.isValid()
                     {

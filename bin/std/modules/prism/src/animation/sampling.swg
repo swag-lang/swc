@@ -59,18 +59,21 @@ func sampleValues(sampler: *const AnimationSampler, time: f32, result: [..] f32)
     switch sampler.interpolation
     {
     case .Step:
+        let key = span.key * components
         for component in components
         {
-            result[component] = values[span.key * components + component]
+            result[component] = values[key + component]
         }
 
     case .Linear:
         let t = span.factor
+        let start = span.key * components
+        let end   = span.next * components
         for component in components
         {
-            let start = values[span.key * components + component]
-            let end   = values[span.next * components + component]
-            result[component] = start + (end - start) * t
+            let first  = values[start + component]
+            let second = values[end + component]
+            result[component] = first + (second - first) * t
         }
 
     case .CubicSpline:
@@ -85,12 +88,15 @@ func sampleValues(sampler: *const AnimationSampler, time: f32, result: [..] f32)
         let h10   = (t3 - 2 * t2 + t) * span.delta
         let h01   = -2 * t3 + 3 * t2
         let h11   = (t3 - t2) * span.delta
+        let valueStart   = start + components
+        let tangentStart = start + components * 2
+        let valueEnd     = end + components
         for component in components
         {
-            let value      = values[start + components + component]
-            let outTangent = values[start + 2 * components + component]
+            let value      = values[valueStart + component]
+            let outTangent = values[tangentStart + component]
             let nextIn     = values[end + component]
-            let nextValue  = values[end + components + component]
+            let nextValue  = values[valueEnd + component]
             result[component] = h00 * value + h10 * outTangent + h01 * nextValue + h11 * nextIn
         }
     }

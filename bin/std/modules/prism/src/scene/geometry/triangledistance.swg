@@ -59,7 +59,11 @@ func distanceToSurface(point: Vector3, positions: [..] const Vector3, indices: [
     var best = Swag.F32.Max
     for triangle in indices.count / 3
     {
-        let nearest = closestOnTriangle(point, positions[indices[triangle * 3]], positions[indices[triangle * 3 + 1]], positions[indices[triangle * 3 + 2]])
+        let triangleStart = triangle * 3
+        let first = positions[indices[triangleStart]]
+        let second = positions[indices[triangleStart + 1]]
+        let third = positions[indices[triangleStart + 2]]
+        let nearest = closestOnTriangle(point, first, second, third)
         best = Math.min(best, (point - nearest).length())
     }
 

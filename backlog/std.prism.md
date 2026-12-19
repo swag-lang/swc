@@ -7010,3 +7010,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the closer camera draws the paged frame and its synchronous upload pixel for pixel,
   or the remaining difference is explained.
 - Related: std.prism.137
+
+### std.prism.146 — Keep Vulkan shader compiler types behind the device layer
+
+- Evidence: `tests/cases/functional/boundary.swg` rejects `view/view.swg` because its view state and
+  `View.open`/`View.start` signatures name `Vulkan.Shader.ICompiler` outside `src/device/`.
+- Next: move shader compiler selection behind a Prism-owned device option or interface, preserving
+  the view's ability to use an application-provided compiler.
+- Done when: the Prism boundary test passes and views can still use an application-provided shader
+  compiler without portable source naming a graphics API module.

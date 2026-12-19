@@ -251,8 +251,9 @@ private func explorerFilterSize(value: string)->{valid: bool, value: u64}
 func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
 {
     var result: ExplorerFilterCriteria
+    let tokens = Tokenize.split(query, ' '_u8)
     var hasDirective = false
-    for token in Tokenize.split(query, ' '_u8) where
+    for token in tokens where
         Utf8.startsWith(token, "ext:", .Latin1NoCase) or
         Utf8.startsWith(token, "size:", .Latin1NoCase) or
         Utf8.startsWith(token, "modified:", .Latin1NoCase)
@@ -267,7 +268,7 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
         return result
     }
 
-    for token in Tokenize.split(query, ' '_u8)
+    for token in tokens
     {
         var colon = token.count
         for character, index in token where character == ':'

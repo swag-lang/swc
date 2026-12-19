@@ -124,18 +124,22 @@ using Core, Core.Math
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    for 10000
+    var ready = false
+    var frames = 0
+    var timer: Time.Stopwatch
+    timer.start()
+    while not ready and frames < 10_000 and timer.elapsedMilliseconds() < 180_000
     {
         expect renderer.render(ref world, camera, target, {})
-        if cells.isReady(10) and cells.isReady(20)
+        frames += 1
+        ready = cells.isReady(10) and cells.isReady(20)
+        if not ready
         {
-            break
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
         }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
     }
 
-    Swag.require(cells.isReady(10) and cells.isReady(20))
+    Swag.require(ready, "world cells did not finish streaming")
     Swag.require(renderer.imageStreamingStats().resident == 87_380)
     Swag.require(renderer.meshStreamingStats().cooked == 2)
     let slots = renderer.meshLevels.count

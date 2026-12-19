@@ -21,7 +21,7 @@ using Core
 // ```
 struct FrameRing
 {
-    tickets:        [MaxFramesInFlight * 3] SubmitTicket     // Last ticket of each queue, by slot.
+    tickets:        [MaxFramesInFlight * QueueCount] SubmitTicket     // Last ticket of each queue, by slot.
     framesInFlight: u32
     current:        u32     // Slot of the frame being recorded.
     frames:         u64     // Frames begun.
@@ -31,6 +31,7 @@ impl FrameRing
 {
     // Largest number of frames a ring keeps in flight.
     const MaxFramesInFlight = 4_u32
+    private const QueueCount = 3_u32
 
     // Returns a ring of `framesInFlight` slots, clamped between one and [[Prism.FrameRing.MaxFramesInFlight]].
     func create(framesInFlight: u32 = 2)->FrameRing => {framesInFlight: Math.clamp(framesInFlight, 1, MaxFramesInFlight)}
@@ -43,9 +44,9 @@ impl FrameRing
     {
         .current = cast(u32, .frames % .framesInFlight)
         .frames  += 1
-        for queue in 3
+        for queue in QueueCount
         {
-            let ticket = ref .tickets[.current * 3 + queue]
+            let ticket = ref .tickets[.current * QueueCount + queue]
             try device.wait(deref ticket)
             deref ticket = {}
         }
@@ -56,7 +57,7 @@ impl FrameRing
     // Records that the current frame submitted the work of `ticket`.
     mtd track(ticket: SubmitTicket)
     {
-        let held = ref .tickets[.current * 3 + cast(u32, ticket.queue)]
+        let held = ref .tickets[.current * QueueCount + cast(u32, ticket.queue)]
         if ticket.value > held.value
         {
             deref held = ticket

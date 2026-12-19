@@ -6888,7 +6888,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   `prismbench.swg`) and `probecourtyard.swg`, which renders 124 frames at High, keep a fixed size.
   A device that holds `targetMs` (16.6 ms) stays at the largest size.
 - Next: measure the Bistro exterior at High on the Arc, at rest and in motion, with the scale the
-  controller settles on. It should stop at the preset's `minScale` (0.67).
+  controller settles on. It should stop at the preset's `minScale` (0.5).
 - Next: a crossed step changes the render size, and the histories at that size start over
   (`RenderGraph.isHistoryValid`): the final gather, the emissive lighting, the reflections and the
   fog converge again from one frame. Reproject them across a change of scale, or keep the

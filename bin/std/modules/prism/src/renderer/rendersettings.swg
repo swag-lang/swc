@@ -182,8 +182,10 @@ enum Upscaling
 // target's size, as without upscaling.
 //
 // With `dynamic`, the render scale follows the frame time between the largest render size and
-// `minScale` times it ([[Prism.DynamicResolution]]), so that frames stay within `targetMs`;
-// otherwise it stays where [[Prism.Renderer.setRenderScale]] puts it, the largest by default. The scale moves by steps of
+// `minScale` times it ([[Prism.DynamicResolution]]) to stay within `targetMs`. On an output resize,
+// the renderer carries the previous scene pixel budget into the new bounds before using fresh
+// timings. In fixed mode, [[Prism.Renderer.setRenderScale]] selects the scale, the largest by default.
+// The scale moves by steps of
 // [[Prism.DynamicResolution.Step]], so that the render size, and with it the transient images and
 // the histories of the scene passes, changes only when a step is crossed. The temporal upscaler
 // keeps its target-sized allocations but starts accumulating again with the new depth grid.
@@ -384,7 +386,7 @@ impl RenderSettings
         let ultra    = quality == .UltraHigh
 
         .resolution.maxScale  = 1
-        .resolution.minScale  = 0.67
+        .resolution.minScale  = 0.5
         .resolution.dynamic   = true
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025

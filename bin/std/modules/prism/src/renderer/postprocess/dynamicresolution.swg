@@ -25,9 +25,11 @@ struct DynamicResolution
         scale: f32 = 1     // Render scale of the frames to come.
     }
 
-    averageMs: f32     // Smoothed frame time at the current scale; zero for none yet.
-    settle:    u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored: the first ones, which compile pipelines, then those measured before a change.
-    roomy:     u32     // Consecutive frames that had room for a larger scale.
+    averageMs:    f32     // Smoothed frame time at the current scale, or zero before sampling.
+    settle:       u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored.
+    roomy:        u32     // Consecutive frames that had room for a larger scale.
+    outputPixels: f64     // Area of the last output used by the renderer.
+    resizePixels: f64     // Scene pixel budget carried through consecutive resizes until timings settle.
 }
 
 impl DynamicResolution
@@ -66,10 +68,8 @@ impl DynamicResolution
     // forgets the frame times measured so far.
     mtd reset(scale: f32, settings: ResolutionSettings)
     {
-        .scale     = snapped(scale, settings)
-        .averageMs = 0
-        .settle    = SettleFrames
-        .roomy     = 0
+        .setScale(snapped(scale, settings))
+        .outputPixels = 0
     }
 
     // Takes the time `frameMs` of a frame rendered at the current scale and moves the scale toward
@@ -83,7 +83,7 @@ impl DynamicResolution
         let bounded = snapped(.scale, settings)
         if bounded != .scale
         {
-            .reset(bounded, settings)
+            .setScale(bounded)
             return true
         }
 
@@ -98,21 +98,21 @@ impl DynamicResolution
             return false
         }
 
-        .averageMs = .averageMs > 0 ? Math.lerp(.averageMs, frameMs, Smoothing) : frameMs
+        .resizePixels = 0
+        .averageMs    = .averageMs > 0 ? Math.lerp(.averageMs, frameMs, Smoothing) : frameMs
 
         // Over the budget: down at once to the step that fits.
         let target = settings.targetMs
         if .averageMs > target
         {
             .roomy = 0
-            let high  = settings.clampScale(1)
-            let lower = settings.clampScale(high - Math.ceil((high - .scale * Math.sqrt(target / .averageMs)) / Step) * Step)
+            let lower = stepAtMost(.scale * Math.sqrt(target / .averageMs), settings)
             if lower >= .scale
             {
                 return false
             }
 
-            .reset(lower, settings)
+            .setScale(lower)
             return true
         }
 
@@ -131,7 +131,52 @@ impl DynamicResolution
             return false
         }
 
-        .reset(higher, settings)
+        .setScale(higher)
+        return true
+    }
+}
+
+private impl DynamicResolution
+{
+    func stepAtMost(scale: f32, settings: ResolutionSettings)->f32
+    {
+        let high = settings.clampScale(1)
+        return settings.clampScale(high - Math.ceil((high - scale) / Step) * Step)
+    }
+
+    mtd setScale(scale: f32)
+    {
+        .scale        = scale
+        .averageMs    = 0
+        .settle       = SettleFrames
+        .roomy        = 0
+        .resizePixels = 0
+    }
+}
+
+internal impl DynamicResolution
+{
+    // Carries the scene pixel budget to a new output size and waits for fresh GPU timings.
+    mtd resize(width, height: u32, settings: ResolutionSettings)->bool
+    {
+        let previousPixels = .outputPixels
+        .outputPixels = settings.dynamic ? cast(f64, width) * height : 0
+        if .outputPixels == 0
+        {
+            .resizePixels = 0
+            return false
+        }
+
+        if previousPixels == 0 or .outputPixels == previousPixels
+        {
+            return false
+        }
+
+        // Keep the original estimate during a drag so rounding down does not compound.
+        let pixels = .resizePixels > 0 ? .resizePixels : previousPixels * .scale * .scale
+        let scale  = cast(f32, Math.sqrt(pixels / .outputPixels))
+        .setScale(stepAtMost(scale, settings))
+        .resizePixels = pixels
         return true
     }
 }

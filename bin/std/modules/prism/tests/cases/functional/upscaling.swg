@@ -177,7 +177,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 
     // A request below the settings' bounds stops at them; zero follows the settings again.
     renderer.setRenderScale(0.1)
-    Swag.require(renderer.renderScale() == 0.67)
+    Swag.require(renderer.renderScale() == 0.5)
     renderer.setRenderScale(0)
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
     Swag.require(renderer.renderScale() == 1)
@@ -186,6 +186,52 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     renderer.settings.resolution = {maxScale: 0.25, minScale: 0.25}
     let tiny = renderer.renderSize(1, 2)
     Swag.require(tiny.width == 1 and tiny.height == 1)
+}
+
+// Enlarging a view keeps its scene pixel budget within the configured bounds. The small
+// steps of a drag and its reversal use the same budget.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Medium})
+    renderer.setRenderScale(0.75)
+    renderScreenSpace(ref device, ref renderer, 1, 80, 60)
+    Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
+
+    for step in 1 to 5
+    {
+        let width  = 80 + cast(u32, step) * 4
+        let height = 60 + cast(u32, step) * 3
+        renderScreenSpace(ref device, ref renderer, 1, width, height)
+        Swag.require(renderer.temporal.width <= 60 and renderer.temporal.height <= 45)
+        Swag.require(renderer.temporal.width >= 55, "rounding does not accumulate during a drag")
+        Swag.require(renderer.temporal.outputWidth == width and renderer.temporal.outputHeight == height)
+    }
+
+    renderScreenSpace(ref device, ref renderer, 1, 120, 90)
+    Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
+    renderScreenSpace(ref device, ref renderer, 1, 160, 120)
+    Swag.require(renderer.temporal.width == 80 and renderer.temporal.height == 60, "the configured floor still applies")
+
+    renderScreenSpace(ref device, ref renderer, 1, 80, 60)
+    Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
+}
+
+// A resize ignores timings in flight, then the new measurements can lower the scene budget.
+#test
+{
+    let settings = dynamicSettings(10)
+    var control: DynamicResolution
+    Swag.require(not control.resize(80, 60, settings))
+    Swag.require(control.resize(160, 120, settings) and control.scale == 0.5)
+    for DynamicResolution.SettleFrames
+    {
+        Swag.require(not control.update(40, settings))
+    }
+
+    Swag.require(control.update(40, settings) and control.scale == 0.25)
+    Swag.require(control.resize(80, 60, settings) and control.scale == 0.5, "the resize follows the new pixel budget")
 }
 
 // A device without storage textures renders at the target's size whatever the settings.

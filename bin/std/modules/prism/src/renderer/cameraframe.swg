@@ -141,6 +141,7 @@ impl CameraFrame
     // Prepare the next scale without changing the state of a view whose draw might be skipped.
     private mtd updateScale(resolution: ResolutionSettings)
     {
+        let resized = .resolution.resize(.outputWidth, .outputHeight, resolution)
         if not resolution.dynamic
         {
             let scale = .requestedScale > 0 ? .requestedScale : 1
@@ -159,7 +160,10 @@ impl CameraFrame
             frameMs        = .measured.frameMs
         }
 
-        discard .resolution.update(frameMs, resolution)
+        if not resized
+        {
+            discard .resolution.update(frameMs, resolution)
+        }
     }
 }
 

@@ -269,7 +269,8 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     let budget = read("ods/monthly-budget.ods")
     Swag.require(budget.excerpt == "Simple Monthly Budget\n")
     let book = read("epub/christmas-carol.epub")
-    Swag.require(book.title == "A Christmas Carol in Prose; Being a Ghost Story of Christmas")
+    Swag.require(book.title == "A Christmas Carol in Prose; Being a Ghost Story of Christmas" and
+                 book.byline == "Charles Dickens")
     let comic = read("cbz/sample.cbz")
     Swag.require(comic.pages == 2)
 

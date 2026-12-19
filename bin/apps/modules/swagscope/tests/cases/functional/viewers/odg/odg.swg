@@ -32,6 +32,12 @@ using Core, Gui, Viewers
     Swag.require(flatDrawing.slides[0].shapes[0].picture)
     Swag.require(Utf8.contains(flatDrawing.slides[0].shapes[0].html, "data:image/png;base64,"))
 
+    let uppercaseFlatPath = Testing.tempFilePath("scope-uppercase-flat-drawing-", ".FODG")
+    let flatBytes         = expect File.readAllBytes(scopeTestFixturePath("fodg/sample.fodg"))
+    discard expect File.writeAllBytes(uppercaseFlatPath, flatBytes.toSlice())
+    let uppercaseDrawing = expect Odg.load(uppercaseFlatPath)
+    Swag.require(uppercaseDrawing.slides.count == 1 and uppercaseDrawing.slides[0].shapes.count > 0)
+
     var fadedSource = flatSource
     fadedSource.replace("<draw:image draw:mime-type=\"image/png\">",
                         "<draw:image draw:mime-type=\"image/png\" draw:image-opacity=\"50%\">")

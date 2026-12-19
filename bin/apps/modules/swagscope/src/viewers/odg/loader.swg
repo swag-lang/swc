@@ -5,7 +5,7 @@ using Core
 
 private func loadDrawing(fileName: string, textPreview: bool)->Pptx.Presentation fail
 {
-    if String.toLower(Path.extension(fileName)) == ".fodg"
+    if Latin1.compare(Path.extension(fileName) orelse "", ".fodg", ignoreCase: true) == 0
     {
         return try Odp.loadFlatGraphics(fileName, texts().err_Invalid, texts().err_TooLarge, textPreview)
     }

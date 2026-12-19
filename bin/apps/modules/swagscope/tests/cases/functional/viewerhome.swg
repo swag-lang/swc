@@ -389,9 +389,9 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     completeViewerWindowClassification(ref host, window)
     Swag.require(not home.isLocallyVisible())
     Path.normalize(ref file)
-    Swag.require(window.currentFile == file)
+    Swag.require(Path.equals(window.openingFile.absoluteFileName, file))
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.currentView is Picture.Panel)
+    Swag.require(Path.equals(window.currentFile, file) and window.currentView is Picture.Panel)
 }
 
 // Opening a missing home row offers to forget that exact history entry and leaves the home
@@ -470,9 +470,9 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     window.queueFile(file.toString(), offerForgetMissing: true)
     Swag.require(window.home.isLocallyVisible())
     completeViewerWindowClassification(ref host, window)
-    Swag.require(not window.home.isLocallyVisible() and not window.currentFile.isEmpty())
+    Swag.require(not window.home.isLocallyVisible() and Path.equals(window.openingFile.absoluteFileName, file))
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.currentView is Markdown.View)
+    Swag.require(Path.equals(window.currentFile, file) and window.currentView is Markdown.View)
     discard host.renderSettled(ref host.surfaceWnd)
 }
 

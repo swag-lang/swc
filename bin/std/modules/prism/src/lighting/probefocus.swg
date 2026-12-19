@@ -26,6 +26,8 @@ impl ProbeFocus
         }
 
         let inverse = projection.inverted()
+        let tlas    = scene.tlasNodes.toSlice()
+        let blas    = scene.blasNodes.toSlice()
         let near    = inverse.transformPoint({0, 0, -1})
         let middle  = inverse.transformPoint({0, 0, 0})
         let segment = middle - near
@@ -45,7 +47,7 @@ impl ProbeFocus
             {
                 let x   = (cast(f32, column) - 2) * 0.32
                 let y   = (cast(f32, row) - 2) * 0.32
-                let hit = traceReceiver(scene, inverse, x, y, step, limit)
+                let hit = traceReceiver(scene, tlas, blas, inverse, x, y, step, limit)
                 if hit.depth < limit
                 {
                     var i = hits
@@ -95,7 +97,7 @@ impl ProbeFocus
         var farDepth = depths[Math.max(hits, 2) - 2]
         for sample in [Vector2{-0.12, 0}, Vector2{0.12, 0}, Vector2{0, -0.12}, Vector2{0, 0.12}]
         {
-            let hit = traceReceiver(scene, inverse, sample.x, sample.y, step, limit)
+            let hit = traceReceiver(scene, tlas, blas, inverse, sample.x, sample.y, step, limit)
             if hit.depth < limit
             {
                 farDepth = Math.max(farDepth, Math.min(furthest, hit.depth))
@@ -109,12 +111,13 @@ impl ProbeFocus
     }
 }
 
-private func traceReceiver(scene: *const RayScene, inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
+private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const BvhNode,
+                           inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
 {
     let origin    = inverse.transformPoint({x, y, -1})
     let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
     var ray       = FocusRay{closest: limit}
-    ray.trace(scene, scene.tlasNodes.toSlice(), 0, origin, direction, true)
+    ray.trace(scene, tlas, blas, 0, origin, direction, true)
     return {ray.closest, origin.y + direction.y * ray.closest}
 }
 
@@ -129,7 +132,8 @@ private impl FocusRay
 {
     // Both hierarchies have bounded depth. Keep the ray parameter in view
     // units even in scaled instances, and cap work for coincident geometry.
-    mtd trace(scene: *const RayScene, nodes: [..] const BvhNode, index: u32, origin, direction: Vector3, top: bool)
+    mtd trace(scene: *const RayScene, nodes, blas: [..] const BvhNode, index: u32,
+              origin, direction: Vector3, top: bool)
     {
         if not .budget
         {
@@ -167,8 +171,8 @@ private impl FocusRay
 
         if not node.count
         {
-            .trace(scene, nodes, node.first, origin, direction, top)
-            .trace(scene, nodes, node.first + 1, origin, direction, top)
+            .trace(scene, nodes, blas, node.first, origin, direction, top)
+            .trace(scene, nodes, blas, node.first + 1, origin, direction, top)
             return
         }
 
@@ -195,7 +199,7 @@ private impl FocusRay
                 let rows = instance.toObject
                 let o    = Vector4{origin.x, origin.y, origin.z, 1}
                 let d    = Vector4{direction.x, direction.y, direction.z, 0}
-                .trace(scene, scene.blasNodes.toSlice(), primitive.root, {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)}, {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
+                .trace(scene, blas, blas, primitive.root, {rows[0].dot(o), rows[1].dot(o), rows[2].dot(o)}, {rows[0].dot(d), rows[1].dot(d), rows[2].dot(d)}, false)
                 continue
             }
 

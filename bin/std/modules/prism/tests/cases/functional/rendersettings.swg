@@ -303,6 +303,35 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1)
 }
 
+// Equidistant volumes use their world slot to break ties before the fixed upload budget cuts
+// them off, so a change of platform or sort implementation selects the same volumes.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Medium})
+    let scene           = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    for i in 33
+    {
+        discard world.addFogVolume(FogVolume{density: cast(f32, i + 1)}, Matrix4x4.createIdentity())
+    }
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.screenSpace.fogVolumeTexels.count == MaxFogVolumes * FogVolumeTexels)
+    for i in MaxFogVolumes
+    {
+        Swag.require(renderer.screenSpace.fogVolumeTexels[i * FogVolumeTexels + 3].x == cast(f32, i + 1))
+    }
+}
+
 // A renderer starts at `High`; a renderer made for comparing frames, and a thumbnail one, start at
 // `Reference`.
 #test

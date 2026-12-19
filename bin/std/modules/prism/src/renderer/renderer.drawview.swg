@@ -1151,6 +1151,7 @@ internal impl Renderer
         let depthReadback   = ref passes.depthReadback
         let recorders       = ref passes.recorders
         let secondDepthPass = ref passes.secondDepthPass
+        let inputTextures   = d.inputs.toSlice()
         with let graph      = ref .graph
         {
             // Opaque: visibility first, then shading of what stays visible. A single-sampled scene
@@ -1173,7 +1174,7 @@ internal impl Renderer
             {
                 depthPass.color = d.sceneColor
                 let prepass = .addPass("depth prepass")
-                readViewTextures(graph, prepass, d.inputs.toSlice())
+                readViewTextures(graph, prepass, inputTextures)
                 readCulledDraws(graph, prepass, d.culled)
                 .write(prepass, d.sceneColor)
                 .splitPass(prepass, depthPass.itemCount())
@@ -1185,7 +1186,7 @@ internal impl Renderer
                     deref secondDepthPass  = deref depthPass
                     secondDepthPass.second = true
                     let second = .addPass("depth prepass, second phase")
-                    readViewTextures(graph, second, d.inputs.toSlice())
+                    readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     .read(second, d.sceneColor)
                     .write(second, d.sceneColor)

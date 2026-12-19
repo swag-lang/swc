@@ -493,7 +493,8 @@ impl ScreenSpaceLighting
 
         if nearest.count > 1
         {
-            nearest.sort(func(a, b: Vector2)->s32 => a.x < b.x ? -1 : a.x > b.x ? 1 : 0)
+            nearest.sort(func(a, b: Vector2)->s32 => a.x < b.x ? -1 : a.x > b.x ? 1 :
+                                                          a.y < b.y ? -1 : a.y > b.y ? 1 : 0)
         }
         let count = cast(u32, Math.min(nearest.count, cast(u64, MaxFogVolumes)))
         if not count

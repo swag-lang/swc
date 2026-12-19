@@ -1181,12 +1181,20 @@ impl ViewerHome
         const OlderId   = "scope.home.clear.older"
         const AllId     = "scope.home.clear.all"
 
-        let texts = appStrings()
-        let menu  = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(texts.home_ClearMissing, MissingId, .theme().icon(.Remove, themeRowIconSize(.themeMetrics())), disabled: .window.historyCleanup.started or .window.recent.isEmpty()).critical = true
-        menu.addItem(texts.home_ClearOlder, OlderId, .theme().icon(.Remove, themeRowIconSize(.themeMetrics())), disabled: .window.olderRecentCount() == 0).critical = true
+        let texts    = appStrings()
+        let theme    = .theme()
+        let iconSize = themeRowIconSize(.themeMetrics())
+        let menu     = MenuCtrl.createPopup(me, owner: me)
+        menu.addItem(texts.home_ClearMissing,
+                     MissingId,
+                     theme.icon(.Remove, iconSize),
+                     disabled: .window.historyCleanup.started or .window.recent.isEmpty()).critical = true
+        menu.addItem(texts.home_ClearOlder,
+                     OlderId,
+                     theme.icon(.Remove, iconSize),
+                     disabled: .window.olderRecentCount() == 0).critical = true
         menu.addSeparator()
-        menu.addItem(texts.home_ClearAll, AllId, .theme().icon(.RemoveAll, themeRowIconSize(.themeMetrics()))).critical = true
+        menu.addItem(texts.home_ClearAll, AllId, theme.icon(.RemoveAll, iconSize)).critical = true
 
         switch menu.doModal(.clearButton, autoDestroy: true) orelse ""
         {

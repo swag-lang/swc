@@ -50,6 +50,7 @@ private struct ExplorerListingSummary
     boardFiles:    u64
     films:         u64
     tracks:        u64
+    weight:        u64
     albumFolders:  u64
     albums:        u64
     hasMedia:      bool
@@ -2516,6 +2517,11 @@ impl Explorer
 
             namedFiles        += 1
             result.boardFiles += 1
+            if not .listing.isArchive
+            {
+                result.weight += entry.size
+            }
+
             let kind = .theme().fileGlyph(entry.name, false, 16).index
 
             var pluginIndex: u64
@@ -2820,18 +2826,9 @@ impl Explorer
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
-        if not .listing.isArchive and .shown.count
+        if not .listing.isArchive and .shown.count and summary.weight
         {
-            var weight = 0_u64
-            for index in .shown where not .entries[index].directory
-            {
-                weight += .entries[index].size
-            }
-
-            if weight
-            {
-                count = Format.toString("% · %", count, displaySize(weight))
-            }
+            count = Format.toString("% · %", count, displaySize(summary.weight))
         }
 
         if .listing.isArchive and .shown.count

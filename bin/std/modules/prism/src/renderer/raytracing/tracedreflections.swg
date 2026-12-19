@@ -270,9 +270,8 @@ impl TracedReflections
     //
     // The trace walks the traced scene of the tables `trace`, after the pass that builds `top`, its
     // top level, and reads the probe volume `probes` of constants `probeVolume`, zero for none.
-    // `historyValid` says whether the previous frame was drawn the same way, so that the history
-    // holds it.
-    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, reflections: GraphResource, trace: TraceConstants, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32, historyValid: bool)->GraphResource
+    // The screen-space depth history validates the reprojection.
+    mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, reflections: GraphResource, trace: TraceConstants, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32)->GraphResource
     {
         .dispatches.clear()
         let gbuffer    = screen.gbuffer
@@ -344,7 +343,7 @@ impl TracedReflections
                                               height,
                                               .Reflections,
                                               screen.previousDepth,
-                                              historyValid and screen.previousDepthValid,
+                                              screen.previousDepthValid,
                                               ref .dispatches)
         let composed = graph.createTexture("composed reflections", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         var compose  = ScreenDispatch.of(.composePipeline, TracedReflectionComposeConstants{view: view, parameters: parameters}, width, height)

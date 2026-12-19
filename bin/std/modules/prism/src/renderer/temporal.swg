@@ -11,9 +11,9 @@ using Core, Core.Math
 // [[TemporalState.begin]] records the view of the current frame before its passes are declared,
 // and [[TemporalState.finish]] keeps it, with the instance transforms of the world drawn, for the
 // next one. A frame is valid, that is it follows a frame of the same render size, only after a
-// finished frame; the passes at the render size read their histories only then. The temporal
-// upscaler and the diffuse gather reproject across render sizes when the output size matches
-// (`outputValid`) and previous depth is available.
+// finished frame; passes that require a matching render grid read their histories only then.
+// The temporal upscaler and screen-space lighting reproject across render sizes when the output
+// size matches (`outputValid`) and previous depth is available.
 //
 // Instance transforms are kept by slot, with the generation of the slot: an instance added in a
 // slot freed since the previous frame did not move from where the old one was.

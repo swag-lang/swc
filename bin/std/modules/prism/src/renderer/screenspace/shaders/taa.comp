@@ -227,8 +227,10 @@ void main()
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
-        vec4 history   = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
-                         sampleCatmullRom(pc.history, view.samplers.y, previous, size);
+        ivec2 previousSize = textureExtent(pc.history, 0);
+        bool sameTexel = all(equal(motion, vec2(0.0))) && all(equal(previousSize, ivec2(size)));
+        vec4 history   = sameTexel ? fetchTexel(pc.history, p, 0) :
+                         sampleCatmullRom(pc.history, view.samplers.y, previous, vec2(previousSize));
         history = max(history, vec4(0.0));
         history.rgb   *= view.exposure.z;
 
@@ -248,7 +250,7 @@ void main()
         // feature that moved away or whose light changed releases its texel within half a jitter
         // sequence. A lock keeps only a history as bright or as dark as its feature and
         // the neighborhood, not one that shows what the feature passed by.
-        vec4  previousLock = fetchTexel(pc.samples, clamp(ivec2(previous * size), ivec2(0), last), 0);
+        vec4  previousLock = fetchTexel(pc.samples, clamp(ivec2(previous * vec2(previousSize)), ivec2(0), previousSize - 1), 0);
         float lockedLuma   = previousLock.z * view.exposure.z;
         float compressed   = compressLuma(lockedLuma);
         bool  holds        = compressed * SimilarRatio + 1e-3 >= compressLuma(lumaLow) &&

@@ -69,6 +69,7 @@ bool gatherScreenTrace(ScreenView view, vec3 origin, vec3 direction, out TraceSu
         surface.specular = 0.0;
         surface.emission = vec3(0.0);
         surface.unlit = false;
+        surface.diffuseTransmission = vec4(0.0);
         return true;
     }
     return false;

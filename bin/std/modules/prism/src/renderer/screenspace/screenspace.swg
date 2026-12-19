@@ -245,7 +245,7 @@ struct ScreenLightingInputs
     occlusion:        GraphResource     // World bent normal and ambient visibility.
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
     diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
-    gathered:         bool              // Whether `diffuse` comes from the final gather.
+    gatherState:      GraphResource     // Temporal state of the final gather, when it supplies diffuse light.
     contactShadows:   GraphResource     // Visibility for one selected scene directional light.
     contactLightSlot: u32               // Directional-light slot represented by `contactShadows`.
     tracedShadow:     bool              // Whether `contactShadows` is the traced shadow, which replaces the light's shadow map.
@@ -287,7 +287,7 @@ impl ScreenLightingInputs
     }
 
     // Returns the contact-shadow texture descriptor, its directional-light slot, one when it is
-    // the traced shadow, and one when the diffuse light comes from the final gather.
+    // the traced shadow, and the final gather's temporal state descriptor when present.
     mtd const contactTexture(graph: *const RenderGraph)->[4] u32
     {
         var result: [4] u32
@@ -298,7 +298,11 @@ impl ScreenLightingInputs
             result[2] = .tracedShadow ? 1 : 0
         }
 
-        result[3] = .gathered ? 1 : 0
+        if .gatherState.isValid()
+        {
+            result[3] = graph.textureDescriptor(.gatherState).index
+        }
+
         return result
     }
 }
@@ -1205,8 +1209,9 @@ impl ScreenSpaceLighting
 
         if gather
         {
-            result.diffuse  = .declareGather(graph, settings, width, height)
-            result.gathered = true
+            let gathered       = .declareGather(graph, settings, width, height)
+            result.diffuse     = gathered.radiance
+            result.gatherState = gathered.state
         }
         else if previousLit.isValid() and settings.diffuse.enabled
         {
@@ -1547,7 +1552,8 @@ private impl ScreenSpaceLighting
 
     // The diagnostic pass evaluates each receiver directly. The adaptive pass shares one
     // workgroup across a jittered 16 by 16 tile, including the partial tiles on both edges.
-    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->GraphResource
+    // The shading pass reads the filtered radiance and its temporal state together.
+    mtd declareGather(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32)->{radiance: GraphResource, state: GraphResource}
     {
         let mode      = settings.diffuse.finalGather
         let verify    = mode != .Adaptive
@@ -1577,7 +1583,7 @@ private impl ScreenSpaceLighting
             dispatch.bind(#offsetof(TraceConstants.passParams) + 4, raw, .Storage)
             .dispatches.add(dispatch)
             .diagnostics = raw
-            return {}
+            return {{}, {}}
         }
 
         let state = graph.createReprojectedHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
@@ -1731,20 +1737,21 @@ private impl ScreenSpaceLighting
         }
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
-        return .declareTemporal(graph,
-                                settings,
-                                "gather history",
-                                "gather history length",
-                                raw,
-                                {},
-                                size,
-                                width,
-                                height,
-                                .Gather,
-                                .previousDepth,
-                                .previousDepthValid,
-                                ref .dispatches,
-                                state)
+        let radiance = .declareTemporal(graph,
+                                         settings,
+                                         "gather history",
+                                         "gather history length",
+                                         raw,
+                                         {},
+                                         size,
+                                         width,
+                                         height,
+                                         .Gather,
+                                         .previousDepth,
+                                         .previousDepthValid,
+                                         ref .dispatches,
+                                         state)
+        return {radiance, state.current}
     }
 
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,

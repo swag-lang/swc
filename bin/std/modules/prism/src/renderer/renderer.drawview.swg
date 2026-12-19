@@ -1463,6 +1463,11 @@ internal impl Renderer
                     graph.read(shaded, .diffuse)
                 }
 
+                if .gatherState.isValid()
+                {
+                    graph.read(shaded, .gatherState)
+                }
+
                 if .contactShadows.isValid()
                 {
                     graph.read(shaded, .contactShadows)

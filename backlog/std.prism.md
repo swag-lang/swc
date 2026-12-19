@@ -6510,6 +6510,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   ambient occlusion carry it, along silhouettes: 5.8 codes on edges against 1.2 and 0.1 on flat
   surfaces in Porch. The gathered light shows a dark line on one side of each column and a bright
   one on the other, and patches 40 pixels wide on the floor that entered the view.
+- Evidence: on ArcadeGlow in Vulkan Release, the gather had at least 90 % coverage and hid a
+  brighter world-probe estimate for 69 % of the dark outliers one frame after a pan and strafe.
+  The median history length of the dark pixels was 28, so history length alone missed many of
+  them. Keeping some of the probe light when recently moving receivers lose light reduces the
+  wall pixels more than eight levels too dark from 2.58 to 1.02 % over the first ten frames after
+  a 22-degree turn. A faster 40-degree turn goes from 3.21 to 1.53 %, with some more bright outliers.
+  The mean gradient of the settled image stays within the spread of two baseline runs.
+  [Camera-motion regression](../bin/std/modules/prism/tests/cases/integration/finalgather.motion.swg).
 - Evidence: the length of a history grows to its maximum during a motion whose weight averages
   about 15 frames. Bounding the length by the inverse of that weight, or by twice it, changes
   nothing after the stop (1.70 and 1.69 against 1.70): the histories of `temporal.comp` are not

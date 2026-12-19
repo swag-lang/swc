@@ -656,8 +656,9 @@ impl ViewerWorkspace
             return {}
         }
 
-        let inset  = Math.min(.themeMetrics().floating_Inset * 0.5, content.width * 0.25)
-        let height = .themeMetrics().splitView_HotRule
+        let metrics = .themeMetrics()
+        let inset   = Math.min(metrics.floating_Inset * 0.5, content.width * 0.25)
+        let height  = metrics.splitView_HotRule
         let y      = Math.round(content.y - (.paneFocusGutter() + height) * 0.5)
         return {content.x + inset, y, content.width - 2 * inset, height}
     }

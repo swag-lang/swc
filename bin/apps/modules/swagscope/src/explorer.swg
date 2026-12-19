@@ -2646,11 +2646,6 @@ impl Explorer
     private mtd matchesKind(index: u64)->bool
     {
         let entry = ref .entries[index]
-        if not .hasKindFilter()
-        {
-            return true
-        }
-
         let foldersOnly = .kindFilter == .Folders and .additionalKindFilters == 0
         if foldersOnly
         {
@@ -2719,6 +2714,7 @@ impl Explorer
         let query     = .filter.text()
         let criteria  = parseExplorerFilterCriteria(query)
         let nameQuery = criteria.name.toString()
+        let kindFiltered = .hasKindFilter()
         let options   = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
                                              wholeWord: .window.searchWholeWordOption,
                                              regularExpression: .window.searchRegexOption}
@@ -2745,7 +2741,7 @@ impl Explorer
             }
 
             let index = sorted ? .sortOrder[position] : position
-            if not .matchesKind(index)
+            if kindFiltered and not .matchesKind(index)
             {
                 continue
             }

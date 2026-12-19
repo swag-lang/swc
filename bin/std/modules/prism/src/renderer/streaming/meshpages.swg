@@ -209,6 +209,7 @@ impl MeshClusterDag
         // Removing a group can make its parents and the groups below it fail, so passes repeat
         // until one removes none. Parents come first, so that a removal reaches below at once.
         let root    = .root()
+        let refined = refine.toSlice()
         var removed = true
         while removed
         {
@@ -216,7 +217,7 @@ impl MeshClusterDag
             for index in .groups.count
             {
                 let number = root - cast(u32, index)
-                if refine[number] != 0 and not .keepsRefined(refine.toSlice(), number, frustum)
+                if refine[number] != 0 and not .keepsRefined(refined, number, frustum)
                 {
                     refine[number] = 0
                     removed        = true

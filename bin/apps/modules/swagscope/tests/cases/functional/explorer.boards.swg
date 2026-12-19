@@ -234,11 +234,11 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     var font    = ExplorerEntry{name: "ttf/arabic.ttf", path: Path.combine(folder, "ttf/arabic.ttf")}
     var archive = ExplorerEntry{name: "zip/archive.zip", path: Path.combine(folder, "zip/archive.zip")}
     var other   = ExplorerEntry{name: "notes.bin", path: Path.combine(folder, "notes.bin")}
-    Swag.require(probeEntry(ref archive) and archive.members >= 2)
-    Swag.require(probeEntry(ref picture) and picture.width > 0 and picture.height > 0)
-    Swag.require(probeEntry(ref pdf) and pdf.pages >= 1)
-    Swag.require(probeEntry(ref code) and code.lines > 1 and not code.excerpt.isEmpty())
-    Swag.require(probeEntry(ref notes) and notes.sections >= 1)
+    Swag.require(probeEntry(ref archive) and archive.members == 2)
+    Swag.require(probeEntry(ref picture) and picture.width == 5000 and picture.height == 367)
+    Swag.require(probeEntry(ref pdf) and pdf.pages == 1)
+    Swag.require(probeEntry(ref code) and code.lines == 9 and not code.excerpt.isEmpty())
+    Swag.require(probeEntry(ref notes) and notes.sections == 7)
     Swag.require(probeEntry(ref font) and Utf8.contains(font.face.toString(), "Swag Scope Arabic Fixture"))
     Swag.require(not probeEntry(ref other))
 }
@@ -282,7 +282,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(probeEntry(ref mixedCaseEntry) and mixedCaseEntry.pages == 2)
 
     let score = read("mid/sample.mid")
-    Swag.require(score.tracks >= 1 and score.notes.count >= 1)
+    Swag.require(score.tracks == 1 and score.notes.count == 7)
     for note in score.notes
     {
         Swag.require(note.start >= 0 and
@@ -296,9 +296,9 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     let page = read("html/page.html")
     Swag.require(page.title == "Ownership, without ceremony" and page.byline == "Ownership, without ceremony")
     let notebook = read("ipynb/field-notes.ipynb")
-    Swag.require(notebook.cells >= 1)
+    Swag.require(notebook.cells == 3)
     let table = read("csv/sample.csv")
-    Swag.require(Utf8.startsWith(table.excerpt, "city\ttemperature\tcondition\nParis\t22\tclear\n") and table.lines >= 3)
+    Swag.require(Utf8.startsWith(table.excerpt, "city\ttemperature\tcondition\nParis\t22\tclear\n") and table.lines == 4)
     let letter = read("rtf/christmas-carol.rtf")
     Swag.require(not letter.title.isEmpty() and not Utf8.contains(letter.title, "\\"))
     let archive = read("zip/archive.zip")

@@ -784,6 +784,8 @@ struct AppStrings
     help_ExploreOpenChosen:            string = "Open the chosen file."
     help_ExploreExtractAll:            string = "Extract every item of the archive to a folder."
     help_ExploreExtractChosen:         string = "Extract the chosen items of the archive to a folder."
+    help_ExploreTestArchive:           string = "Check every file in the archive for damage."
+    help_ExploreCancelArchiveTest:     string = "Stop checking the archive."
     help_CodeLanguage:                 string = "Read the file as source code of the chosen language."
     help_CodeEncoding:                 string = "Read the file in the chosen text encoding."
     help_CodeTabWidth:                 string = "Set how many spaces a tab stands for."

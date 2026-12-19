@@ -277,6 +277,8 @@ func commandHelp(id: string)->string
     case "scope.explore.openChosen":             return appStrings().help_ExploreOpenChosen
     case "scope.explore.extractAll":             return appStrings().help_ExploreExtractAll
     case "scope.explore.extractChosen":          return appStrings().help_ExploreExtractChosen
+    case "scope.archive.testArchive":            return appStrings().help_ExploreTestArchive
+    case "scope.archive.cancelArchiveTest":      return appStrings().help_ExploreCancelArchiveTest
     case "scope.comic.goToPage":                 return appStrings().help_ComicGoToPage
     case "scope.comic.previous":                 return appStrings().help_ComicPrevious
     case "scope.comic.next":                     return appStrings().help_ComicNext

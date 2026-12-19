@@ -554,6 +554,8 @@ help_ExploreOpenPlace  Choisir un emplacement à parcourir.
 help_Places  Choisir un emplacement à parcourir.
 help_ExploreOnlineMovies  Récupérer sur internet les affiches et les détails des films affichés.
 help_ExploreOnlineMusic  Récupérer sur internet les pochettes et les détails des musiques affichées.
+help_ExploreTestArchive  Vérifier l’intégrité de tous les fichiers de l’archive.
+help_ExploreCancelArchiveTest  Arrêter la vérification de l’archive.
 help_GoToLine  Aller à une ligne du texte.
 help_Find  Chercher un texte dans le document.
 help_FindNext  Aller à l’occurrence suivante de la recherche.

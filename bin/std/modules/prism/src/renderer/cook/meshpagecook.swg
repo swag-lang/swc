@@ -334,9 +334,10 @@ namespace MeshPageCook
 
         // A group reaches as far as its children and the groups that produced them: those come
         // first, finest first, so their reach is known.
+        let clusterSlice = result.clusters.toSlice()
         for ref group in result.groups
         {
-            for cluster in result.clusters.toSlice()[group.firstChild until group.firstChild + group.childCount]
+            for cluster in clusterSlice[group.firstChild until group.firstChild + group.childCount]
             {
                 group.reach.add(cluster.bounds)
                 if cluster.source != NoGroup

@@ -241,7 +241,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
                  code.lines == 9 and
                  Utf8.startsWith(code.excerpt, "#include <cstdint>\n\n// Generic C++ lexer verification fixture.\n"))
     Swag.require(probeEntry(ref notes) and notes.sections == 7)
-    Swag.require(probeEntry(ref font) and Utf8.contains(font.face.toString(), "Swag Scope Arabic Fixture"))
+    Swag.require(probeEntry(ref font) and font.face == "Swag Scope Arabic Fixture · Regular")
     Swag.require(not probeEntry(ref other))
 }
 

@@ -13,6 +13,7 @@ internal impl Renderer
         }
 
         var captures: Array!{u32}
+        captures.reserve(keys.count)
         var ready = true
         for key in keys
         {

@@ -795,6 +795,8 @@ impl IDevice for VulkanDevice
         let queue      = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBuffer}
         var lanes:   Array!{u32}
+        buffers.reserve(desc.lists.count)
+        lanes.reserve(desc.lists.count)
         defer #fail
         {
             for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)

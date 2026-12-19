@@ -521,11 +521,12 @@ internal impl FrameProfiler
                     continue
                 }
 
+                let statisticsSlice = .statistics.toSlice()
                 var first = 0_u32
                 for ref pass, index in slot.stats.passes where cast(u32, pass.queue) == queue
                 {
                     let count = slot.parts[index]
-                    for part in .statistics.toSlice()[first until first + count]
+                    for part in statisticsSlice[first until first + count]
                     {
                         pass.pipeline.inputPrimitives     += part.inputPrimitives
                         pass.pipeline.vertexInvocations   += part.vertexInvocations

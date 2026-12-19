@@ -26,15 +26,11 @@ func maximumDigitWidth(normal: *const CellFont)->f32
     return Math.max(Math.floor(normal.size * (normal.mono ? 0.8 : 0.625) + 1), 1)
 }
 
-private func columnPixels(value, digitWidth: f32)->f32
-{
-    // OOXML stores the width with cell padding already included, in 1/256-character steps.
-    return Math.floor((value + Math.floor(128 / digitWidth) / 256) * digitWidth)
-}
-
 func worksheetColumnWidth(value: string, digitWidth: f32)->f32 fail
 {
-    return columnPixels(try dimension(value, 255), digitWidth)
+    let width = try dimension(value, 255)
+    // OOXML stores the width with cell padding already included, in 1/256-character steps.
+    return Math.floor((width + Math.floor(128 / digitWidth) / 256) * digitWidth)
 }
 
 func readWorksheetColumn(token: *const Package.Token, digitWidth, defaultWidth: f32)->{first: u64, end: u64, width: f32, hidden: bool, authored: bool} fail

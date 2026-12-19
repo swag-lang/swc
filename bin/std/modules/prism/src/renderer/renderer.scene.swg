@@ -325,6 +325,8 @@ impl Renderer
 
         var samplers: Array!{SamplerHandle}
         var entries:  Array!{Descriptor}
+        samplers.reserve(scene.samplers.count)
+        entries.reserve(scene.samplers.count)
         defer #fail
         {
             for entry in entries

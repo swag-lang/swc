@@ -290,10 +290,13 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         window.setSearchOption(ViewerCommands.RegularExpression)
         window.searchBox.setText("alpha[0-9]+")
         completeFind(ref host, window)
-        for 128 where not window.searchOverlay.isLocallyVisible()
+        let deadline = Time.monotonicMilliseconds() + 10_000
+        while (window.searchMatches.count != 2 or window.searchCountLabel.text() != "1/2" or
+               not window.searchOverlay.isLocallyVisible()) and Time.monotonicMilliseconds() < deadline
         {
             host.fireTimers()
             discard host.render(window)
+            Threading.Thread.sleep(1_ms)
         }
 
         Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2")

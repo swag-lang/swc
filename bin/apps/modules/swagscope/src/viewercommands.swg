@@ -854,11 +854,12 @@ impl ViewerWindow
 
             // A line starts the file and each line feed starts another, even the last one.
             .lensLineStarts.add(0)
-            var at = Utf8.indexOf(.lensBytes.toSlice(), '\n'_rune)
+            let source = .lensBytes.toSlice()
+            var at     = Utf8.indexOf(source, '\n'_rune)
             while at != Swag.U64.Max
             {
                 .lensLineStarts.add(at + 1)
-                at = Utf8.indexOf(.lensBytes.toSlice(), '\n'_rune, at + 1)
+                at = Utf8.indexOf(source, '\n'_rune, at + 1)
             }
         }
 

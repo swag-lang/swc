@@ -1293,6 +1293,12 @@ bool traceTriangleNear(vec3 position, vec3 a, vec3 b, vec3 c)
     return max(dot(ab, ab), max(dot(bc, bc), dot(ca, ca))) > dot(toCenter, toCenter);
 }
 
+// A clipped vertex can coincide with the receiver. Its zero direction contributes no arc.
+vec3 traceArcDirection(vec3 v)
+{
+    return v * inversesqrt(max(dot(v, v), 1e-20));
+}
+
 // Returns the irradiance over Pi that a triangle of unit radiance and area `area` sends to a point of
 // normal `normal`, per unit of its area above the horizon of the point: the mean over these points of
 // cos cos' / (Pi d^2). A shadow ray toward one of them is then the only random part left (Heitz et
@@ -1301,6 +1307,9 @@ float traceTriangleLight(vec3 position, vec3 normal, vec3 a, vec3 b, vec3 c, flo
 {
     vec3 corners[3] = vec3[3](a - position, b - position, c - position);
     vec3 heights    = vec3(dot(corners[0], normal), dot(corners[1], normal), dot(corners[2], normal));
+    if (max(heights.x, max(heights.y, heights.z)) <= 0.0 || area <= 0.0)
+        return 0.0;
+
     vec3 sum   = vec3(0.0);
     vec3 enter = vec3(0.0);
     vec3 leave = vec3(0.0);
@@ -1316,7 +1325,7 @@ float traceTriangleLight(vec3 position, vec3 normal, vec3 a, vec3 b, vec3 c, flo
             first = enter = crossing;
         if (to <= 0.0)
             last = leave = crossing;
-        sum += traceArc(normalize(first), normalize(last));
+        sum += traceArc(traceArcDirection(first), traceArcDirection(last));
     }
 
     // Close the outline along the horizon, and leave out the corner it cuts.
@@ -1324,7 +1333,7 @@ float traceTriangleLight(vec3 position, vec3 normal, vec3 a, vec3 b, vec3 c, flo
     float low   = min(heights.x, min(heights.y, heights.z));
     if (low <= 0.0)
     {
-        sum += traceArc(normalize(leave), normalize(enter));
+        sum += traceArc(traceArcDirection(leave), traceArcDirection(enter));
         vec3  up    = max(heights, 0.0);
         vec3  under = max(-heights, 0.0);
         uint  count = uint(heights.x > 0.0) + uint(heights.y > 0.0) + uint(heights.z > 0.0);
@@ -1384,8 +1393,11 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
         geometry *= a.w / traceAliasProbability(lightTables.y, light);
         vec3 value = traceEmissiveRadiance(light, weights) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
+        // Keep invalid proposals out of the resampling sum.
+        if (!(weight > 0.0) || isinf(weight))
+            continue;
         sum += weight;
-        if (weight > 0.0 && u * sum < weight)
+        if (u * sum < weight)
         {
             chosen = value;
             target = weight;

@@ -4398,17 +4398,18 @@ impl ExplorerGrid
     {
         let explorer = .explorer
         let width    = Math.max(.clientRect().width - 2 * CellInset, 1)
+        let metrics  = .themeMetrics()
         let stacked  = width < CoverSide * 2 + AlbumGap
         let cover    = Math.min(stacked ? TileWidth : CoverSide, width)
         .albumCover = Math.Rectangle{CellInset, CellInset, cover, cover}
-        let gap   = stacked ? .themeMetrics().floating_Inset : AlbumGap
+        let gap   = stacked ? metrics.floating_Inset : AlbumGap
         let textX = CellInset + cover + gap
         .albumText = Math.Rectangle{textX, CellInset, Math.max(width - cover - gap, 1), AlbumHead}
         .places.clear()
         .places.resize(explorer.shown.count)
         .columns = 1
         .cell    = Math.Point{stacked ? width : .albumText.width, TrackPitch}
-        var y = stacked ? Math.max(.albumText.bottom(), .albumCover.bottom() + .themeMetrics().btnPush_Height + AlbumGap) : .albumText.bottom()
+        var y = stacked ? Math.max(.albumText.bottom(), .albumCover.bottom() + metrics.btnPush_Height + AlbumGap) : .albumText.bottom()
         for index, at in explorer.shown
         {
             let entry = ref explorer.entries[index]

@@ -739,11 +739,19 @@ void measureGate(uint gate, uint shadow, vec4 model[4])
 
     uint levels  = WORD(push.views, gate);
     uint classic = levels - 1u;
+    // Compare the cost of the cut with geometry of the same accuracy.
     while (classic != 0u && (viewError == 0.0 || FLOAT(push.views, gate + GateWords + classic * GateLevelWords) * texels > viewError))
         classic -= 1u;
 
     uint indices = WORD(push.views, gate + GateWords + classic * GateLevelWords + 1u);
     viewLimit  = indices / 3u * 2u + (indices % 3u) * 2u / 3u;     // indices * 2 / 3 without overflow.
+
+    // The fallback itself follows the classic caster tolerance, as in shadowMeasure.
+    // The tighter tolerance for overlapping cuts must not raise classic demand.
+    float classicError = FLOAT(push.views, shadow + 25u);
+    if (classicError > viewError)
+        while (classic + 1u < levels && FLOAT(push.views, gate + GateWords + (classic + 1u) * GateLevelWords) * texels <= classicError)
+            classic += 1u;
     viewGate   = gate;
     viewShadow = shadow;
     viewLevel  = max(classic, WORD(push.views, gate + GateResident));

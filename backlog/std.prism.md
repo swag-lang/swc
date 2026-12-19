@@ -6800,6 +6800,36 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   13. Report a GPU time for each stage of the virtual shadow maps (marks, allocation, culling,
       raster, merge) in `VirtualShadowStats`. Report the commands the frame recorded, so that the
       gains of items 5 to 12 are measured, not inferred.
+- Evidence from the Windows Release viewer on Intel Arc, driver 32.0.101.9261. Follow
+  `Bistro - Parcours streaming` from 33 to 49 s after warming up at 33 s. Fix both scales
+  to 0.5 and turn dynamic resolution off (659x339 to 1317x678). Sample frame timings every
+  200 ms, count each sampled frame once, and sample virtual shadows and memory every 400 ms.
+  Compare displayed request deltas over elapsed wall time. Use 38 to 43 s for the turn.
+  The initial comparison build is f97e0bbfe3. Keep the 64-slot High limit unchanged.
+- The streamed wave test previously declared the loader quiet with geometry still waiting for
+  GPU residency. The image differed from cascades at 1745 pixels. Waiting for pending regions,
+  keeping outstanding requests across feedback gaps and splitting the error allowance between
+  neighboring virtual cuts brought this to 92 pixels (962 shadowed, 1098 in cascades).
+  Deferring residency invalidations for up to three updates left 325 differences. Using
+  the classic tolerance for the cut cost test left only one level drawing clusters. Both
+  experiments were discarded. Keep the classic fallback tolerance separate from the cut cost.
+- The page raster still repeats indirect draws. Empty page slots, coarse fallback coverage,
+  soft redraws and global resets are distinct costs. Inspect `prism.view.virtualShadows`
+  and `prism.view.memory` alongside `prism.view.frameStats`. Subtract stale from waiting
+  for pages without usable depth at the requested level. Coarser pages can cover them.
+- Result at 5be3323bc0, using the second High traversal with 78 and 76 sampled frames.
+  High fell from 10.78 to 8.03 displayed frames/s and the turn from 10.14 to 5.06.
+  Median virtual passes on the turn grew from 25.47 to 133.06 ms, including 131.93 ms
+  of page depth. Median drawing slots grew from 22 to 55, waiting pages from 4 to 46.
+  No global reset or whole-light redraw was sampled in the latter run. At 41 s after
+  10 s paused, all 147 requested pages were cached. Further runs on both builds showed
+  multi-second stalls, also with cascades. These timings do not establish an isolated
+  driver cause. The GPU time goal remains open. Isolate shadow demand from camera-only
+  cluster arrivals and measure the number of repeated indirect bucket submissions.
+- High with cascades went from 9.62 to 11.65 displayed frames/s, Medium from 25.85 to
+  25.59. On that cascade traversal no sampled visible resource lacked drawable data.
+  At most two images and four classic primitives wanted more detail. A GPU cluster cut
+  may already supply it. The tighter tolerance is now restricted to hard shadows.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
   budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,

@@ -722,9 +722,10 @@ private impl Renderer
         return true
     }
 
-    // Neighboring clipmaps can choose different cluster cuts for the same caster.
-    // Give each half the error budget so their separation stays within one tolerance.
-    mtd const clusterShadowError(view: *const ShadowView)->f32 => view.paged ? 0.5 * .meshShadowError : .meshShadowError
+    // Hard edges expose the separation between cuts in neighboring clipmaps.
+    // Split their tolerance for hard shadows. Filtered shadows keep the configured
+    // caster error so they do not stream and redraw extra geometry at every level.
+    mtd const clusterShadowError(view: *const ShadowView)->f32 => view.paged and not .settings.shadows.softShadows ? 0.5 * .meshShadowError : .meshShadowError
 
     // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
     // With `gpuClusters`, the draws whose cut the GPU can draw go to the GPU's cut

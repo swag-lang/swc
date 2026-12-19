@@ -2,6 +2,52 @@
 
 using Core, Core.Math
 
+// Reuses the input-target set between views and imports each sampled target only once.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene           = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let first  = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    let second = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    let output = expect gpu.createTarget({width: 16, height: 16})
+    defer
+    {
+        gpu.destroyTarget(output)
+        gpu.destroyTarget(second)
+        gpu.destroyTarget(first)
+    }
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let firstInputs: [2] ViewTexture = [{material: 0, target: first}, {material: 0, slot: .Emissive, target: first}]
+    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: output, settings: settings, textures: firstInputs}]
+    expect renderer.renderViews(ref world, views)
+
+    var imported = 0_u32
+    for resource in renderer.graph.resources where resource.name == "view texture"
+    {
+        imported += 1
+    }
+    Swag.require(imported == 1)
+
+    let secondInputs: [2] ViewTexture = [{material: 0, target: second}, {material: 0, slot: .Emissive, target: second}]
+    views[0].textures = secondInputs
+    expect renderer.renderViews(ref world, views)
+    imported = 0
+    for resource in renderer.graph.resources where resource.name == "view texture"
+    {
+        imported += 1
+    }
+    Swag.require(imported == 1)
+}
+
 // Different output sizes and cameras keep separate temporal history across the batch.
 #test
 {

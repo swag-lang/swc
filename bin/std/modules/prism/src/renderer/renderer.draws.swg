@@ -273,6 +273,7 @@ internal impl Renderer
 
         const MaxOccluders = 32
         .drawOccluders.clear()
+        .drawOccluders.reserve(MaxOccluders)
         var smallest = 0_u64
         for key in .drawKeys
         {

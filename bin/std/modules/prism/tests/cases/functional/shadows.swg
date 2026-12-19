@@ -218,6 +218,27 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(Math.abs(diagonal.x) < 1 and Math.abs(diagonal.y) < 1)
 }
 
+// Equal-importance local lights keep their lower grid slot when only one shadow view fits.
+#test
+{
+    var world: RenderWorld
+    let spot = Light{kind: .Spot, intensity: 50, range: 4}
+    for 2
+    {
+        discard world.addLight(spot, Matrix4x4.createTranslation({0, 1, -4}))
+    }
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    var maps: ShadowMaps
+    maps.atlasSize = 4096
+    var settings: ShadowSettings
+    settings.localViews = 1
+    maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
+    Swag.require(grid.gpuLights[0].words[11] != Swag.U32.Max)
+    Swag.require(grid.gpuLights[1].words[11] == Swag.U32.Max)
+}
+
 // The shade is five centimeters in front of a bare bulb with no explicit range.
 // Increasing exposure must not clip the shade out of the shadow map.
 #test

@@ -347,7 +347,9 @@ impl ViewerHome
             .window          = window
         }
 
-        let texts = appStrings()
+        let texts      = appStrings()
+        let metrics    = result.themeMetrics()
+        let removeSize = metrics.control_InspectorHeight
         with result.clearButton = IconButton.createQuiet(result)
         {
             .setQuietText(texts.home_Clear)
@@ -356,10 +358,10 @@ impl ViewerHome
         }
 
         with result.removeButton = IconButton.create(result,
-                                                     result.theme().icon(.Remove, themeRowIconSize(result.themeMetrics())),
+                                                     result.theme().icon(.Remove, themeRowIconSize(metrics)),
                                                      Math.Rectangle{0, 0,
-                                                                    result.themeMetrics().control_InspectorHeight,
-                                                                    result.themeMetrics().control_InspectorHeight},
+                                                                    removeSize,
+                                                                    removeSize},
                                                      "scope.home.remove")
         {
             .toolTip    = texts.home_RemoveRecent

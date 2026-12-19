@@ -195,10 +195,11 @@ impl Renderer
         let culling = ref .viewState.shadowCulling
         culling.ordinals.clear()
         let table = .drawTable()
+        let slots = world.slotCount()
         if not culling.active or
            not views or
-           not world.slotCount() or
-           table.cullRecords.count != world.slotCount()
+           not slots or
+           table.cullRecords.count != slots
         {
             return 0
         }
@@ -237,6 +238,7 @@ impl Renderer
         // The primitives whose casters seed the cut.
         let cut   = ref .gpuCulling
         let table = .drawTable()
+        let slots = world.slotCount()
         var seeds: [..] const ClusterSeedPrimitive = []
         if cut.seeded and cut.instanced
         {
@@ -254,10 +256,10 @@ impl Renderer
         func countOf(counts: [..] const u32, index: u64)->u64 => index < counts.count ? counts[index] : 0
 
         let cache   = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+        let counts  = table.meshCounts.toSlice()
         var entries = 0_u64
         for mesh in .meshFirst.count - 1
         {
-            let counts   = table.meshCounts.toSlice()
             let capacity = countOf(counts, cast(u64, mesh) * 2) + countOf(counts, cast(u64, mesh) * 2 + 1)
             if not capacity
             {
@@ -346,7 +348,7 @@ impl Renderer
             .pipelines = me.instanceCullPipelines
             .buffer    = buffer.output
             .pyramid   = {}
-            .groups    = cast(u32, (world.slotCount() + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .levels    = me.gpuCulling.treeCulling ? table.tree.levels : 0
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
                                                cullTable: table.cullBuffer.descriptor.index,
@@ -354,7 +356,7 @@ impl Renderer
                                                meshes: table.meshPrimitives.descriptor.index,
                                                input: buffer.inputDescriptor.index,
                                                output: buffer.outputDescriptor.index,
-                                               slotCount: cast(u32, world.slotCount()),
+                                               slotCount: cast(u32, slots),
                                                bucketCount: cast(u32, buckets),
                                                frustum: cast(u32, frustum),
                                                phase: InstanceCullConstants.ShadowViews,

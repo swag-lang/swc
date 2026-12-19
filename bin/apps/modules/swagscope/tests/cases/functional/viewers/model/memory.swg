@@ -22,3 +22,16 @@ using Viewers.Model
                  recent[3] == "/skies/sky4.hdr" and
                  recent[4] == "/skies/sky2.hdr")
 }
+
+// Sky suffixes are recognized without depending on their filename casing.
+#test
+{
+    let source = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let target = Gui.Testing.tempFilePath("scope-uppercase-sky-", ".HDR")
+    defer discard catch File.delete(target)
+
+    let bytes = expect File.readAllBytes(source)
+    expect File.writeAllBytes(target, bytes.toSlice())
+    let image = expect readSky(target)
+    Swag.require(image.width > 1 and image.height > 0)
+}

@@ -44,8 +44,10 @@ func directionalIlluminance(scene: *const Prism.Scene)->f32
 // Reads a radiance panorama before asking the renderer to replace the current environment.
 func readSky(file: string)->Image fail
 {
-    let extension = String.toLower(Path.extension(file) orelse "")
-    if extension != ".hdr" and extension != ".rgbe" and extension != ".exr"
+    let extension = Path.extension(file) orelse ""
+    if Latin1.compare(extension, ".hdr", ignoreCase: true) != 0 and
+       Latin1.compare(extension, ".rgbe", ignoreCase: true) != 0 and
+       Latin1.compare(extension, ".exr", ignoreCase: true) != 0
     {
         fail BadParameterError{"A sky needs a Radiance HDR or OpenEXR panorama"}
     }

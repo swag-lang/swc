@@ -1158,6 +1158,8 @@ impl Renderer
     {
         .cullPrimitives.clear()
         .cullMeshes.clear()
+        .cullPrimitives.reserve(.primitives.count)
+        .cullMeshes.reserve(.meshFirst.count - 1)
         .cullRevision += 1
         .cullInstancePrimitives = 0
         for gpu in .primitives

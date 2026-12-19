@@ -2,6 +2,16 @@
 
 using Core, Gui
 
+func explorerShowsEntry(explorer: *Explorer, name: string)->bool
+{
+    for index in explorer.shown where explorer.entries[index].name == name
+    {
+        return true
+    }
+
+    return false
+}
+
 // Combined file-kind filters resolve each file once and keep folders navigable.
 #test
 {
@@ -14,12 +24,20 @@ using Core, Gui
     showBoard(ref host, window, "Projects", "Documents")
 
     explorer.setKindFilter(.Videos)
-    Swag.require(explorer.shown.count == 2)
-    Swag.require(explorer.entries[explorer.shown[0]].directory or explorer.entries[explorer.shown[1]].directory)
+    Swag.require(explorer.shown.count == 2 and
+                 explorerShowsEntry(explorer, "movie.mp4") and
+                 explorerShowsEntry(explorer, "Documents") and
+                 not explorerShowsEntry(explorer, "image.png"))
     explorer.setKindFilter(.Images)
-    Swag.require(explorer.shown.count == 3)
+    Swag.require(explorer.shown.count == 3 and
+                 explorerShowsEntry(explorer, "movie.mp4") and
+                 explorerShowsEntry(explorer, "image.png") and
+                 explorerShowsEntry(explorer, "Documents"))
     explorer.setKindFilter(.Videos)
-    Swag.require(explorer.shown.count == 2)
+    Swag.require(explorer.shown.count == 2 and
+                 explorerShowsEntry(explorer, "image.png") and
+                 explorerShowsEntry(explorer, "Documents") and
+                 not explorerShowsEntry(explorer, "movie.mp4"))
 }
 
 // The folder filter keeps its place through focus changes, resizing and the sheet once opened.

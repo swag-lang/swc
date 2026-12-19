@@ -307,7 +307,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(table.excerpt == "city\ttemperature\tcondition\nParis\t22\tclear\nReykjavik\t8\train\nTokyo\t29\thumid\n" and
                  table.lines == 4)
     let letter = read("rtf/christmas-carol.rtf")
-    Swag.require(not letter.title.isEmpty() and not Utf8.contains(letter.title, "\\"))
+    Swag.require(letter.title == "The Project Gutenberg eBook of A Christmas Carol in Prose; Being a Ghost Story of Christmas")
     let archive = read("zip/archive.zip")
     Swag.require(archive.excerpt == "data/\ndocs/\n")
     let telemetry = read("bin/hex-telemetry.bin")

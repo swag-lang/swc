@@ -204,6 +204,7 @@ impl Renderer
             return 0
         }
 
+        culling.ordinals.reserve(views)
         var result = 0_u32
         for index in views
         {

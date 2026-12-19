@@ -49,7 +49,7 @@ struct HeadlessHost
     public
     {
         app:          Application     // Application driven by the host.
-        renderer:     CpuDevice       // Software renderer exposed by `app.renderer`.
+        renderer:     RenderCpu       // Software renderer exposed by `app.renderer`.
         surface:      Surface         // Offscreen surface the host renders through.
         surfaceWnd:   SurfaceWnd      // Root window of that surface.
         root:         Wnd             // Root view a test builds its tree under.
@@ -93,7 +93,7 @@ impl HeadlessHost
     // `width` and `height` are logical units. `dpiScale` above one renders the same
     // logical tree into a proportionally larger physical target, like a surface on a
     // scaled display; the window tree and input stay logical either way.
-    // The host renders through [[Pixel.CpuDevice]] without initializing a graphics device.
+    // The host renders through [[Pixel.RenderCpu]] without initializing a graphics device.
     //
     // What the host draws does not depend on fonts installed on the machine. Its fallback is the
     // regular face embedded by the GUI theme; unsupported characters use its stable missing glyph.

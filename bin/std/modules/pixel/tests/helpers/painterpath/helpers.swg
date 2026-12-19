@@ -19,9 +19,9 @@ func strokeDarkness(size: f32, contentScale = 1.0_f32)->u64
     painter.drawPath(ref path, Color.fromArgb(Argb.Black), size)
     painter.end()
 
-    var renderer: CpuDevice
+    var renderer: RenderCpu
     renderer.begin(cast(s32, (cast(f32, Side) * contentScale)), cast(s32, (cast(f32, Side) * contentScale)))
-    let render: IDevice = ref renderer
+    let render: IRenderer = ref renderer
     expect render.draw(ref painter)
     render.end()
 

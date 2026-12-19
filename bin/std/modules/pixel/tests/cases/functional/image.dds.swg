@@ -223,8 +223,8 @@ func ddsRoundtrip(source: Image)->Image
         Swag.require(decoded.pixelColor(0, y).a == 255)
     }
 
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
     var texture = expect source.upload(renderer)
     Swag.require(texture.isValid() and texture.width == 4 and texture.height == 4)

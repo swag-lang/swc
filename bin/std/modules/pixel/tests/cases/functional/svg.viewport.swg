@@ -120,8 +120,8 @@ private const ViewportSource = #raw """
 // Renders `width` by `height` pixels of a drawing, optionally under a clipping rectangle.
 private func renderViewport(drawing: *const Svg.Drawing, width, height: s32, x, y, scale: f32, clip: Math.Rectangle, useClip: bool, transform = Math.Transform2.Identity)->Image
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     cpu.begin(width, height)
 
     var target  = renderer.createRenderTarget(width, height)

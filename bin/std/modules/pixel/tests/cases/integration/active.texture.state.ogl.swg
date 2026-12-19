@@ -6,7 +6,7 @@ using Core, Ogl
 const ActiveTextureStateWidth  = 48
 const ActiveTextureStateHeight = 16
 
-func createSolidActiveTexture(renderer: IDevice, r, g, b: u8)->Texture
+func createSolidActiveTexture(renderer: IRenderer, r, g, b: u8)->Texture
 {
     var image = Image.create(1, 1, .BGRA8)
     image.pixels[0] = b
@@ -16,7 +16,7 @@ func createSolidActiveTexture(renderer: IDevice, r, g, b: u8)->Texture
     return renderer.addImage(image)
 }
 
-func drawActiveTextureStatePass(renderer: IDevice, target: *RenderTarget, red, blue: Texture, second: bool)
+func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget, red, blue: Texture, second: bool)
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -55,8 +55,8 @@ func drawActiveTextureStatePass(renderer: IDevice, target: *RenderTarget, red, b
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu:       CpuDevice
-    let reference: IDevice = ref cpu
+    var cpu:       RenderCpu
+    let reference: IRenderer = ref cpu
     reference.init()
     var cpuRed = createSolidActiveTexture(reference, 255, 0, 0)
     defer reference.removeTexture(ref cpuRed)
@@ -69,9 +69,9 @@ func drawActiveTextureStatePass(renderer: IDevice, target: *RenderTarget, red, b
     let expected = reference.readRenderTarget(ref cpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
     Swag.require(expected.isValid())
 
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, ActiveTextureStateWidth, ActiveTextureStateHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

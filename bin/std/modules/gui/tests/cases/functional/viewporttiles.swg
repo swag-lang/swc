@@ -6,9 +6,9 @@ using Core, Pixel
 // opposite sides of a half-pixel rounding boundary at this scroll position.
 #test
 {
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     cpu.begin(18, 18)
-    let renderer: IDevice = ref cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     const Black: [4] u8 = [0, 0, 0, 255]
     let source  = Image.create(1, 1, .RGBA8, Black)

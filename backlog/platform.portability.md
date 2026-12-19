@@ -419,7 +419,7 @@ products.
   and drag/drop mechanisms. Headless Core consumers retain optional desktop/GL dependencies.
   Complete application workflows, physical GPUs, connection-loss and module-unload stress remain
   unverified. Native Wayland, IME composition and accessibility are separate capabilities.
-  EGL contexts lack lose-on-reset robustness, so `OglDevice.recoverLostDevice` cannot recover a
+  EGL contexts lack lose-on-reset robustness, so `RenderOgl.recoverLostDevice` cannot recover a
   Linux GPU reset; windows can remain on a context that draws nothing.
 - Constraints: keep window operations on the creating thread and invalidate owners before native
   state is released. A renderer's shared context must outlive individual window surfaces; resize

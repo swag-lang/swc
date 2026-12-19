@@ -7,7 +7,7 @@ using Core, Ogl
 //
 // The draw runs in the context current on the calling thread, which makes that context the one
 // the driver holds responsible: it is how a test reproduces what a heavily loaded machine does to
-// a renderer, and exercises [[Pixel.OglDevice.recoverLostDevice]] on a real reset. Every fragment
+// a renderer, and exercises [[Pixel.RenderOgl.recoverLostDevice]] on a real reset. Every fragment
 // of a 1024x1024 target spins far past the two seconds Windows allows a GPU packet, on any adapter.
 //
 // > WARNING: This resets the device for real. Displays driven through a USB graphics adapter can

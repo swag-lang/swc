@@ -56,7 +56,7 @@ struct Layer
 {
     public
     {
-        renderer:      maybe IDevice         // Borrowed renderer used to allocate targets.
+        renderer:      maybe IRenderer         // Borrowed renderer used to allocate targets.
         painter:       maybe *Painter          // Borrowed painter receiving layer commands.
         paintTarget:   maybe *RenderTarget     // Supersampled recording target, if allocated.
         contentTarget: maybe *RenderTarget     // Resolved content target, if allocated.

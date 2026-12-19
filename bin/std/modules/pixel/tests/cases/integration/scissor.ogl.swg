@@ -8,9 +8,9 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: OglDevice
+    var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu:      IDevice = ref renderer
+    let gpu:      IRenderer = ref renderer
     var context = expect gpu.createContext(null, 32, 24)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -83,9 +83,9 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: OglDevice
+    var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IDevice = ref renderer
+    let gpu: IRenderer = ref renderer
     var context        = expect gpu.createContext(null, 64, 32)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)

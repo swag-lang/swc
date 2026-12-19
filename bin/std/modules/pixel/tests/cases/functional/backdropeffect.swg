@@ -3,8 +3,8 @@ using Core
 // The separable Gaussian reuses its capture for the second axis.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 96, height: 64})
     var painter = Painter.create(renderer)
     painter.begin()
@@ -24,8 +24,8 @@ using Core
 // Reverse Dual Kawase passes reuse the downsample targets instead of acquiring four more.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 96, height: 64})
     var painter = Painter.create(renderer)
     painter.begin()
@@ -45,7 +45,7 @@ using Core
 }
 
 // Both backends run this scene, with a translated, clipped material over an opaque ground.
-func renderBackdropScene(renderer: IDevice, algorithm: BackdropBlur, scale: f32 = 1)->Image
+func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f32 = 1)->Image
 {
     let width  = cast(s32, 96 * scale)
     let height = cast(s32, 64 * scale)
@@ -83,7 +83,7 @@ func renderBackdropScene(renderer: IDevice, algorithm: BackdropBlur, scale: f32 
     {
         for scale in [1.0_f32, 1.5]
         {
-            var cpu: CpuDevice
+            var cpu: RenderCpu
             let image = renderBackdropScene(ref cpu, algorithm, scale)
             assertPixel(image, cast(s32, 42 * scale), cast(s32, 30 * scale), Argb.Red)
             assertPixel(image, cast(s32, 2 * scale), cast(s32, 20 * scale), Argb.Black)
@@ -99,8 +99,8 @@ func renderBackdropScene(renderer: IDevice, algorithm: BackdropBlur, scale: f32 
 {
     for algorithm in [BackdropBlur.Gaussian, .DualKawase]
     {
-        var cpu:      CpuDevice
-        let renderer: IDevice = ref cpu
+        var cpu:      RenderCpu
+        let renderer: IRenderer = ref cpu
         renderer.begin({width: 31, height: 19})
         var painter = Painter.create(renderer)
         painter.begin()
@@ -130,8 +130,8 @@ func renderBackdropScene(renderer: IDevice, algorithm: BackdropBlur, scale: f32 
 // Saturation, tint, zero extent, and opacity are independent of the spatial filter.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 12, height: 8})
     var painter = Painter.create(renderer)
     painter.begin()
@@ -154,8 +154,8 @@ func renderBackdropScene(renderer: IDevice, algorithm: BackdropBlur, scale: f32 
 // A material keeps target coverage and obeys a stencil without leaking its drawing state.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.begin({width: 24, height: 16})
     var painter = Painter.create(renderer)
     painter.begin()

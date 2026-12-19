@@ -29,7 +29,7 @@ const StrokeCoverageBias = 4.0_f32
 // outside), giving a 1px transition with 50% coverage on the true edge.
 const AAHalf = 0.5_f32
 
-// Defines the packed vertex format consumed by [[Pixel.OglDevice]] and [[Pixel.CpuDevice]].
+// Defines the packed vertex format consumed by [[Pixel.RenderOgl]] and [[Pixel.RenderCpu]].
 #[Swag.Pack(1)]
 struct VertexLayout
 {
@@ -330,15 +330,15 @@ struct Command
 
 // Records drawing operations as a deferred command and vertex stream.
 //
-// Create it with an [[Pixel.IDevice]], call [[Pixel.Painter.begin]], issue drawing
+// Create it with an [[Pixel.IRenderer]], call [[Pixel.Painter.begin]], issue drawing
 // operations, call [[Pixel.Painter.end]], then call [[Pixel.Painter.render]]. Coordinates are
 // in path-space pixels and are transformed by the current [[Core.Math.Transform2]].
 //
 // ## Example
 //
 // ```swag
-// var cpu: CpuDevice
-// let renderer: IDevice = ref cpu
+// var cpu: RenderCpu
+// let renderer: IRenderer = ref cpu
 // var painter = Painter.create(renderer)
 // painter.begin()
 // painter.clear(Color.fromRgb(24, 32, 48))
@@ -349,7 +349,7 @@ struct Painter
 {
     // Optional backend selected for [[Pixel.Painter.render]]. It is borrowed and may
     // remain unset when the painter is used only to inspect recorded commands.
-    private rendererItf: maybe IDevice
+    private rendererItf: maybe IRenderer
 
     // The recorded frame. A renderer, a golden test or a bounds pass reads it; only the
     // drawing methods append to it.
@@ -471,7 +471,7 @@ impl Painter
     //
     // The concrete renderer must outlive this painter and every resource referenced
     // by its command stream.
-    func create(renderer: IDevice)->Painter
+    func create(renderer: IRenderer)->Painter
     {
         var result: #returntype
         result.rendererItf = renderer
@@ -484,7 +484,7 @@ impl Painter
     // winding rules and solid strokes can be submitted as contours on the main surface
     // and on RGB-only BGRA target draws. Their edge coverage follows the device
     // sample grid. Large axis-aligned texture spans reuse their sample coordinates.
-    func createScanline(renderer: *CpuDevice)->Painter
+    func createScanline(renderer: *RenderCpu)->Painter
     {
         var result = create(renderer)
         result.useScanlineFills = true
@@ -495,7 +495,7 @@ impl Painter
     //
     // Change it only when no recording is active and no renderer-owned resource is
     // referenced by the painter.
-    mtd setRenderer(renderer: IDevice)
+    mtd setRenderer(renderer: IRenderer)
     {
         Swag.assert(not .drawingBegin)
         Swag.assert(not .submissionPending or (.scanContourEnds.isEmpty() and .scanClipShapes.isEmpty()))
@@ -612,7 +612,7 @@ impl Painter
     // Returns the renderer selected for this painter.
     //
     // The returned interface borrows the concrete renderer.
-    mtd renderer()->IDevice
+    mtd renderer()->IRenderer
     {
         Swag.assert(.rendererItf != null, "painter has no renderer")
         return .rendererItf
@@ -647,7 +647,7 @@ impl Painter
     // Submits the completed command stream to the selected renderer.
     //
     // Rendering is synchronous. Call [[Pixel.Painter.end]] before this method.
-    // Backend failures follow [[Pixel.IDevice.draw]]; do not present a failed submission.
+    // Backend failures follow [[Pixel.IRenderer.draw]]; do not present a failed submission.
     mtd render() fail
     {
         Swag.assert(not .drawingBegin)
@@ -1923,7 +1923,7 @@ impl Painter
 
     // Selects a custom shader for subsequent drawing, or restores the built-in program with `null`.
     //
-    // Custom shaders are OpenGL programs; submitting one to [[Pixel.CpuDevice]] is a programmer error.
+    // Custom shaders are OpenGL programs; submitting one to [[Pixel.RenderCpu]] is a programmer error.
     mtd setShader(shader: maybe *ShaderBase = null)
     {
         .usesDefaultShader = shader == null
@@ -1975,7 +1975,7 @@ impl Painter
     // destination from the same renderer and keeps it alive until submission. Submit with the
     // same starting target that was active during recording. An empty, unaligned or out-of-bounds
     // region, or an invalid destination, returns false without recording a command. Backend
-    // failures are reported by [[Pixel.IDevice.draw]].
+    // failures are reported by [[Pixel.IRenderer.draw]].
     mtd tryCopyTargetRegion(target: *RenderTarget, sourcePixels: Math.Rectangle)->bool
     {
         var aligned = sourcePixels

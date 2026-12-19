@@ -45,9 +45,9 @@ private func paintClipStateTransitionScene(painter: *Painter)
 {
     const Width  = 48
     const Height = 32
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     cpu.begin(Width, Height)
-    let reference: IDevice = ref cpu
+    let reference: IRenderer = ref cpu
     var cpuPainter = Painter.create(reference)
     cpuPainter.begin()
     paintClipStateTransitionScene(ref cpuPainter)
@@ -56,9 +56,9 @@ private func paintClipStateTransitionScene(painter: *Painter)
     reference.end()
     let expected = cpu.surfaceImage()
 
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, Width, Height)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

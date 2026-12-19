@@ -14,17 +14,17 @@ internal func closeExternalHandle(kind: ExternalImageHandleType, handle: maybe *
 
 // Owns an unused Windows OpenGL context reserved for a rendering worker.
 //
-// Move it between threads before opening it with [[Pixel.OglDevice.openSharedOffscreenContext]].
+// Move it between threads before opening it with [[Pixel.RenderOgl.openSharedOffscreenContext]].
 // Dropping an unopened context releases it. Its share-group owner must outlive the worker.
 #[Swag.Opaque, Swag.NoCopy]
-struct OglDevicePeerContext
+struct RenderOglPeerContext
 {
     context:      HGLRC
     generation:   TextureGeneration
     reportsReset: bool
 }
 
-private impl OglDevicePeerContext
+private impl RenderOglPeerContext
 {
     mtd opDrop()
     {
@@ -36,7 +36,7 @@ private impl OglDevicePeerContext
 }
 
 // Result of polling a fence in a Windows OpenGL share group.
-enum OglDeviceSharedFenceStatus
+enum RenderOglSharedFenceStatus
 {
     Pending      // The GPU has more work before the fence.
     Complete     // The drawing before the fence is visible in the share group.
@@ -46,21 +46,21 @@ enum OglDeviceSharedFenceStatus
 // Owns a fence submitted by an OpenGL peer on Windows.
 //
 // Move the fence to the receiving thread with the textures it guards. Call
-// [[Pixel.OglDeviceSharedFence.release]] with a context of the share group current before
+// [[Pixel.RenderOglSharedFence.release]] with a context of the share group current before
 // dropping the value. After a device reset, releasing it only clears the stored handle.
 #[Swag.Opaque, Swag.NoCopy]
-struct OglDeviceSharedFence
+struct RenderOglSharedFence
 {
     handle:     GLsync
     generation: TextureGeneration
 }
 
-impl OglDeviceSharedFence
+impl RenderOglSharedFence
 {
     // Checks whether the guarded textures are ready without waiting for the GPU.
     //
     // Keep a context of the share group current. An empty or released fence returns `.Failed`.
-    mtd const poll()->OglDeviceSharedFenceStatus
+    mtd const poll()->RenderOglSharedFenceStatus
     {
         if not .handle or not .generation.isCurrent()
         {
@@ -108,22 +108,22 @@ impl OglDeviceSharedFence
     }
 }
 
-impl OglDevice
+impl RenderOgl
 {
     // Reserves a new context in this renderer's OpenGL share group on Windows.
     //
     // Call on the owner's context thread, after creating its native context. Its current
     // context and drawable are restored before returning. Pass the reservation to
-    // [[Pixel.OglDevice.openSharedOffscreenContext]] on the rendering thread.
+    // [[Pixel.RenderOgl.openSharedOffscreenContext]] on the rendering thread.
     // Fails if this renderer has no live share group or Windows cannot create the context.
-    mtd reserveSharedOffscreenContext()->OglDevicePeerContext fail
+    mtd reserveSharedOffscreenContext()->RenderOglPeerContext fail
     {
         if .contexts.isEmpty() or .deviceLost or .exportGeneration.tag
         {
             fail RenderResourceError{"OpenGL texture sharing needs a live owner context"}
         }
 
-        var native: NativeOglDevice
+        var native: NativeRenderOgl
         let context = try native.createPeerContext(.contexts[0], .native.notifiesReset)
         return {context, .generation, native.notifiesReset}
     }
@@ -132,11 +132,11 @@ impl OglDevice
     //
     // Use an unused renderer and call on the thread that will own the drawable. On success
     // the context becomes current and the reservation is consumed. Initialize, draw, and
-    // delete it through this renderer's [[Pixel.IDevice]] interface. Release its textures
+    // delete it through this renderer's [[Pixel.IRenderer]] interface. Release its textures
     // and targets before deletion, except for textures transferred with
-    // [[Pixel.OglDevice.takeSharedColorTexture]].
+    // [[Pixel.RenderOgl.takeSharedColorTexture]].
     // An expired reservation or an unavailable drawable fails without consuming it.
-    mtd openSharedOffscreenContext(peer: *OglDevicePeerContext, width, height: s32)->RenderContext fail
+    mtd openSharedOffscreenContext(peer: *RenderOglPeerContext, width, height: s32)->RenderContext fail
     {
         Swag.assert(not .contextCount and width > 0 and height > 0)
         if not peer.context or not peer.generation.isCurrent()
@@ -170,7 +170,7 @@ impl OglDevice
             return false
         }
 
-        var fence = #move (catch .createSharedDrawingFence() orelse OglDeviceSharedFence{})
+        var fence = #move (catch .createSharedDrawingFence() orelse RenderOglSharedFence{})
         defer fence.release()
         return fence.wait()
     }
@@ -178,10 +178,10 @@ impl OglDevice
     // Enqueues and flushes a fence after the peer's drawing.
     //
     // Keep this renderer's shared offscreen context current. The returned fence can travel
-    // to the owner with textures transferred by [[Pixel.OglDevice.takeSharedColorTexture]].
+    // to the owner with textures transferred by [[Pixel.RenderOgl.takeSharedColorTexture]].
     // The owner polls it before sampling those textures. Fails if the share group is gone
     // or OpenGL cannot allocate a fence.
-    mtd createSharedDrawingFence()->OglDeviceSharedFence fail
+    mtd createSharedDrawingFence()->RenderOglSharedFence fail
     {
         Swag.assert(.exportGeneration.tag)
         if .deviceLost or not .exportGeneration.isCurrent()
@@ -202,10 +202,10 @@ impl OglDevice
     // Transfers a render target's color texture to the owner of the share group.
     //
     // Keep the peer context current. The target must belong to it, be unbound and
-    // have no pending recording. Wait with [[Pixel.OglDevice.waitForSharedDrawing]] or send
-    // a [[Pixel.OglDeviceSharedFence]] with the texture and check it before sampling.
+    // have no pending recording. Wait with [[Pixel.RenderOgl.waitForSharedDrawing]] or send
+    // a [[Pixel.RenderOglSharedFence]] with the texture and check it before sampling.
     // A successful transfer releases the peer's framebuffer
-    // and clears `target`. The owner releases the texture with [[Pixel.IDevice.removeTexture]].
+    // and clears `target`. The owner releases the texture with [[Pixel.IRenderer.removeTexture]].
     // Returns an invalid texture and leaves the target with the peer if either device was reset.
     mtd takeSharedColorTexture(target: *RenderTarget)->Texture
     {

@@ -49,9 +49,9 @@ impl Painter
         let source = picture.convertedTo(format)
         for canvasWidth in [77_s32, 221]
         {
-            var cpu: CpuDevice
+            var cpu: RenderCpu
             cpu.begin(canvasWidth, 61)
-            let renderer: IDevice = ref cpu
+            let renderer: IRenderer = ref cpu
             var texture = cpu.addBorrowedImage(ref source)
             defer renderer.end()
             defer renderer.removeTexture(ref texture)
@@ -104,9 +104,9 @@ impl Painter
         for format in [PixelFormat.RGBA8, .BGRA8, .RGB8, .BGR8, .Gray8]
         {
             let source = picture.convertedTo(format)
-            var cpu: CpuDevice
+            var cpu: RenderCpu
             cpu.begin(77, 61)
-            let renderer: IDevice = ref cpu
+            let renderer: IRenderer = ref cpu
             var texture = cpu.addBorrowedImage(ref source)
             defer renderer.end()
             defer renderer.removeTexture(ref texture)
@@ -177,9 +177,9 @@ impl Painter
             Swag.require(CpuTexture.borrowedUniformRgb(ref uneven) == 0)
         }
 
-        var cpu: CpuDevice
+        var cpu: RenderCpu
         cpu.begin(77, 61)
-        let renderer: IDevice = ref cpu
+        let renderer: IRenderer = ref cpu
         var borrowed = cpu.addBorrowedImage(ref source)
         var owned    = renderer.addImage(source)
         defer renderer.end()

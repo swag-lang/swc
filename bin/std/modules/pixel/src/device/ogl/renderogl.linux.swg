@@ -14,7 +14,7 @@ internal func closeExternalHandle(kind: ExternalImageHandleType, handle: maybe *
 
 private func xcbSurface(rc: OglContext)->*Ogl.Platform.Xcb.Surface => cast #unconst (*Ogl.Platform.Xcb.Surface, unwrap rc.hDC)
 
-internal impl NativeOglDevice
+internal impl NativeRenderOgl
 {
     mtd createWindowContext(renderHandle: maybe *const void, width, height: s32, mainRC: maybe *const void = null)->OglContext fail
     {
@@ -83,7 +83,7 @@ internal impl NativeOglDevice
     }
 
     // EGL contexts here are not created to report device resets, so the renderer never asks for
-    // a replacement; see [[Pixel.OglDevice.recoverLostDevice]].
+    // a replacement; see [[Pixel.RenderOgl.recoverLostDevice]].
     mtd replaceLostContext(_: [..] const (*OglContext), _: maybe *const void)->maybe *const void fail
     {
         fail RenderResourceError{"OpenGL device reset recovery is not available with EGL"}

@@ -1,7 +1,7 @@
 using Core, Ogl
 
 // Draw a scaled font run so nearest/linear filter differences remain visible in the pixels.
-private func renderFontSamplerScene(renderer: IDevice, font: *Font, mode: FontRenderMode, target: *RenderTarget, splitRuns = false)->{image: Image, sampler: GLuint}
+private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: FontRenderMode, target: *RenderTarget, splitRuns = false)->{image: Image, sampler: GLuint}
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -57,9 +57,9 @@ private func renderFontSamplerScene(renderer: IDevice, font: *Font, mode: FontRe
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: OglDevice
+    var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IDevice = ref renderer
+    let gpu: IRenderer = ref renderer
     var first = expect gpu.createContext(null, 64, 32)
     defer gpu.deleteContext(ref first)
     gpu.setCurrentContext(first)
@@ -111,7 +111,7 @@ private func renderFontSamplerScene(renderer: IDevice, font: *Font, mode: FontRe
 
 // Draw the same device-space pen once through a local offset, once through the surface
 // translation. The latter must not sample past the glyph cell at a half-pixel origin.
-private func renderScaledBitmapGlyph(renderer: IDevice, target: *RenderTarget, font: *Font, transform: Math.Transform2, left: f32)->Image
+private func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget, font: *Font, transform: Math.Transform2, left: f32)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -132,9 +132,9 @@ private func renderScaledBitmapGlyph(renderer: IDevice, target: *RenderTarget, f
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: OglDevice
+    var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu: IDevice = ref renderer
+    let gpu: IRenderer = ref renderer
     var context        = expect gpu.createContext(null, 1280, 800)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

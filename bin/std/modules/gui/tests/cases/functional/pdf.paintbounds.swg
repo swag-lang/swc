@@ -2,10 +2,10 @@
 
 using Core, Pixel, Pdf
 
-func paintTextTile(cpu: *CpuDevice, page: *Page, fonts: *RenderFontCache, placement: Math.Transform2, density: f32, mode: TextBoundsMode)->{image: Image, vertices: u64}
+func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placement: Math.Transform2, density: f32, mode: TextBoundsMode)->{image: Image, vertices: u64}
 {
     cpu.begin(128, 96, Color.fromArgb(Argb.White))
-    let renderer: IDevice = cpu
+    let renderer: IRenderer = cpu
     defer renderer.end()
 
     var painter = Painter.create(renderer)
@@ -37,7 +37,7 @@ func paintTextTile(cpu: *CpuDevice, page: *Page, fonts: *RenderFontCache, placem
     slanted.transform.m21 = -0.22
     page.addText("far away", 200, 190, 18)
 
-    var renderer: CpuDevice
+    var renderer: RenderCpu
     var cached:   RenderFontCache
     var uncached: RenderFontCache
     cached.prepare(0)
@@ -93,7 +93,7 @@ func paintTextTile(cpu: *CpuDevice, page: *Page, fonts: *RenderFontCache, placem
     let document = expect Document.decode(source.toSlice())
     var page     = document.pages[0]
 
-    var renderer: CpuDevice
+    var renderer: RenderCpu
     var uncached: RenderFontCache
     uncached.prepare(page.fonts.count)
     let fitScale = 576.0_f32 / 612

@@ -5,7 +5,7 @@ using Core
 // A disabled headless surface finishes its paint without scheduling a native fade repaint.
 #test
 {
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     var app: Application
     app.setRenderer(ref cpu)
 
@@ -22,7 +22,7 @@ using Core
 // Minimizing a normal surface preserves its latest bounds and defers repaints until restoration.
 #test
 {
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     var app: Application
     app.setRenderer(ref cpu)
 
@@ -51,7 +51,7 @@ using Core
 // creating a native window. The platform assigns maximized bounds only when a HWND exists.
 #test
 {
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     var app: Application
     app.setRenderer(ref cpu)
 
@@ -79,7 +79,7 @@ using Core
 // minimized normal surface to normal state. Explicit showNormal also leaves both states at once.
 #test
 {
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     var app: Application
     app.setRenderer(ref cpu)
 

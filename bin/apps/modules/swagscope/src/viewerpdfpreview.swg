@@ -92,7 +92,7 @@ impl ViewerPdfPreview
         .failure.clear()
     }
 
-    mtd cancel(renderer: IDevice)
+    mtd cancel(renderer: IRenderer)
     {
         .active = false
         .task.cancel()

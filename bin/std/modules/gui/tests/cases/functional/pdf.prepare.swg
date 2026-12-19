@@ -18,9 +18,9 @@ using Core, Pixel, Pdf
 // Prepared clip trees are painted by the regular triangle path used by the viewer.
 func paintPreparedClips(page: *Page)->Image
 {
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     cpu.begin(200, 100, Color.fromArgb(Argb.White))
-    let renderer: IDevice = ref cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
 
     var fonts: RenderFontCache

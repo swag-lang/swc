@@ -11,7 +11,7 @@ using Core, Pixel, Win32
 // surface has no OpenGL renderer. Inspect the desktop separately to check visible colors.
 func verifyNativePresentation(surface: *Surface)->bool fail
 {
-    if not (surface.app.renderer is OglDevice)
+    if not (surface.app.renderer is RenderOgl)
     {
         fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs an OpenGL surface")}
     }

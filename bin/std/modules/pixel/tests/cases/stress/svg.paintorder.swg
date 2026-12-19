@@ -43,8 +43,8 @@ using Swag, Core
         <rect x='4090' y='4086' width='30' height='30' fill='lime' clip-path='url(#small)'/></svg>"""
 
     let drawing = expect Svg.Drawing.parse(source.toString())
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     cpu.begin(96, 96)
     defer renderer.end()
     var target = renderer.createRenderTarget(96, 96)

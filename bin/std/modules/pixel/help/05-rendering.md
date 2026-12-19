@@ -4,18 +4,18 @@ Pixel separates four roles:
 
 | Role | API |
 |---|---|
-| Own backend state and resources | [[Pixel.CpuDevice]], [[Pixel.OglDevice]], or another implementation |
-| Expose backend-independent operations | [[Pixel.IDevice]] |
+| Own backend state and resources | [[Pixel.RenderCpu]], [[Pixel.RenderOgl]], or another implementation |
+| Expose backend-independent operations | [[Pixel.IRenderer]] |
 | Describe one drawable and its dimensions | [[Pixel.RenderContext]] |
 | Record one deferred command stream | [[Pixel.Painter]] |
 
 There is no central renderer registry or closed backend enum. Any type that
-implements [[Pixel.IDevice]] is available immediately. Keep the concrete value
+implements [[Pixel.IRenderer]] is available immediately. Keep the concrete value
 alive, borrow it as the interface, and create each painter with that interface:
 
 ```swag
-var cpu: CpuDevice
-let renderer: IDevice = ref cpu
+var cpu: RenderCpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 ```
 
@@ -25,13 +25,13 @@ renderer that created them and cannot be moved to another backend.
 
 ## CPU frame lifecycle
 
-[[Pixel.CpuDevice]] needs no native window, display server, GPU, or driver. Its
-output is deterministic and [[Pixel.CpuDevice.surfaceImage]] returns an owned
+[[Pixel.RenderCpu]] needs no native window, display server, GPU, or driver. Its
+output is deterministic and [[Pixel.RenderCpu.surfaceImage]] returns an owned
 copy of the current surface.
 
 ```swag
-var cpu: CpuDevice
-let renderer: IDevice = ref cpu
+var cpu: RenderCpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 var context = try renderer.createContext(null, 320, 180)
 defer renderer.deleteContext(ref context)
@@ -49,20 +49,20 @@ renderer.end()
 let image = cpu.surfaceImage()
 ```
 
-The concrete [[Pixel.CpuDevice.begin]] overload taking width and height is a
+The concrete [[Pixel.RenderCpu.begin]] overload taking width and height is a
 convenience for CPU-only code. The interface/context form above is preferable
 when the caller can work with any renderer.
 
 ## OpenGL frame lifecycle
 
-[[Pixel.OglDevice]] uses the same interface. Pass the platform window handle to
-[[Pixel.IDevice.createContext]], make the first context current, then initialize
+[[Pixel.RenderOgl]] uses the same interface. Pass the platform window handle to
+[[Pixel.IRenderer.createContext]], make the first context current, then initialize
 renderer-owned OpenGL resources. A context created with `shared` uses the same
 renderer resources as that earlier context.
 
 ```swag
-var ogl: OglDevice
-let renderer: IDevice = ref ogl
+var ogl: RenderOgl
+let renderer: IRenderer = ref ogl
 var painter = Painter.create(renderer)
 var context = try renderer.createContext(cast(maybe *const void, window.nativeHandle), width, height)
 defer renderer.deleteContext(ref context)
@@ -82,7 +82,7 @@ Update [[Pixel.RenderContext.width]] and [[Pixel.RenderContext.height]] after a
 drawable resize. Keep OpenGL calls on the thread required by the platform
 integration.
 
-[[Pixel.IDevice.draw]] and [[Pixel.Painter.render]] report backend failures through `fail`.
+[[Pixel.IRenderer.draw]] and [[Pixel.Painter.render]] report backend failures through `fail`.
 A failed submission can leave partially drawn targets: preserve the last presented image,
 record a complete replacement, and retry before presenting again. The renderer restores the
 caller's target binding and releases transient resources queued by the failed stream.
@@ -102,8 +102,8 @@ layer.end()
 layer.draw({dstRect: Math.Rectangle{0, 0, 320, 180}})
 ```
 
-Textures created by [[Pixel.IDevice.addImage]] and targets created by
-[[Pixel.IDevice.createRenderTarget]] belong to that renderer. Release them
+Textures created by [[Pixel.IRenderer.addImage]] and targets created by
+[[Pixel.IRenderer.createRenderTarget]] belong to that renderer. Release them
 through the same interface. CPU and OpenGL handles are not interchangeable.
 
 ## Backdrop materials
@@ -147,7 +147,7 @@ one test. It writes both images on failure. The channel-delta limit absorbs smal
 rounding differences; the different-pixel limit separately bounds raster-edge
 outliers, so neither tolerance can hide a broad rendering regression.
 
-[[Pixel.CpuDevice]] interprets built-in shapes, brushes, textures, clipping,
+[[Pixel.RenderCpu]] interprets built-in shapes, brushes, textures, clipping,
 blending, bitmap and MSDF text effects, render targets, blur, and supersampling.
 Custom GLSL shaders remain OpenGL-only. Keep a small OpenGL integration suite for
 shader compiler, driver, context, and presentation coverage, and compare its

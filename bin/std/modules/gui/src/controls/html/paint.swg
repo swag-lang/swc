@@ -13,7 +13,7 @@ struct HtmlPainter
     late layout:  *HtmlLayout
     late painter: *Painter
     images:       maybe *HtmlImageCache
-    renderer:     maybe IDevice
+    renderer:     maybe IRenderer
     loadingWnd:   maybe *Wnd
     hoverStyle:   maybe *const HtmlStyleResolver
 

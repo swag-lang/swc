@@ -182,7 +182,7 @@ struct IconSet
     }
 
     // The renderer frame textures are created through; borrowed, never owned.
-    late renderer: Pixel.IDevice
+    late renderer: Pixel.IRenderer
 
     lists: HashTable!{s32, *ImageList}     // Frame lists by logical size.
     scale: f32     // Device scale the lists were built at.
@@ -191,7 +191,7 @@ struct IconSet
 impl IconSet
 {
     // Establishes the rasterized document and the renderer that owns the frame textures.
-    mtd setup(renderer: Pixel.IDevice, atlas: *IconAtlas)
+    mtd setup(renderer: Pixel.IRenderer, atlas: *IconAtlas)
     {
         .renderer = renderer
         .atlas    = atlas

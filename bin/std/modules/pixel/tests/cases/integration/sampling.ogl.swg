@@ -4,7 +4,7 @@ using Swag, Core, Ogl
 
 // A realized offscreen drawable exercises the real shaders; CPU goldens cannot catch a GPU sampler
 // crossing the edge of a source rectangle into its brightly colored atlas neighbors.
-func renderSamplingScene(renderer: IDevice, scale: f32)->Image
+func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
 {
     var source = Image.create(8, 8, .BGRA8)
     for y in source.height
@@ -57,7 +57,7 @@ func renderSamplingScene(renderer: IDevice, scale: f32)->Image
 }
 
 // Reconstructs 4:2:0 chroma across a sharp color edge on an eight-pixel video frame.
-func renderPlanarSamplingScene(renderer: IDevice, scale: f32)->Image
+func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
 {
     const Width       = 8_u64
     const Height      = 8_u64
@@ -113,16 +113,16 @@ func renderPlanarSamplingScene(renderer: IDevice, scale: f32)->Image
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 192, 160)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
-    var cpu:       CpuDevice
-    let reference: IDevice = ref cpu
+    var cpu:       RenderCpu
+    let reference: IRenderer = ref cpu
     reference.init()
     for scale in [1.0_f32, 1.25, 1.5, 2.0]
     {

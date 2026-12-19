@@ -21,13 +21,13 @@ try image.save("preview.png")
 
 ## Record and render with the CPU backend
 
-Create the concrete backend first, borrow it as an [[Pixel.IDevice]], then
+Create the concrete backend first, borrow it as an [[Pixel.IRenderer]], then
 create the [[Pixel.Painter]] with that renderer. The painter records commands;
 [[Pixel.Painter.render]] submits them to the renderer selected at creation.
 
 ```swag
-var cpu: CpuDevice
-let renderer: IDevice = ref cpu
+var cpu: RenderCpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 var context = try renderer.createContext(null, 320, 180)
 defer renderer.deleteContext(ref context)
@@ -46,7 +46,7 @@ let image = cpu.surfaceImage()
 
 ## Render with OpenGL
 
-The OpenGL backend, [[Pixel.OglDevice]], draws through the [[Pixel.Ogl]] binding surface that
+The OpenGL backend, [[Pixel.RenderOgl]], draws through the [[Pixel.Ogl]] binding surface that
 this module also carries: the canonical OpenGL bindings, generated from the pinned Khronos
 registry and usable by applications that issue OpenGL commands directly. Backends follow one
 layout, shared with Prism: each lives under `src/device/<api>/`, and the raw native bindings of an

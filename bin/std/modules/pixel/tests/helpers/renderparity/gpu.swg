@@ -10,16 +10,16 @@ using Swag, Core
 // scene is reduced to one such scene, which then stays as its regression test.
 func assertSceneParity(scene: RenderParityScene, name: string, width, height: s32, options: Testing.ImageGoldenOptions = {}, loc = #callerlocation)
 {
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, width, height)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
-    var cpu:       CpuDevice
-    let reference: IDevice = ref cpu
+    var cpu:       RenderCpu
+    let reference: IRenderer = ref cpu
     reference.init()
 
     let expected = scene(reference)

@@ -4,8 +4,8 @@ const W = 800
 const H = 388
 
 var g_Window:      Env.Window
-var g_Renderer:    Pixel.OglDevice
-late var g_Render: Pixel.IDevice
+var g_Renderer:    Pixel.RenderOgl
+late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
 var g_RC:          Pixel.RenderContext
 
@@ -88,7 +88,7 @@ func onResize(window: *Env.Window, width, height: s32)
     g_Render.setCurrentContext(g_RC)
     g_Render.init()
 
-    // OglDevice.init clears font caches, so create Pixel fonts after it.
+    // RenderOgl.init clears font caches, so create Pixel fonts after it.
     try loadFonts()
 
     g_Window.callbacks.onResize = ref onResize

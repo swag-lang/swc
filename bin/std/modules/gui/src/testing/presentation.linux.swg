@@ -24,7 +24,7 @@ private func nativePresentationSizeMatches(context: *LinuxDesktop.Context, windo
 // target's size and shows the latest frame. Reads pixels directly from the native window.
 func verifyNativePresentation(surface: *Surface)->bool fail
 {
-    if not (surface.app.renderer is OglDevice)
+    if not (surface.app.renderer is RenderOgl)
     {
         fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs an OpenGL surface")}
     }

@@ -8,7 +8,7 @@ struct RenderResourceError
     public using base: Swag.BaseError     // Message describing the refused resource operation.
 }
 
-// Describes one drawable owned by an [[Pixel.IDevice]].
+// Describes one drawable owned by an [[Pixel.IRenderer]].
 //
 // The renderer creates and invalidates this value. `data` is opaque backend
 // state; callers preserve it unchanged and only read the dimensions and opaque
@@ -32,7 +32,7 @@ enum ExternalImageHandleType
 }
 
 // A Vulkan color image and its binary semaphores exported for import by a same-device OpenGL
-// renderer. The owner either transfers all handles to [[Pixel.IDevice.importExternalImage]]
+// renderer. The owner either transfers all handles to [[Pixel.IRenderer.importExternalImage]]
 // or releases them with [[Pixel.ExternalImage.close]].
 struct ExternalImage
 {
@@ -68,12 +68,12 @@ impl ExternalImage
 
 // Executes painter command streams and owns every resource created through it.
 //
-// `IDevice` is a borrowed dynamic interface. [[Pixel.OglDevice]],
-// [[Pixel.CpuDevice]], and third-party backends implement the same contract, so
+// `IRenderer` is a borrowed dynamic interface. [[Pixel.RenderOgl]],
+// [[Pixel.RenderCpu]], and third-party backends implement the same contract, so
 // code that records or submits painter work does not need a closed backend list.
 // The concrete renderer must outlive the interface value, its painters, and all
 // textures and render targets created through it.
-interface IDevice
+interface IRenderer
 {
     // Reports whether contexts created by this backend need a platform drawable.
     mtd const needsNativeWindow()->bool
@@ -81,7 +81,7 @@ interface IDevice
     // Creates a context for an opaque platform drawable or an off-screen surface.
     //
     // `shared` is borrowed during the call and belongs to this same renderer.
-    // The returned context remains owned by the caller until [[Pixel.IDevice.deleteContext]].
+    // The returned context remains owned by the caller until [[Pixel.IRenderer.deleteContext]].
     mtd createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
 
     // Releases renderer state held by `context` and invalidates the descriptor.
@@ -170,7 +170,7 @@ interface IDevice
     //
     // By default, the renderer returns the image to the producer at the end of the next frame.
     // With `hold`, the texture can be drawn in multiple frames until
-    // [[Pixel.IDevice.releaseExternalImage]] returns it.
+    // [[Pixel.IRenderer.releaseExternalImage]] returns it.
     mtd acquireExternalImage(texture: Texture, hold: bool = false) fail
 
     // Returns a held texture to its external producer after all previously queued draws.
@@ -232,8 +232,8 @@ interface IDevice
     // Acquires a pooled off-screen target at least as large as requested.
     //
     // Allocation failure returns an owned descriptor with an invalid color buffer, as with
-    // [[Pixel.IDevice.createRenderTarget]]. Release it normally. Submitting a painter that
-    // uses such a target reports the failure through [[Pixel.IDevice.draw]].
+    // [[Pixel.IRenderer.createRenderTarget]]. Release it normally. Submitting a painter that
+    // uses such a target reports the failure through [[Pixel.IRenderer.draw]].
     mtd acquireRenderTarget(width, height: s32)->*RenderTarget
 
     // Returns a pooled target to this renderer; `null` is ignored.
@@ -243,8 +243,8 @@ interface IDevice
 // Loads pixels from an image file and uploads them to a texture owned by `renderer`.
 //
 // File access and decoding errors use `fail`. A backend that cannot upload the decoded
-// pixels returns an invalid texture, as with [[Pixel.IDevice.addImage]].
-func loadTexture(renderer: IDevice, fileName: string)->Texture fail
+// pixels returns an invalid texture, as with [[Pixel.IRenderer.addImage]].
+func loadTexture(renderer: IRenderer, fileName: string)->Texture fail
 {
     let image = try Image.load(fileName)
     return renderer.addImage(image)
@@ -254,7 +254,7 @@ func loadTexture(renderer: IDevice, fileName: string)->Texture fail
 //
 // Backends that do not implement this interface can still accept a
 // [[Pixel.CompressedTextureSource]] through [[Pixel.CompressedTextureSource.upload]], which decodes
-// it to an image and calls [[Pixel.IDevice.addImage]].
+// it to an image and calls [[Pixel.IRenderer.addImage]].
 public interface ICompressedTextureRenderer
 {
     // Uploads an owned BC1, BC2, or BC3 source, borrowing its blocks for this call.

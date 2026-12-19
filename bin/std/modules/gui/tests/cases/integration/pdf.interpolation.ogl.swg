@@ -2,7 +2,7 @@
 
 using Core, Pixel, Pdf
 
-func renderPdfImages(renderer: IDevice, entry: *PdfResidentPage, scale: f32)->Image
+func renderPdfImages(renderer: IRenderer, entry: *PdfResidentPage, scale: f32)->Image
 {
     var target = renderer.createRenderTarget(32, 24)
     defer renderer.deleteRenderTarget(ref target)
@@ -44,9 +44,9 @@ func renderPdfImages(renderer: IDevice, entry: *PdfResidentPage, scale: f32)->Im
     entry.page = #move source.pages[0]
     entry.prepareTextures()
 
-    var backend: OglDevice
+    var backend: RenderOgl
     backend.setOffscreen()
-    let renderer: IDevice = ref backend
+    let renderer: IRenderer = ref backend
     var context = expect renderer.createContext(null, 32, 24)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)

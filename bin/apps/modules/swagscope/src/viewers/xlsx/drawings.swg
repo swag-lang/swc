@@ -442,7 +442,7 @@ impl WorksheetPictureLayer
         }
     }
 
-    mtd clear(renderer: IDevice)
+    mtd clear(renderer: IRenderer)
     {
         for ref texture in .textures where texture.isValid()
         {

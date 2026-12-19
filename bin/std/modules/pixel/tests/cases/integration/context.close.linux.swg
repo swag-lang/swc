@@ -123,8 +123,8 @@ func sendManagedClose(window: *Env.Window)
     let initialPump = Env.processWindowMessages()
     Swag.require(initialPump)
 
-    var backend:  OglDevice
-    let renderer: IDevice = ref backend
+    var backend:  RenderOgl
+    let renderer: IRenderer = ref backend
     var first = expect renderer.createContext(firstWindow.nativeRenderHandle(), 32, 32)
     defer renderer.deleteContext(ref first)
     renderer.setCurrentContext(first)

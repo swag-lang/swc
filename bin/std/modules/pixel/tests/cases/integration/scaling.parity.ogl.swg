@@ -59,7 +59,7 @@ func makeScaledPicture()->Image
 }
 
 // Draws one texture at `scale` of its size, the way an image view lays a picture out.
-func drawScaledTexture(renderer: IDevice, texture: Texture, scale: f32, mode: InterpolationMode)->Image
+func drawScaledTexture(renderer: IRenderer, texture: Texture, scale: f32, mode: InterpolationMode)->Image
 {
     var target = renderer.createRenderTarget(ScaledTargetWidth, ScaledTargetHeight)
     defer renderer.deleteRenderTarget(ref target)
@@ -78,7 +78,7 @@ func drawScaledTexture(renderer: IDevice, texture: Texture, scale: f32, mode: In
     return renderer.readRenderTarget(ref target, 0, 0, ScaledTargetWidth, ScaledTargetHeight)
 }
 
-func renderScaledPicture(renderer: IDevice, scale: f32, mode: InterpolationMode)->Image
+func renderScaledPicture(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
 {
     var texture = renderer.addImage(makeScaledPicture())
     defer renderer.removeTexture(ref texture)
@@ -86,7 +86,7 @@ func renderScaledPicture(renderer: IDevice, scale: f32, mode: InterpolationMode)
 }
 
 // The same picture handed over as 4:2:0 planes, which is what every video frame is.
-func renderScaledFrame(renderer: IDevice, scale: f32, mode: InterpolationMode)->Image
+func renderScaledFrame(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
 {
     const Width        = cast(u64, ScaledPictureWidth)
     const Height       = cast(u64, ScaledPictureHeight)
@@ -129,21 +129,21 @@ func renderScaledFrame(renderer: IDevice, scale: f32, mode: InterpolationMode)->
     return drawScaledTexture(renderer, texture, scale, mode)
 }
 
-alias ScaledScene = func||(IDevice, f32, InterpolationMode)->Image
+alias ScaledScene = func||(IRenderer, f32, InterpolationMode)->Image
 
 // Draws `scene` with both renderers at every scale and sampling mode.
 func assertScalingParity(scene: ScaledScene, name: string)
 {
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, ScaledTargetWidth, ScaledTargetHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
-    var cpu:       CpuDevice
-    let reference: IDevice = ref cpu
+    var cpu:       RenderCpu
+    let reference: IRenderer = ref cpu
     reference.init()
 
     for mode in [InterpolationMode.Linear, .Pixel]
@@ -192,7 +192,7 @@ func makePhoto()->Image
     return result
 }
 
-func renderReducedPhoto(renderer: IDevice, scale: f32)->Image
+func renderReducedPhoto(renderer: IRenderer, scale: f32)->Image
 {
     var texture = renderer.addImage(makePhoto())
     defer renderer.removeTexture(ref texture)
@@ -220,7 +220,7 @@ func renderReducedPhoto(renderer: IDevice, scale: f32)->Image
 {
     for scale in [0.47_f32, 0.31, 0.19]
     {
-        let scene: RenderParityScene = func|scale|(renderer: IDevice)->Image => renderReducedPhoto(renderer, scale)
+        let scene: RenderParityScene = func|scale|(renderer: IRenderer)->Image => renderReducedPhoto(renderer, scale)
         let label = Format.toString("scaling.parity.photo.%", cast(s32, (scale * 100)))
         assertSceneParity(scene, label.toString(), ScaledTargetWidth, ScaledTargetHeight)
     }

@@ -14,9 +14,9 @@ using Swag, Core
     painter.fillRect({0, 0, 8, 8}, Color.fromArgb(Argb.White))
     painter.end()
 
-    var renderer: CpuDevice
+    var renderer: RenderCpu
     renderer.begin(8, 8)
-    let render: IDevice = ref renderer
+    let render: IRenderer = ref renderer
     expect render.draw(ref painter)
     render.end()
 

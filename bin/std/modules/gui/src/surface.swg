@@ -310,7 +310,7 @@ impl Surface
         }
     }
 
-    internal mtd bindPainterToRenderer(renderer: IDevice)
+    internal mtd bindPainterToRenderer(renderer: IRenderer)
     {
         .painter.setRenderer(renderer)
     }
@@ -383,7 +383,7 @@ impl Surface
 
     // Returns the drawable and viewport of this surface.
     //
-    // Pass it to [[Pixel.IDevice.begin]] to draw into this surface with an own painter,
+    // Pass it to [[Pixel.IRenderer.begin]] to draw into this surface with an own painter,
     // as a capture or an export pass does.
     mtd const renderingContext()->Pixel.RenderContext => .rc
 
@@ -450,7 +450,7 @@ impl Surface
             surface.directPresentation = flags.has(.DirectPresentation) and
                                          not flags.has(.Sheet) and
                                          not flags.has(.ToolWindow) and
-                                         surface.app.renderer is Pixel.OglDevice
+                                         surface.app.renderer is Pixel.RenderOgl
         }
 
         with surface
@@ -884,7 +884,7 @@ impl Surface
 
     private mtd finishFrameWithoutPresent()
     {
-        if .app.renderer is Pixel.OglDevice as ogl
+        if .app.renderer is Pixel.RenderOgl as ogl
         {
             ogl.finishFrameWithoutPresent()
         }

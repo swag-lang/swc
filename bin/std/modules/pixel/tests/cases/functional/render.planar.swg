@@ -148,8 +148,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     const ChromaB = 90_u8
     const ChromaR = 200_u8
 
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var storage: Array!{u8}
@@ -191,8 +191,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 // decoder are padded so prediction can read past the edges, and none of that may reach a surface.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     // Four luma rows of eight bytes hold a four-wide picture followed by four bytes that must
@@ -254,8 +254,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 // A raw texture upload replaces all tightly packed planar bytes, just like a planar view update.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     for shift in [1_s32, 0]
@@ -322,8 +322,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 // A new picture replaces the one a texture holds, which is what a player does every frame.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var firstStorage: Array!{u8}
@@ -357,8 +357,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 // A tiled planar texture must repeat at the luma-plane boundary like a packed texture.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var storage: Array!{u8}
@@ -416,8 +416,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 // storage, without changing its pixels; a compatible frame still replaces the image.
 #test
 {
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     var firstStorage: Array!{u8}
@@ -520,8 +520,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     const Height = 3_s32
-    var cpu:      CpuDevice
-    let renderer: IDevice = ref cpu
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
     renderer.init()
 
     for width in [18_s32, 19]

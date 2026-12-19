@@ -3,9 +3,9 @@ using Swag, Core
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 144, 96)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -31,8 +31,8 @@ using Swag, Core
     gpu.end()
     Swag.require(Ogl.glIsTexture(cast(Ogl.GLuint, texture)) == Ogl.GL_FALSE)
 
-    var cpu:       CpuDevice
-    let reference: IDevice = ref cpu
+    var cpu:       RenderCpu
+    let reference: IRenderer = ref cpu
     reference.init()
     for algorithm in [BackdropBlur.Gaussian, .DualKawase]
     {

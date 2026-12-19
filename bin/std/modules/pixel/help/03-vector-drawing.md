@@ -6,8 +6,8 @@ the same shape: begin, issue commands, end, then submit the painter to a rendere
 ```swag
 using Pixel
 
-var cpu: CpuDevice
-let renderer: IDevice = ref cpu
+var cpu: RenderCpu
+let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
 painter.begin()
 painter.clear(Color.fromRgb(18, 20, 28))
@@ -74,8 +74,8 @@ painter.fillCircle(132, 72, 48, Color.fromArgb(180, Argb.Tomato))
 painter.popState()
 ```
 
-[[Pixel.CpuDevice]] supports every mode. Before using an artistic mode with an
-unknown OpenGL context, query [[Pixel.OglDevice.supportsAdvancedBlending]] after
+[[Pixel.RenderCpu]] supports every mode. Before using an artistic mode with an
+unknown OpenGL context, query [[Pixel.RenderOgl.supportsAdvancedBlending]] after
 renderer initialization. `Min` and `Max` remain raw component equations; use
 `Darken` and `Lighten` for source-over artistic blending with partial alpha.
 

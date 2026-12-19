@@ -53,7 +53,7 @@ struct ImageCanvas
     internal
     {
         #[Swag.Owns]
-        renderer: maybe *CpuDevice     // Owns the target and executes painter commands.
+        renderer: maybe *RenderCpu     // Owns the target and executes painter commands.
         #[Swag.Owns]
         target:     maybe *RenderTarget     // Color target the painter draws into.
         source:     Texture     // Existing pixels drawn under every frame, if any.
@@ -88,13 +88,13 @@ impl ImageCanvas
         canvas.height     = height
         canvas.background = Color.fromArgb(0_u8, 0_u8, 0_u8, 0_u8)
 
-        canvas.renderer = Memory.new!{CpuDevice}()
+        canvas.renderer = Memory.new!{RenderCpu}()
         canvas.target   = Memory.new!{RenderTarget}()
 
         let renderer = canvas.renderer
         canvas.isOpen = true
         renderer.begin(width, height)
-        let rendererItf: IDevice = renderer
+        let rendererItf: IRenderer = renderer
         rendererItf.init()
         deref canvas.target = rendererItf.createRenderTarget(width, height)
         rendererItf.end()
@@ -150,7 +150,7 @@ impl ImageCanvas
 
         let renderer = unwrap result.renderer
         renderer.begin(result.width, result.height)
-        let rendererItf: IDevice = renderer
+        let rendererItf: IRenderer = renderer
         result.source = rendererItf.addImage(image)
         rendererItf.end()
         result.hasSource = true
@@ -198,7 +198,7 @@ impl ImageCanvas
 
         let renderer = unwrap .renderer
         renderer.begin(.width, .height)
-        let rendererItf: IDevice = renderer
+        let rendererItf: IRenderer = renderer
         expect .painter.render()
         var result: #returntype = rendererItf.readRenderTarget(.target, 0, 0, .width, .height)
         rendererItf.end()
@@ -220,7 +220,7 @@ impl ImageCanvas
 
         let renderer = unwrap .renderer
         renderer.begin(.width, .height)
-        let rendererItf: IDevice = renderer
+        let rendererItf: IRenderer = renderer
         rendererItf.deleteRenderTarget(unwrap .target)
         rendererItf.end()
 

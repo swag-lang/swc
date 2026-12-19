@@ -23,11 +23,11 @@ struct RenderThreadError
 // to the caller's error storage instead of exposing the backend's thread-local error object.
 //
 // ```swag
-// var backend: CpuDevice
+// var backend: RenderCpu
 // var worker: RenderThread
 // worker.start(&backend)
 // defer worker.close()
-// let renderer: IDevice = &worker
+// let renderer: IRenderer = &worker
 // var context = try renderer.createContext(null, 32, 32)
 // defer renderer.deleteContext(&context)
 // renderer.init()
@@ -40,7 +40,7 @@ struct RenderThread
 {
     private
     {
-        late backend:        IDevice
+        late backend:        IRenderer
         thread:              Threading.Thread
         requested:           Sync.Event
         completed:           Sync.Event
@@ -61,7 +61,7 @@ impl RenderThread
     //
     // The caller must serialize all adapter calls on its own thread. The backend must support
     // creation and use on a worker thread. Failure to start a native thread raises a panic.
-    mtd start(backend: IDevice)
+    mtd start(backend: IRenderer)
     {
         Swag.assert(not .thread.isValid(), "render worker is already running")
         .backend          = backend
@@ -263,7 +263,7 @@ private impl RenderThread
     }
 }
 
-impl IDevice for RenderThread
+impl IRenderer for RenderThread
 {
     mtd const impl needsNativeWindow()->bool => .nativeWindow
     mtd impl fontCache()->*FontCache         => .fonts

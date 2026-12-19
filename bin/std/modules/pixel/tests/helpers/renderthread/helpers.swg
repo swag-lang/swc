@@ -5,14 +5,14 @@ using Swag, Core, Core.Math
 // The gate makes presentation observably pending without depending on a driver or a sleep.
 struct PresentProbe
 {
-    cpu:            CpuDevice
+    cpu:            RenderCpu
     entered, allow: Sync.Event
     workerId:       u64
     presented:      u32
     rejectContext:  bool
 }
 
-impl IDevice for PresentProbe
+impl IRenderer for PresentProbe
 {
     mtd const impl needsNativeWindow()->bool => false
 
@@ -40,12 +40,12 @@ impl IDevice for PresentProbe
 
     mtd impl setCurrentContext(rc: RenderContext)
     {
-        CpuDevice.begin(ref .cpu, rc.width, rc.height)
+        RenderCpu.begin(ref .cpu, rc.width, rc.height)
     }
 
     mtd impl begin(rc: RenderContext)
     {
-        CpuDevice.begin(ref .cpu, rc.width, rc.height)
+        RenderCpu.begin(ref .cpu, rc.width, rc.height)
     }
 
     mtd impl end()

@@ -112,14 +112,14 @@ internal struct SuspendedClipMask
 // Executes [[Pixel.Painter]] command streams through OpenGL.
 //
 // A renderer is non-copyable and owns its shaders, textures, buffers, and queued
-// render targets. Borrow it as an [[Pixel.IDevice]], create a
+// render targets. Borrow it as an [[Pixel.IRenderer]], create a
 // [[Pixel.RenderContext]], call `init`, then bracket frames with `begin` and `end`.
 // The artistic blend modes use advanced blend equations, with explicit barriers when the
 // context does not provide coherent ordering; call
-// [[Pixel.OglDevice.supportsAdvancedBlending]] after `init` before selecting one on
+// [[Pixel.RenderOgl.supportsAdvancedBlending]] after `init` before selecting one on
 // a context whose driver capabilities are not known.
 #[Swag.NoCopy, Swag.ReflectPublic]
-struct OglDevice
+struct RenderOgl
 {
     public
     {
@@ -140,17 +140,17 @@ struct OglDevice
 
         // Device pixels the overlap-safe path has cleared as alpha scratch.
         //
-        // Compare with [[Pixel.OglDevice.scratchFullPixels]] to measure the saving on the same
-        // batches. Reset both counters with [[Pixel.OglDevice.resetScratchCounters]].
+        // Compare with [[Pixel.RenderOgl.scratchFullPixels]] to measure the saving on the same
+        // batches. Reset both counters with [[Pixel.RenderOgl.resetScratchCounters]].
         readonly scratchClearedPixels: u64
 
         // Device pixels the same batches would clear using their whole clipping rectangles.
         //
-        // This is the reference cost for [[Pixel.OglDevice.scratchClearedPixels]], accumulated
-        // since the last call to [[Pixel.OglDevice.resetScratchCounters]].
+        // This is the reference cost for [[Pixel.RenderOgl.scratchClearedPixels]], accumulated
+        // since the last call to [[Pixel.RenderOgl.resetScratchCounters]].
         readonly scratchFullPixels: u64
 
-        // Times [[Pixel.OglDevice.recoverLostDevice]] rebuilt this renderer after a device reset.
+        // Times [[Pixel.RenderOgl.recoverLostDevice]] rebuilt this renderer after a device reset.
         readonly deviceResets: u32
     }
 
@@ -159,7 +159,7 @@ struct OglDevice
 
     private
     {
-        using native:   NativeOglDevice     // Platform-specific context operations.
+        using native:   NativeRenderOgl     // Platform-specific context operations.
         vertexbuffer:   GLuint              // OpenGL streaming vertex buffer.
         worldTransform: Transform2          // Current painter world transform.
 
@@ -256,7 +256,7 @@ struct OglDevice
     }
 }
 
-private impl OglDevice
+private impl RenderOgl
 {
     mtd setActiveTexture(unit: GLenum)
     {
@@ -780,11 +780,11 @@ private impl OglDevice
     }
 }
 
-impl OglDevice
+impl RenderOgl
 {
     // Selects GPU rendering without a visible native window.
     //
-    // Call before creating any context. When enabled, [[Pixel.IDevice.createContext]] accepts
+    // Call before creating any context. When enabled, [[Pixel.IRenderer.createContext]] accepts
     // a null drawable and owns an invisible platform context host. Frames are read through
     // render targets; `end` does not swap a desktop back buffer. Disabling restores the normal
     // window-backed contract. Context creation still fails when OpenGL is unavailable.
@@ -802,8 +802,8 @@ impl OglDevice
 
     // Reports whether the current context provides advanced blend equations.
     //
-    // Call this after [[Pixel.IDevice.init]]. A `false` result means
-    // [[Pixel.CpuDevice]] remains available for the artistic blend modes, while
+    // Call this after [[Pixel.IRenderer.init]]. A `false` result means
+    // [[Pixel.RenderCpu]] remains available for the artistic blend modes, while
     // this OpenGL context can use the traditional modes only.
     mtd const supportsAdvancedBlending()->bool => .advancedBlending != AdvancedBlendingNone
 
@@ -1196,7 +1196,7 @@ impl OglDevice
     //
     // Call after unbinding the target, with its window context current. The target may be
     // larger than the drawable. Returns false when the rectangle is invalid or OpenGL
-    // rejects the copy. Call [[Pixel.IDevice.end]] to present the copied frame.
+    // rejects the copy. Call [[Pixel.IRenderer.end]] to present the copied frame.
     mtd blitRenderTargetToWindow(target: *const RenderTarget, width, height: s32)->bool fail
     {
         let context = oglContext(.curRC)
@@ -1421,7 +1421,7 @@ impl OglDevice
 
         // Grow to whole pixels, which is a superset of the pixels the batch can shade: a fragment
         // is lit from its centre, and every centre inside the bound falls in this range. It is the
-        // rounding [[Pixel.CpuDevice.triangleRangeBounds]] uses, so both backends narrow to the
+        // rounding [[Pixel.RenderCpu.triangleRangeBounds]] uses, so both backends narrow to the
         // same region and leave the same alpha behind.
         let x0 = Math.floor(box.x)
         let y0 = Math.floor(box.y)
@@ -1629,7 +1629,7 @@ impl OglDevice
 
     // Reads a rectangle of any render target back as an image.
     //
-    // Unlike [[OglDevice.unbindRenderTargetToImage]] this does not touch the target stack, so a
+    // Unlike [[RenderOgl.unbindRenderTargetToImage]] this does not touch the target stack, so a
     // target filled by a painter command stream, which binds and unbinds it as it runs, can
     // still be read afterwards.
     internal mtd readRenderTargetImpl(rt: *const RenderTarget, x, y, w, h: s32)->Image
@@ -4054,7 +4054,7 @@ impl OglDevice
 
     // Acquires a pooled render target at least as large as the requested size.
     //
-    // Return it with [[Pixel.OglDevice.releaseRenderTarget]].
+    // Return it with [[Pixel.RenderOgl.releaseRenderTarget]].
     internal mtd acquireRenderTargetImpl(width, height: s32)->*RenderTarget
     {
         Swag.assert(width > 0 and height > 0)

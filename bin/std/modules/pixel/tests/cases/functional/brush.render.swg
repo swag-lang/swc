@@ -4,9 +4,9 @@ using Swag, Core
 
 func renderBrushCpu(width, height: s32, painter: *Painter)->Image
 {
-    var renderer: CpuDevice
+    var renderer: RenderCpu
     renderer.begin(width, height)
-    let render: IDevice = ref renderer
+    let render: IRenderer = ref renderer
     expect render.draw(painter)
     render.end()
     return renderer.surfaceImage()

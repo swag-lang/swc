@@ -32,7 +32,7 @@ func topDownBlocksDds(fourCc: u32, width, height: u32, blocks: [..] const u8, dx
 }
 
 // Draws `texture` over a `width` by `height` target, texel for pixel, and reads it back.
-func drawTopDownTexture(renderer: IDevice, texture: Texture, width, height: s32)->Image fail
+func drawTopDownTexture(renderer: IRenderer, texture: Texture, width, height: s32)->Image fail
 {
     var target = renderer.createRenderTarget(width, height)
     if not target.colorBuffer.isValid()
@@ -60,8 +60,8 @@ func drawTopDownTexture(renderer: IDevice, texture: Texture, width, height: s32)
 func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
 {
     var decoded = try source.decode()
-    var cpu:         CpuDevice
-    let cpuRenderer: IDevice = ref cpu
+    var cpu:         RenderCpu
+    let cpuRenderer: IRenderer = ref cpu
     cpuRenderer.init()
     var texture = cpuRenderer.addImage(#move decoded)
     defer cpuRenderer.removeTexture(ref texture)
@@ -74,9 +74,9 @@ func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 8, 8)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

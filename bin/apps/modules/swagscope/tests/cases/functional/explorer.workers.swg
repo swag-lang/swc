@@ -217,8 +217,8 @@ using Core, Gui, Pixel
     window.explorer       = explorer
     window.explorerActive = true
 
-    var previous:         CpuDevice
-    let previousRenderer: IDevice = ref previous
+    var previous:         RenderCpu
+    let previousRenderer: IRenderer = ref previous
     let sample  = Image.create(12, 12, .RGBA8)
     let retired = previousRenderer.addImage(sample)
     let current = host.app.renderer.addImage(sample)

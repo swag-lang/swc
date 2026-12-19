@@ -208,7 +208,7 @@ public struct Font
 // Owns the glyph storage and the font views created through it.
 //
 // Each renderer owns one cache and every font it hands out lives and dies with it. An OpenGL
-// renderer also uploads atlas pixels to context-owned textures; [[Pixel.CpuDevice]] samples the
+// renderer also uploads atlas pixels to context-owned textures; [[Pixel.RenderCpu]] samples the
 // atlas bytes directly. Code that only measures or lays out text can own a bare cache with no
 // renderer at all.
 //
@@ -252,7 +252,7 @@ public impl FontCache
     // Drops every glyph cache and font view created through this cache.
     //
     // An OpenGL renderer must release the GPU textures of the atlases before this runs; see
-    // [[Pixel.OglDevice.opDrop]].
+    // [[Pixel.RenderOgl.opDrop]].
     mtd clear()
     {
         .fonts.clear()

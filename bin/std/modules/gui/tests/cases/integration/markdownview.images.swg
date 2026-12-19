@@ -12,8 +12,8 @@ using Swag, Core, Pixel
     discard expect File.writeAllText(fileName, Source)
     defer discard catch File.delete(fileName)
     var window  = expect Env.createWindow({identifier: "markdown-image-test", title: "Markdown image test", width: 240, height: 120})
-    var backend:  OglDevice
-    let renderer: IDevice = ref backend
+    var backend:  RenderOgl
+    let renderer: IRenderer = ref backend
     var context = expect renderer.createContext(window.nativeRenderHandle(), 240, 120)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)

@@ -6,10 +6,10 @@ using Core, Ogl
 //
 // Keep the owning OpenGL context current for every operation. The source target must remain
 // alive and unchanged until the transfer finishes or is cancelled. Pixels are tightly packed
-// BGRA8, bottom row first, as in [[Pixel.IDevice.readRenderTarget]]. Call
-// [[Pixel.OglDeviceReadback.release]] before destroying the context or dropping this value.
+// BGRA8, bottom row first, as in [[Pixel.IRenderer.readRenderTarget]]. Call
+// [[Pixel.RenderOglReadback.release]] before destroying the context or dropping this value.
 #[Swag.Opaque, Swag.NoCopy]
-struct OglDeviceReadback
+struct RenderOglReadback
 {
     buffer:    GLuint
     capacity:  s64
@@ -26,7 +26,7 @@ struct OglDeviceReadback
     height: s32
 }
 
-impl OglDeviceReadback
+impl RenderOglReadback
 {
     // Asserts that the owned OpenGL resources were released before this value goes away.
     mtd opDrop()
@@ -71,7 +71,7 @@ impl OglDeviceReadback
             glGetIntegerv(GL_MINOR_VERSION, ref minor)
             let persistent = major > 4 or
                              (major == 4 and minor >= 4) or
-                             OglDevice.hasExtension("GL_ARB_buffer_storage")
+                             RenderOgl.hasExtension("GL_ARB_buffer_storage")
             if persistent
             {
                 // Keep CPU-readable storage mapped: on discrete adapters, mapping a mutable
@@ -124,7 +124,7 @@ impl OglDeviceReadback
     // Copies a completed transfer into borrowed bytes, optionally preserving row padding.
     //
     // Returns false while work is pending, when empty, or on failure;
-    // [[Pixel.OglDeviceReadback.hasFailed]] distinguishes failure. Invalid strides and undersized
+    // [[Pixel.RenderOglReadback.hasFailed]] distinguishes failure. Invalid strides and undersized
     // destinations fail before any pixels are copied. Every fence poll uses a zero timeout;
     // completion covers drawing and the pixel transfer. Contexts without persistent readable
     // storage submit the transfer only after drawing completes, avoiding a synchronous read into
@@ -249,7 +249,7 @@ impl OglDeviceReadback
 
     // Forgets the buffer, its mapping and any pending transfer without a single OpenGL call.
     //
-    // Use it after [[Pixel.OglDevice.recoverLostDevice]] reported a reset: the objects died with
+    // Use it after [[Pixel.RenderOgl.recoverLostDevice]] reported a reset: the objects died with
     // the lost context, a pending transfer will never write its pixels even though its fence
     // reads as signaled, and the replacement context may already reuse their names. The value
     // is empty afterwards, ready for another submission.
@@ -259,7 +259,7 @@ impl OglDeviceReadback
     }
 }
 
-private impl OglDeviceReadback
+private impl RenderOglReadback
 {
     mtd releaseBuffer()
     {

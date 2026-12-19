@@ -9,8 +9,8 @@ const MaxPages = 13
 const PanelHeaderHeight = 76.0
 
 var g_Window:      Env.Window
-var g_Renderer:    Pixel.OglDevice
-late var g_Render: Pixel.IDevice
+var g_Renderer:    Pixel.RenderOgl
+late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
 var g_RC:          Pixel.RenderContext
 var g_Keyboard:    Input.Keyboard

@@ -41,9 +41,9 @@ using Core
     for index in frames.count
     {
         var paths = source
-        var renderer: CpuDevice
+        var renderer: RenderCpu
         renderer.begin(96, 72)
-        let render: IDevice = ref renderer
+        let render: IRenderer = ref renderer
         var painter = Painter.create(render)
         painter.begin()
         painter.clear(Color.fromArgb(Argb.White))

@@ -132,9 +132,9 @@ using Swag, Core
 {
     const pixels: [16] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0]
     let source = Image.create(2, 2, .RGBA8, pixels)
-    var cpu: CpuDevice
+    var cpu: RenderCpu
     cpu.begin(8, 8)
-    let renderer: IDevice = ref cpu
+    let renderer: IRenderer = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)

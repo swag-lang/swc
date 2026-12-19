@@ -6,7 +6,7 @@ public struct PaintContext
     public
     {
         painter:    *Painter      // Painter receiving draw commands.
-        renderer:   IDevice     // Renderer that will execute the commands.
+        renderer:   IRenderer     // Renderer that will execute the commands.
         isDisabled: bool          // Whether an ancestor disables the painted window.
     }
 }

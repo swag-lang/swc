@@ -8,9 +8,9 @@ using Swag, Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: OglDevice
+    var ogl: RenderOgl
     ogl.setOffscreen()
-    let gpu: IDevice = ref ogl
+    let gpu: IRenderer = ref ogl
     var context        = expect gpu.createContext(null, 96, 64)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

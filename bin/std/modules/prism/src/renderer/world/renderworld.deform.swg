@@ -316,12 +316,18 @@ internal func morphedBounds(base: Bounds, targets: [..] const Bounds, weights: [
     }
 
     var result = base
-    for target, index in targets where index < weights.count and weights[index] != 0 and not target.isEmpty()
+    let count  = Math.min(targets.count, weights.count)
+    for index in count
     {
-        let low  = target.min * weights[index]
-        let high = target.max * weights[index]
-        result.min += {Math.min(low.x, high.x), Math.min(low.y, high.y), Math.min(low.z, high.z)}
-        result.max += {Math.max(low.x, high.x), Math.max(low.y, high.y), Math.max(low.z, high.z)}
+        let target = targets[index]
+        let weight = weights[index]
+        if weight != 0 and not target.isEmpty()
+        {
+            let low  = target.min * weight
+            let high = target.max * weight
+            result.min += {Math.min(low.x, high.x), Math.min(low.y, high.y), Math.min(low.z, high.z)}
+            result.max += {Math.max(low.x, high.x), Math.max(low.y, high.y), Math.max(low.z, high.z)}
+        }
     }
 
     return result

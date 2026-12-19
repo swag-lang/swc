@@ -2748,9 +2748,13 @@ impl Explorer
 
             let name = .entries[index].fileStoreId.isNull() ?
                        .entries[index].name.toString() : .entries[index].fileStoreText.toString()
-            if nameQuery.count and not (options.regularExpression ? regex.nextMatch(name).found : not literal.findAll(name).isEmpty())
+            if nameQuery.count
             {
-                continue
+                let matchesName = options.regularExpression ? regex.nextMatch(name).found : literal.isMatch(name)
+                if not matchesName
+                {
+                    continue
+                }
             }
 
             .shown.add(index)

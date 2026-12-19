@@ -1097,6 +1097,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
                         loader.reading == 0 and
                         loader.waiting == 0 and
                         loader.decoding == 0 and
+                        streaming.pendingRegions == 0 and
                         streaming.loadedRegions == loaded
         loaded = streaming.loadedRegions
         quiet  = idle ? quiet + 1 : 0

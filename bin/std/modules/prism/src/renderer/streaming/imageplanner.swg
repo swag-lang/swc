@@ -17,6 +17,7 @@ struct PublishedImageStatus
     settled:        bool
     visible:        bool
     visibleSettled: bool
+    coarse:         bool
     format:         TextureFormat
 }
 
@@ -52,7 +53,10 @@ impl ImageStreaming
     {
         let settled = .isSettled(image)
         let visible = image.demand != UnseenDemand
-        return {drawable: image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount),
+        let drawable = image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
+        let coarse = visible and drawable and image.resident > 0 and image.resident < image.levels.levelCount and
+                     .levelPriority(image, image.resident - 1, 1) >= -1
+        return {drawable: drawable, coarse: coarse,
                 complete: image.stage == .Complete, failed: image.stage == .Failed, settled: settled, visible: visible,
                 visibleSettled: visible and settled, format: image.residentBytes ? image.format : .Rgba8}
     }
@@ -80,6 +84,8 @@ impl ImageStreaming
         update(ref stats.settled, before.settled, after.settled)
         update(ref stats.visible, before.visible, after.visible)
         update(ref stats.visibleSettled, before.visibleSettled, after.visibleSettled)
+        update(ref stats.visibleMissing, before.visible and not before.drawable, after.visible and not after.drawable)
+        update(ref stats.visibleCoarse, before.coarse, after.coarse)
         update(ref stats.bc1, before.format == .Bc1, after.format == .Bc1)
         update(ref stats.bc5, before.format == .Bc5, after.format == .Bc5)
         update(ref stats.bc7, before.format == .Bc7, after.format == .Bc7)
@@ -176,6 +182,7 @@ impl ImageStreaming
             images.plan(memoryBudget)
             profiler?.endJob(plan)
             let requests = profiler ? profiler.beginJob("texture requests", parent) : ProfileJob{}
+            images.keys.clear()
             for index in images.active.items
             {
                 let image = ref images.images[index]
@@ -185,6 +192,13 @@ impl ImageStreaming
                 case .Header, .Whole: images.followDemand(image)
                 default:              break
                 }
+            }
+
+            Slice.sort(images.keys.toSlice())
+            for key in images.keys
+            {
+                let index = cast(u32, key & 0xFFFF_FFFF)
+                images.requestLevels(ref images.images[index], index)
             }
 
             profiler?.endJob(requests)

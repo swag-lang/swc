@@ -448,6 +448,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             push.forward.drawSlots     = 0
             push.clusters              = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
             push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
+            push.occlusion[0]          = counts.isValid() ? 1 : 0   // Enables packed cluster bounds testing against a virtual page.
             commands.setPushConstants(push)
             let record = cast(u64, bucket.meshRecord) * #sizeof(u32)
             if renderer.device.features().indirectCount

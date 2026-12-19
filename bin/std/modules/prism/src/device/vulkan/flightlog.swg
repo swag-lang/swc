@@ -1,0 +1,125 @@
+#global internal
+
+using Core, Vulkan
+
+// The command lists and their names are borrowed until submit returns. Keep a bounded copy
+// for asynchronous failures, without a GPU query, file write or formatting on a healthy frame.
+struct VulkanSubmissionTrace
+{
+    queueIndex: u32
+    value:      u64
+    lists:      u64
+    commands:   u64
+    passes:     String
+}
+
+struct VulkanFlightLog
+{
+    entries:  Array!{VulkanSubmissionTrace}
+    next:     u64
+    reported: bool
+}
+
+impl VulkanFlightLog
+{
+    const Capacity = 128_u64
+
+    mtd record(queueIndex: u32, value: u64, lists: [..] *const CommandList, operation: string)
+    {
+        if .entries.isEmpty()
+        {
+            .entries.resize(Capacity)
+        }
+
+        let entry = ref .entries[.next % Capacity]
+        .next += 1
+        entry.queueIndex = queueIndex
+        entry.value      = value
+        entry.lists      = lists.count
+        entry.commands   = 0
+        entry.passes.clear()
+        if not lists.count
+        {
+            entry.passes.append(operation)
+            return
+        }
+
+        var previous: string = ""
+        for list in lists
+        {
+            entry.commands += list.commands.count
+            let name = list.passName.count ? list.passName : "unlabelled"
+            if name == previous
+            {
+                continue
+            }
+
+            previous = name
+            if entry.passes.count >= 2048 or name.count > 2048
+            {
+                entry.passes.append(" ...")
+                break
+            }
+
+            if entry.passes.count
+            {
+                entry.passes.append(", ")
+            }
+
+            entry.passes.append(name)
+        }
+    }
+
+    mtd appendTo(report: *String)
+    {
+        let count = Math.min(.next, Capacity)
+        for i in count
+        {
+            let entry = ref .entries[(.next - count + i) % Capacity]
+            report.appendFormat("queue % value % lists % commands % passes %\n", entry.queueIndex, entry.value,
+                                entry.lists, entry.commands, entry.passes)
+        }
+    }
+}
+
+impl VulkanDevice
+{
+    // Called with submitLock held, including on the transfer and acceleration workers.
+    // Never call the lost device to refine the snapshot. Completion is a lower bound.
+    mtd reportLoss(operation: string, queueIndex: u32, value: u64)
+    {
+        if .flightLog.reported
+        {
+            return
+        }
+
+        .flightLog.reported = true
+        var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
+        for ref queue, index in .queues
+        {
+            report.appendFormat("queue % family % submitted % last known complete %\n", index, queue.family, queue.submitted,
+                                Swag.atomicLoad(ref queue.completed))
+        }
+
+        report.appendFormat("stream submitted % last known complete %\n", .streamSubmitted, Swag.atomicLoad(ref .streamCompleted))
+        report.append("Recent queue submissions in host order (the GPU may execute queues concurrently)\n")
+        .flightLog.appendTo(ref report)
+        let path = Path.combine(.cacheDirectory, "vulkan-device-lost.txt")
+        discard catch File.writeAllText(path, report) as error
+        {
+            Console.printf("Prism could not save % (%)\n%", path, Errors.message(error), report)
+            return
+        }
+
+        Console.printf("Prism saved the Vulkan device loss report to %\n", path)
+    }
+
+    mtd observeStatus(status: VkResult, operation: string, queueIndex: u32 = 0, value: u64 = 0)
+    {
+        if status == .VK_ERROR_DEVICE_LOST
+        {
+            Sync.scopedLock(ref .submitLock)
+            .reportLoss(operation, queueIndex, value)
+        }
+    }
+}

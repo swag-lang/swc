@@ -392,6 +392,7 @@ const Far  = Vector3{0.5, 0.5, -6}
     mark(ref bench, far, Far)
     runFrame(ref bench)
     Swag.require(maps.stats.requested == 3 and
+                 maps.stats.unplaced == 1 and maps.stats.stale == 0 and
                  maps.stats.drawn == 2 and
                  maps.stats.waiting == 1 and
                  maps.stats.resident == 2)
@@ -792,4 +793,53 @@ func reachesPage(view: Matrix4x4, box: WorldBox)->bool
     }
 
     Swag.require(levels == 3 and kept == maps.stats.casterDraws and kept < maps.stats.viewDraws)
+}
+
+// A burst of asset arrivals must preserve gaps between distant changed casters.
+#test
+{
+    var maps: VirtualShadowMaps
+    maps.lights[0].windows[0] = {-64, -64}
+    for VirtualShadowMaps.MaxInvalidations
+    {
+        maps.invalidations.add({0, 0, {-64, -64, -63, -63}, false})
+    }
+
+    maps.invalidations.add({0, 0, {60, 60, 63, 63}, false})
+    maps.invalidations.add({0, 0, {-1, -1, 0, 0}, true})
+    maps.mergeInvalidations()
+    Swag.require(maps.invalidations.count == 6)
+    var pages = 0_u32
+    for change in maps.invalidations
+    {
+        pages += change.rect.count()
+        Swag.require(change.moving or not change.rect.holds(0, 0))
+    }
+
+    Swag.require(pages == 24)
+}
+
+// The grid survives both directions of a dynamic resolution step. Only the sampling footprint changes.
+#test
+{
+    var maps: VirtualShadowMaps
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var camera = benchCamera({0, 2, 5})
+    camera.gridScale = camera.pixelScale
+    camera.pixelScale *= 2
+    var casters: Bounds
+    casters.add(Vector3{-20, -1, -20})
+    casters.add(Vector3{20, 4, 20})
+    let lights: [1] VirtualLightInput = [{0, {0, -1, 0}, casters}]
+    maps.update(ref world, camera, lights, {})
+    let exponent = maps.lights[0].exponent
+    let levels   = maps.lights[0].levels
+    for scale in [1_f32, 2_f32]
+    {
+        camera.pixelScale = camera.gridScale * scale
+        maps.update(ref world, camera, lights, {})
+        Swag.require(maps.lights[0].exponent == exponent and maps.lights[0].levels == levels)
+        Swag.require(maps.lights[0].events == 0 and maps.pixelScale == camera.pixelScale)
+    }
 }

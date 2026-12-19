@@ -17,6 +17,11 @@ public struct VirtualShadowStats
         cached:      u32     // Of them, those drawn by an earlier frame and still valid.
         drawn:       u32     // Pages the frame drew.
         waiting:     u32     // Pages asked for and not drawn: past the frame's page slots or without room in the pool.
+        stale:       u32     // Waiting pages that still supply a previous depth. Other waiting pages need a fallback.
+        unplaced:    u32     // Admitted new pages with no available physical tile.
+        resetLights: u32     // Lights whose grid or backing storage was reset.
+        redrawLights: u32    // Lights whose complete cache was marked for redraw.
+        changedCasters: u32  // Instances whose streamed geometry changed in this update.
         invalidated: u32     // Drawn pages a moving, added or removed instance made stale.
         evicted:     u32     // Drawn pages whose room went to a page asked for more recently.
         primed:      u32     // Lights whose pages served the frame's opaque surfaces in place of their cascades.
@@ -122,6 +127,7 @@ struct VirtualCamera
     toWorld:    Matrix4x4     // From view space, looking down minus Z, to the world.
     tanX:       f32           // Half the field of view across and down, as tangents; zero bounds nothing.
     tanY:       f32
+    gridScale:  f32     // Finest display footprint for a stable clipmap origin, zero for the current footprint.
 }
 
 // What a streamed primitive held on the GPU when the virtual shadow maps last looked at it.
@@ -201,6 +207,7 @@ enum VirtualCounter: u32
     DrawingSlots
     PoolUsed
     Short
+    Stale
 }
 
 // The virtual shadow maps of the directional lights of a renderer ([[Prism.VirtualShadowSettings]]).
@@ -275,6 +282,7 @@ struct VirtualShadowMaps
     layered:     bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
     movingCount: u32                             // Moving instances of the world at the last update.
     changes:     Array!{u32}
+    fallbackCasters: HashSet!{u32}     // Primitives whose shadow cut overflowed since this view last drew.
     geometry:    Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamed:    Array!{u32}     // Instances whose streamed geometry changed since then.
 
@@ -458,6 +466,7 @@ impl VirtualShadowMaps
                                   StaleLight,
                                   RedrawLight)
         result += Format.toString("#define VSM_GROUP_WORD %u\n#define VSM_MATRIX_WORD %u\n#define VSM_EARLIER_WORD %u\n#define VSM_INVERSE_WORD %u\n", GroupWord, MatrixWord, EarlierWord, InverseWord)
+        result += Format.toString("#define VSM_COUNT_STALE %u\n", cast(u32, VirtualCounter.Stale))
         result += Format.toString("#define VSM_COUNT_REQUESTED %u\n#define VSM_COUNT_CACHED %u\n#define VSM_COUNT_DRAWN %u\n#define VSM_COUNT_INVALIDATED %u\n#define VSM_COUNT_EVICTED %u\n",
                                   cast(u32, VirtualCounter.Requested),
                                   cast(u32, VirtualCounter.Cached),
@@ -780,6 +789,8 @@ impl VirtualShadowMaps
             .evicted      = words[cast(u32, VirtualCounter.Evicted)]
             .resident     = words[cast(u32, VirtualCounter.Resident)]
             .waiting      = .requested - .cached - .drawn
+            .stale        = words[cast(u32, VirtualCounter.Stale)]
+            .unplaced     = words[cast(u32, VirtualCounter.Unplaced)]
             .drawingSlots = words[cast(u32, VirtualCounter.DrawingSlots)]
             .casterDraws  = words[cast(u32, VirtualCounter.CasterDraws)]
             .viewDraws    = words[cast(u32, VirtualCounter.ViewDraws)]
@@ -989,7 +1000,7 @@ impl VirtualShadowMaps
         .invalidateChanges(world)
         for slot in streamed where slot < world.boxes.count
         {
-            .invalidateBox(world.boxes[slot])
+            .invalidatePieces(.placed[slot], false)
         }
 
         .flushDeferred()
@@ -1001,6 +1012,7 @@ impl VirtualShadowMaps
 
         .planSlots(camera, slotLimit(settings.virtual), settings.virtual.fullPagesPerFrame)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
+        .current.changedCasters = cast(u32, streamed.count)
         for group in .groups
         {
             .current.movingSlots += group.movingCount
@@ -1008,6 +1020,15 @@ impl VirtualShadowMaps
 
         for ref light in .lights where light.active
         {
+            if .clearState or (light.events & ResetLight) != 0
+            {
+                .current.resetLights += 1
+            }
+            else if .staleAll or .redrawAll or (light.events & StaleLight) != 0
+            {
+                .current.redrawLights += 1
+            }
+
             light.primed    = true
             .current.lights += 1
             .current.primed += 1
@@ -1059,26 +1080,45 @@ impl VirtualShadowMaps
         .redrawAll = true
     }
 
-    // Merges the invalidated rectangles of each level of each light into one, the moving ones
-    // apart, when there are more than the GPU input takes.
+    // Bound a burst of streamed changes to an 8 by 8 grid per light, level and layer.
+    // Two changes at opposite ends of a street must not invalidate everything between them.
     mtd mergeInvalidations()
     {
+        const Across = 8
+        const Side   = cast(s32, PagesAcross) / Across
+        var bins: Array!{u32}
+        bins.resize(MaxInvalidations)
+        bins.fill(0)
         var merged: Array!{VirtualInvalidation}
-        for invalidation in .invalidations
+        for change in .invalidations
         {
-            var found = false
-            for ref entry in merged where entry.light == invalidation.light and
-                                          entry.level == invalidation.level and
-                                          entry.moving == invalidation.moving
+            let window = .lights[change.light].windows[change.level]
+            let rect   = change.rect.intersection(windowRect(window))
+            if rect.isEmpty()
             {
-                entry.rect = entry.rect.merged(invalidation.rect)
-                found      = true
-                break
+                continue
             }
 
-            if not found
+            let layer = (change.light * MaxLevels + change.level) * 2 + (change.moving ? 1 : 0)
+            for y in (rect.y0 - window.y) / Side until (rect.y1 - window.y) / Side + 1
             {
-                merged.add(invalidation)
+                for x in (rect.x0 - window.x) / Side until (rect.x1 - window.x) / Side + 1
+                {
+                    let left = window.x + x * Side
+                    let top  = window.y + y * Side
+                    let part = rect.intersection({left, top, left + Side - 1, top + Side - 1})
+                    let bin  = layer * Across * Across + cast(u32, y * Across + x)
+                    if bins[bin] == 0
+                    {
+                        merged.add({change.light, change.level, part, change.moving})
+                        bins[bin] = cast(u32, merged.count)
+                    }
+                    else
+                    {
+                        let entry = ref merged[bins[bin] - 1]
+                        entry.rect = entry.rect.merged(part)
+                    }
+                }
             }
         }
 
@@ -1317,9 +1357,19 @@ private impl VirtualShadowMaps
             light.events    |= StaleLight
         }
 
-        // The finest level holds the pixels at the near plane; a coarser camera keeps it while it
-        // asks for at most a few levels fewer.
-        let finest = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        // Keep level numbers stable as dynamic resolution crosses powers of two. Sampling
+        // still uses the rendered pixel size. Reserve finer levels only when the far plane fits.
+        let coarsest = Math.floorS32(Math.log2(Math.max(camera.farPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        var finest   = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        if camera.gridScale > 0 and camera.gridScale < camera.pixelScale
+        {
+            let display = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.gridScale, 1e-30)) + settings.levelBias)
+            if coarsest - display < cast(s32, MaxLevels)
+            {
+                finest = display
+            }
+        }
+
         if light.levels == 0 or finest < light.exponent or finest > light.exponent + 2
         {
             .dropLight(slot)
@@ -1329,8 +1379,8 @@ private impl VirtualShadowMaps
 
         // Pages out of their window, or of a level the light no longer has, are free again on the
         // GPU, which reads the windows.
-        let coarsest = Math.floorS32(Math.log2(Math.max(camera.farPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
-        light.levels  = cast(u32, Math.clamp(coarsest - light.exponent + 1, 1, cast(s32, MaxLevels)))
+        let levels = cast(u32, Math.clamp(coarsest - light.exponent + 1, 1, cast(s32, MaxLevels)))
+        light.levels  = camera.gridScale > 0 ? Math.max(light.levels, levels) : levels
         light.earlier = light.windows
         let eye = light.rotation.transformPoint(camera.eye)
         for level in MaxLevels
@@ -1437,10 +1487,10 @@ private impl VirtualShadowMaps
         }
     }
 
-    // Invalidates, as only moving casters do, the pages along the box `placed` places: the box is
+    // Invalidates the pages along the box `placed` places: the box is
     // cut along its longest axis in pieces about as long as it is wide, at most `MaxPieces`, and
     // each piece invalidates the pages its own footprint overlaps.
-    mtd invalidatePieces(placed: VirtualPlacement)
+    mtd invalidatePieces(placed: VirtualPlacement, moving = true)
     {
         let local = placed.local
         if local.isEmpty()
@@ -1474,7 +1524,7 @@ private impl VirtualShadowMaps
                 extent.z = step
             }
 
-            .invalidatePlaced({center, extent}, placed.transform, true)
+            .invalidatePlaced({center, extent}, placed.transform, moving)
         }
     }
 

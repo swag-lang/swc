@@ -1184,3 +1184,18 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
         Swag.require(view.extras[index * 4] == cast(f32, index) * 0.25)
     }
 }
+
+// Existing pages consume memory without delaying new reads. The suffix remains available for eviction.
+#test
+{
+    var planner: ClusterPlanner
+    planner.entries.add({{}, 8, true})
+    planner.entries.add({{}, 8, false})
+    planner.entries.add({{}, 8, true})
+    planner.order.add(2)
+    planner.order.add(1)
+    planner.order.add(0)
+    planner.select(16)
+    Swag.require(planner.kept == 1 and planner.order[0] == 1)
+    Swag.require(planner.drop == 2 and planner.order[planner.drop] == 2)
+}

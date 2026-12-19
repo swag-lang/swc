@@ -696,7 +696,7 @@ private impl Renderer
                                         shadow: true,
                                         pixels: texels.pixels,
                                         scale: largestScale(transform),
-                                        error: .meshShadowError}
+                                        error: .clusterShadowError(view)}
         if not .wantedMeshClusters(item, meshIndex, cut, .shadowMeasure(world, view, item.instance, item.primitive).texels)
         {
             return false
@@ -721,6 +721,10 @@ private impl Renderer
         discard dag.drawn(.meshClusterResident.toSlice(), cut.frustum, ref .meshClusterDraws)
         return true
     }
+
+    // Neighboring clipmaps can choose different cluster cuts for the same caster.
+    // Give each half the error budget so their separation stays within one tolerance.
+    mtd const clusterShadowError(view: *const ShadowView)->f32 => view.paged ? 0.5 * .meshShadowError : .meshShadowError
 
     // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
     // With `gpuClusters`, the draws whose cut the GPU can draw go to the GPU's cut
@@ -877,7 +881,11 @@ private impl Renderer
             }
 
             let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
-            if deferred or (cluster.resident and streaming.plans - cluster.needed < streaming.retention)
+            // A cached shadow page issues no new cut. Keep its outstanding reads through
+            // gaps in feedback so the next arrival can invalidate and refine the page.
+            // Retained work ranks after fresh demand and still obeys the memory budget.
+            let live  = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
+            if deferred or (live and streaming.plans - cluster.needed < streaming.retention)
             {
                 streaming.clusterDemand.add(load)
                 cluster.wanted = true
@@ -887,6 +895,8 @@ private impl Renderer
             .dropMeshCluster(streaming, dag, load.cluster)
             dropped += 1
         }
+
+        streaming.previousDemand.clear()
     }
 
     mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)

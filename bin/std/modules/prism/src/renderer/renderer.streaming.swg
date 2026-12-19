@@ -118,7 +118,7 @@ internal impl Renderer
             var drawLists = grid
             if request.settings.shadows.enabled
             {
-                let plan = jobs.device(func|renderer, profiler, prepared, world|(_) fail
+                let plan = jobs.device(func|renderer, profiler, prepared, world, frame|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -126,7 +126,8 @@ internal impl Renderer
                         defer profiler.endJob(mark)
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
-                        let virtual = try renderer.prepareVirtualShadows(world)
+                        var virtual = try renderer.prepareVirtualShadows(world)
+                        virtual.outputHeight = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }

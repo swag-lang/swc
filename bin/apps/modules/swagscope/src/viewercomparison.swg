@@ -152,6 +152,7 @@ impl SceneComparison
             return
         }
 
+        let metrics = .themeMetrics()
         var area = .workspace.paneContentRect(.workspace.gridBody())
         if .kind == .Media
         {
@@ -162,7 +163,7 @@ impl SceneComparison
                 let document = unwrap view.document
                 let bar      = document.viewerBar.surfaceRect()
                 let top      = .workspace.surfaceToLocal({bar.x, bar.y}).y
-                area.height = Math.min(area.height, Math.max(0, top - area.y - .themeMetrics().miniBar_Distance))
+                area.height = Math.min(area.height, Math.max(0, top - area.y - metrics.miniBar_Distance))
             }
         }
 
@@ -179,7 +180,7 @@ impl SceneComparison
             .shownRight = .workspace.scene()!.active == 1
         }
 
-        let inset = .themeMetrics().floating_Inset
+        let inset = metrics.floating_Inset
         let body  = .clientRect()
         for caption, side in .captions
         {

@@ -297,6 +297,7 @@ func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShade
 // then four more.
 func settleCut(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
+    var settled = false
     for 100
     {
         drawMeshesUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
@@ -305,10 +306,12 @@ func settleCut(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCame
         let after = renderer.meshStreamingStats()
         if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
         {
+            settled = true
             break
         }
     }
 
+    Swag.require(settled, "the GPU cut did not settle")
     for 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})

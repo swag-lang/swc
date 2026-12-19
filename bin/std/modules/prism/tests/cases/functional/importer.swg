@@ -194,11 +194,14 @@ func cancelledImports()->u32
         return cancelledImports()
     })
 
-    while not started.isRaised()
+    var timer: Time.Stopwatch
+    timer.start()
+    while not started.isRaised() and timer.elapsedMicroseconds() < 15_000_000
     {
         Threading.Thread.sleep(1_ms)
     }
 
+    Swag.require(started.isRaised(), "the importer cancellation worker did not start")
     task.cancel()
     Swag.require((expect task.take()) == 4)
 }

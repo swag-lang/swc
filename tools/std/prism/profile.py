@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 
+from profile_timeline import TIMELINE_FILE, write_timeline
+
 BUCKET_NS = 1_000_000
 RAW_LIMIT = 128 * 1024 * 1024
 TOP = 20
@@ -242,8 +244,7 @@ class Occupancy:
             self.changes[start][index] += 1
             self.changes[end][index] -= 1
 
-    def idle_gaps(self):
-        gaps = {0: [], 1: []}
+    def idle_intervals(self):
         gap_start = None
         prism = idle = 0
         for ts, (prism_change, idle_change) in sorted(self.changes.items()):
@@ -254,18 +255,10 @@ class Occupancy:
             if previous == current:
                 continue
             if gap_start is not None:
-                entry = (ts - gap_start, gap_start - self.start)
-                heap = gaps[previous]
-                if len(heap) < TOP:
-                    heapq.heappush(heap, entry)
-                else:
-                    heapq.heappushpop(heap, entry)
+                yield previous, gap_start, ts
             gap_start = ts if current is not None else None
-        return {count: [{"start_ns": start, "duration_ns": duration}
-                        for duration, start in sorted(heap, reverse=True)]
-                for count, heap in gaps.items()}
 
-    def write(self, directory, logical_cpus):
+    def write(self, directory, logical_cpus, timeline):
         with gzip.open(directory / "cpu.csv.gz", "wt", encoding="utf-8", newline="") as file:
             csv_out = csv.writer(file)
             csv_out.writerow(("start_ns", "duration_ns", "prism_cpu_ns", "other_cpu_ns",
@@ -275,10 +268,24 @@ class Occupancy:
                 width = min(BUCKET_NS, self.end - self.start - offset)
                 unknown = max(0, width * logical_cpus - sum(observed))
                 csv_out.writerow((offset, width, *observed, unknown))
+                timeline.occupancy(offset, width, observed, unknown)
+        timeline.end_occupancy(logical_cpus)
+
+        longest = {0: [], 1: []}
+        for running, start, end in self.idle_intervals():
+            timeline.gap(running, start, end)
+            entry = (end - start, start - self.start)
+            heap = longest[running]
+            if len(heap) < TOP:
+                heapq.heappush(heap, entry)
+            else:
+                heapq.heappushpop(heap, entry)
+        gaps = {count: [{"start_ns": offset, "duration_ns": duration}
+                        for duration, offset in sorted(heap, reverse=True)]
+                for count, heap in longest.items()}
 
         totals = dict(zip(ROLES, (sum(bucket) for bucket in self.buckets)))
         capacity = logical_cpus * (self.end - self.start)
-        gaps = self.idle_gaps()
         return {
             "logical_cpus": logical_cpus,
             "observed_cpus": sorted(self.cpus),
@@ -297,15 +304,15 @@ def normalize_time(row, start):
     return result
 
 
-def slowest_frames(directory, capture, occupancy):
-    trace = json.loads((directory / "frames.json").read_text(encoding="utf-8"))
-    frames = [event for event in trace["traceEvents"] if event.get("cat") == "frame"]
+def slowest_frames(frame_events, capture, occupancy):
+    frames = [event for event in frame_events if event.get("cat") == "frame"]
     result = []
     for frame in sorted(frames, key=lambda event: -event["dur"])[:TOP]:
         start = capture["frame_origin_ns"] + round(frame["ts"] * 1000)
         end = start + round(frame["dur"] * 1000)
         first = max(0, (start - occupancy.start) // BUCKET_NS)
-        last = min(len(occupancy.buckets[0]), (end - occupancy.start + BUCKET_NS - 1) // BUCKET_NS)
+        last = max(first, min(len(occupancy.buckets[0]),
+                              (end - occupancy.start + BUCKET_NS - 1) // BUCKET_NS))
         result.append({
             "frame": int(frame["name"].split()[-1]),
             "start_ns": start - occupancy.start,
@@ -324,6 +331,7 @@ def report(directory):
     if not 0 <= end - start <= 60_000_000_000:
         raise RuntimeError("Invalid Prism capture time range.")
     windows = (directory / "cpu.etl").is_file()
+    frame_events = json.loads((directory / "frames.json").read_text(encoding="utf-8"))["traceEvents"]
     occupancy = Occupancy(start, end)
     state_totals = collections.defaultdict(collections.Counter)
     wake_totals = collections.Counter()
@@ -336,6 +344,7 @@ def report(directory):
     if not windows:
         detail_names["futex"] = "futex.ndjson.gz"
     with contextlib.ExitStack() as context:
+        timeline = context.enter_context(write_timeline(directory, metadata, frame_events))
         details = {kind: context.enter_context(gzip.open(directory / name, "wt", encoding="utf-8"))
                    for kind, name in detail_names.items()}
         for kind, row in trace_rows(directory, metadata, windows):
@@ -345,16 +354,20 @@ def report(directory):
                 trace = row
             elif kind == "sched":
                 occupancy.add(row)
+                timeline.schedule(row)
             elif kind == "thread":
                 names[row["tid"]] = row["name"]
             elif kind == "state" and row["end"] > row["ts"]:
+                timeline.thread_state(row)
                 duration = row["end"] - row["ts"]
                 state_totals[row["tid"]][row["state"]] += duration
                 if row.get("reason") and row["state"] not in ("Running", "R", "R+"):
                     wait_reasons[(row["tid"], row["reason"], row.get("blocking_stack"))] += duration
-            elif kind == "wake" and row["blocked_ns"]:
-                key = (row["tid"], row["waker_tid"], row["waker_pid"], row.get("waker"), row.get("irq"))
-                wake_totals[key] += row["blocked_ns"]
+            elif kind == "wake":
+                timeline.wake(row)
+                if row["blocked_ns"]:
+                    key = (row["tid"], row["waker_tid"], row["waker_pid"], row.get("waker"), row.get("irq"))
+                    wake_totals[key] += row["blocked_ns"]
             elif kind == "futex_wait":
                 futex_waits[(row["tid"], row["address"])] += row["blocked_ns"]
             elif kind == "symbol":
@@ -367,8 +380,16 @@ def report(directory):
             elif kind == "loss":
                 loss.append(row)
 
-    logical_cpus = max(trace.get("cpus") or metadata.get("logical_cpus") or 0, len(occupancy.cpus), 1)
-    cpu = occupancy.write(directory, logical_cpus)
+        if end > start and not occupancy.cpus:
+            raise RuntimeError("The capture contains no scheduler intervals in the requested time range. "
+                               "See collector.log and reporter.log.")
+
+        logical_cpus = max(trace.get("cpus") or metadata.get("logical_cpus") or 0, len(occupancy.cpus), 1)
+        cpu = occupancy.write(directory, logical_cpus, timeline)
+        with (directory / "streaming.ndjson").open(encoding="utf-8") as streaming:
+            timeline.streaming(json.loads(line) for line in streaming if line.strip())
+        timeline.finish(names)
+
     tids = set(names) | set(occupancy.thread_cpu) | set(samples)
     ordered = sorted(tids, key=lambda tid: (-occupancy.thread_cpu[tid], tid))
     threads = [{
@@ -393,9 +414,6 @@ def report(directory):
         "capture_start_observed": trace.get("start", end) <= start,
         "capture_end_observed": trace.get("end", 0) >= end,
     }
-    if end > start and not occupancy.cpus:
-        raise RuntimeError("The capture contains no scheduler intervals in the requested time range. "
-                           "See collector.log and reporter.log.")
     with gzip.open(directory / "stacks.ndjson.gz", "wt", encoding="utf-8") as file:
         for id, stack in sorted(symbols.items()):
             entry = {"id": id, "leaf_first": [stack[depth] for depth in sorted(stack)]}
@@ -414,8 +432,8 @@ def report(directory):
                           for (tid, reason, stack), duration in wait_reasons.most_common(TOP)],
         "futex_waits": [{"tid": tid, "address": address, "blocked_ns": duration}
                         for (tid, address), duration in futex_waits.most_common(TOP)],
-        "slowest_frames": slowest_frames(directory, metadata, occupancy),
-        "files": {"native_trace": "cpu.etl" if windows else "cpu.pftrace",
+        "slowest_frames": slowest_frames(frame_events, metadata, occupancy),
+        "files": {"timeline": TIMELINE_FILE, "native_trace": "cpu.etl" if windows else "cpu.pftrace",
                   "occupancy": "cpu.csv.gz", "stacks": "stacks.ndjson.gz",
                   "frames": "frames.json", "streaming": "streaming.ndjson", **detail_names},
     })

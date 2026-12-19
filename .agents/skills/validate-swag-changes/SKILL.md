@@ -195,8 +195,11 @@ across modules uses the workspace suite.
 ### Standard modules, applications, examples, and the reference
 
 For Prism CPU occupancy or wait analysis, the shared command `prism.view.profile` records a
-process snapshot with frame timings, scheduler events, and sampled stacks. The
-[Prism profiling guide](../../../tools/std/prism/profile.md) gives the setup and report fields.
+process snapshot with frame timings, scheduler events, and sampled stacks. Open the report's
+`timeline.json.gz` in Perfetto and pin **CPU gaps** beside **Prism frames** to inspect unused
+CPU capacity during each frame. To add the timeline to an older complete capture, run
+`python tools/std/prism/profile.py report <capture-directory>`.
+See the [Prism profiling guide](../../../tools/std/prism/profile.md#explore-one-timeline).
 
 - Test the owning `bin/std` module. Test an importer only when changing public behavior, ABI,
   exported representation, shared runtime state, or a path the owning module cannot activate.

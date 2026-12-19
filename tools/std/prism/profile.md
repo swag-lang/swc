@@ -10,7 +10,7 @@ unwind information for an optimized workload.
 
 Set `SWAG_PRISM_PROFILE_TOOL` to the absolute path of `tools/std/prism/profile.py` before
 launching the host. The host needs Python 3 on PATH as `python3` on Linux or `python.exe` on
-Windows. The profile tool and its SQL file stay beside each other.
+Windows. Keep the profile tool, its timeline writer, and its SQL file together.
 
 - **Linux** uses Perfetto v60 with `tracebox` and `trace_processor_shell` on PATH. Set
   `SWAG_PRISM_TRACEBOX` and `SWAG_PRISM_TRACE_PROCESSOR` to use explicit executable paths.
@@ -54,6 +54,23 @@ Reports go under `Swag/Prism/Profiles` in the user's application data directory.
 directory. The OS trace is capped at 128 MiB. Check the coverage fields for lost events, a
 capture that hit the file limit, or cores that did not have an observed scheduling interval.
 
+## Explore one timeline
+
+Open `timeline.json.gz` in [Perfetto](https://ui.perfetto.dev/) on either platform. Zoom into a
+frame in **Prism frames** and pin **CPU gaps** to keep unused capacity beside the frame. A gap
+marks observed idle cores while the trace shows zero or one running thread from the profiled
+process. Expand **Prism thread states** for running, runnable, and blocked intervals and wakeups.
+The OS thread IDs match the **Prism CPU jobs** tracks. **Logical CPUs** shows Prism, other processes, and idle
+spans per core, with adjacent background intervals grouped. **CPU occupancy** gives 1 ms means
+in equivalent logical cores, including unobserved capacity.
+
+Prism frames, CPU jobs, GPU passes, and the loader counters share the scheduler's time axis.
+The **System capture** span marks its requested window. A frame may begin before that span, and
+its GPU work may finish after it. An uncalibrated GPU pass uses the submission time as its origin,
+as indicated by `gpu_calibrated` on its frame. The native trace retains the sampled call stacks
+and full scheduler details. When the first frame began before recording, use the start of
+**System capture** to compare the viewer's time with the offsets in the report.
+
 ## Read the report
 
 Start with `summary.json`. It ranks the busiest threads and stacks, slowest frames, blocked waits,
@@ -66,6 +83,7 @@ run while the scheduler still reports the interrupted thread.
 
 | File | Use |
 | --- | --- |
+| `timeline.json.gz` | Synchronized scheduling, CPU occupancy, Prism frames, GPU passes, and streaming. Open the gzip file directly in Perfetto. |
 | `cpu.csv.gz` | CPU time in 1 ms buckets. Divide a category's CPU nanoseconds by the bucket's duration to get equivalent logical cores, or also divide by `cpu.logical_cpus` to get its share of total capacity. |
 | `thread-states.ndjson.gz` | Time ranges per OS thread ID. `Running` is scheduled, `R` is ready, and `R+` is runnable after preemption. Other states are the OS blocking states. On Windows, `blocking_stack` refers to `stacks.ndjson.gz` when the report retained the stack. |
 | `wakeups.ndjson.gz` | Observed ready events with the waking thread, blocking duration when available, and scheduling delay after the wake. An interrupt or a thread that completes I/O can be the waker. A wake is evidence of who made the thread runnable at that instant. |
@@ -82,4 +100,5 @@ frame that began before recording. Use the same subtraction for `complete_ns` in
 file. The slow-frame summary reports CPU time in the 1 ms buckets that overlap each frame.
 
 Regenerate the report on the same platform with `python3 tools/std/prism/profile.py report <capture-directory>`
-or `python` on Windows. The recorder and report logs stay in the directory.
+or `python` on Windows. This also adds the synchronized timeline to older complete captures.
+The recorder and report logs stay in the directory.

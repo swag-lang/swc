@@ -6626,6 +6626,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   differ: 1 to 6 levels on 100 pixels for most, but 654 pixels up to 170 levels on the light wells
   and 1,915 up to 72 on the periscopes. Moving the probe ray rotation and Fibonacci directions to
   `SoftGpu.Det` changed none of these numbers: the discrete flip comes from other host math.
+- Evidence (19/12): On Linux at `171ceaab89`, the Release golden coverage passes 59/59 after
+  master refreshed the 19 CPU snapshots that differed from the Linux output. The earlier WSL
+  mismatch is no longer present on this host. Windows has not been run at this revision.
+- Next: run the Release golden coverage on Windows at current master and record any remaining
+  host-specific differences against its named references.
 - Next: on WSL (`VULKAN_SDK` pointing at an unpacked `libshaderc1`), dump the probe constants and
   the environment cube of `light-well-blackout` on both hosts and diff them to find the first
   host value that differs, then compute it with `SoftGpu.Det`.

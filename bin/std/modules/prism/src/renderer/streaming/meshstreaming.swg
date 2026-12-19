@@ -636,6 +636,7 @@ internal impl MeshStreaming
         let backing = streamed.backing
         let source  = backing orelse files
         var ranges: Array!{Streaming.Request}
+        ranges.reserve(file.ranges.count)
         for ref range in file.ranges
         {
             var decode: maybe func||(*Streaming.DecodeContext) fail
@@ -1087,6 +1088,7 @@ internal impl MeshStreaming
         var drawn: Array!{u32}
         ClusterLevel.clustersOf(dag.groups.toSlice(), dag.clusters.toSlice(), threshold, ref drawn)
         var reads: Array!{Streaming.Request}
+        reads.reserve(drawn.count)
         for cluster in drawn
         {
             reads.add(requestMeshCluster(ref .loader, pack, ref dag.clusters[cluster], priority))
@@ -1095,6 +1097,7 @@ internal impl MeshStreaming
         let merge = func(context: *Streaming.DecodeContext) fail
         {
             var parts: Array!{[..] const u8}
+            parts.reserve(context.dependencyCount())
             for part in context.dependencyCount()
             {
                 parts.add(context.dependency(part))
@@ -1300,6 +1303,7 @@ internal func encodeGeometry(output: *Array!{u8}, head: StreamedGeometry, view: 
 internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const PrimitiveFile) fail
 {
     var ranges: Array!{[..] const u8}
+    ranges.reserve(context.dependencyCount())
     for index in context.dependencyCount()
     {
         ranges.add(context.dependency(index))

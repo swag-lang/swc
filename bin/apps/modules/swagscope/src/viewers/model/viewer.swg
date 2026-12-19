@@ -636,6 +636,7 @@ struct ModelView
     displayedSize:   {width: u32, height: u32}
     commandTarget:   String
     timingNotice:    maybe *Toast
+    resetNotice:     maybe *Toast
     panDepth:        f32
     orbitPivot:      Math.Vector3
     flyVelocity:     Math.Vector3
@@ -1427,6 +1428,13 @@ impl ModelView
         .prism.options = DefaultRenderOptions
         .resetRendering(remember: false)
         .prism.apply()
+
+        if not .resetNotice
+        {
+            .resetNotice = Toast.create(me, "scope.model.resetNotice")
+        }
+
+        .resetNotice.show(texts().ui_ViewSettingsReset)
     }
 
     // Returns the light, the inspection and the drawings to the factory settings, under the
@@ -1482,7 +1490,12 @@ impl ModelView
                        func|view = me|() { view.sendCommandEvent(Viewer.GeneralOptionsCommand) },
                        closesSheet: true,
                        icon: .theme().icon(.Options, themeRowIconSize(.themeMetrics())))
-        page.addCommand(ModelCommands.Reset, me)
+        let reset = .sendComputeCommandStateEvent(ModelCommands.Reset)
+        page.addAction(reset.name,
+                       func|view = me|() { view.sendCommandEvent(ModelCommands.Reset) },
+                       disabled: reset.disabled,
+                       closesSheet: true,
+                       icon: reset.icon)
     }
 
     // Adds the link to the page `option`, with the summary of its state.

@@ -86,7 +86,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     Swag.require(rows[5].kind == .Action and
                  rows[5].label.text == strings.ui_RendererOptions and
                  rows[5].closesSheet)
-    Swag.require(rows[6].kind == .Action and rows[6].label.text == strings.cmd_ResetModelOptions)
+    Swag.require(rows[6].kind == .Action and
+                 rows[6].label.text == strings.cmd_ResetModelOptions and
+                 rows[6].closesSheet)
 
     var inspect: OptionSheet.Page
     rows[1].buildLink(ref inspect)
@@ -236,12 +238,16 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
         deref resetDriven = true
         Swag.require(resetSheet.activateRow(Viewers.Model.texts().cmd_ResetModelOptions))
-        resetSheet.close()
+        Swag.require(resetSheet.isClosed())
     }
 
     resetSheet.doModal(view.optionsButton, autoDestroy: true)
     host.app.sigFrame.clear()
     Swag.require(resetDriven)
+    let notice = unwrap view.resetNotice
+    Swag.check(notice.isLocallyVisible() and
+               notice.tone == .Done and
+               notice.message == "Réglages de la vue réinitialisés.")
 
     Swag.check(view.prism.quality == .High and
                view.prism.globalIllumination.probeSpacing == 0 and
@@ -261,8 +267,9 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
                Viewers.Model.g_ModelMemory.sky == "remembered-sky.hdr")
 
     view.settings.exposureStops = 1
+    notice.hide()
     discard runModelLensRow(ref host, view, strings.cmd_ResetModelOptions)
-    Swag.check(view.settings.exposureStops == 0)
+    Swag.check(view.settings.exposureStops == 0 and view.resetNotice == notice and notice.isLocallyVisible())
 }
 
 // Loading a sky through the model's command replaces the background. A failed replacement

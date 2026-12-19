@@ -434,8 +434,10 @@ impl SceneComparison
             return
         }
 
-        let mono    = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
-        let inset   = .themeMetrics().floating_Inset
+        let theme   = .theme()
+        let metrics = .themeMetrics()
+        let mono    = theme.createDefaultFontFs(metrics.defaultFixedFontSize)
+        let inset   = metrics.floating_Inset
         let top     = .textBodyTop()
         let bottom  = area.bottom() - FooterHeight
         let band    = Math.Rectangle{area.horzCenter() - DifferenceBand / 2, top, DifferenceBand, Math.max(bottom - top, 0)}

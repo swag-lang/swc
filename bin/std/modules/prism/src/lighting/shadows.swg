@@ -600,6 +600,7 @@ internal impl ShadowMaps
     {
         let views = .views.toSlice()[0 until .viewCount]
         .cullViews.clear()
+        .cullViews.reserve(views.count)
         for ref view, index in views where not view.retained
         {
             .cullViews.add(index)

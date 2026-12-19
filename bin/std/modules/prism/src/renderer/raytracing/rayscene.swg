@@ -1641,26 +1641,29 @@ private impl RayScene
         var nodes:     Array!{BvhNode}
         var vertices:  Array!{TracedVertex}
         var triangles: Array!{TracedTriangle}
-        nodes.add(.blasNodes.toSlice()[0 until .baseNodes])
-        vertices.add(.vertices.toSlice()[0 until .baseVertices])
-        triangles.add(.triangles.toSlice()[0 until .baseTriangles])
+        let sourceNodes     = .blasNodes.toSlice()
+        let sourceVertices  = .vertices.toSlice()
+        let sourceTriangles = .triangles.toSlice()
+        nodes.add(sourceNodes[0 until .baseNodes])
+        vertices.add(sourceVertices[0 until .baseVertices])
+        triangles.add(sourceTriangles[0 until .baseTriangles])
         for ref span, primitive in .spans where span.streamed
         {
             let record        = ref .primitives[primitive]
             let firstVertex   = cast(u32, vertices.count)
             let firstNode     = cast(u32, nodes.count)
             let firstTriangle = cast(u32, triangles.count)
-            vertices.add(.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount])
+            vertices.add(sourceVertices[span.firstVertex until span.firstVertex + span.vertexCount])
 
             // An inner node names its left child, a leaf its first triangle.
-            for node in .blasNodes.toSlice()[span.firstNode until span.firstNode + span.nodeCount]
+            for node in sourceNodes[span.firstNode until span.firstNode + span.nodeCount]
             {
                 var moved = deref node
                 moved.first = node.count ? node.first - record.firstTriangle + firstTriangle : node.first - span.firstNode + firstNode
                 nodes.add(moved)
             }
 
-            for triangle in .triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+            for triangle in sourceTriangles[record.firstTriangle until record.firstTriangle + record.triangleCount]
             {
                 triangles.add(TracedTriangle{triangle.a - span.firstVertex + firstVertex, triangle.b - span.firstVertex + firstVertex,
                                              triangle.c - span.firstVertex + firstVertex, triangle.original})

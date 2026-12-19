@@ -85,7 +85,7 @@ it so Prism can have image goldens. The design contract lives in
 - Evidence: `swc doc` and the public-API audit were not run on the module, several public
   declarations have summary comments only, and the design contract still lives under `docs/design`.
   The block-decoder tables were produced with Pillow, texture2ddecoder and astc-encoder-py, and
-  `tests/fixtures/image/README.md` is the only record of their sources and licenses.
+  `tests/fixtures/README.md` is the only record of their sources and licenses.
 - Next: complete the doc comments, generate `bin/help` through `python tools/tool.py docs`, add the
   third-party notices to `bin/THIRDPARTY.md`, and move the contract into the module help.
 - Done when: the audit passes and every fixture names its source and license.

@@ -51,6 +51,33 @@ func sampleLod(texture: *const Texture, sampler: *const Sampler, u, v: f32, lod:
     return Sampling.sample(texture, sampler, request).x
 }
 
+// Loads a texture and its reference texels, then interleaves them for the block checks.
+func loadBlockFixture(name, extension: string, headerBytes, blockBytes, texelBytes, count: u64, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u8}
+{
+    let root = Path.combine(testSourceRoot(loc), "fixtures")
+    let texturePath = Path.combine(Path.combine(root, extension), Format.toString("%.%", name, extension))
+    let answerPath = Path.combine(Path.combine(root, "bin"), Format.toString("%.bin", name))
+    let texture = expect File.readAllBytes(texturePath)
+    let answers = expect File.readAllBytes(answerPath)
+    Swag.require(texture.count == headerBytes + count * blockBytes)
+    Swag.require(answers.count == count * texelBytes)
+    var result: Array!{u8}
+    for index in count
+    {
+        for offset in blockBytes
+        {
+            result.add(texture[headerBytes + index * blockBytes + offset])
+        }
+
+        for offset in texelBytes
+        {
+            result.add(answers[index * texelBytes + offset])
+        }
+    }
+
+    return result
+}
+
 // Decodes known-answer blocks. `cases` holds, for each case, the bytes of one block of `blockBytes`
 // bytes followed by the 16 expected RGBA texels as bytes, row by row. An sRGB format decodes its
 // color through the exact 8-bit curve and keeps alpha linear.

@@ -246,6 +246,13 @@ struct TracedLight
     padding:    [2] f32
 }
 
+// A directional light with the world slot used to break brightness ties like the raster grid.
+struct TracedDirectionalLight
+{
+    slot:  u64
+    light: TracedLight
+}
+
 // Per-frame constants of the traced passes, in std430 layout.
 struct TraceFrameData
 {
@@ -590,7 +597,7 @@ struct RayScene
     lightWeights:       Array!{f32}
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
-    frameDirectionals:  Array!{TracedLight}
+    frameDirectionals:  Array!{TracedDirectionalLight}
     frameLocalLights:   Array!{TracedLight}
     frame:              TraceFrameData
 
@@ -869,7 +876,7 @@ impl RayScene
                                          light.radiance, 0, light.spotScale, light.spotOffset}
                 if light.kind == .Directional
                 {
-                    .frameDirectionals.add(traced)
+                    .frameDirectionals.add({slot, traced})
                 }
                 else
                 {
@@ -879,15 +886,15 @@ impl RayScene
         }
 
         // Keep the same brightest directional sources as the raster light grid.
-        .frameDirectionals.sort(func(a, b: TracedLight)->s32
+        .frameDirectionals.sort(func(a, b: TracedDirectionalLight)->s32
         {
-            let brightnessA = a.radiance.x + a.radiance.y + a.radiance.z
-            let brightnessB = b.radiance.x + b.radiance.y + b.radiance.z
-            return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : 0
+            let brightnessA = a.light.radiance.x + a.light.radiance.y + a.light.radiance.z
+            let brightnessB = b.light.radiance.x + b.light.radiance.y + b.light.radiance.z
+            return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : a.slot <=> b.slot
         })
         for light, index in .frameDirectionals where index < LightGrid.MaxDirectionalLights
         {
-            .punctual.add(light)
+            .punctual.add(light.light)
         }
 
         var directionals = cast(u32, .punctual.count)

@@ -243,3 +243,33 @@ using Core, Core.Math
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
     Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 9)
 }
+
+// Equal directional lights keep the raster grid's world-slot tie order in the traced light table.
+#test
+{
+    var scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.solarSky.enabled = false
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    for index in 6
+    {
+        discard world.addLight(Light{kind: .Directional, intensity: 10}, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    for index in LightGrid.MaxDirectionalLights
+    {
+        Swag.require(renderer.rayScene.punctual[index].position.x == cast(f32, index))
+    }
+}

@@ -201,6 +201,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     let open = expect gpu.readTarget(target)
 
     var virtual      = virtualShadowRenderer(gpu, ref scene, true)
+    virtual.settings.shadows.virtual.fullPagesPerFrame = 256
     let first        = renderVirtualFrame(ref virtual, ref world, camera, target)
     let firstImage   = expect gpu.readTarget(target)
     var cascadeViews = 0_u32
@@ -654,6 +655,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let clear = expect gpu.readTarget(target)
 
     var virtual = foggyShadowRenderer(gpu, ref scene, true)
+    virtual.settings.shadows.virtual.fullPagesPerFrame = 256
     let first   = renderVirtualFrame(ref virtual, ref world, camera, target)
     let frames  = 1 + settleVirtualShadows(ref virtual, ref world, camera, target, 11)
     let stats   = virtual.virtualShadowStats()

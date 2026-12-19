@@ -551,3 +551,43 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     let after = ref renderer.viewState.shadowCulling.ordered
     Swag.require(after.count == 2 and after[1] == mixed.slot)
 }
+
+// The culling feedback grows rooms for both kinds of view. A camera shortage leaves the
+// virtual shadow cache ready to use even when the camera and shadow views share seed room.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var frame = ClusterCutFrame{gatedSeeds: 8, seedsFull: 32, gatedPool: 8, poolFull: 32,
+                                casterPoolWords: 8, casterPoolFull: 32}
+    frame.casters.add({primitive: 0, room: 2, camera: true})
+    var camera: [GpuClusterCut.HeaderWords] u32
+    camera[GpuClusterCut.SeedsWord]      = 10
+    camera[GpuClusterCut.CameraPoolWord] = 12
+    let feedback: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 1, 3, 0, 0]
+    renderer.readSeedFeedback(ref frame, camera, feedback)
+    with ref renderer.viewState.gpuCulling
+    {
+        Swag.require(.overflowCameras == 1 and .overflowSeeds == 0 and .overflows == 1)
+        Swag.require(.cameraRoom(0).of(0) > 2 and not renderer.shadows.virtual.redrawAll)
+    }
+
+    frame.casters.clear()
+    var shadow: [GpuClusterCut.HeaderWords] u32
+    shadow[GpuClusterCut.UnseededWord] = 1
+    renderer.readSeedFeedback(ref frame, shadow, [])
+    with ref renderer.viewState.gpuCulling
+    {
+        Swag.require(.overflowSeeds == 1 and .overflows == 2 and renderer.shadows.virtual.redrawAll)
+    }
+
+    renderer.shadows.virtual.redrawAll = false
+    shadow[GpuClusterCut.UnseededWord] = 0
+    shadow[GpuClusterCut.CasterPoolWord]    = 12
+    renderer.readSeedFeedback(ref frame, shadow, [])
+    with ref renderer.viewState.gpuCulling
+    {
+        Swag.require(.overflowSeeds == 0 and .overflows == 3 and renderer.shadows.virtual.redrawAll)
+    }
+}

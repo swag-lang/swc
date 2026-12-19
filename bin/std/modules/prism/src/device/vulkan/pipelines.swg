@@ -130,6 +130,13 @@ func vulkanSource(text: string, prelude: string)->String
     return result
 }
 
+// Identifies a failed stage without using the pipeline's name as a shader cache key.
+func shaderStageError(name: string, stage: Vulkan.Shader.Stage, diagnostics: string)->Vulkan.Shader.CompileError
+{
+    let message = Format.toString("shader '%' (%): %", name, stage.name(), diagnostics)
+    return {Errors.mkString(message)}
+}
+
 // Returns the Vulkan format of a vertex attribute.
 func vertexFormat(format: VertexFormat)->VkFormat
 {
@@ -197,15 +204,20 @@ impl VulkanDevice
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
     }
 
-    // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread, which
-    // waits for it.
-    mtd loadStage(source: Vulkan.Shader.Source)->Array!{u32} fail
+    // Returns the SPIR-V of `source`, loading it from a tier or compiling it on the calling
+    // thread. The pipeline name identifies failures independently of the stage's cache key.
+    mtd loadStage(source: Vulkan.Shader.Source, name: string, blocking = true)->Array!{u32} fail
     {
         var cooked = .shaderCache.cook(source)
         switch cooked.origin
         {
-        case .Missing: fail Vulkan.Shader.CompileError{Errors.mkString(cooked.error)}
-        case .Cooked:  .counters.blockingCompiles += 1
+        case .Missing:
+            fail shaderStageError(name, source.stage, cooked.error)
+        case .Cooked:
+            if blocking
+            {
+                .counters.blockingCompiles += 1
+            }
         default:       break
         }
 
@@ -532,7 +544,7 @@ impl VulkanDevice
         {
             var text = probe
             text += mains[index]
-            let words = try .loadStage(.stageSource(text, stages[index], "prism-tables"))
+            let words = try .loadStage(.stageSource(text, stages[index], "prism-tables"), "prism-tables")
             reflections[index] = try Vulkan.Shader.Reflection.parse(words.toSlice())
         }
 

@@ -6706,24 +6706,49 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   close to the light's axes. About 50 to 100 pages still wait a frame. Some other application on
   the integrated GPU (seen: a ChatGPT client, the window manager) slows every pass 10 to 30 times
   for tens of seconds, so measure with a GPU monitor beside the run.
+- The authored Bistro camera tour reaches 2.95 displayed frames per second from 38 to 43 s in
+  Swag Scope Release on the Arc, at 659×339 internal resolution. The median GPU frame spans
+  251 ms, including 194 ms for virtual shadow page draws. One frame after the camera stopped
+  used 433 ms for its 64 page passes out of 514 ms on the GPU. Replaying seconds 38 to 43 in the
+  same instance with virtual pages, cascades, then virtual pages again gave 3.4, 6.1 and 2.9
+  displayed frames per second. The median GPU spans were 217, 137 and 331 ms at 659×339.
+  Record the reasons pages become stale with the camera held at the last pose to distinguish
+  changes in residency from whole-cache redraws.
+- After a seek to 33 s and a 16 s warm-up at 659×339 internal resolution, the 38 to 43 s
+  segment had a median of 20 pages waiting in the reference build, 43 with the strict cap and
+  camera-only overflow fix, and 3 when allocation also reserved room only for misses with
+  drawing slots. Depth passes still took 71 ms GPU in the last run. Use screen importance and
+  age within the set of drawable misses to keep nearby coverage and bound long waits.
+- The native streamed-wave image test differs from its cascade reference by 1745 pixels both
+  with the admission changes and with the original virtual-page code. Isolate that fixture's
+  depth or filtering mismatch before relying on it for VSM image parity.
+- Shadow caster and shared seed shortages still request a redraw of every cached page in
+  `gpuclustercut.swg`. Streamed geometry changes invalidate all levels under the entire instance
+  box, even when the changed geometry did not contribute to every affected page. Record the
+  affected caster, light and level along with each reason. Check for full resets when internal
+  resolution changes the finest level.
+- `primed` normally suppresses the directional cascades before the current pages are drawn.
+  Measure coverage after a camera cut or reset. Keep a coarse fallback until the virtual levels
+  cover the view, then retire it.
+- Measure the idle floor with a stable cache. When free pages are scarce, the allocator still
+  scans the physical pool twice for each age bucket it needs to supply the admitted misses.
+  The transmission path also declares a pass per slot for each active filter layer. Track it
+  separately from opaque depth work.
 - Next, in order of gain:
-  1. Draw every slot of a level in one pass. The pages of a level differ by a translation in
-     light space, and the task stage already culls per page: launch `groupCountY` workgroups per
-     bucket, one row a slot, read the slot's record from the row, carry the slot in the task
-     payload, and have the mesh stage place its triangles in the slot's tile of the staging
-     texture with four clip distances. One command a bucket and a level instead of one a bucket and
-     a slot: about 9000 commands for 12 levels instead of 191000. The classic and paged buckets
-     keep a viewport per slot inside the same pass. Needs `shaderClipDistance`, one clear of the
-     staging tiles before the passes, and a test that a triangle never leaves its tile.
-  2. Bound the full pages drawn again in a frame by a time budget, and keep sampling a stale page
-     until its turn, oldest first. Only the moving casters of coarse levels wait their turn
-     today; a page made stale by a still change leaves the page table and falls to a coarser
-     level.
-- Lead, the target: Unreal Engine 5's virtual shadow maps, as described by Epic (not checked
-  against its source). They rasterize every page of every light in one pass. They cull each
-  cluster once against the map of the pages to draw and keep a static and a dynamic depth per
-  page. They decide on the GPU, in the frame, what to draw. Items 1 to 4 do not reach that design.
-  These items reach it, ordered so that each one builds on the one before:
+  1. Reduce repeated GPU commands within each level. The cut-buffer cluster record lacks per-page
+     bounds, so rendering can send the same whole run to many tiles. Establish depth parity and
+     a bounded workload for a single bucket across multiple tiles before enabling combined
+     indirect draws. Bistro's Arc reported `VK_ERROR_DEVICE_LOST` in experiments with a multi-row
+     task dispatch and with a full-atlas depth pass per level. Keep tile-sized depth regions as
+     the reference when isolating these failures.
+  2. Schedule full redraws within a renderer GPU time budget. Use a cost estimate and feedback
+     from prior frames, with age to prevent starvation. Rectangle invalidations and soft
+     whole-light redraws already leave the old depths available until replacement. Hard resets
+     and depth range changes require coarse fallback coverage.
+- Epic documents two Nanite shadow depth passes, one for directional lights and another for
+  local lights. The non-Nanite path batches by visible light. The next steps are proposals for
+  Prism that aim to amortize page work in the same way.
+  [Unreal Engine Virtual Shadow Maps](https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?application_version=5.9#shadow-depths)
   5. Draw the pages of every level and every light in one pass, not one pass a level. Item 1 still
      costs one command a bucket and a level: 9000 commands at 0.5 us is 4.5 ms, more than the
      goal below. The slot's record already carries the transform of its page, whatever its level.
@@ -6749,8 +6774,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
      measure that before taking it.
   9. Cull casters against the depth already in the page. Keep a min/max pyramid of each physical
      page, built from its static depth after it is drawn. A moving caster entirely behind the
-     static depth of every page it reaches casts nothing more there, and is not drawn. This needs
-     item 3: the static depth must be the reference.
+     static depth of every page it reaches casts nothing more there, and is not drawn. Use the
+     static depth as the reference.
   10. Plan the pages on the GPU alone. The allocation writes the count of pages to draw and the
       arguments of the draws, and the passes read them with indirect counts. `planSlots`, its
       guess from the counters of the frame before and the two or three frames of latency of the

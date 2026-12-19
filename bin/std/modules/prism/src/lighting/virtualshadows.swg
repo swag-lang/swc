@@ -256,7 +256,7 @@ struct VirtualShadowMaps
     clearState:    bool                   // Whether the next frame starts the state of the GPU over: every page free.
     input:         Array!{u32}            // The input of the current frame, but its template records.
     uncaptured:    bool                   // Whether no frame took the input of the last update.
-    outside:       bool                   // Whether the newest completed frame asked for a page out of the region of its level.
+    outsideGroups: u32                    // Light and level pairs that asked for a page outside their caster region.
     current:       VirtualShadowStats     // What the CPU knows of the counters of the current frame.
     pixelScale:    f32                    // Size of a pixel per meter of distance, as the last update placed the levels.
     levelBias:     f32                    // Level bias of the last update.
@@ -788,13 +788,13 @@ impl VirtualShadowMaps
 
         .growSlotPool(words[cast(u32, VirtualCounter.PoolUsed)])
 
-        .outside = words[cast(u32, VirtualCounter.Outside)] != 0
+        .outsideGroups = words[cast(u32, VirtualCounter.Outside)]
         for ref light, slot in .lights
         {
             for level in MaxLevels
             {
                 let group = GroupCounters + (cast(u32, slot) * MaxLevels + level) * 8
-                light.asked[level]   = words[group + 1]
+                light.asked[level]   = words[group] + words[group + 1]
                 light.pending[level] = words[group + 3]
                 light.moved[level]   = words[group + 6]
                 light.held[level]    = words[group + 5]
@@ -999,7 +999,7 @@ impl VirtualShadowMaps
             .mergeInvalidations()
         }
 
-        .planSlots(camera, slotLimit(settings.virtual), Math.max(settings.virtual.fullPagesPerFrame, 1))
+        .planSlots(camera, slotLimit(settings.virtual), settings.virtual.fullPagesPerFrame)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         for group in .groups
         {
@@ -1629,8 +1629,8 @@ private impl VirtualShadowMaps
     // the newest completed frame found: a moving slot draws a few casters, a full one every caster
     // of the level. The full slots go first, then the moving ones.
     //
-    // Once the frames ask for pages, at most `fullLimit` slots are full: a full slot draws every
-    // caster of its level, which costs tens of times what a moving slot does, so frames that find
+    // At most `fullLimit` slots are full, including a frame with no known requests. A full slot
+    // draws every caster of its level, which costs tens of times what a moving slot does, so frames that find
     // hundreds of pages to draw, as the first ones of a scene do, spread them over a few frames,
     // shared evenly between the levels.
     mtd planSlots(camera: VirtualCamera, limit, fullLimit: u32)
@@ -1657,7 +1657,8 @@ private impl VirtualShadowMaps
                 let region = .levelRegion(light, level, camera)
                 let freed  = (light.events & ResetLight) != 0 or .clearState
                 let stale  = (light.events & StaleLight) != 0 or .staleAll or .redrawAll
-                let widen  = .outside and not freed and not stale and light.pending[level] != 0
+                let bit    = 1_u32 << cast(u32, slot * MaxLevels + level)
+                let widen  = (.outsideGroups & bit) != 0 and not freed and not stale and light.pending[level] != 0
                 let drawn  = widen ? windowRect(light.windows[level]) : region
                 let all    = drawn.count()
                 var sure   = 0_u32
@@ -1707,17 +1708,7 @@ private impl VirtualShadowMaps
         var grants: [MaxLights] [MaxLevels] u32
         var moving: [MaxLights] [MaxLevels] u32
         var remaining = limit
-        var asked     = 0_u32
-        for slot in MaxLights
-        {
-            for level in MaxLevels
-            {
-                asked += known[slot][level]
-            }
-        }
-
-        // A frame that knows no page it must draw guesses them all, and takes every slot.
-        var full = asked ? Math.min(fullLimit, limit) : limit
+        var full      = Math.min(fullLimit, limit)
         for round in 4
         {
             var left: [MaxLights] [MaxLevels] u32

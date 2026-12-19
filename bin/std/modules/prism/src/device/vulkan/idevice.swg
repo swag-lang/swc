@@ -526,12 +526,12 @@ impl IDevice for VulkanDevice
             {
                 if vertex.origin == .Missing
                 {
-                    vertex.words = try .loadStage(vertexSource)
+                    vertex.words = try .loadStage(vertexSource, desc.shaders.name)
                 }
 
                 if fragment.origin == .Missing
                 {
-                    fragment.words = try .loadStage(fragmentSource)
+                    fragment.words = try .loadStage(fragmentSource, desc.shaders.name)
                 }
             }
         }
@@ -562,7 +562,7 @@ impl IDevice for VulkanDevice
             return .addPipeline(#move prepared.pipeline)
         }
 
-        let words = try .loadStage(.stageSource(text, .Compute, "compute"))
+        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
         return .addPipeline(try .buildComputePipeline(words, desc.shaders.name))
     }
 
@@ -1259,11 +1259,11 @@ internal impl VulkanDevice
         var task: Array!{u32}
         if desc.shaders.glslTask.count
         {
-            task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslTask), .Task, "task"))
+            task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslTask), .Task, "task"), desc.shaders.name)
         }
 
-        var mesh     = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslMesh), .Mesh, "mesh"))
-        var fragment = try .loadStage(.stageSource(try .stageText(desc.shaders.glslFragment), .Fragment, "fragment"))
+        var mesh     = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslMesh), .Mesh, "mesh"), desc.shaders.name)
+        var fragment = try .loadStage(.stageSource(try .stageText(desc.shaders.glslFragment), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
         return .addPipeline(#move pipeline)
     }

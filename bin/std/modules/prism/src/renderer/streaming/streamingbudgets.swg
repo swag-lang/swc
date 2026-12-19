@@ -67,11 +67,11 @@ struct RendererMemory
     {
         device:         DeviceMemory     // The memory of the device when the last frame began.
         meshBudget:     u64              // Bytes the streamed geometry may hold.
-        meshResident:   u64              // Bytes the streamed geometry holds.
+        meshResident:   u64              // Bytes of uploaded and streamed scene geometry.
         meshEvicted:    u64              // Levels of geometry dropped since the upload because the budget needed their bytes.
         meshBudgetSet:  bool             // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose the geometry budget, rather than the device memory.
         imageBudget:    u64              // Bytes the streamed images may hold.
-        imageResident:  u64              // Bytes the streamed images hold.
+        imageResident:  u64              // Bytes of uploaded and streamed scene textures.
         imageEvicted:   u64              // Image levels dropped since the upload because the budget needed their bytes.
         imageBudgetSet: bool             // Whether [[Prism.Renderer.setImageMemoryBudget]] chose the image budget, rather than the device memory.
     }
@@ -92,12 +92,12 @@ impl Renderer
         .followDeviceMemory(settle: false)
     }
 
-    // Returns the most recent device memory sample and what the streamed geometry
-    // and images hold against their budgets now.
+    // Returns the most recent device memory sample and the storage of scene geometry and textures.
     mtd memoryReport()->RendererMemory
     {
         var result = RendererMemory{device: .deviceMemory, meshBudget: .meshMemoryBudget, meshResident: .meshResidentBytes(),
                                     meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet}
+        result.imageResident = .uploadedTextureBytes
         if let meshes = .meshStreaming
         {
             result.meshEvicted = meshes.evicted
@@ -105,7 +105,7 @@ impl Renderer
 
         if let images = .imageStreaming
         {
-            result.imageResident = images.residentBytes
+            result.imageResident += images.residentBytes
             result.imageEvicted  = images.evicted
         }
 

@@ -168,6 +168,7 @@ struct Renderer
     interactiveAccelerationWarmup:       bool                    // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming       // Images streamed from their files, created by the first upload that has one.
+    internal uploadedTextureBytes:      u64
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     streamFailure:                       Swag.Error

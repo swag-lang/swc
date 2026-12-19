@@ -128,8 +128,9 @@ impl ViewerWindow
         // The viewer's commands stand on a mini-bar: its small corner and its tight padding.
         with .viewerBar = FloatingPanel.create(me, {0, 0, 0, BarHeight}, "scope.commands")
         {
-            let pad = me.themeMetrics().miniBar_Padding
-            .corner  = me.themeMetrics().miniBar_Corner
+            let metrics = me.themeMetrics()
+            let pad     = metrics.miniBar_Padding
+            .corner  = metrics.miniBar_Corner
             .padding = Math.Vector4{x: pad * 2, y: pad, z: pad * 2, w: pad}
             .hide()
         }

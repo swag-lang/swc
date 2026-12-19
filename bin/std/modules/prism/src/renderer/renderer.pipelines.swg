@@ -152,8 +152,10 @@ internal impl Renderer
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
     // page of the page pool ([[ClusterPagePool]]).
-    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false)->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false)->u32 fail
     {
+        // A joint capture has a single pipeline and readiness state for both consumers.
+        let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
         // A paged primitive is never deformed: its paged pipelines take the deformed slots.
         let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed or paged ? 1 : 0)
         let textures = .materials[gpu.material].viewTextures
@@ -169,6 +171,11 @@ internal impl Renderer
         }
 
         var key    = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        if pass == .GBuffer and .visibilityInGBuffer
+        {
+            key.bits |= ShaderKey.VisibilityBit
+        }
+
         let shades = pass == .Opaque or
                      pass == .Transparent or
                      pass == .AlphaCapture or
@@ -352,7 +359,7 @@ internal impl Renderer
         // The G-buffer stores normals and motion, with diffuse reflectance on devices with a third output.
         if gbuffer
         {
-            let target = ScreenSpaceLighting.gbufferDesc(0, 0, .device.features().maxColorImages >= 3)
+            let target = ScreenSpaceLighting.gbufferDesc(0, 0, .device.features().maxColorImages >= 3, key.has(ShaderKey.VisibilityBit))
             desc.attachments = {color: target.format, samples: target.samples, colorCount: target.colorCount, extraColors: target.extraFormats}
         }
 
@@ -488,7 +495,9 @@ private impl Renderer
                       pass == .AlphaCapture or
                       pass == .VisibilityResolve)
         let header  = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
-        var defines = String.from(cast(string, PreludeSource))
+        let depthOnly = pass == .Shadow and key.alphaMode() == .Opaque
+        var defines = String.from(depthOnly ? "#define PRISM_DEPTH_ONLY\n" : "")
+        defines += cast(string, PreludeSource)
         if lights
         {
             defines += "#define PRISM_LIGHTS\n"
@@ -515,6 +524,11 @@ private impl Renderer
         }
 
         defines += shaderDefines(key)
+        if pass == .GBuffer and key.has(ShaderKey.VisibilityBit)
+        {
+            defines += "#define GBUFFER_VISIBILITY\n"
+        }
+
         if lights and key.has(ShaderKey.ProbesBit)
         {
             defines += "#define PRISM_PROBES\n"
@@ -602,6 +616,14 @@ private impl Renderer
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
             result.fragment += defines
+        }
+
+        // An opaque caster has no material or coverage test. Keep its exact
+        // position calculation without exporting the surface to the rasterizer.
+        if depthOnly
+        {
+            result.fragment = String.from("#version 450\nvoid main() {}\n")
+            return result
         }
 
         if pass == .AlphaCapture

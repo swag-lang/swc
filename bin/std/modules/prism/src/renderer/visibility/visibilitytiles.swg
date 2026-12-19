@@ -221,7 +221,8 @@ impl IRenderPass for VisibilityClassifyPass
         let draws     = ref .renderer.recordedDraws
         let culled    = ref draws.culled
         let frame     = .frame
-        var constants = VisibilityTileConstants{target: graph.textureDescriptor(.target).index,
+        let color = graph.resources[.target.id - 1].desc.colorCount == 4 ? 3_u32 : 0_u32
+        var constants = VisibilityTileConstants{target: graph.colorDescriptor(.target, color).index,
                                                 texels: .raster.isValid() ? graph.bufferDescriptor(.raster.texels).index : 0,
                                                 chunks: draws.visibilityChunks,
                                                 width: frame.width,

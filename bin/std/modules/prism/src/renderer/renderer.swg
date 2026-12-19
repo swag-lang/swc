@@ -140,6 +140,7 @@ struct Renderer
     batchSeeds:                          ClusterSeedSet              // The seeds of the views of [[Prism.Renderer.renderViews]], decided before each batch streams.
     instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
     occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
+    visibilityInGBuffer:                 bool                        // Capture draw and triangle IDs with the opaque surface.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
     meshFrame:                           bool                        // Whether the frame draws its opaque clusters through the mesh stages,
     meshRuns:                            u64                         // and how many of its CPU draws do ([[MeshClusterTable]]).

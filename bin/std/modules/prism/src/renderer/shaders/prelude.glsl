@@ -122,7 +122,9 @@ PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismD
 // position plus the instance index; the forward vertex stage hands it to the fragment stage.
 #if defined(PRISM_FORWARD_VERTEX)
 PRISM_BUFFER(DrawSlots) { uint slots[]; } PRISM_BUFFER_INSTANCE(prismDrawSlots);
+#ifndef PRISM_DEPTH_ONLY
 layout(location = 15) flat out uint prismDrawInstance;
+#endif
 
 uint drawInstance()
 {
@@ -132,7 +134,9 @@ uint drawInstance()
 }
 #elif defined(PRISM_FORWARD_MESH)
 // A mesh stage reads the instance of each cluster from its record and hands it to each vertex.
+#ifndef PRISM_DEPTH_ONLY
 layout(location = 15) flat out uint prismDrawInstance[];
+#endif
 
 uint drawInstance()
 {

@@ -341,7 +341,21 @@ void appendClassic(uint slot, uint primitive, uint mirrored, uint view)
         bucket = WORD(push.cutTable, shadow + ShadowClassic) + WORD(push.cutTable, gate + 2u);
         uint record = slot * 8u;
         vec4 rows[3] = vec4[3](ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u), ELEMENT(push.drawTable, record + 2u));
-        offset = uintBitsToFloat(WORD(push.cutTable, words)) * max(length(rows[0].xyz), max(length(rows[1].xyz), length(rows[2].xyz)));
+        float scale = max(length(rows[0].xyz), max(length(rows[1].xyz), length(rows[2].xyz)));
+        // A virtual level is orthographic. Even on seed overflow use its normal
+        // classic tolerance, so it needs no extra finest-level command per page.
+        if (WORD(push.cutTable, shadow + 26u) != 0u)
+        {
+            float error = uintBitsToFloat(WORD(push.cutTable, shadow + 25u));
+            float pixels = uintBitsToFloat(WORD(push.cutTable, shadow + 20u)) * scale;
+            uint candidate = WORD(push.cutTable, gate) - 1u;
+            while (candidate > level && (error == 0.0 ||
+                uintBitsToFloat(WORD(push.cutTable, gate + GateWords + candidate * GateLevelWords)) * pixels > error))
+                --candidate;
+            level = max(level, candidate);
+            words = gate + GateWords + level * GateLevelWords;
+        }
+        offset = uintBitsToFloat(WORD(push.cutTable, words)) * scale;
     }
 
     // The shared fallback count fits in 31 bits. A camera-only shortage must not

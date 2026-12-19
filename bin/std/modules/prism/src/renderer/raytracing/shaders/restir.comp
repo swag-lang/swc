@@ -425,6 +425,15 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
 void main()
 {
     uvec2 pixel = gl_GlobalInvocationID.xy;
+    // Keep the two checkerboard parities in separate halves of the 8x8 group.
+    // Only the first half generates new candidates. Random streams remain pixel based.
+    if (passTables.w == 0u)
+    {
+        uint lane = gl_LocalInvocationIndex;
+        uint row = (lane >> 2u) & 7u;
+        uint parity = ((row + passParams.z) & 1u) ^ (lane >> 5u);
+        pixel = gl_WorkGroupID.xy * 8u + uvec2((lane & 3u) * 2u + parity, row);
+    }
     if (passTables.w == 1u)
         pixel.x = pixel.x * 2u + ((pixel.y + passParams.z) & 1u);
     if (any(greaterThanEqual(pixel, passParams.xy)))
@@ -467,6 +476,8 @@ void main()
             vec3 contribution, toLight;
             float distance;
             bool sampled = sampledPixel(ivec2(pixel));
+            vec3 selectedDirection = vec3(0.0);
+            float selectedDistance = 0.0;
             for (uint i = 0u; i < (sampled ? Candidates : 0u); i++)
             {
                 vec3 weights;
@@ -474,18 +485,18 @@ void main()
                 float target = evaluateSample(s, wo, light, weights.yz, contribution, toLight, distance);
                 float area = traceEmissive(light * 5u).w;
                 float sourcePdf = target > 0.0 && area > 0.0 ? traceAliasProbability(lightTables.y, light) / area : 0.0;
-                updateReservoir(r, light, weights.yz, sourcePdf > 0.0 ? target / sourcePdf : 0.0, 1.0, target, random);
+                if (updateReservoir(r, light, weights.yz, sourcePdf > 0.0 ? target / sourcePdf : 0.0, 1.0, target, random))
+                {
+                    selectedDirection = toLight;
+                    selectedDistance = distance;
+                }
             }
 
             finishReservoir(r);
 
             // Visibility reuse: a sample its pixel does not see is not passed on.
-            if (r.W > 0.0)
-            {
-                evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
-                if (!visible(s, toLight, distance))
-                    r.W = 0.0;
-            }
+            if (r.W > 0.0 && !visible(s, selectedDirection, selectedDistance))
+                r.W = 0.0;
 
             // Temporal reuse from the reprojected pixel.
             vec4 clip = traceFrame.previousViewProjection * vec4(s.position, 1.0);
@@ -503,7 +514,7 @@ void main()
                         old.count = min(old.count, HistoryLimit * float(Candidates));
                         Reservoir merged = emptyReservoir();
                         updateReservoir(merged, r.light, r.barycentrics, r.target * r.W * r.count, r.count, r.target, random);
-                        float target = evaluateSample(s, wo, old.light, old.barycentrics, contribution, toLight, distance);
+                        float target = old.W > 0.0 ? evaluateSample(s, wo, old.light, old.barycentrics, contribution, toLight, distance) : 0.0;
                         updateReservoir(merged, old.light, old.barycentrics, target * old.W * old.count, old.count, target, random);
                         finishReservoir(merged);
                         r = merged;
@@ -539,16 +550,19 @@ void main()
             if (!loadReceiver(passTables.x, other, position, normal) || !similar(s, position, normal, eye))
                 continue;
             Reservoir near = loadReservoir(passTables.z, other);
-            float target = evaluateSample(s, wo, near.light, near.barycentrics, contribution, toLight, distance);
+            float target = near.W > 0.0 ? evaluateSample(s, wo, near.light, near.barycentrics, contribution, toLight, distance) : 0.0;
             updateReservoir(r, near.light, near.barycentrics, target * near.W * near.count, near.count, target, random);
         }
 
         finishReservoir(r);
 
         shaded.w = length(s.position - eye);
-        evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
-        if (r.W > 0.0 && visible(s, toLight, distance))
-            shaded.rgb = contribution * r.W;
+        if (r.W > 0.0)
+        {
+            evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
+            if (visible(s, toLight, distance))
+                shaded.rgb = contribution * r.W;
+        }
     }
 
     if (any(isnan(shaded.rgb)) || any(isinf(shaded.rgb)))

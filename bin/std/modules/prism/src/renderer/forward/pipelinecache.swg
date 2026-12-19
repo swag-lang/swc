@@ -65,7 +65,7 @@ impl ShaderKey
     const AlphaCaptureBit    = 1_u64 << 60     // Extends the pass field for the alpha capture.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
     const PointLightsOnlyBit = 1_u64 << 62     // Every light in the unshadowed view is a punctual point light.
-    const VisibilityBit      = 1_u64 << 63     // Extends the pass field for the visibility buffer: `Depth` there for its pass, `Opaque` for its resolve.
+    const VisibilityBit      = 1_u64 << 63     // Extends the pass field for the visibility buffer: `Depth` there for its pass, `Opaque` for its resolve, `GBuffer` for joint capture.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
@@ -187,7 +187,13 @@ impl ShaderKey
 
         if .has(VisibilityBit)
         {
-            return ((.bits >> PassShift) & 7) == cast(u64, ShadingPass.Opaque) ? .VisibilityResolve : .Visibility
+            let base = (.bits >> PassShift) & 7
+            if base == cast(u64, ShadingPass.GBuffer)
+            {
+                return .GBuffer
+            }
+
+            return base == cast(u64, ShadingPass.Opaque) ? .VisibilityResolve : .Visibility
         }
 
         switch (.bits >> PassShift) & 7

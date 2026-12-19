@@ -292,7 +292,7 @@ impl Renderer
     {
         .visibilityRecords.clear()
         .visibilityGroups.clear()
-        .visibilityRaster.beginFrame(.softwareRasterFor(ref .settings))
+        .visibilityRaster.beginFrame(not .visibilityInGBuffer and .softwareRasterFor(ref .settings))
 
         // Returns what the resolve `resolve` reads of a draw of `gpu`, of the buffers of its level
         // of detail `level` when it draws one, in the permutations of the frame.

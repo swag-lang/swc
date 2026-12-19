@@ -817,17 +817,19 @@ bool traceCandidateGuarded(rayQueryEXT query, vec3 direction)
     if (traceGuard.w <= 0.0)
         return false;
     uint  instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
-    float offset   = traceInstanceOffset(instance);
-    if (offset <= 0.0)
+    vec4 record = traceInstance(instance * 7u + 6u);
+    float offset = record.z;
+    float height = rayQueryGetIntersectionTEXT(query, false) * dot(direction, traceGuard.xyz);
+    // Only candidates inside the proxy error band need triangle and inverse transform loads.
+    if (offset <= 0.0 || height >= offset)
         return false;
-    uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+    uvec4 info = floatBitsToUint(record);
     uvec4 tri  = traceTriangleRecord(tracePrimitive(info.x).y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)));
     vec3  a    = traceVertex(tri.x * 3u).xyz;
     vec3  e1   = traceVertex(tri.y * 3u).xyz - a;
     vec3  e2   = traceVertex(tri.z * 3u).xyz - a;
-    float t    = rayQueryGetIntersectionTEXT(query, false);
     return traceGuardSkips(traceInstance(instance * 7u + 3u), traceInstance(instance * 7u + 4u), traceInstance(instance * 7u + 5u),
-                           cross(e1, e2), t * dot(direction, traceGuard.xyz), offset);
+                           cross(e1, e2), height, offset);
 }
 
 // Traces the top level of the frame. Candidates with coverage or a thin filter are tested here;
@@ -964,9 +966,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
     if (placement || (s.backface && (flags & TraceThinGlass) == 0u))
         return s;
 #endif
-    vec4 a2 = traceVertex(tri.x * 3u + 2u), b2 = traceVertex(tri.y * 3u + 2u), c2 = traceVertex(tri.z * 3u + 2u);
     vec2 uv             = vec2(a0.w, a1.w) * weights.x + vec2(b0.w, b1.w) * weights.y + vec2(c0.w, c1.w) * weights.z;
-    vec4 objectTangent  = a2 * weights.x + b2 * weights.y + c2 * weights.z;
     vec4  base      = traceMaterialBase(s.material);
     vec4  surface   = traceMaterialSurface(s.material);
     uvec4 textures  = traceMaterialTextures(s.material);
@@ -991,14 +991,18 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement)
         s.metallic  *= mr.b;
     }
 
-    if (textures.z != 0u && dot(objectTangent.xyz, objectTangent.xyz) > 0.0)
+    if (textures.z != 0u)
     {
-        vec3 tangent   = normalize(traceTransformDirection(o0, o1, o2, objectTangent.xyz));
-        tangent        = normalize(tangent - normal * dot(normal, tangent));
-        vec3 bitangent = cross(normal, tangent) * (objectTangent.w < 0.0 ? -1.0 : 1.0);
-        vec3 mapped    = traceSampleTexture(textures.z, samplers.z, traceMaterialUv(uv, s.material, flags, TraceMapNormal)).xyz * 2.0 - 1.0;
-        mapped.xy     *= surface.z;
-        normal         = normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
+        vec4 objectTangent = traceVertex(tri.x * 3u + 2u) * weights.x + traceVertex(tri.y * 3u + 2u) * weights.y + traceVertex(tri.z * 3u + 2u) * weights.z;
+        if (dot(objectTangent.xyz, objectTangent.xyz) > 0.0)
+        {
+            vec3 tangent   = normalize(traceTransformDirection(o0, o1, o2, objectTangent.xyz));
+            tangent        = normalize(tangent - normal * dot(normal, tangent));
+            vec3 bitangent = cross(normal, tangent) * (objectTangent.w < 0.0 ? -1.0 : 1.0);
+            vec3 mapped    = traceSampleTexture(textures.z, samplers.z, traceMaterialUv(uv, s.material, flags, TraceMapNormal)).xyz * 2.0 - 1.0;
+            mapped.xy     *= surface.z;
+            normal         = normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
+        }
     }
 
     if (!s.front)

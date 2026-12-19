@@ -686,7 +686,7 @@ internal impl Renderer
             // draws first.
             if d.screenSpace
             {
-                d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3), true)
+                d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3, me.visibilityInGBuffer), true)
                 gbufferPass.gbuffer = d.gbuffer
                 let gbufferWrite = .addPass("g-buffer")
                 readViewTextures(graph, gbufferWrite, inputTextures)
@@ -712,7 +712,13 @@ internal impl Renderer
 
             // The visibility buffer, when the frame has one, holds the draw and triangle of each
             // opaque pixel (std.prism.028).
-            if me.visibilityFrame and d.sceneColorDesc.samples == 1
+            if me.visibilityFrame and me.visibilityInGBuffer
+            {
+                // Both occlusion phases have already written the winning IDs alongside depth.
+                d.visibility = d.gbuffer
+                d.tiles = try me.declareVisibilityTiles(graph, recorders, ref passes.visibilityClassify, d.visibility, d.raster, d.culled, d.width, d.height)
+            }
+            else if me.visibilityFrame and d.sceneColorDesc.samples == 1
             {
                 d.visibility          = .createTarget("visibility buffer", VisibilityPass.targetDesc(d.width, d.height), descriptors: true)
                 d.raster              = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, d.width, d.height)

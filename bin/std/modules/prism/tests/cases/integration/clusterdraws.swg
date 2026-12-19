@@ -192,6 +192,21 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
         Swag.require(againstForward.largest <= 4 and againstForward.pixels * 200 <= 96 * 96)
 
         let features = gpu.features()
+        if features.maxColorImages >= 4 and ScreenSpaceLighting.supports(features)
+        {
+            // Exercise the indexed page stream, including draws starting partway through a page.
+            onGpu.settings.meshShaders         = false
+            onGpu.settings.screenSpace.enabled = true
+            onGpu.settings.visibilityBuffer    = false
+            let reference = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
+            onGpu.settings.visibilityBuffer = true
+            let joint = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
+            Swag.require(onGpu.visibilityInGBuffer and livePasses(ref onGpu, "visibility") == 0)
+            Swag.require(livePasses(ref onGpu, "visibility classify") == 1)
+            let difference = pixelDifference(reference, joint)
+            Swag.require(difference.largest <= 4 and difference.pixels * 200 <= 96 * 96)
+        }
+
         if not features.fragmentInt64Atomics or not features.compute
         {
             continue

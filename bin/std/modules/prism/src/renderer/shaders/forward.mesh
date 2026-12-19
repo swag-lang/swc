@@ -24,6 +24,7 @@ PRISM_BUFFER(MeshIndices) { uint values[]; } PRISM_BUFFER_INSTANCE(prismMeshIndi
 // Floats of one vertex of the first stream: position, normal, first coordinates, tangent.
 const uint MeshVertexFloats = 12u;
 
+#ifndef PRISM_DEPTH_ONLY
 layout(location = 0) out vec3 worldPosition[];
 layout(location = 1) out vec3 worldNormal[];
 layout(location = 2) out vec4 worldTangent[];
@@ -47,9 +48,11 @@ PRISM_BUFFER(PreviousTransforms) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismP
 layout(location = 8) out vec4 currentClip[];
 layout(location = 9) out vec4 previousClip[];
 #endif
-#ifdef PASS_VISIBILITY
+#if defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
 // The draw of the vertex as the visibility buffer names it (forward.frag).
 layout(location = 14) flat out uint visibilityDraw[];
+#endif
+
 #endif
 
 shared uint meshLowest;
@@ -84,11 +87,16 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     uint entry = cluster.buffers.y;
 #ifdef CLUSTER_PAGES
     uint page = cluster.range.x >> ClusterPageCornerBits;
+#ifdef PRISM_DEPTH_ONLY
+    uint offset;
+    vec3 position = clusterPagePosition(entry, page, vertex, offset);
+#else
     ClusterPageVertex decoded = clusterPageVertex(entry, page, vertex);
     vec3 position = decoded.position;
     vec3 normal   = decoded.normal;
     vec4 tangent  = decoded.tangent;
     vec2 texCoord = decoded.texCoord;
+#endif
 #else
     uint first = vertex * MeshVertexFloats;
     vec3 position = vec3(meshFloat(entry, first), meshFloat(entry, first + 1u), meshFloat(entry, first + 2u));
@@ -109,6 +117,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
 #endif
     precise vec4 clip  = viewProjection * world;
     gl_MeshVerticesEXT[slot].gl_Position = clip;
+#ifndef PRISM_DEPTH_ONLY
     worldPosition[slot] = world.xyz;
     worldNormal[slot]   = mat3(draw.normalMatrix) * normal;
     // A reflection flips the handedness of the transformed tangent frame. Each output of a vertex
@@ -126,7 +135,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     currentClip[slot]  = unjitteredViewProjection * world;
     previousClip[slot] = previousViewProjection * (prismBuffer(prismPreviousTransforms, prismFrame.previousTransforms.x).models[cluster.buffers.x] * vec4(position, 1.0));
 #endif
-#ifdef PASS_VISIBILITY
+#if defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
     visibilityDraw[slot] = visibility;
 #endif
 
@@ -161,6 +170,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
 #ifdef HAS_VERTEX_COLOR
     uint color = extra + 2u * uint(TEXCOORD_SETS - 1);
     vertexColor[slot] = vec4(meshFloat(extras, color), meshFloat(extras, color + 1u), meshFloat(extras, color + 2u), meshFloat(extras, color + 3u));
+#endif
 #endif
 #endif
 }
@@ -205,12 +215,12 @@ void main()
     if (lane < triangles)
     {
         gl_PrimitiveTriangleIndicesEXT[lane] = compact ? corners - uvec3(meshLowest) : uvec3(lane * 3u, lane * 3u + 1u, lane * 3u + 2u);
-#ifdef PASS_VISIBILITY
+#if defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
         gl_MeshPrimitivesEXT[lane].gl_PrimitiveID = int(firstTriangle + lane);
 #endif
     }
 
-#ifdef PASS_VISIBILITY
+#if defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
     uint visibility = meshVisibilityDraw(task >> 2);
 #else
     uint visibility = 0u;

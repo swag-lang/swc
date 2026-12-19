@@ -416,7 +416,8 @@ impl Renderer
 // workgroup per 32 of its draws, as [[recordCutClusters]] draws the camera's. A bucket of a
 // classic level draws that level's indices from its buffers, one draw per caster. With `counts`, a
 // page slot of the virtual shadow maps reads the count of the draws of each bucket from `counts`,
-// one word a bucket, which the GPU zeroes for a slot without a page ([[Renderer.planVirtualSlotDraws]]).
+// five words per bucket. A single indexed draw uses all five as arguments,
+// other runs use the first as a count ([[Renderer.planVirtualSlotDraws]]).
 func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32, counts: DrawGate = {}, binBase: u32 = 0)
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
@@ -430,7 +431,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
     {
         let gpu         = ref renderer.primitives[bucket.primitive]
         let countBuffer = counts.isValid() ? counts.buffer : cut.buffer
-        let countOffset = counts.isValid() ? counts.offset + index * #sizeof(u32) : cast(u64, bucket.count) * #sizeof(u32)
+        let countOffset = counts.isValid() ? counts.offset + index * DrawGate.ArgumentBytes : cast(u64, bucket.count) * #sizeof(u32)
         if renderer.casterOffsets
         {
             constants.casterOffset = -cast(f32, bucket.capacity)
@@ -499,7 +500,11 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 
-        if binBase and bucket.pageBin != NoLevel
+        if counts.isValid() and bucket.capacity == 1
+        {
+            commands.drawIndexedIndirect(counts.buffer, countOffset, 1)
+        }
+        else if binBase and bucket.pageBin != NoLevel
         {
             let bin = cast(u64, binBase + bucket.pageBin)
             commands.drawIndexedIndirectCount(counts.buffer, (bin + 4) * #sizeof(u32), counts.buffer, (bin + 3) * #sizeof(u32), bucket.capacity)

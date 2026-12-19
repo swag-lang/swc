@@ -108,7 +108,8 @@ internal impl Renderer
         .punctualOnly    = punctualOnly
         .pointLightsOnly = pointLightsOnly
         .visibilityFrame = .supportsVisibilityBuffer()
-        let softwareRaster = .visibilityFrame and .softwareRasterFor(ref .settings)
+        .visibilityInGBuffer = screenSpace and .visibilityFrame and .device.features().maxColorImages >= 4
+        let softwareRaster = .visibilityFrame and not .visibilityInGBuffer and .softwareRasterFor(ref .settings)
         .meshFrame = .meshClustersFor(ref .settings)
 
         .drawKeys.clear()

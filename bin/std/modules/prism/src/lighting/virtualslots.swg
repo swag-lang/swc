@@ -30,7 +30,7 @@ impl VirtualSlotGate
     mtd const buckets()->DrawGate => .isValid() ? {.buffer, .bucketBytes, .entry} : {}
 
     // Returns the counts of the buckets of the cut of the slot's view from bucket `first` on.
-    mtd const counts(first: u64)->DrawGate => .isValid() ? {.buffer, .countBytes + first * #sizeof(u32), .entry} : {}
+    mtd const counts(first: u64)->DrawGate => .isValid() ? {.buffer, .countBytes + first * DrawGate.ArgumentBytes, .entry} : {}
 
     // Returns the arguments of the caster keys of the moving instances of the slot from key `first` on.
     mtd const moving(first: u64)->DrawGate => .isValid() ? {.buffer, .movingBytes + first * DrawGate.ArgumentBytes, .entry} : {}
@@ -218,7 +218,7 @@ impl Renderer
                 room -= needed
             }
 
-            let countFirst = cast(u32, counts.count / 4)
+            let countFirst = cast(u32, counts.count / 5)
             for bucket in clusters
             {
                 counts.add(bucket.count)
@@ -226,6 +226,7 @@ impl Renderer
                 counts.add(bucket.position)
                 let bin = binWords and bucket.pageBin != NoLevel
                 counts.add(bin ? 1_u32 : 0_u32)
+                counts.add(bucket.meshPipeline == PipelineCache.Missing and bucket.capacity == 1 ? bucket.arguments : NoLevel)
                 if bin
                 {
                     let job: [8] u32 = [group.first, group.count, bucket.count, bucket.capacity, bucket.position, bucket.arguments, bucket.meshPipeline == PipelineCache.Missing ? NoLevel : bucket.meshBuffers[0], bucket.pageBin]
@@ -269,7 +270,7 @@ impl Renderer
                 words[at + 8]    = output
                 words[at + 9]    = movingFirst
                 words[at + 10]   = cast(u32, moving.count)
-                words[at + 11]   = output + cast(u32, base) + buckets * 5 + words[at + 7]
+                words[at + 11]   = output + cast(u32, base) + buckets * 5 + words[at + 7] * 5
                 words[at + 12]   = group.first
                 words[at + 13]   = group.count
                 gate.keyBytes    = cast(u64, output) * #sizeof(u32)

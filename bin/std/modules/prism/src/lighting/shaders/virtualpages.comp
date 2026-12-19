@@ -830,7 +830,7 @@ void main()
     {
         uint first = vsmTable[at + 12u];
         uint span = vsmTable[at + 13u];
-        uint counts = vsmTable[5] + vsmTable[at + 6u] * 4u;
+        uint counts = vsmTable[5] + vsmTable[at + 6u] * 5u;
         uint base = VSM_CULL_HEADER + buckets + first * VSM_CULL_SLOT_WORDS;
         uint origin = first * VSM_RECORD_WORDS;
         vec3 axisX = vec3(uintBitsToFloat(vsmRecords[origin]), uintBitsToFloat(vsmRecords[origin + 4u]), uintBitsToFloat(vsmRecords[origin + 8u]));
@@ -838,7 +838,7 @@ void main()
         uint seen = 0u, accepted = 0u;
         for (uint index = thread + (slot - first) * 64u; index < vsmTable[at + 7u]; index += span * 64u)
         {
-            uint info = counts + index * 4u;
+            uint info = counts + index * 5u;
             if (vsmTable[info + 3u] != 0u)
                 continue;
             uint n = min(vsmCut[vsmTable[info]], vsmTable[info + 1u]);
@@ -870,7 +870,7 @@ void main()
             }
 
             seen += n * span;
-            uint target = vsmTable[base + 8u] + (keys + thin + buckets) * 5u + index;
+            uint target = vsmTable[base + 8u] + (keys + thin + buckets + index) * 5u;
             uint stride = span > 1u ? vsmTable[base + VSM_CULL_SLOT_WORDS + 8u] - vsmTable[base + 8u] : 0u;
             for (uint page = 0u; page < span; ++page)
             {
@@ -882,7 +882,17 @@ void main()
                     vec2 delta = vec2(uintBitsToFloat(vsmRecords[shift]), uintBitsToFloat(vsmRecords[shift + 1u]));
                     keep = all(lessThanEqual(lo + delta, vec2(1.0))) && all(greaterThanEqual(hi + delta, vec2(-1.0)));
                 }
-                vsmOutput[target + page * stride] = keep ? n : 0u;
+                uint outAt = target + page * stride;
+                uint source = vsmTable[info + 4u];
+                if (source != 0xffffffffu)
+                {
+                    // Singletons read a normal indexed command. Clear every
+                    // field for an empty page, including firstInstance.
+                    for (uint k = 0u; k < 5u; ++k)
+                        vsmOutput[outAt + k] = keep ? vsmCut[source + k] : 0u;
+                }
+                else
+                    vsmOutput[outAt] = keep ? n : 0u;
                 accepted += keep ? n : 0u;
             }
         }

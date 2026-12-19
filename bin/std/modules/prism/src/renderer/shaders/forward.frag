@@ -49,6 +49,14 @@ const float ViewTextureReactive = 0.9;
 VARYING(8) in vec4 currentClip;
 VARYING(9) in vec4 previousClip;
 layout(location = 1) out vec4 motion;
+#ifdef GBUFFER_VISIBILITY
+#if defined(CLUSTER_PAGES) && !defined(PRISM_MESH_PUSH)
+layout(location = 14) flat in uvec2 visibilityCorner;
+#else
+layout(location = 14) flat in uint visibilityDraw;
+#endif
+layout(location = 3) out uvec2 visibility;
+#endif
 #ifdef GBUFFER_REFLECTANCE
 layout(location = 2) out vec4 reflectance;
 #endif
@@ -239,6 +247,13 @@ void main()
     albedo *= (1.0 - m.transmissionFactor) * (1.0 - m.diffuseTransmissionFactor);
     // Emissive hits need the previous frame's light, which includes their own emission.
     reflectance = vec4(albedo, any(greaterThan(m.emissive, vec3(0.0))) ? 0.0 : 1.0);
+#endif
+#endif
+#ifdef GBUFFER_VISIBILITY
+#if defined(CLUSTER_PAGES) && !defined(PRISM_MESH_PUSH)
+    visibility = uvec2(((visibilityCorner.x + 1u) << 1) | (gl_FrontFacing ? 1u : 0u), 0x80000000u | visibilityCorner.y);
+#else
+    visibility = uvec2(((visibilityDraw + 1u) << 1) | (gl_FrontFacing ? 1u : 0u), uint(gl_PrimitiveID));
 #endif
 #endif
     fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, m.metallic);

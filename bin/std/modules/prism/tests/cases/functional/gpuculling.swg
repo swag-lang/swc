@@ -552,6 +552,36 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(after.count == 2 and after[1] == mixed.slot)
 }
 
+// A late report of missing detail must repair the affected levels even if the
+// upload was already published. A camera cut never marks a shadow level.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var streaming: MeshStreaming
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    streaming.byPrimitive.add(0)
+    streaming.meshes.resize(1)
+    renderer.meshStreaming = ref streaming
+    renderer.shadows.virtual.geometry.add({resident: 2, clusters: 8})
+    var frame: ClusterCutFrame
+    frame.casters.add({primitive: 0, room: 8, camera: true, stamp: 8, resident: 2, paged: true})
+    var header: [GpuClusterCut.HeaderWords] u32
+    let report: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 0, 0, 0, 0, 4, 16]
+    renderer.readSeedFeedback(ref frame, header, report)
+    Swag.require(not renderer.shadows.virtual.geometry[0].tracked and not renderer.shadows.virtual.geometry[0].dirty)
+    frame.casters[0].camera = false
+    renderer.readSeedFeedback(ref frame, header, report)
+    Swag.require(renderer.shadows.virtual.geometry[0].tracked and renderer.shadows.virtual.geometry[0].missing == 4 and renderer.shadows.virtual.geometry[0].classic == 16 and not renderer.shadows.virtual.geometry[0].dirty)
+    renderer.shadows.virtual.geometry[0].clusters += 1
+    renderer.readSeedFeedback(ref frame, header, report)
+    Swag.require(renderer.shadows.virtual.geometry[0].dirty == 4)
+    renderer.shadows.virtual.geometry[0].resident -= 1
+    renderer.readSeedFeedback(ref frame, header, report)
+    Swag.require(renderer.shadows.virtual.geometry[0].dirty == 20)
+    renderer.meshStreaming = null
+}
+
 // The culling feedback grows rooms for both kinds of view. A camera shortage leaves the
 // virtual shadow cache ready to use even when the camera and shadow views share seed room.
 #test
@@ -566,7 +596,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     camera[GpuClusterCut.UnseededWord]   = 2
     camera[GpuClusterCut.SeedsWord]      = 10
     camera[GpuClusterCut.CameraPoolWord] = 12
-    let feedback: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 1, 3, 0, 0]
+    let feedback: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 1, 3, 0, 0, 0, 0]
     renderer.readSeedFeedback(ref frame, camera, feedback)
     with ref renderer.viewState.gpuCulling
     {
@@ -602,7 +632,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     frame.casters.add({primitive: 4, room: 2, camera: false})
     shadow[GpuClusterCut.UnseededWord] = GpuClusterCut.ShadowFallback | 1
     shadow[GpuClusterCut.CasterPoolWord] = 0
-    let unseeded: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 1, 0, 0, 0]
+    let unseeded: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 1, 0, 0, 0, 0, 0]
     renderer.readSeedFeedback(ref frame, shadow, unseeded)
     Swag.require(renderer.shadows.virtual.fallbackCasters.contains(4))
     Swag.require(not renderer.shadows.virtual.redrawAll)

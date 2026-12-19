@@ -21,6 +21,10 @@ void loadClusterVertex()
     uint entry  = prismPush.clusterPages.x;
     uint page   = uint(gl_VertexIndex) >> ClusterPageCornerBits;
     uint vertex = clusterPageIndex(entry, page, uint(gl_VertexIndex) & ClusterPageCornerMask);
+#ifdef PRISM_DEPTH_ONLY
+    uint offset;
+    inPosition = clusterPagePosition(entry, page, vertex, offset);
+#else
     ClusterPageVertex decoded = clusterPageVertex(entry, page, vertex);
     inPosition  = decoded.position;
     inNormal    = decoded.normal;
@@ -37,6 +41,7 @@ void loadClusterVertex()
 #endif
 #ifdef HAS_VERTEX_COLOR
     inColor = clusterPageExtra4(entry, page, vertex, 2u * uint(TEXCOORD_SETS - 1));
+#endif
 #endif
 }
 #else
@@ -60,6 +65,7 @@ layout(location = 7) in vec4 inColor;
 
 invariant gl_Position;
 
+#ifndef PRISM_DEPTH_ONLY
 VARYING(0) out vec3 worldPosition;
 VARYING(1) out vec3 worldNormal;
 VARYING(2) out vec4 worldTangent;
@@ -85,10 +91,14 @@ PRISM_BUFFER(PreviousTransforms) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismP
 VARYING(8) out vec4 currentClip;
 VARYING(9) out vec4 previousClip;
 #endif
-#ifdef PASS_VISIBILITY
+#if defined(GBUFFER_VISIBILITY) && defined(CLUSTER_PAGES)
+layout(location = 14) flat out uvec2 visibilityCorner;
+#elif defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
 // The draw of the vertex as the visibility buffer names it: its position in the pass, past the
 // first instance of an instanced draw.
 layout(location = 14) flat out uint visibilityDraw;
+#endif
+
 #endif
 
 void main()
@@ -96,7 +106,9 @@ void main()
 #ifdef CLUSTER_PAGES
     loadClusterVertex();
 #endif
+#ifndef PRISM_DEPTH_ONLY
     prismDrawInstance = drawInstance();
+#endif
     DrawRecord draw   = drawRecord();
 #ifdef DEFORMED
     ivec4 range = deformationRange(draw);
@@ -134,6 +146,7 @@ void main()
         world.xyz += normalize(away) * casterOffset;
     }
 #endif
+#ifndef PRISM_DEPTH_ONLY
     worldPosition = world.xyz;
     worldNormal   = mat3(draw.normalMatrix) * normal;
     worldTangent  = vec4(mat3(draw.model) * tangent, inTangent.w);
@@ -154,8 +167,13 @@ void main()
 #ifdef HAS_VERTEX_COLOR
     vertexColor = inColor;
 #endif
+#endif
     gl_Position = viewProjection * world;
-#ifdef PASS_VISIBILITY
+#if defined(GBUFFER_VISIBILITY) && defined(CLUSTER_PAGES)
+    // The indexed page stream counts corners consecutively. Any provoking
+    // vertex identifies its triangle, without a primitive ID from the rasterizer.
+    visibilityCorner = uvec2(prismPush.visibilityDraw + uint(gl_InstanceIndex), uint(gl_VertexIndex) & ClusterPageCornerMask);
+#elif defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
     visibilityDraw = prismPush.visibilityDraw + uint(gl_InstanceIndex);
 #endif
 #ifdef PASS_GBUFFER

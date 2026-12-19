@@ -3,7 +3,8 @@
 #ifdef GATHER_REFRESH
 layout(local_size_x = 64) in;
 #else
-layout(local_size_x = 32) in;
+// Each row traces one packet. The first row reduces the packets in sample order.
+layout(local_size_x = 32, local_size_y = 3) in;
 shared float ranges[32];
 #endif
 
@@ -79,11 +80,11 @@ vec3 gatherUncached(TraceSurface s, inout TraceRandom random)
 // refresh.
 vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
 {
-    uint cell = gatherCellFind(gatherCellKey(s, random), true);
+    uvec4 entry;
+    uint cell = gatherCellFind(gatherCellKey(s, random), entry);
     if (cell == TraceNone)
         return gatherUncached(s, random);
 
-    uvec4 entry = gatherCell(cell);
     float count;
     vec3  light = gatherCellLight(entry, count);
     if (gatherCellAge(entry.y) != 0u)
@@ -107,9 +108,12 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
     while (true)
     {
         uint cell = claimed;
-        if (links != 0u)
+        uvec4 entry;
+        if (links == 0u)
+            entry = gatherCell(cell);
+        else
         {
-            cell = gatherCellFind(gatherCellKey(s, random), true);
+            cell = gatherCellFind(gatherCellKey(s, random), entry);
             if (cell == TraceNone)
             {
                 light = gatherUncached(s, random);
@@ -117,7 +121,6 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
             }
         }
 
-        uvec4 entry = gatherCell(cell);
         uint  age   = gatherCellAge(entry.y);
         float count;
         light = gatherCellLight(entry, count);
@@ -243,10 +246,32 @@ void main()
 }
 #else
 
+// Group equal receiver ranks across four adjacent tiles. Sparse adaptive
+// receivers then leave entire waves idle instead of most lanes in every wave.
+// Keep the original layout for the last incomplete block of tiles.
+bool gatherTransposed()
+{
+    return (gl_WorkGroupID.x | 3u) < gl_NumWorkGroups.x;
+}
+
+uint gatherSlot()
+{
+    return gatherTransposed() ? gl_WorkGroupID.x & 3u : gl_LocalInvocationID.x / 8u;
+}
+
+ivec2 gatherTile()
+{
+    uint x = gl_WorkGroupID.x;
+    if (gatherTransposed())
+        x = (x & ~3u) + gl_LocalInvocationID.x / 8u;
+    return ivec2(x, gl_WorkGroupID.y);
+}
+
 // Light the surface at a hit scatters, without its emission where the receiver pass adds it.
 vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream)
 {
-    TraceRandom random = traceRandom(uvec2(gl_WorkGroupID.xy), frame, gl_LocalInvocationIndex * 64u + index * 2u + stream);
+    uint originalLane = gatherSlot() * 8u + gl_LocalInvocationID.x % 8u;
+    TraceRandom random = traceRandom(uvec2(gatherTile()), frame, originalLane * 64u + index * 2u + stream);
     vec3 emission = gatherEmittersLit ? vec3(0.0) : s.emission * probeParams().z;
     vec3 scatter  = gatherScatter(s, random);
     return scatter * gatherIncident(s, random) / Pi + emission;
@@ -281,13 +306,13 @@ vec3 gatherMirror(TraceSurface s, vec3 l, uint frame, uint index)
 // sky, and sampling irradiance in empty space filters the cosine lobe twice.
 GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, uint targetSector)
 {
-    uint slot = gl_LocalInvocationIndex / 8u;
+    uint slot = gatherSlot();
     uint sampleIndex = index & 7u;
     bool guided = targetSector < 8u;
     uint sector = guided ? targetSector : sampleIndex;
     // The sign bits enumerate quadrants in Gray code around the circle.
     uint quadrant = (sector & 3u) ^ ((sector & 3u) >> 1u);
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    ivec2 tile = gatherTile();
     vec2 shift = sampleNoise(tile, frame, 0u);
     vec2 u = fract(shift + vec2(float(sampleIndex) * 0.375, float(sampleIndex) * 0.625)
                          + vec2(float(slot) * 0.28125, float(slot) * 0.0625)
@@ -378,10 +403,12 @@ void main()
     gatherEmittersLit = traceEmittersLit();
     screenProbeVolume = passTables.w;
     screenProbeData = passParams.z;
-    uint lane = gl_LocalInvocationIndex;
-    uint slot = lane / 8u;
+    uint lane = gl_LocalInvocationID.x;
+    uint packet = gl_LocalInvocationID.y;
+    uint localBase = lane & ~7u;
+    uint slot = gatherSlot();
     uint index = lane % 8u;
-    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    ivec2 tile = gatherTile();
     ivec2 base = proposalCell(tile, slot);
     ivec2 cell = atlasCell(tile, slot);
     vec4 receiver = fetchTexel(passParams.x, base, 0);
@@ -392,7 +419,7 @@ void main()
     vec3 direction = vec3(0.0);
     GatherPoint point;
     vec4 prior = vec4(0.0);
-    if (receiver.w == 0.0 && index == 0u)
+    if (receiver.w == 0.0 && index == 0u && packet == 0u)
         imageStore(IMAGE_RGBA32F(probeHistory.y), cell, vec4(0.0));
     if (receiver.w != 0.0)
     {
@@ -408,12 +435,12 @@ void main()
         prior = fetchTexel(passParams.x, base + ivec2(0, 3), 0);
         vec4 lower = vec4(0.0);
         vec4 upper = vec4(0.0);
-        if (prior.w > 0.0)
+        if (prior.w > 0.0 && packet != 0u)
         {
             lower = fetchTexel(passParams.x, base + ivec2(0, 8), 0);
             upper = fetchTexel(passParams.x, base + ivec2(0, 9), 0);
         }
-        for (uint packet = 0u; packet < packets; ++packet)
+        if (packet < packets)
         {
             bool redistribute = prior.w > 0.0 && packet > 0u;
             uint target = prior.w > 0.0 ? index : 8u;
@@ -427,10 +454,10 @@ void main()
             }
 
             GatherRay ray = gatherRay(view, point, frame, index + packet * 8u, target);
-            if (redistribute)
+            if (packet != 0u)
             {
                 uint address = lane + (packet - 1u) * 32u;
-                guidedLight[address] = vec4(ray.light, float(target));
+                guidedLight[address] = vec4(ray.light, redistribute ? float(target) : ray.inverseDensity);
                 guidedDirectionDistance[address] = vec4(ray.direction, ray.distance);
             }
             else
@@ -442,14 +469,14 @@ void main()
     }
 
     barrier();
-    if (receiver.w != 0.0)
+    if (packet == 0u && receiver.w != 0.0)
     {
         if (prior.w > 0.0)
         {
-            for (uint packet = 1u; packet < packets; ++packet)
+            for (uint row = 1u; row < packets; ++row)
             for (uint i = 0u; i < 8u; ++i)
             {
-                uint address = slot * 8u + i + (packet - 1u) * 32u;
+                uint address = localBase + i + (row - 1u) * 32u;
                 vec4 value = guidedLight[address];
                 if (uint(value.w) == index)
                 {
@@ -457,6 +484,18 @@ void main()
                     addGatherRay(GatherRay(ray.xyz, ray.w, value.rgb, 1.0), light, direction, nearest);
                     ++samples;
                 }
+            }
+        }
+
+        else
+        {
+            for (uint row = 1u; row < packets; ++row)
+            {
+                uint address = lane + (row - 1u) * 32u;
+                vec4 value = guidedLight[address];
+                vec4 ray = guidedDirectionDistance[address];
+                addGatherRay(GatherRay(ray.xyz, ray.w, value.rgb, value.w), light, direction, nearest);
+                ++samples;
             }
         }
 
@@ -483,9 +522,9 @@ void main()
         ranges[lane] = nearest;
     }
     barrier();
-    if (index < 2u && receiver.w != 0.0)
+    if (packet == 0u && index < 2u && receiver.w != 0.0)
     {
-        uint address = slot * 8u + index * 4u;
+        uint address = localBase + index * 4u;
         vec4 hits = vec4(ranges[address], ranges[address + 1u], ranges[address + 2u], ranges[address + 3u]);
         imageStore(IMAGE_RGBA32F(probeHistory.y), cell + ivec2(0, 3 + int(index)), hits);
     }

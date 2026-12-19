@@ -74,11 +74,22 @@ func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Pr
     let resolved = draw(gpu, renderer, ref world, camera, target, background, true, Format.toString("prism-visibility-%-resolved.png", name))
 
     // The visibility buffer replaces the depth prepass and feeds the forward pass.
-    Swag.require(livePasses(renderer, "visibility") == 1)
+    if renderer.visibilityInGBuffer
+    {
+        Swag.require(livePasses(renderer, "g-buffer") == 1)
+        Swag.require(livePasses(renderer, "visibility") == 0)
+        Swag.require(livePasses(renderer, "visibility raster") == 0)
+        Swag.require(livePasses(renderer, "visibility merge") == 0)
+        Swag.require(accessOf(renderer, "visibility classify", "g-buffer", .Sampled) != null)
+    }
+    else
+    {
+        Swag.require(livePasses(renderer, "visibility") == 1)
+        Swag.require(accessOf(renderer, "forward", "visibility buffer", .Sampled) != null)
+    }
     Swag.require(livePasses(renderer, "depth prepass") == 0)
     Swag.require(livePasses(renderer, "instance culling") == (result.gpuCulled ? 1 : 0))
     Swag.require(livePasses(renderer, "depth copy") == 1)
-    Swag.require(accessOf(renderer, "forward", "visibility buffer", .Sampled) != null)
 
     var total = 0_u64
     let clear = forward.pixelColor(0, 0)
@@ -126,8 +137,7 @@ func requireVisibilityMatches(comparison: VisibilityComparison, minimumCovered: 
     Swag.require(cast(f64, outliers) <= tolerance.outlierShare * comparison.covered)
 }
 
-// Returns a renderer of one sample per pixel without the screen-space passes, whose G-buffer
-// would add a second geometry pass to the frame.
+// Returns a renderer of one sample per pixel without the screen-space passes.
 func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 {
     var result = studioRenderer(gpu)
@@ -159,6 +169,26 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
         let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, names[index])
         requireVisibilityMatches(comparison, 2000, tolerances[index])
     }
+}
+
+// Capture the same cutout with a G-buffer alone, then with the visibility IDs in its fourth output.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = visibilityRenderer(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.gpuCulling = true
+    var scene = expect Prism.Scene.load(testFixturePath("transparency-mask.glb"))
+    var camera: Prism.OrbitCamera
+    camera.yaw   = Angle.fromDegrees(25)
+    camera.pitch = Angle.fromDegrees(-20)
+    camera.fit(scene.bounds())
+    let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "joint-mask")
+    Swag.require(renderer.visibilityInGBuffer == (gpu.features().maxColorImages >= 4))
+    requireVisibilityMatches(comparison, 2000, ExactTolerance)
 }
 
 // A skinned figure keeps its forward shading, tested against the depth of the visibility buffer.

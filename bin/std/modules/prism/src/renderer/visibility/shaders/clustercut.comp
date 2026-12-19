@@ -1035,6 +1035,7 @@ void loadView(uint view)
     viewDemand = WORD(push.outputs, record + 55u);
     viewBits   = WORD(push.outputs, record + ResolvedBits);
     viewGate   = WORD(push.outputs, record + ResolvedGate);
+    viewShadow = WORD(push.outputs, record + ResolvedShadow);
     viewChoice   = WORD(push.outputs, record + ResolvedChoice);
     viewDescends = WORD(push.outputs, record + ResolvedDescend) != 0u;
     loadMesh();
@@ -1738,6 +1739,11 @@ void emitClusters(bool gated)
     if (gated && !gatedView)
         return;
 
+    // A cut missing any child may improve when streaming catches up.
+    // Report only the shadow levels affected, across all lights and instances.
+    if (gated && (viewFlags & ShadowFlag) != 0u && !residentRefines(group))
+        atomicOr(WORD(push.outputs, WORD(push.views, viewGate + GateFeedback) + 5u), WORD(push.views, viewShadow + 26u));
+
     bool counts = !gated;
     bool lists  = !gatedView || gated || lateStep;
     if ((queued & HiddenBit) != 0u)
@@ -2004,6 +2010,8 @@ void gateView(bool final)
         atomicAdd(WORD(push.outputs, feedback + FeedbackOverflow), 1u);
     atomicMax(WORD(push.outputs, feedback + FeedbackTexels), WORD(push.outputs, record + ResolvedTexels));
     atomicMax(WORD(push.outputs, feedback + FeedbackLevel), levels - level);
+    if (caster && level != 0u && level == WORD(push.views, gate + GateResident))
+        atomicOr(WORD(push.outputs, feedback + 6u), WORD(push.views, WORD(push.outputs, record + ResolvedShadow) + 26u));
 }
 
 void main()

@@ -136,6 +136,10 @@ struct VirtualGeometry
     resident:   u32     // Finest resident level of detail.
     indexCount: u32
     clusters:   u64     // Residency count of its cluster hierarchy.
+    tracked:    bool    // Seeded page cuts report which levels lack detail.
+    missing:    u32     // Levels waiting for clusters.
+    classic:    u32     // Levels waiting for classic geometry.
+    dirty:      u32     // Levels whose missing geometry has arrived.
 }
 
 // The pages of one level of one light that the world's changes made stale since the last frame.
@@ -145,6 +149,7 @@ struct VirtualPlacement
 {
     local:     WorldBox
     transform: Matrix4x4
+    levels:    u32 = Swag.U32.Max
 }
 
 struct VirtualInvalidation
@@ -1551,7 +1556,7 @@ private impl VirtualShadowMaps
                 extent.z = step
             }
 
-            .invalidatePlaced({center, extent}, placed.transform, moving)
+            .invalidatePlaced({center, extent}, placed.transform, moving, placed.levels)
         }
     }
 
@@ -1564,7 +1569,7 @@ private impl VirtualShadowMaps
     }
 
     // Does what `invalidateBox` does for `box` in an instance's own space, which `placed` places.
-    mtd invalidatePlaced(box: WorldBox, placed: Matrix4x4, moving: bool)
+    mtd invalidatePlaced(box: WorldBox, placed: Matrix4x4, moving: bool, levels: u32 = Swag.U32.Max)
     {
         if box.isEmpty()
         {
@@ -1574,7 +1579,7 @@ private impl VirtualShadowMaps
         for ref light, slot in .lights where light.active
         {
             let lit = box.transformed(placed.multiplied(light.rotation))
-            for level in light.levels
+            for level in light.levels where levels & (1_u32 << level)
             {
                 let texel = levelTexel(light, level)
                 let size  = texel * PageInterior

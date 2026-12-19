@@ -117,14 +117,33 @@ internal impl Renderer
             let gpu  = ref .primitives[mesh.primitive]
             let held = VirtualGeometry{gpu.levelResident, gpu.indexCount, mesh.clusters.residency}
             let last = ref virtual.geometry[index]
-            if held.resident < last.resident or
-               (held.resident == last.resident and held.indexCount != last.indexCount) or
-               held.clusters != last.clusters
+            let tracked = last.tracked and .settings.gpuCulling and .settings.gpuShadowCulling and .seedsClusterCut(mesh.primitive)
+            if changed.contains(mesh.primitive)
+            {
+                last.dirty = Swag.U32.Max
+            }
+
+            if held.resident < last.resident or (held.resident == last.resident and held.indexCount != last.indexCount)
+            {
+                last.dirty |= tracked ? last.classic : Swag.U32.Max
+                last.classic = 0
+            }
+
+            if held.clusters != last.clusters
+            {
+                last.dirty |= tracked ? last.missing : Swag.U32.Max
+                last.missing = 0
+            }
+
+            if last.dirty
             {
                 discard changed.add(mesh.primitive)
             }
 
-            deref last = held
+            last.resident   = held.resident
+            last.indexCount = held.indexCount
+            last.clusters   = held.clusters
+            last.tracked    = tracked
         }
 
         if not changed.count
@@ -138,13 +157,20 @@ internal impl Renderer
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where changed.contains(primitive)
             {
                 let box = world.primitiveBoxes[primitive]
-                virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot]})
+                let index = streaming.byPrimitive[primitive]
+                let levels = index < virtual.geometry.count ? virtual.geometry[index].dirty : Swag.U32.Max
+                virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot], levels})
             }
 
             if virtual.streamedParts.count != first
             {
                 virtual.streamed.add(cast(u32, slot))
             }
+        }
+
+        for ref entry in virtual.geometry
+        {
+            entry.dirty = 0
         }
     }
 

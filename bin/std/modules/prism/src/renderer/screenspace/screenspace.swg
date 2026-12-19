@@ -961,11 +961,17 @@ impl ScreenSpaceLighting
     }
 
     // Returns the description of the G-buffer of a frame of `width` by `height` pixels.
-    func gbufferDesc(width, height: u32, reflectance: bool)->TargetDesc
+    func gbufferDesc(width, height: u32, reflectance: bool, visibility: bool = false)->TargetDesc
     {
         var result = TargetDesc{width: width, height: height, samples: 1, format: NormalFormat, sampled: true, colorCount: reflectance ? 3 : 2, sampledDepth: true}
         result.extraFormats[0] = MotionFormat
         result.extraFormats[1] = ReflectanceFormat
+        if visibility
+        {
+            result.colorCount = 4
+            result.extraFormats[2] = VisibilityPass.Format
+        }
+
         return result
     }
 

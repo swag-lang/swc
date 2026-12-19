@@ -397,7 +397,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
         constants.casterOffset  = state.casterOffset
-        if pass == .Visibility
+        if pass == .Visibility or pass == .GBuffer
         {
             constants.visibilityDraw = slots + cast(u32, position)
         }

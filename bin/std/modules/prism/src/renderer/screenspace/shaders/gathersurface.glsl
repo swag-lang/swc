@@ -142,14 +142,15 @@ uint gatherCellKey(TraceSurface s, inout TraceRandom random)
     return max(key, 1u);
 }
 
-// Returns the entry of `key`, or `TraceNone`. With `claim`, a cell without an entry takes a free or a stale one.
-uint gatherCellFind(uint key, bool claim)
+// Returns the slot and its contents, claiming a free or stale slot on a miss.
+// The caller ignores the contents when no slot is available (TraceNone).
+uint gatherCellFind(uint key, out uvec4 entry)
 {
     uint free = TraceNone, owner = 0u;
     for (uint i = 0u; i < GatherCellTries; i++)
     {
         uint  index = (key + i) & (GatherCells - 1u);
-        uvec4 entry = gatherCell(index);
+        entry = gatherCell(index);
         if (entry.x == key)
             return index;
         if (free == TraceNone && (entry.x == 0u || gatherCellAge(entry.y) > GatherCellStale))
@@ -157,14 +158,21 @@ uint gatherCellFind(uint key, bool claim)
             free  = index;
             owner = entry.x;
         }
+        // Keys are replaced in place and never cleared during a table's lifetime.
+        // No later entry can hold this key past a never-used slot.
+        if (entry.x == 0u)
+            break;
     }
 
-    if (!claim || free == TraceNone)
+    if (free == TraceNone)
         return TraceNone;
     uint found = atomicCompSwap(gatherCell(free).x, owner, key);
     if (found == owner)
         gatherCell(free).y = ((passExtra.z - 1u) & 0xffffffu) << 8u;
-    return found == owner || found == key ? free : TraceNone;
+    if (found != owner && found != key)
+        return TraceNone;
+    entry = gatherCell(free);
+    return free;
 }
 
 // Returns the light of an entry, and the count of frames it averages: zero when it holds nothing.

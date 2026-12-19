@@ -663,13 +663,14 @@ struct ClusterSeedPrimitive
 // instances that drew their classic level, those of them that found no room for their clusters,
 // the most clusters a run of its buckets was asked for, the largest texels its classic casters
 // measured (`f32` bits), and the levels of the primitive minus the finest level they drew, zero
-// for none.
+// for none. The last two words mark virtual levels missing cluster and classic
+// geometry, respectively. A shared bit for the same level of two lights is conservative.
 impl ClusterSeedPrimitive
 {
     const GateWords      = 12_u64
     const GateLevelWords = 4_u64
     const GateFeedback   = 3_u64
-    const FeedbackWords  = 5_u64
+    const FeedbackWords  = 7_u64
 }
 
 #assert(#sizeof(ClusterSeedPrimitive) == 12 * #sizeof(u32))
@@ -697,6 +698,7 @@ struct ClusterSeedShadow
     pixels:         f32
     error:          f32
     classicError:   f32
+    levelBit:       u32
     bucket:         u32
     classic:        u32
     runs:           u32
@@ -770,6 +772,9 @@ struct ClusterCasterFeedback
     primitive: u32
     room:      u32
     camera:    bool
+    stamp:     u64
+    resident:  u32
+    paged:     bool
 }
 
 // A primitive whose casters the cut of a frame seeds in its shadow views
@@ -1240,6 +1245,7 @@ impl GpuClusterCut
             record[23] = shadow.classic
             record[24] = cast(u32, runs) + shadow.runs
             record[25] = cast #bit (u32, shadow.classicError)
+            record[26] = shadow.levelBit
         }
 
         // A buffer created anew holds no stamp of this frame only once its values are zeroed.
@@ -2850,7 +2856,8 @@ impl Renderer
                 startPool     += cast(u64, culling.startCasters) * shadowViews.count * cast(u64, entry.groupCount) * GpuClusterCut.ViewGroupWords
 
                 .addGateRecord(world, ref gateWords, caster.primitive, caster.classicFirst, cast(u32, index), caster.room, cast(u32, index))
-                feedback.add({caster.primitive, caster.room, false})
+                let mesh = ref streaming.meshes[streaming.byPrimitive[caster.primitive]]
+                feedback.add({caster.primitive, caster.room, false, mesh.clusters.residency, .primitives[caster.primitive].levelResident, .shadows.virtual.hasLights()})
             }
 
             if shadowCasters.count and shadowViews.count
@@ -2902,6 +2909,7 @@ impl Renderer
                 let first  = shadowSeedFirst + ordinal * viewBuckets
                 shadowRecords.add({viewProjection: view.viewProjection, depth: texels.depth, pixels: texels.pixels, error: .clusterShadowError(view),
                                    classicError: .meshShadowError,
+                                   levelBit: view.paged ? 1_u32 << cast(u32, (view.key >> 56) & 15) : 0,
                                    bucket: cast(u32, first),
                                    classic: cast(u32, first + shadowCasters.count * cast(u64, chunks)),
                                    runs: cast(u32, ordinal * shadowCasters.count)})
@@ -3052,8 +3060,8 @@ impl Renderer
                     {
                         let levels = streaming.meshes[streaming.byPrimitive[caster.primitive]].levels.toSlice()
                         // The shader searches from the coarsest level down. Include
-                        // both sides of any floating-point threshold and always
-                        // keep the finest resident fallback for a seed shortage.
+                        // both sides of any floating-point threshold. A seed
+                        // shortage uses the same tolerance in instancecull.
                         while last > gpu.levelResident and (.meshShadowError == 0 or levels[last].error * scale.x * 0.9999 > .meshShadowError)
                         {
                             last -= 1
@@ -3070,7 +3078,7 @@ impl Renderer
                     {
                         let bucket = buckets[at]
                         at += 1
-                        if bucket.capacity and (not narrow or (scale.y >= 0 and (level == gpu.levelResident or (level >= first and level <= last))))
+                        if bucket.capacity and (not narrow or (scale.y >= 0 and (level >= first and level <= last)))
                         {
                             culling.shadowBuckets.add({view: cast(u32, view), primitive: caster.primitive, pipeline: caster.classic, chunk: ClusterPagePool.NoChunk,
                                                        position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,
@@ -3170,6 +3178,35 @@ impl Renderer
             }
             else
             {
+                // Keep the masks until an arrival consumes them. Feedback may
+                // arrive after an upload, in which case schedule the repair now.
+                if caster.paged and streaming and caster.primitive < streaming.byPrimitive.count
+                {
+                    let index = streaming.byPrimitive[caster.primitive]
+                    if index < .shadows.virtual.geometry.count
+                    {
+                        let held = ref .shadows.virtual.geometry[index]
+                        held.tracked = true
+                        if held.clusters != caster.stamp
+                        {
+                            held.dirty |= feedback[5]
+                        }
+                        else
+                        {
+                            held.missing |= feedback[5]
+                        }
+
+                        if held.resident < caster.resident
+                        {
+                            held.dirty |= feedback[6]
+                        }
+                        else
+                        {
+                            held.classic |= feedback[6]
+                        }
+                    }
+                }
+
                 culling.classicCasters  += feedback[0]
                 culling.overflowCasters += feedback[1]
                 if feedback[1]

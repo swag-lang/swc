@@ -222,6 +222,18 @@ private func probeKind(extension: string, list: [..] const string)->bool
     return false
 }
 
+// Reports whether the path's extension names a picture, without allocating a lowercased copy.
+private func probeImagePath(path: string)->bool
+{
+    let extension = Path.extension(path) orelse ""
+    for candidate in ProbeImageExtensions where Utf8.compare(extension, candidate, .Latin1NoCase) == 0
+    {
+        return true
+    }
+
+    return false
+}
+
 // Reads the head of `path`, at most `limit` bytes.
 private func readHead(path: string, limit: u64)->Array!{u8} fail
 {
@@ -367,7 +379,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         catch
         {
             let zip = try Viewers.Archive.Zip.load(entry.path)
-            for ref member in zip.entries where not member.isDirectory and probeKind(Path.lowercaseExtension(member.path), ProbeImageExtensions)
+            for ref member in zip.entries where not member.isDirectory and probeImagePath(member.path)
             {
                 entry.pages += 1
             }

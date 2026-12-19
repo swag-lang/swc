@@ -269,7 +269,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     let book = read("epub/christmas-carol.epub")
     Swag.require(not book.title.isEmpty())
     let comic = read("cbz/sample.cbz")
-    Swag.require(comic.pages >= 1)
+    Swag.require(comic.pages == 2)
     let score = read("mid/sample.mid")
     Swag.require(score.tracks >= 1 and score.notes.count >= 1)
     for note in score.notes

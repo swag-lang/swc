@@ -57,6 +57,11 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
     let indicator = unwrap window.privacy.fileStoreCaption
     Swag.require(indicator.isLocallyVisible())
     Swag.require(explorer.entries.count == 5 and explorer.listing.fileStorePath.isEmpty())
+    Swag.require(explorer.navigateTyped(Format.toString("%/iMages", appStrings().explore_FileStore)))
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.listing.fileStorePath.count == 1 and explorer.listing.fileStorePath[0].name == "Images")
+    explorer.goUp()
+    completeExplorer(ref host, explorer)
     let images = mediaStoreEntry(explorer, "Images")
     Swag.require(images < explorer.entries.count and explorer.entries[images].directory)
     Swag.require(mediaStoreEntry(explorer, "objects") == Swag.U64.Max)

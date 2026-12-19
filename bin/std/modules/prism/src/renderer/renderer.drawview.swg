@@ -419,6 +419,7 @@ internal impl Renderer
             d.sceneColor  = .createTarget("scene color", d.sceneColorDesc, descriptors: true)
             d.display     = .importTarget("display", d.target)
             var inputTargets: Array!{TargetHandle}
+            inputTargets.reserve(me.targetTextures.count)
             for input in me.targetTextures where not inputTargets.contains(input.target)
             {
                 inputTargets.add(input.target)

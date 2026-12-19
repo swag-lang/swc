@@ -41,7 +41,8 @@ impl PreviousTransformTable
         defer #fail .written = false
 
         .changes.clear()
-        let known = .written and temporal.valid == .valid and world.changedSlots(.cursor, ref .changes)
+        let valid = temporal.valid or temporal.outputValid
+        let known = .written and valid == .valid and world.changedSlots(.cursor, ref .changes)
         let kept  = known ? Math.min(.models.count, count) : 0
         .models.resize(count)
         if known
@@ -73,7 +74,7 @@ impl PreviousTransformTable
         try .dirty.write(device, ref .buffer, elements, PerModel)
         swap(ref .recent, ref .changes)
         .cursor  = world.changeCursor()
-        .valid   = temporal.valid
+        .valid   = valid
         .written = true
     }
 

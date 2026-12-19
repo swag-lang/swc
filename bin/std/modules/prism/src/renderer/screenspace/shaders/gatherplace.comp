@@ -93,10 +93,12 @@ void matchProbes(ScreenView view, GatherPoint point, uint frame, int span, uint 
         return;
 
     vec2 offset = floor(sampleNoise(ivec2(0), frame - 1u, 0u) * float(span));
-    vec2 grid = uv * view.viewport.xy / 16.0 + offset / float(span) - 0.5;
+    vec2 previousSize = vec2(textureExtent(passParams.w, 0));
+    ivec2 previousTiles = textureExtent(probeHistory.x, 0) / ivec2(4, 13);
+    vec2 grid = uv * previousSize / 16.0 + offset / float(span) - 0.5;
     int i = int(lane & 3u);
     ivec2 tile = ivec2(floor(grid)) + ivec2(i & 1, i >> 1);
-    if (any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, ivec2(gl_NumWorkGroups.xy))))
+    if (any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, previousTiles)))
         return;
 
     for (uint j = 0u; j < 2u; ++j)

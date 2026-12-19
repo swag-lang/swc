@@ -236,8 +236,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null, "the second frame reads the history")
 }
 
-// A scale change keeps the output size but replaces the scene depth used to validate
-// reprojected samples. The upscaler seeds its history again at the new scene size.
+// A scale change keeps the output history and validates it against depth at the previous size.
 #test
 {
     var device: RecordingDevice
@@ -253,7 +252,9 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
     Swag.require(renderer.temporal.width == 48 and renderer.temporal.height == 36)
     Swag.require(not renderer.temporal.valid and renderer.temporal.outputValid)
-    Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) == null)
+    Swag.require(accessOf(ref renderer, "temporal upscale", "upscaled scene", .Sampled) != null)
+    let depth = accessOf(ref renderer, "temporal upscale", "linear depth", .Sampled)
+    Swag.require(depth != null and depth.textureDesc.width == 32 and depth.textureDesc.height == 24)
 
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
     Swag.require(renderer.temporal.valid and renderer.temporal.outputValid)

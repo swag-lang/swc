@@ -23,11 +23,11 @@ impl IRenderPass for HistoryPass
 // One frame of a temporal resolve: a compute pass reads the previous image of the history and
 // writes the current one, and the output samples the current one into the display. Returns the
 // textures of the current and previous images, and the barriers before the resolve.
-func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool)->{current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
+func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool, reproject = false)->{current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
 {
     graph.begin()
     let shown   = graph.importTarget("display", display)
-    let history = graph.createHistory("temporal", desc)
+    let history = reproject ? graph.createReprojectedHistory("temporal", desc) : graph.createHistory("temporal", desc)
     Swag.require(graph.isHistoryValid(history.previous) == valid)
     let resolve = graph.addPass("resolve", .Compute)
     graph.read(resolve, history.previous)
@@ -48,6 +48,31 @@ func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, des
     result.previous = graph.texture(history.previous)
     result.barriers.add(graph.barriersBefore(resolve))
     return result
+}
+
+// Reprojection reads the original image until the new render size has produced a replacement.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let small = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
+    var large = small
+    large.width = 8
+    large.height = 8
+
+    let first  = temporalFrame(ref graph, gpu, display, small, false, reproject: true)
+    let larger = temporalFrame(ref graph, gpu, display, large, true, reproject: true)
+    Swag.require(larger.previous == first.current and device.texture(larger.previous.id).width == 4)
+    Swag.require(device.texture(larger.current.id).width == 8)
+
+    let smaller = temporalFrame(ref graph, gpu, display, small, true, reproject: true)
+    Swag.require(smaller.previous == larger.current and smaller.current == first.current)
+    graph.resetHistories()
+    discard temporalFrame(ref graph, gpu, display, small, false, reproject: true)
 }
 
 // Returns the barrier of `barriers` on `texture`.

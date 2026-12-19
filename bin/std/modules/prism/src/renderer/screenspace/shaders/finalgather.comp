@@ -364,7 +364,7 @@ void main()
         // motion history decays. This state only controls the ray budget,
         // never the radiance or visibility of a newly exposed surface.
         bool moving = length(travel) > max(previous.w, 0.0);
-        float recent = passParams.w != 0u ? fetchTexel(passParams.w, point.pixel, 0).w : 0.0;
+        float recent = passParams.w != 0u ? sampleTexture(passParams.w, view.samplers.x, texelCenter(point.pixel, view.viewport.xy), 0.0).w : 0.0;
         uint packets = moving || recent > 0.25 ? 3u : 2u;
         float nearest = 0.0;
         vec3 light = vec3(0.0);

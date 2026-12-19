@@ -12,9 +12,8 @@ using Core, Core.Math
 // and [[TemporalState.finish]] keeps it, with the instance transforms of the world drawn, for the
 // next one. A frame is valid, that is it follows a frame of the same render size, only after a
 // finished frame; the passes at the render size read their histories only then. The temporal
-// upscaler keeps its allocations and previous view across a change of render size.
-// Even with a matching output size (`outputValid`), it seeds the color and lock histories
-// again when previous depth is unavailable for reprojection.
+// upscaler and the diffuse gather reproject across render sizes when the output size matches
+// (`outputValid`) and previous depth is available.
 //
 // Instance transforms are kept by slot, with the generation of the slot: an instance added in a
 // slot freed since the previous frame did not move from where the old one was.
@@ -146,7 +145,7 @@ impl TemporalState
     // current one when the slot held another instance then, or nothing.
     mtd const previousTransform(world: *const RenderWorld, slot: u32)->Matrix4x4
     {
-        if .valid and
+        if (.valid or .outputValid) and
            slot < .previousGenerations.count and
            .previousGenerations[slot] == world.generations[slot]
         {

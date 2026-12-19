@@ -979,7 +979,8 @@ impl ScreenSpaceLighting
     mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
     {
         let guide   = .guide(graph, size, dispatches)
-        let history = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let desc    = TextureDesc{width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true}
+        let history = kind == .Gather ? graph.createReprojectedHistory(name, desc) : graph.createHistory(name, desc)
         var length  = gatherState
         if kind != .Gather
         {
@@ -1070,7 +1071,7 @@ impl ScreenSpaceLighting
 
         // The histories of the previous frame: its linear depth, and its lit scene, which the
         // resolves read at the hits of the rays.
-        let linearDepth = graph.createHistory("linear depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let linearDepth = graph.createReprojectedHistory("linear depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
         let depthValid  = historyValid and graph.isHistoryValid(linearDepth.previous)
         .previousDepth      = linearDepth.previous
         .previousDepthValid = depthValid
@@ -1543,14 +1544,14 @@ private impl ScreenSpaceLighting
             return {}
         }
 
-        let state = graph.createHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let state = graph.createReprojectedHistory("gather history length", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         dispatch.groupsX = (width + 15) / 16 + 1
         dispatch.groupsY = (height + 15) / 16 + 1
 
         // Four adaptive probes per tile. See atlasCell in gatherprobe.glsl.
         const Extra   = #sizeof(TraceConstants)
         const History = Extra + 16
-        let atlas     = graph.createHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
+        let atlas     = graph.createReprojectedHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
         let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 8, format: .Rgba32Float, mipmaps: false, storage: true})
 
         // Placement selects one previous receiver for all eight rays.
@@ -1572,7 +1573,9 @@ private impl ScreenSpaceLighting
         {
             prepareProbes.constants[History / 4 + 3] = 1 | (Math.min(.probes.age, 32) << 2)
             prepareProbes.bind(History, atlas.previous, .Texture)
+            prepareProbes.bind(#offsetof(TraceConstants.passParams) + 12, state.previous, .Texture)
             graph.read(placement, atlas.previous)
+            graph.read(placement, state.previous)
             if .cut.isValid()
             {
                 prepareProbes.constants[History / 4 + 3] |= 2

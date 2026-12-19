@@ -321,7 +321,7 @@ struct GraphSpan
 struct GraphHistory
 {
     name:        String
-    desc:        TextureDesc
+    descs:       [2] TextureDesc
     textures:    [2] TextureHandle
     descriptors: [2] GraphDescriptors
     states:      [2] GraphState     // State the last frame left each texture in.
@@ -646,6 +646,13 @@ impl RenderGraph
     // writes it. The current image starts each frame with undefined content. A history that no
     // frame declares for a few frames is destroyed.
     mtd createHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+        => .declareHistory(name, desc, keepPreviousSize: false)
+
+    // Keeps the previous image at its original size for passes that reproject in UV space.
+    mtd createReprojectedHistory(name: string, desc: TextureDesc)->{current: GraphResource, previous: GraphResource}
+        => .declareHistory(name, desc, keepPreviousSize: true)
+
+    private mtd declareHistory(name: string, desc: TextureDesc, keepPreviousSize: bool)->{current: GraphResource, previous: GraphResource}
     {
         var index = .histories.count
         for history, i in .histories where history.name == name
@@ -656,28 +663,36 @@ impl RenderGraph
 
         if index == .histories.count
         {
-            .histories.add(GraphHistory{name: String.from(name), desc: desc})
+            .histories.add(GraphHistory{name: String.from(name), descs: [desc, desc]})
         }
 
         let history = ref .histories[index]
-        if not sameTexture(history.desc, desc)
+        let previous = 1 - history.current
+        var previousLayout = history.descs[previous]
+        if keepPreviousSize
         {
-            for i in 2 where history.textures[i].isValid()
+            previousLayout.width  = desc.width
+            previousLayout.height = desc.height
+        }
+
+        history.valid = history.valid and sameTexture(previousLayout, desc)
+        for i in 2 where not (history.valid and i == previous) and not sameTexture(history.descs[i], desc)
+        {
+            if history.textures[i].isValid()
             {
                 .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], frame: .history.frame})
                 history.textures[i]    = {}
                 history.descriptors[i] = {}
             }
 
-            history.desc  = desc
-            history.valid = false
+            history.descs[i] = desc
         }
 
         Swag.assert(history.resources[0] == 0, "a history is declared twice in one frame")
         history.lastUsed = .history.frame
         let id = cast(u32, index) + 1
         .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, needed: true, discardFirst: true})
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: desc, history: id, previous: true, written: true, discardFirst: not history.valid})
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, textureDesc: history.descs[previous], history: id, previous: true, written: true, discardFirst: not history.valid})
         history.resources = [cast(u32, .resources.count) - 1, cast(u32, .resources.count)]
         return {{history.resources[0]}, {history.resources[1]}}
     }
@@ -2239,14 +2254,11 @@ private impl RenderGraph
     mtd bindHistory(device: IDevice, resource: *GraphResourceEntry) fail
     {
         let history = ref .histories[resource.history - 1]
-        if not history.textures[0].isValid()
+        for i in 2 where not history.textures[i].isValid()
         {
-            for i in 2
-            {
-                history.textures[i] = try device.createTexture(history.desc, [])
-                history.states[i]   = {main: .ShaderRead}
-                try history.descriptors[i].ofTexture(device, history.textures[i], history.desc)
-            }
+            history.textures[i] = try device.createTexture(history.descs[i], [])
+            history.states[i]   = {main: .ShaderRead}
+            try history.descriptors[i].ofTexture(device, history.textures[i], history.descs[i])
         }
 
         let image = resource.previous ? 1 - history.current : history.current

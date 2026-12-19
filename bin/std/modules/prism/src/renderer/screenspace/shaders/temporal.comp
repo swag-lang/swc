@@ -122,8 +122,9 @@ vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, ou
         return sampleTexture(pc.history, view.samplers.y, uv, 0.0);
     }
 
-    vec2 position = uv * view.viewport.xy - 0.5;
-    ivec2 last = ivec2(view.viewport.xy) - 1;
+    ivec2 previousSize = textureExtent(pc.previousDepth, 0);
+    vec2 position = uv * vec2(previousSize) - 0.5;
+    ivec2 last = previousSize - 1;
     ivec2 base = ivec2(floor(position));
     vec2 fraction = fract(position);
     vec4 result = vec4(0.0);

@@ -239,7 +239,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
 }
 
 // The render scale can change from frame to frame: the scene passes resize, the history at the
-// output size is seeded again, and the frames after the change stay near the supersampled frame.
+// output size is reprojected, and the frames after the change stay near the supersampled frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {

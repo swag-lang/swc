@@ -415,7 +415,7 @@ impl ViewerWindow
         let tiledVideo = .currentView is Viewers.Film.Panel and (.workspace?.isTiled() orelse false)
         let strip      = .fullScreen or .isEdgeToEdge() ? 0.0 : .stripInset()
         let search     = .searchBar != null and .searchBar.isLocallyVisible() ?
-                         Math.max(.searchBar.position.height, themeActionButtonSize(.themeMetrics())) + .themeMetrics().floating_Inset : 0
+                         Math.max(.searchBar.position.height, themeActionButtonSize(metrics)) + metrics.floating_Inset : 0
         .documentHost.padding = Math.Vector4{0, strip + search, 0, 0}
         if let markdown = readingMarkdownView(.currentView)
         {
@@ -437,7 +437,7 @@ impl ViewerWindow
             if .currentView is Viewers.Film.Panel as film where film.bottomVeil.compact != compact
             {
                 film.bottomVeil.compact = compact
-                let height = compact ? themeActionButtonSize(.themeMetrics()) : Viewers.Film.BottomHeight
+                let height = compact ? themeActionButtonSize(metrics) : Viewers.Film.BottomHeight
                 film.commands.resize(film.commands.position.width, height)
             }
 
@@ -452,7 +452,7 @@ impl ViewerWindow
                              (.workspace?.wantsComparisonSheet() orelse false) and
                              (.workspace?.isMediaScene() orelse false) and
                              not .fullScreen
-            let clearance = comparison ? .themeMetrics().floating_Inset : .themeMetrics().miniBar_Distance
+            let clearance = comparison ? metrics.floating_Inset : metrics.miniBar_Distance
             .documentPanel.margin.w = commands and comparison ?
                                       commands.position.height + .viewerBar.padding.y + .viewerBar.padding.w +
                                       2 * clearance : 0

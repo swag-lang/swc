@@ -194,7 +194,8 @@ impl MeshCook
             // of how far the surface strayed. The level reports the larger of it and how far the
             // vertices of the source lie from its surface, never less than the level before, and is
             // dropped when that goes beyond what a cook may cost.
-            let strayed = sampledDeviation(positions.toSlice(), positions.toSlice(), indices, MeasuredSamples)
+            let sourcePoints = positions.toSlice()
+            let strayed      = sampledDeviation(sourcePoints, sourcePoints, indices, MeasuredSamples)
             let error   = Math.max(Math.max(simplifier.error(), strayed), result.infos[result.infos.count - 1].error)
             if error > maxError
             {

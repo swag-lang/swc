@@ -1,7 +1,7 @@
 #version 450
 #extension GL_EXT_nonuniform_qualifier : require
-// A PBR style fragment shader in the idiom of the Prism forward pass: push constants, a bindless
-// buffer table holding a light list with a runtime array of structs, a loop with a dynamic count,
+// A PBR style fragment shader with push constants, a buffer table holding a light list with a
+// runtime array of structs, a loop with a dynamic count,
 // GGX terms and a tone curve.
 layout(push_constant, std430) uniform Push
 {

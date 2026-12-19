@@ -2,13 +2,11 @@
 SoftGpu is a deterministic software GPU: a SPIR-V interpreter, a sampler, a rasterizer and an
 output merger written in Swag, whose results are bit-identical on every host.
 
-It runs the shaders of a real graphics driver without one. A caller compiles GLSL to SPIR-V,
+It runs shaders without a graphics driver. A caller compiles GLSL to SPIR-V,
 binds buffers, textures and samplers through [[SoftGpu.IBindings]], then executes compute
 dispatches and draws. Every operation is defined on the CPU, in a fixed order, with
 reproducible floating-point math, so a rendered image is a valid golden on Windows and Linux.
 
-Prism uses it as the device behind its CPU renderer, which backs the deterministic
-rendering goldens of the repository.
 */
 
 #import("core")

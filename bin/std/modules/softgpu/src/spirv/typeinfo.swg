@@ -174,8 +174,8 @@ public enum ImageDimension
 
 // A descriptor binding that an entry point uses.
 //
-// Several bindings may share the same set and binding numbers: Prism declares one array per image
-// shape on the same slot, and each is listed with its own shape.
+// Several bindings may share the same set and binding numbers when the shader declares separate
+// descriptor arrays for different image shapes; each array is listed with its own shape.
 public struct DescriptorBinding
 {
     public

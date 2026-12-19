@@ -5,11 +5,10 @@ using Core
 
 // Storage of a texel.
 //
-// One member per `Prism.TextureFormat`, in the same byte layout: float and integer formats are
-// little-endian IEEE or unsigned samples, a packed format is one little-endian 32-bit word whose
-// first channel sits in the lowest bits, and a block-compressed format is made of four-by-four
-// blocks, a row of blocks per four rows of texels. Channels a format lacks read as zero and
-// alpha as one.
+// Float and integer formats use little-endian IEEE or unsigned samples, a packed format is one
+// little-endian 32-bit word whose first channel sits in the lowest bits, and a block-compressed
+// format is made of four-by-four blocks, a row of blocks per four rows of texels. Channels a
+// format lacks read as zero and alpha as one.
 enum Format
 {
     Rgba8            // Linear 8-bit red, green, blue and alpha, unsigned normalized.

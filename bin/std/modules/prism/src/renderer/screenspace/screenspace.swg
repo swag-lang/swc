@@ -980,11 +980,11 @@ impl ScreenSpaceLighting
     {
         let guide   = .guide(graph, size, dispatches)
         let desc    = TextureDesc{width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true}
-        let history = kind == .Gather ? graph.createReprojectedHistory(name, desc) : graph.createHistory(name, desc)
+        let history = graph.createReprojectedHistory(name, desc)
         var length  = gatherState
         if kind != .Gather
         {
-            length = graph.createHistory(lengthName, {width: width, height: height, format: .Rg32Float, mipmaps: false, storage: true})
+            length = graph.createReprojectedHistory(lengthName, {width: width, height: height, format: .Rg32Float, mipmaps: false, storage: true})
         }
 
         let valid = depthValid and
@@ -1084,7 +1084,7 @@ impl ScreenSpaceLighting
         let gather = .gatherTracing.active and .probes.volume != 0
         if settings.reflections.enabled or (settings.diffuse.enabled and not gather)
         {
-            let lit = graph.createHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
+            let lit = graph.createReprojectedHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
             .lit = lit.current
             if depthValid and graph.isHistoryValid(lit.previous)
             {
@@ -1213,8 +1213,9 @@ impl ScreenSpaceLighting
     // thin-feature lock lasts.
     mtd declareAntiAliasing(graph: *RenderGraph, settings: ScreenSpaceSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool, jitterPhases: u32)->GraphResource
     {
-        let history = graph.createHistory("anti-aliased scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let samples = graph.createHistory("anti-aliasing samples", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let desc    = TextureDesc{width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true}
+        let history = graph.createReprojectedHistory("anti-aliased scene", desc)
+        let samples = graph.createReprojectedHistory("anti-aliasing samples", desc)
         let valid   = historyValid and
                       .previousDepthValid and
                       graph.isHistoryValid(history.previous) and
@@ -1234,7 +1235,7 @@ impl ScreenSpaceLighting
         // previous mask once more, without producing a new one or copying color.
         if reactive or (valid and response > 0 and .wroteMask)
         {
-            mask = graph.createHistory("anti-aliasing reactive mask", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+            mask = graph.createReprojectedHistory("anti-aliasing reactive mask", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
             if reactive
             {
                 flags |= .Reactive

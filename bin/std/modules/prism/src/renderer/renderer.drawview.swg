@@ -190,9 +190,9 @@ internal impl Renderer
         }
 
         // Sharpening and output overlays run at the resolved size.
-        let resolved = d.antiAliasing or d.upscaling
+        let resolved = d.antiAliasing or d.upscaling or d.temporalUpscaling
         d.sharpness = resolved ? .settings.resolution.sharpness : 0
-        if d.upscaling
+        if d.upscaling or d.temporalUpscaling
         {
             try .upscaler.prepareUpscale(.device, d.temporalUpscaling)
         }
@@ -1352,8 +1352,7 @@ internal impl Renderer
                                                                 me.globalIllumination.probeVolumeIndex(),
                                                                 cache,
                                                                 d.width,
-                                                                d.height,
-                                                                me.temporal.valid)
+                                                                d.height)
                 }
 
                 recorders.add(ref me.tracedReflections.trace)
@@ -1940,7 +1939,7 @@ internal impl Renderer
             {
                 if d.antiAliasing
                 {
-                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, d.sceneColor, d.width, d.height, me.temporal.valid, me.temporal.jitterPhases)
+                    lit = me.screenSpace.declareAntiAliasing(graph, me.settings.screenSpace, d.sceneColor, d.width, d.height, me.temporal.outputValid, me.temporal.jitterPhases)
                     recorders.add(ref me.screenSpace.antiAliasing)
                 }
 

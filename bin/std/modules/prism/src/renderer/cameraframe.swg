@@ -107,8 +107,14 @@ impl CameraFrame
         .screenSpace = not settings.neutralLighting and
                        (settings.screenSpace.enabled or settings.volumetricFog.enabled) and
                        ScreenSpaceLighting.supports(features)
+
+        // A dynamic view with temporal AA keeps the same reconstruction at full scale so
+        // that reaching it does not switch to a different history.
+        let dynamicResolve = resolution.dynamic and
+                             resolution.clampScale(0) < 1 and
+                             settings.screenSpace.antiAliasing.enabled
         .temporalUpscaling = .screenSpace and
-                             upscaling and
+                             (upscaling or dynamicResolve) and
                              .probeDebug == .None and
                              settings.resolution.upscaling == .Temporal
         .antiAliasing = .screenSpace and

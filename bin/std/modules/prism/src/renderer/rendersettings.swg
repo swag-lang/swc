@@ -185,10 +185,10 @@ enum Upscaling
 // `minScale` times it ([[Prism.DynamicResolution]]) to stay within `targetMs`. On an output resize,
 // the renderer carries the previous scene pixel budget into the new bounds before using fresh
 // timings. In fixed mode, [[Prism.Renderer.setRenderScale]] selects the scale, the largest by default.
-// The scale moves by steps of
-// [[Prism.DynamicResolution.Step]], so that the render size, and with it the transient images and
-// the histories of the scene passes, changes only when a step is crossed. The temporal upscaler
-// keeps its target-sized allocations but starts accumulating again with the new depth grid.
+// The scale moves by steps of [[Prism.DynamicResolution.Step]]. Across those steps the temporal
+// upscaler keeps its target-sized history and reprojects using the previous depth grid, as do
+// the temporal lighting passes. With temporal anti-aliasing and dynamic temporal upscaling, the
+// same reconstruction also runs at full scale, preserving its history when the scale reaches one.
 //
 // Temporal upscaling also biases the levels of the material textures by the logarithm of the
 // render scale, so that they keep the detail of the target's size. Devices without compute and

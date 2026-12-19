@@ -96,6 +96,7 @@ void main()
 #else
     float coneTan = alpha;
 #endif
+    float focalPixels = abs(view.projection.y) * float(textureExtent(pc.lit, 0).y) * 0.5;
 
     float angle   = pc.samples > 1u ? interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi : 0.0;
     mat2  rotate  = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
@@ -180,7 +181,6 @@ void main()
             {
                 float historyShare = (1.0 - support) * borderFade(previous, 0.05);
                 // Even a ray along the view axis has a finite footprint at the hit.
-                float focalPixels = abs(view.projection.y) * size.y * 0.5;
                 float footprint = distanceToHit * coneTan * focalPixels / max(expectedDepth, 1e-4);
                 float lod = log2(max(footprint, 1.0));
                 light += sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb * (historyShare / max(view.exposure.y, 1e-8));

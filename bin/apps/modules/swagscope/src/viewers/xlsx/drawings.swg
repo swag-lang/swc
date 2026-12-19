@@ -130,7 +130,15 @@ private func anchoredShapeSource(scan: *Package.Scanner, first: u64)->string
     return ""
 }
 
-private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: string, parts: *const Package.PartReader, links: [..] const Package.Relationship, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, budget: *u64)->WorksheetPicture
+private func readWorksheetPicture(scan: *Package.Scanner,
+                                  element,
+                                  editAs: string,
+                                  parts: *const Package.PartReader,
+                                  links: [..] const Package.Relationship,
+                                  sheets: [..] const Sheet,
+                                  sheetIndex: u64,
+                                  theme: *const Package.OfficeTheme,
+                                  budget: *u64)->WorksheetPicture
 {
     var anchor: PictureAnchor
     if element == "absoluteAnchor" or editAs == "absolute"

@@ -264,7 +264,15 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
                        general: general, error: kind == "e", formulaCache: formulaCache, accounting: accounting})
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText}, thumbnail = false, requested: maybe *const RequestedWorksheetCells = null)->String fail
+private func appendSheet(result: *Sheet,
+                         source: string,
+                         shared: *const SharedStrings,
+                         formats: *const CellFormats,
+                         modelBudget: u64,
+                         defaults: *const SheetStyleDefaults,
+                         richText: *Array!{CellRichText},
+                         thumbnail = false,
+                         requested: maybe *const RequestedWorksheetCells = null)->String fail
 {
     var scan           = Package.Scanner.create(source)
     var token:       Package.Token

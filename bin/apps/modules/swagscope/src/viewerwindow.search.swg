@@ -211,12 +211,14 @@ impl ViewerWindow
     {
         if .isExploring()
         {
+            let theme    = .theme()
+            let iconSize = themeActionIconSize(.themeMetrics())
             .searchToolTip = appStrings().ui_FilterFiles
             .searchBox.setPlaceholder(.searchToolTip)
             .searchBox.toolTip = .searchToolTip
-            .searchBox.setIcon(.theme().icon(.Search, themeActionIconSize(.themeMetrics())))
+            .searchBox.setIcon(theme.icon(.Search, iconSize))
             .searchOptionsButton.show()
-            .searchOptionsButton.setIcon(.theme().icon(.MatchWholeWord, themeActionIconSize(.themeMetrics())))
+            .searchOptionsButton.setIcon(theme.icon(.MatchWholeWord, iconSize))
             .searchOptionsButton.toolTip = appStrings().ui_SearchOptions
             .searchNavigation.hide()
             .searchBox.resize(SearchFieldWidth, 36)
@@ -255,17 +257,19 @@ impl ViewerWindow
 
         .searchBox.toolTip = .searchToolTip
         .searchOptionsButton.show(presentation.useTextOptions or presentation.canFilter)
+        let theme    = .theme()
+        let iconSize = themeActionIconSize(.themeMetrics())
         if presentation.canFilter
         {
-            .searchOptionsButton.setIcon(.theme().icon(.searchFilterMode ? .Filter : .Search, themeActionIconSize(.themeMetrics())))
+            .searchOptionsButton.setIcon(theme.icon(.searchFilterMode ? .Filter : .Search, iconSize))
             .searchBox.setIcon({})
         }
         else
         {
             // The gear belongs to the options of the viewer, in its own bar; the matching rules
             // of the search take a glyph of their own.
-            .searchOptionsButton.setIcon(.theme().icon(.MatchWholeWord, themeActionIconSize(.themeMetrics())))
-            .searchBox.setIcon(.theme().icon(.Search, themeActionIconSize(.themeMetrics())))
+            .searchOptionsButton.setIcon(theme.icon(.MatchWholeWord, iconSize))
+            .searchBox.setIcon(theme.icon(.Search, iconSize))
         }
 
         var searchToolTip = appStrings().ui_SearchOptions

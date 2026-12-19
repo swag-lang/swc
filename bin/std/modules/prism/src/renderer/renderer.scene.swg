@@ -79,11 +79,12 @@ impl Renderer
                    (srgb or not uses[index].color) and
                    (compressed.format != .Bc4 or not uses[index].nonRed)
                 {
+                    let blocks = compressed.blocks.toSlice()
                     var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
                     if uses[index].color
                     {
                         desc.format = compressed.format.srgbVariant()
-                        .colorTextures[index] = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .colorTextures[index] = try .device.createTexture(desc, blocks)
                         .uploadedTextureBytes += textureBytes(desc)
                         .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
                     }
@@ -91,7 +92,7 @@ impl Renderer
                     if uses[index].data
                     {
                         desc.format           = compressed.format
-                        .dataTextures[index]  = try .device.createTexture(desc, compressed.blocks.toSlice())
+                        .dataTextures[index]  = try .device.createTexture(desc, blocks)
                         .uploadedTextureBytes += textureBytes(desc)
                         .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
                     }
@@ -102,10 +103,11 @@ impl Renderer
 
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
+            let pixelBytes = pixels.pixels.toSlice()
             var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
             if uses[index].color
             {
-                .colorTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .colorTextures[index] = try .device.createTexture(desc, pixelBytes)
                 .uploadedTextureBytes += textureBytes(desc)
                 .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
             }
@@ -113,7 +115,7 @@ impl Renderer
             if uses[index].data
             {
                 desc.format           = .Rgba8
-                .dataTextures[index]  = try .device.createTexture(desc, pixels.pixels.toSlice())
+                .dataTextures[index]  = try .device.createTexture(desc, pixelBytes)
                 .uploadedTextureBytes += textureBytes(desc)
                 .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
             }

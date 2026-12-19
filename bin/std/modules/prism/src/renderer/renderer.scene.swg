@@ -51,6 +51,8 @@ impl Renderer
         .post.resetExposure()
         try .globalIllumination.cache.clear(.device)
 
+        .samplers.reserve(scene.samplers.count)
+        .samplerEntries.reserve(scene.samplers.count)
         for sampler in scene.samplers
         {
             .samplers.add(try .device.createSampler(samplerDesc(sampler)))

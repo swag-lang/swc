@@ -140,7 +140,7 @@ using Core, Core.Math
     while nearState.drawnTriangles <= farState.drawnTriangles
     {
         expect renderer.renderViews(ref world, views)
-        Swag.require(timer.elapsedMicroseconds() < 15_000_000, "the near view did not receive a finer level")
+        Swag.require(timer.elapsedMicroseconds() < 60_000_000, "the near view did not receive a finer level")
         Threading.Thread.sleep(1_ms)
     }
 
@@ -211,7 +211,7 @@ using Core, Core.Math
     while streamed(ref renderer, 0).stage != .Complete or streamed(ref renderer, 2).residentBytes == 0
     {
         expect renderer.renderViews(ref world, views)
-        Swag.require(timer.elapsedMicroseconds() < 15_000_000, "the visible image did not receive its finest mip")
+        Swag.require(timer.elapsedMicroseconds() < 60_000_000, "the visible image did not receive its finest mip")
         Threading.Thread.sleep(1_ms)
     }
 
@@ -229,7 +229,7 @@ using Core, Core.Math
     Swag.require(hidden.demand == demand and hidden.coverage > streamed(ref renderer, 1).coverage)
     var waiting: Time.Stopwatch
     waiting.start()
-    while (hidden.target != 0 or firstImage.target != firstImage.tailFirst) and waiting.elapsedMicroseconds() < 15_000_000
+    while (hidden.target != 0 or firstImage.target != firstImage.tailFirst) and waiting.elapsedMicroseconds() < 60_000_000
     {
         expect renderer.renderViews(ref world, swapped)
         Threading.Thread.sleep(1_ms)

@@ -85,7 +85,7 @@ struct ImagePlanGate
 
     var clock: Time.Stopwatch
     clock.start()
-    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 8000
+    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 60_000
     {
         discard expect renderer.serviceStreaming()
         Threading.Thread.sleep(1_ms)

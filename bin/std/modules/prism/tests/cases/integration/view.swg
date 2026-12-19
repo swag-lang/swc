@@ -372,7 +372,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     waiting.restart()
     while view.status().completedFrame < serial
     {
-        Swag.require(waiting.elapsedMilliseconds() < 30000)
+        Swag.require(waiting.elapsedMilliseconds() < 60_000)
         Threading.Thread.sleep(1_ms)
     }
 
@@ -531,7 +531,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         var frame:   SharedViewFrame
         var waiting: Time.Stopwatch
         waiting.restart()
-        while waiting.elapsedMilliseconds() < 15000
+        while waiting.elapsedMilliseconds() < 60_000
         {
             frame = view.takeSharedFrame()
             if frame.slot

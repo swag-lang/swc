@@ -1075,8 +1075,9 @@ vec3 iblAnisotropicNormal(vec3 n, vec3 v, float roughness, float anisotropy, vec
 // the ambient visibility and `1 - h`. Screen hits and occlusion both measure what the nearby
 // geometry hides, so taking the stricter one keeps the fallback from leaking without darkening
 // twice, and the bounce the multiple-bounce fit stands for is the light the hits bring. The final
-// gather differs: its rays cover the whole hemisphere, and its share `h` says how far to trust them.
-// The fallback then keeps `1 - h` of the light, and its own occlusion. Material
+// gather differs: its rays cover the whole hemisphere, and `h` measures their coverage.
+// The fallback keeps `1 - h` of the light and its own occlusion. It also shores up dark
+// estimates on newly visible or recently moving receivers while the gather settles. Material
 // occlusion attenuates the environment share, since probe and screen hits already account for
 // occluders along their rays.
 //
@@ -1150,8 +1151,30 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     // Screen-space occlusion and bounce sample the front hemisphere. Apply them
     // before mixing in light transmitted from the other side of a thin sheet.
     if (screen.gathered)
-        diffuse = screen.indirect.rgb * baseColor +
-                  diffuse * (1.0 - screen.indirect.a) * multiBounceVisibility(m.ambientVisibility, baseColor);
+    {
+        vec3 visibility = multiBounceVisibility(m.ambientVisibility, baseColor);
+        vec3 probeLight = diffuse * visibility;
+        diffuse = screen.indirect.rgb * baseColor + diffuse * (1.0 - screen.indirect.a) * visibility;
+#ifdef PASS_OPAQUE
+        if (probes.a > 0.25)
+        {
+            vec4 state = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.w)], ivec2(gl_FragCoord.xy), 0);
+            float shortHistory = 1.0 - smoothstep(2.0, 10.0, state.x);
+            float recentMotion = smoothstep(0.05, 0.6, state.w);
+            // Reprojection can keep a long history even when the new rays repeatedly see less light.
+            float losingLight = smoothstep(0.1, 0.55, -state.z);
+            float uncertain = max(0.55 * shortHistory, recentMotion * mix(0.12, 0.45, losingLight));
+            if (uncertain > 0.0)
+            {
+                const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+                float probeLuma = dot(probeLight, luma);
+                float deficit = dot(probeLight - diffuse, luma) / max(probeLuma, 1e-4);
+                float probeWeight = uncertain * smoothstep(0.12, 0.55, deficit) * smoothstep(0.25, 0.75, probes.a);
+                diffuse = mix(diffuse, probeLight, probeWeight);
+            }
+        }
+#endif
+    }
     else if (screen.diffuse)
         diffuse = screen.indirect.rgb * baseColor + diffuse * min(m.ambientVisibility, 1.0 - screen.indirect.a);
     else if (m.ambientVisibility < 1.0)

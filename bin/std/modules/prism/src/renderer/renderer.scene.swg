@@ -244,7 +244,10 @@ impl Renderer
 
                     if .rayStructures.cook.bytes.isEmpty()
                     {
-                        catch vulkan.prepareAccelerationWarmup(.activity, fastBuild)
+                        // The streaming worker records real bottom levels. The first top level
+                        // still needs to be safe to record on the frame thread.
+                        let topOnly = .meshStreaming and .rayStructures.building.isEmpty()
+                        catch vulkan.prepareAccelerationWarmup(.activity, fastBuild, topOnly: topOnly)
                     }
                 }
                 else
@@ -256,7 +259,7 @@ impl Renderer
             if let vulkan = .deferredPipelines where probesUsed
             {
                 let rayQueries = .probeRayQueries and .rayStructures.isBuilt()
-                .prepareHardwareProbes = rayQueries and not vulkan.accelerationReady()
+                .prepareHardwareProbes = rayQueries and (.meshStreaming or not vulkan.accelerationReady())
                 GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries and not .prepareHardwareProbes)
             }
         }

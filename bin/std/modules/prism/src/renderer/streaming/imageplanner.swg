@@ -139,8 +139,12 @@ impl ImageStreaming
 
         let planner = unwrap .planner
         planner.sample.resize(planner.demand.count)
-        swap(ref planner.sample, ref planner.demand)
-        planner.sampleFrame = planner.demandFrame
+        if planner.sampleFrame != planner.demandFrame
+        {
+            swap(ref planner.sample, ref planner.demand)
+            planner.sampleFrame = planner.demandFrame
+        }
+
         .viewDemandOnly     = viewDemandOnly
         .frame += 1
         let images    = me

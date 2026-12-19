@@ -376,10 +376,10 @@ internal func renderViewRequest(renderer: *Renderer,
         overlays: overlays}
     if request.picking
     {
-        deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene)
+        deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene, viewDemandOnly: true)
     }
     else
     {
-        try renderer.renderPrepared(world, prepare, frame, completed, prepareScene)
+        try renderer.renderPrepared(world, prepare, frame, completed, prepareScene, viewDemandOnly: true)
     }
 }

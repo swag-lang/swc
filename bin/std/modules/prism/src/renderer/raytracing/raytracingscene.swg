@@ -24,8 +24,8 @@ struct RayPlacement
 //
 // A streamed primitive's proxy level of detail ([[RayScene.stage]]) gets a bottom level of its
 // own, over its own copy of its positions and triangles, when it enters the traced scene, and
-// loses it when it leaves. Streamed Vulkan bottom levels are built in separate submissions
-// and enter the instance table once their tickets have completed.
+// loses it when it leaves. A background job records and submits streamed Vulkan bottom levels
+// and they enter the instance table once the batch's fence has signaled.
 //
 // Facing is not read from the structures: `traceSurface` finds it from the triangle, so a
 // mirrored instance needs no flag. The instance mask lets persistent probes skip the rest pose
@@ -40,7 +40,7 @@ struct RayTracingScene
     building:         Array!{u32}      // Bottom levels of the initially uploaded scene.
     proxyBuilds:      Array!{RayProxyBuild}
     proxyBuilding:    Array!{RayProxyBuild}
-    proxyTicket:      SubmitTicket
+    proxyRecording:   maybe *VulkanProxyRecording
     entering:         u64     // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
@@ -69,6 +69,8 @@ struct RayProxyBuild
 {
     primitive: u32
     bottom:    AccelerationStructureHandle
+    positions: BufferHandle
+    indices:   BufferHandle
 }
 
 // Records the builds of a [[RayTracingScene]]: its bottom levels, or its top level.
@@ -119,6 +121,25 @@ impl RayTracingScene
     // Destroys every structure and buffer.
     mtd release(device: IDevice)
     {
+        if device is VulkanDevice as vulkan where .proxyRecording
+        {
+            let recording = unwrap .proxyRecording
+            for build in .proxyBuilding
+            {
+                let inputs = ref .proxyInputs[build.primitive]
+                if inputs.pending == build.bottom
+                {
+                    deref inputs = {}
+                }
+
+                recording.retired.add({build.bottom, build.positions, build.indices})
+            }
+
+            vulkan.retiredProxyRecordings.add(recording)
+            .proxyRecording = null
+            .proxyBuilding.clear()
+        }
+
         if let restore = .cook.pending
         {
             if device is VulkanDevice as vulkan
@@ -140,8 +161,6 @@ impl RayTracingScene
         }
 
         .proxyBuilds.clear()
-        .proxyBuilding.clear()
-        .proxyTicket = {}
         .bottoms.clear()
         .proxyInputs.clear()
         .building.clear()
@@ -269,7 +288,7 @@ impl RayTracingScene
         if device is VulkanDevice and not Swag.jit()
         {
             inputs.pending = bottom
-            .proxyBuilds.add({primitive, bottom})
+            .proxyBuilds.add({primitive, bottom, inputs.positions, inputs.indices})
         }
         else
         {
@@ -335,11 +354,28 @@ impl RayTracingScene
 
         .placements.clear()     // Even a masked placeholder may refer to this bottom.
         device.destroyAccelerationStructure(.bottoms[primitive])
-        device.destroyAccelerationStructure(inputs.pending)
-        device.destroyBuffer(inputs.positions)
-        device.destroyBuffer(inputs.indices)
+        var retained = false
+        for build in .proxyBuilding where build.bottom == inputs.pending
+        {
+            retained = true
+            break
+        }
+
+        if not retained
+        {
+            device.destroyAccelerationStructure(inputs.pending)
+            device.destroyBuffer(inputs.positions)
+            device.destroyBuffer(inputs.indices)
+        }
+
         .bottoms[primitive] = {}
         deref inputs        = {}
+        for waiting, index in .proxyBuilds where waiting.primitive == primitive
+        {
+            .proxyBuilds.removeAtOrdered(index)
+            break
+        }
+
         for waiting, index in .building where waiting == primitive
         {
             .building.removeAtOrdered(index)
@@ -349,40 +385,76 @@ impl RayTracingScene
 
     // Exposes completed streamed bottom levels to the frame's next instance table. The
     // previous table or the software scene remains available while the GPU builds the batch.
-    mtd publishBuiltProxies(device: IDevice)
+    mtd publishBuiltProxies(device: IDevice) fail
     {
-        if not .proxyTicket.isValid() or not device.isComplete(.proxyTicket)
+        let recording = .proxyRecording
+        if not recording
+        {
+            return
+        }
+
+        let vulkan = assume cast(*VulkanDevice, device)
+        defer #fail .finishProxyBuilds(device, false)
+        if not try vulkan.proxyRecordingComplete(recording)
         {
             return
         }
 
         for build in .proxyBuilding
         {
+            let structure = try vulkan.structure(build.bottom)
+            structure.built = true
+        }
+
+        .finishProxyBuilds(device, true)
+    }
+
+    mtd finishProxyBuilds(device: IDevice, publish: bool)
+    {
+        if device is VulkanDevice as vulkan where .proxyRecording
+        {
+            vulkan.releaseProxyRecording(unwrap .proxyRecording, publish)
+            .proxyRecording = null
+        }
+
+        for build in .proxyBuilding
+        {
             let inputs = ref .proxyInputs[build.primitive]
-            if inputs.pending == build.bottom
+            if publish and inputs.pending == build.bottom
             {
                 device.destroyAccelerationStructure(.bottoms[build.primitive])
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
                 .placements.clear()
             }
+            else
+            {
+                device.destroyAccelerationStructure(build.bottom)
+                device.destroyBuffer(build.positions)
+                device.destroyBuffer(build.indices)
+                if inputs.pending == build.bottom
+                {
+                    deref inputs = {}
+                }
+            }
         }
 
         .proxyBuilding.clear()
-        .proxyTicket = {}
     }
 
-    // Submits a small batch separately from the render graph. Publication only polls its ticket.
+    // Starts recording a small batch separately from the render graph.
     mtd submitProxyBuilds(device: IDevice) fail
     {
-        if .proxyTicket.isValid() or .proxyBuilds.isEmpty()
+        if .proxyRecording or .proxyBuilds.isEmpty()
         {
             return
         }
 
-        var commands: CommandList
+        let vulkan = catch cast(*VulkanDevice, device) { return; }
+        var handles: Array!{AccelerationStructureHandle}
         .proxyBuilding.clear()
-        let count    = Math.min(.proxyBuilds.count, 4)
+        defer #fail .proxyBuilding.clear()
+        let count    = Math.min(.proxyBuilds.count, 8)
         var consumed = 0_u64
         for build in .proxyBuilds.toSlice()[0 until count]
         {
@@ -393,27 +465,20 @@ impl RayTracingScene
                 continue
             }
 
-            if device is VulkanDevice as vulkan where not vulkan.streamDone(inputs.uploadSequence)
+            if not vulkan.streamDone(inputs.uploadSequence)
             {
                 break
             }
 
             consumed += 1
 
-            commands.barrier(Barrier.ofBuffer(inputs.positions, .AnyRead, .AccelerationInput))
-            commands.barrier(Barrier.ofBuffer(inputs.indices, .AnyRead, .AccelerationInput))
-            commands.barrier(Barrier.ofAccelerationStructure(build.bottom, .AccelerationRead, .AccelerationWrite))
-            commands.buildAccelerationStructure(build.bottom)
-            commands.barrier(Barrier.ofAccelerationStructure(build.bottom, .AccelerationWrite, .AccelerationRead))
-            commands.barrier(Barrier.ofBuffer(inputs.positions, .AccelerationInput, .AnyRead))
-            commands.barrier(Barrier.ofBuffer(inputs.indices, .AccelerationInput, .AnyRead))
+            handles.add(build.bottom)
             .proxyBuilding.add(build)
         }
 
         if not .proxyBuilding.isEmpty()
         {
-            let lists: [1] *const CommandList = [ref commands]
-            .proxyTicket = try device.submit({lists: lists})
+            .proxyRecording = try vulkan.recordProxyBuilds(handles.toSlice())
         }
 
         .proxyBuilds.removeAtOrdered(0, consumed)
@@ -502,8 +567,8 @@ impl RayTracingScene
     // Adds pending builds to the graph and imports the top level even when it is reused, so
     // tracing passes still declare their reads. An empty scene has no top level.
     //
-    // The uploads of build inputs and reads of preceding views are on graphics. Keep builds
-    // there until their producers and consumers can be synchronized across queue families.
+    // Streamed bottom levels are recorded off the frame on graphics. Build the top there too
+    // so its implicit reads of those bottom levels stay in their owning queue family.
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
     {
         var bottoms: Array!{GraphResource}

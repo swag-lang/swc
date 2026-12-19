@@ -336,16 +336,24 @@ public impl VulkanDevice
     // later, as [[Prism.VulkanDevice.preparePipeline]] does for a graphics pipeline.
     mtd prepareComputePipeline(desc: ComputePipelineDesc)
     {
+        discard .queueComputePipeline(desc)
+    }
+}
+
+impl VulkanDevice
+{
+    mtd queueComputePipeline(desc: ComputePipelineDesc)->maybe *VulkanPreparedPipeline
+    {
         if not desc.shaders.name.count or not desc.shaders.glslCompute.count or not .caps.compute
         {
-            return
+            return null
         }
 
         var compute = vulkanSource(desc.shaders.glslCompute, .prelude)
         let key     = preparedKey(compute, "", desc.shaders.name)
-        if .findPrepared(true, key, null)
+        if let job = .findPrepared(true, key, null)
         {
-            return
+            return job
         }
 
         let job = .newPrepared(true, key)
@@ -353,11 +361,17 @@ public impl VulkanDevice
         job.state.name = desc.shaders.name
         .queuePrepared(job)
         .startPrepared()
+        return job
     }
-}
 
-impl VulkanDevice
-{
+    // Checks whether a frame can adopt the native compute pipeline without waiting or compiling.
+    mtd preparedComputeReady(desc: ComputePipelineDesc)->bool
+    {
+        let job = .queueComputePipeline(desc)
+        Sync.scopedLock(ref .preparedLock)
+        return job and job.started and not job.work.isPending() and job.built
+    }
+
     // Stores `pipeline` under a new handle.
     mtd addPipeline(pipeline: #move VulkanPipeline)->PipelineHandle
     {

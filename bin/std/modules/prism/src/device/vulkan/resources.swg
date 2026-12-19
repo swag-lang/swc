@@ -752,6 +752,7 @@ impl VulkanDevice
 
         .collectImageRetirements(all)
         .collectStreamTransfers()
+        .collectRetiredProxyRecordings(all)
         var index = 0_u64
         while index < .garbage.count
         {
@@ -906,6 +907,11 @@ impl VulkanDevice
                 }
             }
         }
+        else
+        {
+            .collectStreamTransfers()
+            .collectRetiredProxyRecordings(false)
+        }
 
         .memory.streaming = true
     }
@@ -1026,34 +1032,7 @@ impl VulkanDevice
             buffers.add(VkCommandBufferSubmitInfo{commandBuffer: buffer})
         }
 
-        // A ready transfer joins the same queue call as graphics, but has its own signal.
-        // Waiting for a frame slot therefore does not wait for the following transfers.
-        var transfers:       Array!{maybe *VulkanStreamBatch}
-        var transferBuffers: Array!{VkCommandBufferSubmitInfo}
-        if not queueIndex
-        {
-            for batch in .streamBatches where batch and not batch.submitted
-            {
-                if batch.work.isPending()
-                {
-                    break
-                }
-
-                if not batch.error.isEmpty()
-                {
-                    fail Swag.SystemError{Errors.mkString(batch.error)}
-                }
-
-                transfers.add(batch)
-                transferBuffers.add({commandBuffer: batch.commands})
-            }
-        }
-
         var required: [3] u64
-
-        // A completed transfer is already safe to publish. The semaphore also makes
-        // its writes visible to work submitted on another queue.
-        required[0] = .streamCompletedSubmit
         for wait in waits where wait.value
         {
             let index = .kindQueue[cast(u32, wait.queue)]
@@ -1064,7 +1043,7 @@ impl VulkanDevice
         }
 
         var waitInfos: Array!{VkSemaphoreSubmitInfo}
-        for value, waited in required where value and (waited != queueIndex or not waited)
+        for value, waited in required where value
         {
             waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .queues[waited].timeline, value: value, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
         }
@@ -1075,47 +1054,36 @@ impl VulkanDevice
         }
 
         let submitted = queue.submitted + 1
-        let signals: [2] VkSemaphoreSubmitInfo = [
-            {semaphore: queue.timeline, value: submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
-            {semaphore: signalBinary, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
-        with var info: VkSubmitInfo2
+        scope
         {
-            .waitSemaphoreInfoCount   = cast(u32, waitInfos.count)
-            .pWaitSemaphoreInfos      = waitInfos.buffer
-            .commandBufferInfoCount   = cast(u32, buffers.count)
-            .pCommandBufferInfos      = buffers.buffer
-            .signalSemaphoreInfoCount = signalBinary == cast(VkSemaphore, 0) ? 1 : 2
-            .pSignalSemaphoreInfos    = ref signals[0]
-        }
-
-        var transferWaits: Array!{VkSemaphoreSubmitInfo}
-        let transferValue  = submitted + 1
-        let transferSignal = VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: transferValue, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
-        var submissions:   [2] VkSubmitInfo2 = [info, {}]
-        if transfers.count
-        {
-            // Old sampled levels may also be read on a compute queue.
-            for other, index in .queues where index != queueIndex and other.submitted
+            Sync.scopedLock(ref .submitLock)
+            if not .streamFailure.isEmpty()
             {
-                transferWaits.add(VkSemaphoreSubmitInfo{semaphore: other.timeline, value: other.submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+                fail Swag.SystemError{Errors.mkString(.streamFailure)}
             }
 
-            with ref submissions[1]
+            // The transfer batch ends with a memory barrier on the graphics queue.
+            if queueIndex and .streamSubmitted
             {
-                .waitSemaphoreInfoCount   = cast(u32, transferWaits.count)
-                .pWaitSemaphoreInfos      = transferWaits.buffer
-                .commandBufferInfoCount   = cast(u32, transferBuffers.count)
-                .pCommandBufferInfos      = transferBuffers.buffer
-                .signalSemaphoreInfoCount = 1
-                .pSignalSemaphoreInfos    = ref transferSignal
+                waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: .streamSubmitted,
+                                                    stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
             }
-        }
 
-        try check(.vkd.vkQueueSubmit2(queue.queue, transfers.count ? 2 : 1, ref submissions[0], cast(VkFence, 0)), "vkQueueSubmit2")
-        queue.submitted = transfers.count ? transferValue : submitted
-        for batch in transfers where batch
-        {
-            batch.submitted = transferValue
+            let signals: [2] VkSemaphoreSubmitInfo = [
+                {semaphore: queue.timeline, value: submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
+                {semaphore: signalBinary, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
+            with var info: VkSubmitInfo2
+            {
+                .waitSemaphoreInfoCount   = cast(u32, waitInfos.count)
+                .pWaitSemaphoreInfos      = waitInfos.buffer
+                .commandBufferInfoCount   = cast(u32, buffers.count)
+                .pCommandBufferInfos      = buffers.buffer
+                .signalSemaphoreInfoCount = signalBinary == cast(VkSemaphore, 0) ? 1 : 2
+                .pSignalSemaphoreInfos    = ref signals[0]
+            }
+
+            try check(.vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0)), "vkQueueSubmit2")
+            queue.submitted = submitted
         }
 
         for buffer, index in commands
@@ -1137,10 +1105,15 @@ impl VulkanDevice
     // Waits until `queue` reaches `value`.
     mtd waitQueue(queueIndex: u32, value: u64) fail
     {
+        discard try .waitQueueFor(queueIndex, value, Swag.U64.Max)
+    }
+
+    mtd waitQueueFor(queueIndex: u32, value, timeoutNs: u64)->bool fail
+    {
         let queue = ref .queues[queueIndex]
         if value <= queue.completed
         {
-            return
+            return true
         }
 
         with var info: VkSemaphoreWaitInfo
@@ -1150,8 +1123,15 @@ impl VulkanDevice
             .pValues        = ref value
         }
 
-        try check(.vkd.vkWaitSemaphores(.device, ref info, Swag.U64.Max), "vkWaitSemaphores")
+        let status = .vkd.vkWaitSemaphores(.device, ref info, timeoutNs)
+        if status == .VK_TIMEOUT
+        {
+            return false
+        }
+
+        try check(status, "vkWaitSemaphores")
         queue.completed = Math.max(queue.completed, value)
+        return true
     }
 
     // Submits the work recorded outside lists and waits for every queue.

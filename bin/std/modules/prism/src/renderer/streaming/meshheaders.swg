@@ -142,7 +142,7 @@ impl MeshHeaderQueue
             swap(ref .batch, ref .waiting)
             let queue  = me
             let loader = ref streaming.loader
-            let source: Streaming.ISource = ref streaming.source
+            let source: Streaming.ISource = streaming.source
             scheduler.submit(ref .work, func|queue, loader, source|()
             {
                 for ref header in queue.batch

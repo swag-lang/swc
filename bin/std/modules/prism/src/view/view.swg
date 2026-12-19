@@ -781,6 +781,7 @@ internal impl View
             renderer.dropRetainedShadows = true
         }
 
+        var servicing = false
         while true
         {
             // A frame still drawn completes before the thread sleeps, unless a request waits: the
@@ -790,10 +791,31 @@ internal impl View
                 renderer.finishFrames()
             }
 
-            view.wake.wait()
+            var woke = true
+            if servicing
+            {
+                woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(cast(s64, StreamingScheduler.PollIntervalMs))) orelse true
+            }
+            else
+            {
+                view.wake.wait()
+            }
+
             if thread.requestEnd.isRaised()
             {
                 return
+            }
+
+            if not woke
+            {
+                catch { servicing = try renderer.serviceStreaming(viewDemandOnly: true) } as error
+                {
+                    servicing = false
+                    Sync.scopedLock(ref view.mutex)
+                    view.failure = Errors.message(error)
+                    view.ready.signal()
+                }
+                continue
             }
 
             // Take the work out of the shared fields, then render without the lock.
@@ -997,6 +1019,7 @@ internal impl View
             {
                 work.extract(ref worlds, profiler)
                 discard work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
+                servicing = servicing or (newScene != null and renderer.streamScheduler != null)
 
                 // No next frame comes to publish the frame whose copy waits: publish it now.
                 renderer.finishFrames()
@@ -1068,6 +1091,13 @@ internal impl View
                         defer #fail vulkan.destroySharedTarget(slot)
                         // Keep the presenter's command stream free to draw the previous image
                         // until the Vulkan ownership transfer finishes on the view's thread.
+                        var pending = renderer.streamScheduler != null
+                        let intervalNs = StreamingScheduler.PollIntervalMs * 1_000_000
+                        while pending and not try vulkan.waitQueueFor(0, slot.ticket.value, intervalNs)
+                        {
+                            pending = try renderer.serviceStreaming(viewDemandOnly: true)
+                        }
+
                         try device.wait(slot.ticket)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1143,6 +1173,7 @@ internal impl View
             // The world job of the frame has run: it applied what the hand-off carried.
             frame.worldHandoffs = worlds.received
             frame.sharedFrame   = sharedFrame
+            servicing = renderer.streamScheduler != null
             if not overlapped
             {
                 // The frames before complete first, in order.

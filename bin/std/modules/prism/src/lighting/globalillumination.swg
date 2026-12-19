@@ -453,19 +453,22 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog) fail
+    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware: bool) fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
         let diffuse = diffuseTrace(scene)
-        if diffuse
+        let hardware = diffuse ? ProbeTraceVariant.DiffuseHardware : .Hardware
+        if device is VulkanDevice as vulkan where rayQueries and deferHardware and
+                                                 (.traceRayQuery or .volume.frame > 1) and Swag.workerCount() and
+                                                 not .tracePipelines[cast(u32, hardware)].isValid()
         {
-            .traceVariant = .traceRayQuery ? ProbeTraceVariant.DiffuseHardware : .DiffuseSoftware
-        }
-        else
-        {
-            .traceVariant = .traceRayQuery ? ProbeTraceVariant.Hardware : .Software
+            let defines    = traceDefines(true, diffuse)
+            let source     = stageSource(defines, cast(string, TraceSource), true)
+            let ready      = vulkan.preparedComputeReady({shaders: {glslCompute: source, name: "probetrace.comp"}})
+            .traceRayQuery = .traceRayQuery and ready
         }
 
+        .traceVariant = .traceRayQuery ? hardware : (diffuse ? ProbeTraceVariant.DiffuseSoftware : .Software)
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if not pipeline.isValid()
         {

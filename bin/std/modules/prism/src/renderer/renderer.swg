@@ -171,8 +171,9 @@ struct Renderer
     internal uploadedTextureBytes:       u64
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
-    streamFailure:                       Swag.Error
     streamScheduler:                     maybe *StreamingScheduler
+    streamFailure:                       Swag.Error
+    streamPending:                       bool
     streamUploads:                       Array!{StreamingUpload}
     streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.

@@ -56,22 +56,22 @@ impl Renderer
     // a scene ([[Prism.Renderer.uploadScene]]) or bake an environment
     // ([[Prism.Renderer.useEnvironment]]), which the jobs that follow it read. Every other job of the
     // frame follows both, and the call returns once it has run.
-    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null) fail
+    internal mtd renderPrepared(world: *const RenderWorld, prepareWorld: func||(Threading.TaskJob) fail, request: RenderView, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
     {
         let desc = try .device.targetDesc(request.target)
-        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: completed, prepareScene: prepareScene)
+        try .renderFrame(world, request, desc, prepareWorld: prepareWorld, completed: completed, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
     }
 
     // Renders `request` as [[Prism.Renderer.renderPicking]] does, after `prepareWorld`, when given,
     // brought `world` up to date as the first job of the frame's graph, beside `prepareScene`, as
     // [[Prism.Renderer.renderPrepared]] runs them.
-    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView, prepareScene: maybe func||(Threading.TaskJob) fail = null)->PickingBuffer fail
+    internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false)->PickingBuffer fail
     {
         if .device is ITargetTexelReadback as readback
         {
             let camera = request.camera
             let desc   = try .device.targetDesc(request.target)
-            try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene)
+            try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
             let reading = .frameProfiler.beginWait("picking readback")
             defer .frameProfiler.endJob(reading)
             let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
@@ -506,18 +506,19 @@ private impl Renderer
     // and nothing streams, they start as soon as that frame has declared its passes, with the
     // placement of the traced scene's instances, so they run while those passes record and submit;
     // otherwise they work from the resources admitted at the frame boundary.
-    mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null) fail
+    mtd renderFrame(world: *const RenderWorld, request: RenderView, desc: TargetDesc, picking = false, prepareWorld: maybe func||(Threading.TaskJob) fail = null, completed: maybe func||(string) = null, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false) fail
     {
         let overlapped = completed != null and .deviceThread != null and not picking
-        let admitting  = not prepareScene and (.imageStreaming != null or .meshStreaming != null or .rayScene.uploaded)
-        if not overlapped or prepareScene or admitting
+        if not overlapped or prepareScene
         {
             .finishFrames()
         }
 
-        if admitting
+        // A frame already recording keeps its published resources. When it finishes, the view
+        // can service streaming independently without delaying the next frame's CPU preparation.
+        if not prepareScene and not .hasFrameInFlight() and (.hasStreamingDemand() or .hasTracedStreamingWork())
         {
-            try .advanceStreaming(ref .frameProfiler, false)
+            discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
         }
 
         let previous = ref .frameSlots[.frameSlot]

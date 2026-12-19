@@ -149,6 +149,7 @@ struct VulkanDevice
     rayQuery:                  bool     // Acceleration structures and ray queries: `rayQuery`.
     warmAcceleration:          bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted: bool
+    accelerationWarmupBottoms: bool
     accelerationWarmup:        maybe *VulkanAccelerationWarmup
     meshShaders:               bool         // Task and mesh stages: `meshShaders`.
     meshLimits:                VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
@@ -198,9 +199,14 @@ struct VulkanDevice
     captureTransfers:      bool
     streamSequence:        u64
     streamCompleted:       u64
-    streamCompletedSubmit: u64
+    streamTimeline:        VkSemaphore
+    streamSubmitted:       u64
+    streamFailure:         String
+    submitLock:            Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:           maybe *VulkanStreamBatch
     streamExecutor:        Swag.Executor
+    proxyExecutor:         Swag.Executor
+    retiredProxyRecordings: Array!{*VulkanProxyRecording}
     streamBatches:         Array!{maybe *VulkanStreamBatch}
     streamReleased:        Array!{maybe *VulkanStreamBatch}
     streamChunks:          Array!{VulkanStreamChunk}
@@ -275,9 +281,11 @@ impl VulkanDevice
         .stopCooking()
         if .device != cast(VkDevice, 0)
         {
+            .proxyExecutor.close()
             .drainStreamTransfers()
             .streamExecutor.close()
             discard .vkd.vkDeviceWaitIdle(.device)
+            .collectRetiredProxyRecordings(true)
             for block in .streamChunks
             {
                 .vkd.vkDestroyBuffer(.device, block.data.buffer, null)
@@ -791,6 +799,10 @@ internal impl VulkanDevice
             try check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref queue.pool), "vkCreateCommandPool")
         }
 
+        let streamType = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+        let streamInfo = VkSemaphoreCreateInfo{pNext: ref streamType}
+        try check(.vkd.vkCreateSemaphore(.device, ref streamInfo, null, ref .streamTimeline), "vkCreateSemaphore")
+
         .kindQueue[0] = 0
         .kindQueue[1] = compute != Swag.U32.Max ? 1 : 0
         .kindQueue[2] = transfer != Swag.U32.Max ? (compute != Swag.U32.Max ? 2 : 1) : 0
@@ -1047,6 +1059,7 @@ internal impl VulkanDevice
             .vkd.vkDestroySemaphore(.device, queue.timeline, null)
         }
 
+        .vkd.vkDestroySemaphore(.device, .streamTimeline, null)
         .memory.release()
     }
 }

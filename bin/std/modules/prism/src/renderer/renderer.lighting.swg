@@ -231,6 +231,13 @@ internal impl Renderer
     // scene holds emissive triangles.
     mtd const tracesEmissive()->bool => .settings.emissiveLights and .rayScene.uploaded and .rayScene.hasLights()
 
+    // While streamed acceleration structures come online, leave GPU time for the base view
+    // and its uploads. The software probes still supply the preview's indirect lighting.
+    mtd const awaitsStreamedAcceleration()->bool
+    {
+        return .deferredPipelines and .meshStreaming and .rayStructures.isBuilt() and not .rayScene.frame.hasTop()
+    }
+
     // Sends the constants of the probe volume of the frame seen through `frame`, and prepares the
     // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
     // Returns whether the probes are traced: when the volume is on and the scene was uploaded for
@@ -258,11 +265,18 @@ internal impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity)
+        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity, .meshStreaming or .deferredPipelines)
         let screen = .settings.screenSpace
         if screen.enabled and screen.diffuse.enabled and screen.diffuse.finalGather == .Adaptive
         {
             .globalIllumination.limitSettledUpdates()
+        }
+
+        if .meshStreaming and .probeRayQueries and not .globalIllumination.traceRayQuery and .rayStructures.isBuilt()
+        {
+            // While the hardware path starts, spread software probe updates over more frames.
+            let probes = ref .globalIllumination
+            probes.constants.rays[2] = Math.min(probes.constants.rays[2], 8 * probes.volume.raysPerProbe)
         }
 
         try .globalIllumination.writeConstants(.device)
@@ -280,7 +294,6 @@ internal impl Renderer
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height)
         if not prepared
         {
             var traced: TraceFrameData
@@ -291,6 +304,12 @@ internal impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
+        if .awaitsStreamedAcceleration()
+        {
+            return false
+        }
+
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height)
         return true
     }
 
@@ -305,12 +324,6 @@ internal impl Renderer
             return false
         }
 
-        if not .emissiveLighting.isCreated()
-        {
-            .emissiveLighting = try EmissiveLighting.create(.device)
-        }
-
-        try .emissiveLighting.prepare(.device, width, height)
         var traced: TraceFrameData
         traced.viewProjection         = frame.viewProjection
         traced.inverseViewProjection  = frame.inverseViewProjection
@@ -319,6 +332,18 @@ internal impl Renderer
         traced.counts[3]              = TraceFrameData.EmittersLitFlag
         traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
         try .prepareTracedFrame(world, traced, toLight)
+        if .awaitsStreamedAcceleration()
+        {
+            .emissiveLighting.restart()
+            return false
+        }
+
+        if not .emissiveLighting.isCreated()
+        {
+            .emissiveLighting = try EmissiveLighting.create(.device)
+        }
+
+        try .emissiveLighting.prepare(.device, width, height)
         .emissiveLighting.advance(ref .rayScene, frame.viewProjection, jitter)
         return true
     }
@@ -498,6 +523,15 @@ private impl Renderer
             if not vulkan.accelerationReady() and not cook.restored
             {
                 return
+            }
+
+            if not cook.restored and .rayStructures.building.count and vulkan.accelerationWarmupStarted and not vulkan.accelerationWarmupBottoms
+            {
+                catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+                if not vulkan.accelerationReady()
+                {
+                    return
+                }
             }
         }
 

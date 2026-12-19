@@ -2,6 +2,27 @@
 
 using Core, Core.Math, Assets
 
+impl Renderer
+{
+    // Advances streamed assets without rendering an image.
+    //
+    // Call on the thread that owns the renderer, between render calls. A separate simulation
+    // thread may continue publishing world updates through [[Prism.WorldHandoff]]. The call
+    // uses available deliveries and submits their transfers asynchronously on Vulkan. When
+    // `viewDemandOnly` is set, finer image levels follow the last measured views. The return
+    // value is true while streaming still needs service. Callers may service it again without
+    // requesting a new image. An unfinished frame keeps ownership of its render state.
+    mtd serviceStreaming(viewDemandOnly = false)->bool fail
+    {
+        if .hasFrameInFlight()
+        {
+            return true
+        }
+
+        return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
+    }
+}
+
 internal impl Renderer
 {
     mtd const hasStreamingDemand()->bool
@@ -341,19 +362,87 @@ private impl Renderer
 
 internal impl Renderer
 {
+    mtd const hasTracedStreamingWork()->bool
+    {
+        return not .rayScene.materialsDirty.isClean() or
+               .rayScene.pendingUpload or not .rayScene.staged.isEmpty() or
+               not .rayScene.leaving.isEmpty() or not .rayScene.retired.isEmpty() or
+               .rayStructures.pendingProxies or not .rayStructures.proxyBuilds.isEmpty() or
+               .rayStructures.proxyRecording != null
+    }
+
+    // Inspect the device and planner records only at a boundary where no frame job owns them.
+    mtd streamingNeedsService()->bool
+    {
+        if .hasTracedStreamingWork()
+        {
+            return true
+        }
+
+        if .device is VulkanDevice as vulkan
+        {
+            if not vulkan.streamBatches.isEmpty() or not vulkan.imagePreparations.isEmpty() or
+               not vulkan.retiredProxyRecordings.isEmpty()
+            {
+                return true
+            }
+        }
+
+        let scheduler = .streamScheduler
+        if not scheduler
+        {
+            return .hasStreamingDemand()
+        }
+
+        if let images = .imageStreaming
+        {
+            let loads = images.loader.stats()
+            if loads.queued or loads.reading or loads.waiting or loads.decoding or
+               loads.completed + loads.failed != scheduler.imageDeliveries
+            {
+                return true
+            }
+
+            if let plan = images.planner where plan.work.isPending() or
+                                            (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
+            {
+                return true
+            }
+        }
+
+        if let meshes = .meshStreaming
+        {
+            let loads = meshes.loader.stats()
+            if loads.queued or loads.reading or loads.waiting or loads.decoding or
+               loads.completed + loads.failed != scheduler.meshDeliveries or not meshes.ready.isEmpty()
+            {
+                return true
+            }
+
+            if let plan = meshes.planner where plan.nextDelivery < meshes.delivered.count or
+                                             plan.headers.work.isPending() or
+                                             not plan.headers.waiting.isEmpty() or plan.headers.next < plan.headers.batch.count
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Called outside the frame graph. This step may use the device but never joins a plan.
     // On a View the device executor also owns presentation, so serialize just this bounded
     // device step with it before building the next graph.
-    mtd advanceStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
+    mtd advanceStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, onlyPending = false)->bool fail
     {
         if let executor = .deviceThread
         {
             var publishing: Swag.Work
             let renderer = me
-            publishing.submit(func|renderer, profiler, viewDemandOnly|()
+            publishing.submit(func|renderer, profiler, viewDemandOnly, onlyPending|()
             {
                 var failure: Swag.Error
-                catch renderer.publishStreaming(profiler, viewDemandOnly) into failure
+                catch { renderer.streamPending = try renderer.stepStreaming(profiler, viewDemandOnly, onlyPending) } into failure
                 renderer.streamFailure = #move failure
             },
                               executor: executor)
@@ -364,19 +453,51 @@ internal impl Renderer
                 fail failure
             }
 
-            return
+            return .streamPending
+        }
+
+        return try .stepStreaming(profiler, viewDemandOnly, onlyPending)
+    }
+
+    mtd stepStreaming(profiler: *FrameProfiler, viewDemandOnly, onlyPending: bool)->bool fail
+    {
+        if onlyPending
+        {
+            if not .streamingNeedsService()
+            {
+                return false
+            }
+
+            if let scheduler = .streamScheduler where Time.monotonicMilliseconds() < scheduler.nextService
+            {
+                return true
+            }
         }
 
         try .publishStreaming(profiler, viewDemandOnly)
+        return true
     }
-}
 
-private impl Renderer
-{
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
+        if let scheduler = .streamScheduler
+        {
+            scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
+            if let images = .imageStreaming
+            {
+                let loads = images.loader.stats()
+                scheduler.imageDeliveries = loads.completed + loads.failed
+            }
+
+            if let meshes = .meshStreaming
+            {
+                let loads = meshes.loader.stats()
+                scheduler.meshDeliveries = loads.completed + loads.failed
+            }
+        }
+
         let budget = StreamingFrameBudget.start(.streamScheduler != null)
         let memory = profiler.beginJob("stream memory", streaming)
         if .device is VulkanDevice as device where .streamScheduler
@@ -423,7 +544,7 @@ private impl Renderer
         }
 
         let traced = profiler.beginJob("stream traced scene", streaming)
-        .rayStructures.publishBuiltProxies(.device)
+        try .rayStructures.publishBuiltProxies(.device)
         if budget.hasRoom()
         {
             try .updateTracedScene()

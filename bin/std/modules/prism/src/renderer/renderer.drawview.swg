@@ -1254,18 +1254,23 @@ internal impl Renderer
             // shades with.
             if d.screenSpace
             {
-                let screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
+                var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
+                let preview = me.awaitsStreamedAcceleration()
+                if preview and screenSettings.diffuse.finalGather == .Adaptive
+                {
+                    screenSettings.diffuse.finalGather = .Off
+                }
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.lightingAge()} : ScreenProbes{}
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.
-                let tracesOcclusion = screenSettings.occlusion.traced and (d.emissive or d.reflects or d.traces)
+                let tracesOcclusion = not preview and screenSettings.occlusion.traced and (d.emissive or d.reflects or d.traces)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
                 let gather = d.traces and
                              screenSettings.diffuse.enabled and
                              screenSettings.diffuse.finalGather != .Off
                 me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
                 forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid)
-                if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
+                if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow and not preview
                 {
                     let tracing = ScreenShadowTracing{true, me.rayScene.constants(), d.top, d.contactDirection, d.contactRadius}
                     forwardPass.screenLighting.contactLightSlot = d.contactDirectionalSlot

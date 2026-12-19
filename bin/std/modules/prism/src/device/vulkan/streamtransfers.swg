@@ -2,8 +2,7 @@
 
 using Core, Vulkan, Assets
 
-// A streaming transfer uses the graphics queue's ordering and a separate recording pool.
-// A frame takes commands that are ready to submit and never joins their recording work.
+// Asset transfers use the graphics queue's ordering with their own recording pool and timeline.
 enum VulkanStreamCopyKind
 {
     Buffer
@@ -58,13 +57,11 @@ struct VulkanStreamBatch
     device:    maybe *VulkanDevice
     work:      Swag.Work
     sequence:  u64
-    submitted: u64
     pool:      VkCommandPool
     commands:  VkCommandBuffer
     copies:    Array!{VulkanStreamCopy}
     reads:     Array!{VulkanStreamRead}
     payloads:  Array!{Array!{u8}}
-    error:     String
 }
 
 impl VulkanStreamBatch
@@ -168,6 +165,7 @@ impl VulkanStreamBatch
             }
         }
 
+        .barrier()
         try check(vk.vkd.vkEndCommandBuffer(.commands), "vkEndCommandBuffer")
     }
 
@@ -243,12 +241,55 @@ impl VulkanDevice
 
             batch.work.submit(func|batch|()
             {
+                let device = unwrap batch.device
                 catch batch.record() as error
                 {
-                    batch.error = Errors.message(error)
+                    device.failStream(Errors.message(error))
+                    return
+                }
+
+                catch device.submitStream(batch) as error
+                {
+                    device.failStream(Errors.message(error))
                 }
             },
                               executor: ref .streamExecutor)
+        }
+    }
+
+    // Submits the recorded batch as soon as the worker finishes it.
+    mtd submitStream(batch: *VulkanStreamBatch) fail
+    {
+        Sync.scopedLock(ref .submitLock)
+        if not .streamFailure.isEmpty()
+        {
+            return
+        }
+
+        // A copy may preserve ranges still sampled by previously submitted compute work.
+        var waits: Array!{VkSemaphoreSubmitInfo}
+        for queue, index in .queues where index != 0 and queue.submitted
+        {
+            waits.add(VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: queue.submitted,
+                                            stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+        }
+
+        let command = VkCommandBufferSubmitInfo{commandBuffer: batch.commands}
+        let signal  = VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: batch.sequence,
+                                            stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+        let submit  = VkSubmitInfo2{waitSemaphoreInfoCount: cast(u32, waits.count), pWaitSemaphoreInfos: waits.buffer,
+                                    commandBufferInfoCount: 1, pCommandBufferInfos: ref command,
+                                    signalSemaphoreInfoCount: 1, pSignalSemaphoreInfos: ref signal}
+        try check(.vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, cast(VkFence, 0)), "vkQueueSubmit2")
+        .streamSubmitted = batch.sequence
+    }
+
+    mtd failStream(message: string)
+    {
+        Sync.scopedLock(ref .submitLock)
+        if .streamFailure.isEmpty()
+        {
+            .streamFailure = message
         }
     }
 
@@ -362,20 +403,25 @@ impl VulkanDevice
 
     mtd streamDone(sequence: u64)->bool => sequence <= .streamCompleted
 
-    // Completion is sampled with the graphics queue's normal retirement poll. Release CPU
-    // leases and command pools on the worker, where loader locks cannot hold up a frame.
+    // Retires asset batches independently of the graphics frame timeline.
+    // Release CPU leases and command pools on the worker.
     mtd collectStreamTransfers()
     {
+        var complete: u64
+        if not .streamBatches.isEmpty()
+        {
+            discard .vkd.vkGetSemaphoreCounterValue(.device, .streamTimeline, ref complete)
+        }
+
         while not .streamBatches.isEmpty()
         {
             let batch = unwrap .streamBatches[0]
-            if not batch.submitted or batch.submitted > .queues[0].completed
+            if batch.sequence > complete or batch.work.isPending()
             {
                 break
             }
 
-            .streamCompleted       = batch.sequence
-            .streamCompletedSubmit = batch.submitted
+            .streamCompleted = batch.sequence
             .streamBatches.removeAtOrdered(0)
             batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamExecutor)
             .streamReleased.add(batch)
@@ -407,15 +453,13 @@ impl VulkanDevice
             batch.work.wait()
         }
 
-        catch
+        if .streamSubmitted
         {
-            if not .streamBatches.isEmpty()
-            {
-                discard try .submitCommands(0, [], [])
-            }
+            let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
+                                          pValues: ref .streamSubmitted}
+            discard .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
         }
 
-        catch .waitQueue(0, .queues[0].submitted)
         for batch in .streamBatches where batch
         {
             batch.release()
@@ -429,6 +473,7 @@ impl VulkanDevice
         }
 
         .streamCompleted = .streamSequence
+        .streamFailure.clear()
         .streamBatches.clear()
         .streamReleased.clear()
     }

@@ -244,9 +244,7 @@ impl VulkanDevice
         let create: VkFenceCreateInfo = {}
         try check(.vkd.vkCreateFence(.device, ref create, null, ref fence), "vkCreateFence")
         defer .vkd.vkDestroyFence(.device, fence, null)
-        let commands = VkCommandBufferSubmitInfo{commandBuffer: restore.commands}
-        let submit   = VkSubmitInfo2{commandBufferInfoCount: 1, pCommandBufferInfos: ref commands}
-        try check(.vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, fence), "vkQueueSubmit2")
+        try .submitPrivateGraphics(restore.commands, fence)
         try check(.vkd.vkWaitForFences(.device, 1, ref fence, VK_TRUE, Swag.U64.Max), "vkWaitForFences")
         for handle in handles
         {

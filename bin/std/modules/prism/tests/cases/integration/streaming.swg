@@ -59,6 +59,40 @@ struct ImagePlanGate
     timedOut: Swag.AtomicFlag
 }
 
+// Streaming can admit, copy and publish a texture before the first draw of its scene.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    if Swag.jit()
+    {
+        return
+    }
+
+    let gpu: Prism.IDevice = device
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    var scene = texturedSquare({magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    let size  = expect File.info(path.toString())
+    scene.images.add(Pixel.Image{})
+    scene.imageFiles.add(Prism.ImageFile{path, 0, size.size})
+    expect renderer.upload(ref scene)
+    Swag.require(renderer.imageStreamingStats().drawable == 0)
+
+    var clock: Time.Stopwatch
+    clock.start()
+    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 8000
+    {
+        discard expect renderer.serviceStreaming()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(renderer.imageStreamingStats().complete == 1, "an asset must reach full detail without a frame request")
+    Swag.require(device.streamSequence != 0 and device.streamDone(device.streamSequence))
+}
+
 // A KTX2 texture streamed by level is drawn with a neutral texel, then with its tail, whose
 // largest level is 128 texels wide, then with level zero, one change per frame under a budget of
 // one byte; the last frame equals the one drawn from the same image decoded before the upload.

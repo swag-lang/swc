@@ -92,9 +92,9 @@ impl Renderer
         let renderer = me
         let jobs     = ref .frameJobs
         let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
-        if .imageStreaming or .meshStreaming or .rayScene.uploaded
+        if .hasStreamingDemand() or .hasTracedStreamingWork()
         {
-            try .advanceStreaming(profiler, true)
+            discard try .advanceStreaming(profiler, true)
         }
 
         let prepare = .addDeviceJob(jobs, func|renderer, world, views, profiler|(_) fail

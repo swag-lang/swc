@@ -316,7 +316,8 @@ internal struct MeshStreaming
 {
     activity:        maybe *ViewActivityLog
     loader:          Streaming.Loader
-    source:          Streaming.FileSource
+    localFiles:      Streaming.FileSource
+    late source:     *Streaming.FileSource
     retiredPacks:    Array!{*Streaming.Pack.Source}
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
@@ -419,7 +420,12 @@ internal impl MeshStreaming
     func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null)->*MeshStreaming
     {
         let result = Memory.new!{MeshStreaming}()
-        result.source   = Streaming.FileSource.create()
+        if not scheduler
+        {
+            result.localFiles = Streaming.FileSource.create()
+        }
+
+        result.source   = scheduler ? ref scheduler.files : ref result.localFiles
         result.loader   = loaderOf(scheduler != null)
         result.cache    = cache
         result.onDemand = onDemand
@@ -554,7 +560,7 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, ref .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -612,7 +618,7 @@ internal impl MeshStreaming
         let streamed = ref .meshes[index]
         .forget(streamed.head)
         streamed.requested = .coarsePriority(streamed)
-        streamed.head      = .loader.request({source: ref .source,
+        streamed.head      = .loader.request({source: .source,
                                               resource: streamed.cookPath.toString(),
                                               size: size,
                                               priority: streamed.requested})
@@ -626,7 +632,7 @@ internal impl MeshStreaming
         let streamed = ref .meshes[index]
         streamed.requested = .coarsePriority(streamed)
         let file    = unwrap streamed.file
-        let files:  Streaming.ISource = ref .source
+        let files:  Streaming.ISource = .source
         let backing = streamed.backing
         let source  = backing orelse files
         var ranges: Array!{Streaming.Request}
@@ -778,7 +784,7 @@ internal impl MeshStreaming
         let request = mesh.head
         var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath,
                                      cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)}
-        header.prepare(ref .loader, ref .source)
+        header.prepare(ref .loader, .source)
         .forget(request)
         mesh.head = {}
         .installHeader(ref header)

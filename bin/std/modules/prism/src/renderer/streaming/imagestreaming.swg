@@ -181,7 +181,8 @@ internal struct ImageStreaming
 {
     activity:     maybe *ViewActivityLog
     loader:       Streaming.Loader
-    source:       Streaming.FileSource
+    localFiles:   Streaming.FileSource
+    late source:  *Streaming.FileSource
     retiredPacks: Array!{*Streaming.Pack.Source}     // Kept through reads awaiting source submission.
     images:       Array!{StreamedImage}     // Indexed like the scene images; `Idle` for the others.
     active:       StreamingIndices
@@ -239,7 +240,12 @@ internal impl ImageStreaming
         let result = Memory.new!{ImageStreaming}()
         result.cache          = cache
         result.onDemand       = onDemand
-        result.source         = Streaming.FileSource.create()
+        if not scheduler
+        {
+            result.localFiles = Streaming.FileSource.create()
+        }
+
+        result.source         = scheduler ? ref scheduler.files : ref result.localFiles
         result.uploads.device = device
         result.loader         = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null})
         if scheduler
@@ -455,7 +461,7 @@ internal impl ImageStreaming
 
     mtd fileRead(image: *const StreamedImage)->Streaming.RequestDesc
     {
-        let files: Streaming.ISource = ref .source
+        let files: Streaming.ISource = .source
         return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size}
     }
 
@@ -626,6 +632,12 @@ internal impl ImageStreaming
 
         let end = Math.min(image.tailFirst, image.resident)
         if image.target >= end
+        {
+            return
+        }
+
+        // An interactive view needs the first usable texture on each surface before upgrades.
+        if .viewDemandOnly and image.resident == image.levels.levelCount
         {
             return
         }

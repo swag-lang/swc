@@ -1,20 +1,27 @@
 #global internal
 
-using Core
+using Core, Assets
 
-// The renderer's loading plans use one executor independent of the frame and device executors.
-// Producers keep their own residency policy and return ready work through their plan packets.
+// Shares I/O workers across asset requests and runs residency plans off the frame thread.
+// Asset loaders decode on the runtime pool and return ready work through their plan packets.
 #[Swag.NoCopy]
 struct StreamingScheduler
 {
     executor:   Swag.Executor
+    files:      Streaming.FileSource
     memoryWork: Swag.Work
     heaps:      DeviceMemory
     nextSample: u64
+    nextService: u64
+    imageDeliveries: u64
+    meshDeliveries:  u64
 }
 
 impl StreamingScheduler
 {
+    // The device owner checks for new work while waiting for presentation or another request.
+    const PollIntervalMs = 4_u64
+
     mtd submit(work: *Swag.Work, body: func||())
     {
         work.submit(body, executor: ref .executor)
@@ -82,6 +89,7 @@ impl Renderer
         if not .streamScheduler
         {
             let scheduler = Memory.new!{StreamingScheduler}()
+            scheduler.files = Streaming.FileSource.create({threads: 4})
             scheduler.executor.start()
             .streamScheduler = scheduler
         }

@@ -601,7 +601,7 @@ internal impl ImageStreaming
         image.looking = true
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
-        image.head = (unwrap .cache).requestLookup(ref .loader, ref .source, recipe, .headPriority(image))
+        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image))
     }
 
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
@@ -650,7 +650,7 @@ internal impl ImageStreaming
     mtd requestCookedHead(image: *StreamedImage, size: u64)
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: ref .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image)})
+        image.head = .loader.request({source: .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image)})
     }
 
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
@@ -760,7 +760,7 @@ internal impl ImageStreaming
 
         image.packFormat = format
         image.pack       = Memory.new!{Streaming.Pack.Source}()
-        image.pack.open(index, image.cookPath, ref .source)
+        image.pack.open(index, image.cookPath, .source)
         .startLevels(image, levels)
         .loader.release(image.head)
         image.head = {}

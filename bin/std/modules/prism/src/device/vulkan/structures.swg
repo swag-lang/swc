@@ -10,6 +10,26 @@ struct VulkanBuildInput
     counts:     Array!{u32}
 }
 
+struct VulkanProxyRecording
+{
+    work:      Swag.Work
+    pool:      VkCommandPool
+    commands:  VkCommandBuffer
+    fence:     VkFence
+    submitted: bool
+    inputs:    Array!{VulkanBuildInput}
+    builds:    Array!{VkAccelerationStructureBuildGeometryInfoKHR}
+    error:     String
+    retired:   Array!{VulkanProxyResources}
+}
+
+struct VulkanProxyResources
+{
+    bottom:    AccelerationStructureHandle
+    positions: BufferHandle
+    indices:   BufferHandle
+}
+
 // Owns a private command buffer and its inputs until the driver's first build barrier returns.
 // Recording primes the builder without submitting any GPU work.
 #[Swag.NoCopy]
@@ -40,11 +60,168 @@ func structureVertexFormat(format: VertexFormat)->VkFormat
 
 impl VulkanDevice
 {
+    // The device thread snapshots the live handles. Only the worker touches this command pool
+    // until recording ends, including the build barrier that can invoke the driver compiler.
+    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle)->*VulkanProxyRecording fail
+    {
+        let recording = Memory.new!{VulkanProxyRecording}()
+        defer #fail .releaseProxyRecording(recording)
+
+        recording.inputs.reserve(handles.count)
+        for handle in handles
+        {
+            let structure = try .structure(handle)
+            var input     = try .buildInput(structure, 0, true)
+            with var build: VkAccelerationStructureBuildGeometryInfoKHR
+            {
+                .type                      = .VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR
+                .flags                     = structure.flags
+                .mode                      = .VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
+                .dstAccelerationStructure  = structure.structure
+                .geometryCount             = cast(u32, input.geometries.count)
+                .pGeometries               = input.geometries.buffer
+                .scratchData.deviceAddress = structure.scratchAddress
+            }
+
+            recording.builds.add(build)
+            recording.inputs.add(#move input)
+        }
+
+        if not .proxyExecutor.isStarted()
+        {
+            .proxyExecutor.start()
+        }
+
+        let device = me
+        recording.work.submit(func|recording, device|()
+        {
+            catch device.buildProxies(recording) as error
+            {
+                recording.error = Errors.message(error)
+            }
+        }, executor: ref .proxyExecutor)
+        return recording
+    }
+
+    mtd buildProxies(recording: *VulkanProxyRecording) fail
+    {
+        let pool = VkCommandPoolCreateInfo{queueFamilyIndex: .queues[0].family}
+        try check(.vkd.vkCreateCommandPool(.device, ref pool, null, ref recording.pool), "vkCreateCommandPool")
+        let allocate = VkCommandBufferAllocateInfo{commandPool: recording.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
+        try check(.vkd.vkAllocateCommandBuffers(.device, ref allocate, ref recording.commands), "vkAllocateCommandBuffers")
+
+        let commands = recording.commands
+        let begin    = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
+        try check(.vkd.vkBeginCommandBuffer(commands, ref begin), "vkBeginCommandBuffer")
+        let before = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                     srcAccessMask: .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                     dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                     dstAccessMask: .VK_ACCESS_2_SHADER_READ_BIT}
+        var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref before}
+        .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
+
+        // Every proxy has its own output and scratch buffer, so the builds can share a command.
+        var ranges: Array!{maybe *const VkAccelerationStructureBuildRangeInfoKHR}
+        for ref input in recording.inputs
+        {
+            ranges.add(input.ranges.buffer)
+        }
+
+        .vkd.vkCmdBuildAccelerationStructuresKHR!(commands, cast(u32, recording.builds.count), recording.builds.buffer, ranges.buffer)
+        let after = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                    srcAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                                    dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
+        dependency.pMemoryBarriers = ref after
+        .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
+        try check(.vkd.vkEndCommandBuffer(commands), "vkEndCommandBuffer")
+
+        let fence: VkFenceCreateInfo = {}
+        try check(.vkd.vkCreateFence(.device, ref fence, null, ref recording.fence), "vkCreateFence")
+        try .submitPrivateGraphics(commands, recording.fence)
+        recording.submitted = true
+    }
+
+    mtd proxyRecordingComplete(recording: *VulkanProxyRecording)->bool fail
+    {
+        if recording.work.isPending()
+        {
+            return false
+        }
+
+        if not recording.error.isEmpty()
+        {
+            fail Swag.SystemError{Errors.mkString(recording.error)}
+        }
+
+        let status = .vkd.vkGetFenceStatus(.device, recording.fence)
+        if status == .VK_NOT_READY
+        {
+            return false
+        }
+
+        try check(status, "vkGetFenceStatus")
+        return true
+    }
+
+    mtd releaseProxyRecording(recording: *VulkanProxyRecording, completed = false)
+    {
+        if not completed
+        {
+            recording.work.wait()
+            if recording.submitted
+            {
+                discard .vkd.vkWaitForFences(.device, 1, ref recording.fence, VK_TRUE, Swag.U64.Max)
+            }
+        }
+
+        .vkd.vkDestroyFence(.device, recording.fence, null)
+        .vkd.vkDestroyCommandPool(.device, recording.pool, null)
+        Memory.delete(recording)
+    }
+
+    // Collects batches abandoned when a renderer unloads a scene. The native objects and their
+    // handles stay live until the worker and any GPU work that it submitted have finished.
+    mtd collectRetiredProxyRecordings(all: bool)
+    {
+        var index = 0_u64
+        while index < .retiredProxyRecordings.count
+        {
+            let recording = .retiredProxyRecordings[index]
+            if not all and (recording.work.isPending() or
+                            (recording.submitted and .vkd.vkGetFenceStatus(.device, recording.fence) != .VK_SUCCESS))
+            {
+                index += 1
+                continue
+            }
+
+            let device: IDevice = me
+            for resources in recording.retired
+            {
+                device.destroyAccelerationStructure(resources.bottom)
+                device.destroyBuffer(resources.positions)
+                device.destroyBuffer(resources.indices)
+            }
+
+            .releaseProxyRecording(recording, true)
+            .retiredProxyRecordings.removeAt(index)
+        }
+    }
+
+    mtd submitPrivateGraphics(buffer: VkCommandBuffer, fence: VkFence) fail
+    {
+        let commands = VkCommandBufferSubmitInfo{commandBuffer: buffer}
+        let submit   = VkSubmitInfo2{commandBufferInfoCount: 1, pCommandBufferInfos: ref commands}
+        Sync.scopedLock(ref .submitLock)
+        try check(.vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, fence), "vkQueueSubmit2")
+    }
+
     // Starts the driver's first BLAS and TLAS recording away from the render thread.
-    mtd prepareAccelerationWarmup(activity: maybe *ViewActivityLog, preferFastBuild = false) fail
+    mtd prepareAccelerationWarmup(activity: maybe *ViewActivityLog, preferFastBuild = false, topOnly = false) fail
     {
         if not .warmAcceleration or
-           .accelerationWarmupStarted or
+           .accelerationWarmup or
+           (.accelerationWarmupStarted and (topOnly or .accelerationWarmupBottoms)) or
            not .rayQuery or
            not Swag.workerCount()
         {
@@ -52,6 +229,7 @@ impl VulkanDevice
         }
 
         .accelerationWarmupStarted = true
+        .accelerationWarmupBottoms = not topOnly
         let warmup = Memory.new!{VulkanAccelerationWarmup}()
         .accelerationWarmup = warmup
         defer #fail .releaseAccelerationWarmup()
@@ -96,7 +274,7 @@ impl VulkanDevice
         try check(.vkd.vkAllocateCommandBuffers(.device, ref allocate, ref warmup.commands), "vkAllocateCommandBuffers")
 
         let vkd = ref .vkd
-        warmup.work.submit(func|warmup, vkd, activity|()
+        warmup.work.submit(func|warmup, vkd, activity, topOnly|()
         {
             let started  = beginViewPipeline(activity, "Ray tracing acceleration structures")
             var recorded = false
@@ -113,7 +291,8 @@ impl VulkanDevice
                                            dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                                            dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
             var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
-            for index in 2
+            let first = topOnly ? 1_u32 : 0_u32
+            for index in first until 2
             {
                 let ranges: [1] maybe *const VkAccelerationStructureBuildRangeInfoKHR = [warmup.inputs[index].ranges.buffer]
                 vkd.vkCmdBuildAccelerationStructuresKHR!(warmup.commands, 1, ref warmup.builds[index], ranges.buffer)

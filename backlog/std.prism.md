@@ -1478,6 +1478,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   relocation and Vulkan compatibility checks. With a cold driver cache, Intel still compiles the
   deserialization kernels when the first copy is recorded. Prism can show a software preview while
   it does so. Diagnose where that compile can be avoided when the driver has not cached it.
+- Evidence: on the same Arc, one Bistro frame stalled for 49.3 s after assets had become ready.
+  Of 75 instruction-pointer samples on the busy thread, 58 were in the Intel shader compiler
+  and 14 in its Vulkan driver. Starting with an empty native pipeline cache and warm asset and
+  SPIR-V caches also produced long driver compilations. The second run with that cache reached
+  full detail in 16.4 s, compared with 64.4 s in the first. Trace the native calls that trigger
+  these compilations at first use.
+- Native call trace: a Bistro frame spent 42.408 s inside `vkCmdPipelineBarrier2` and a later
+  frame spent 7.966 s in `vkCreateComputePipelines` for `probetrace.comp`. Streamed BLAS
+  recording and submission now run on a separate worker. The frame polls completion and
+  temporarily limits software probe updates while the hardware path is pending. With a
+  controlled 42.408 s delay on that worker, the assets reached full detail in 19.30 s, the
+  render loop advanced by more than 990 frames during the delay, and hardware probes resumed
+  afterwards. Two runs after the driver had cached the native code reached full detail in
+  14.59 and 17.92 s, with no frame over 250 ms.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,
@@ -6999,6 +7013,29 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   in preparation with zero time recorded in writes.
   A synchronous control compiled from the same source reached a 49.27 ms peak and had
   settled 291 of 405 textures at its last sample before the 250 s cutoff.
+- Asset I/O uses one pool shared by the residency policies. Recorded Vulkan batches submit
+  on the worker with their own timeline, independently of draw submission. Admission and
+  publication still run between frame graphs. On the Arc at 1280×800 in High and 16 MiB per
+  upload budget, completed runs without a long driver stall reached full detail in 14.2 to
+  14.6 s with the new path, against 15.2 to 16.6 s before. A separate run of the new path exceeded
+  the 120 s cutoff with one 116.8 s frame spent in the driver compiler (std.prism.021).
+- The Scope viewer from the authored Bistro scooter camera exposed a later visual completion
+  than the asset benchmark. At 20.8 s the scooter, awnings and foliage still used placeholders
+  before the change. With view-driven mip requests and initial tails published before upgrades,
+  those surfaces show their textures at the same time and render size. In a separate slow
+  control run the synthetic acceleration warmup was still active at 52.9 s. While it was active,
+  the software final gather, reflections and emissive passes pushed GPU frames up to 520 ms.
+  Streamed-only scenes warm the top level and record their real bottom levels on the worker.
+  The view uses probes and screen-space lighting while hardware tracing is pending.
+- Overlapped frames can start CPU preparation with the published assets while the previous
+  graph finishes. `Renderer.serviceStreaming` lets the render owner advance uploads between
+  draw requests while simulation publishes through `WorldHandoff`. A native Vulkan integration
+  test reaches full texture detail with completed transfer tickets before any draw.
+- Two before-and-after Swag Scope Release comparisons used the Bistro scooter camera and
+  the same viewport, with the run order reversed for the second pair. Relative to the last
+  capture of the first control, the center of the image stayed within 15 RGB levels of mean
+  error from 8.5 and 9.0 s with the new path, against 11.8 and 14.1 s before. The first image
+  took longer in the new runs, and final lighting convergence and GPU frame time varied.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source

@@ -166,6 +166,10 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
     vec3 sum = value.rgb * value.a;
     float total = value.a;
     float supportSum = 1.0;
+    vec3 consistentLight = vec3(0.0);
+    float dimmest = 1e30;
+    float brightest = 0.0;
+    uint anchors = 0u;
     // Wide taps supply independent probes where the local gather has gaps.
     // On a covered receiver, favor local radiance to keep lighting gradients.
     float neighborWeight = mix(1.0, 0.15, smoothstep(0.25, 0.9, value.a));
@@ -192,10 +196,46 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         float weight = spatial * sampleValue.a;
         sum += sampleValue.rgb * weight;
         total += weight;
+        if (support > 0.65 && sampleValue.a > 0.75)
+        {
+            float brightness = dot(sampleValue.rgb, vec3(0.2126, 0.7152, 0.0722));
+            dimmest = min(dimmest, brightness);
+            brightest = max(brightest, brightness);
+            consistentLight += sampleValue.rgb;
+            ++anchors;
+        }
     }
-    // A tile can run out of probes at a thin edge. Reconstruct the
-    // missing coverage only from samples on the same receiver plane.
-    return vec4(sum / max(total, 1e-6), max(value.a, total / supportSum));
+
+    vec3 light = sum / max(total, 1e-6);
+    // Reconstruct a dark outlier only when nearby independent probes agree on
+    // the same plane. Requiring agreement retains diffuse shadow boundaries.
+    if (anchors >= 3u && dimmest > 1e-4 && value.a > 0.35 &&
+        brightest < 1.85 * dimmest && dot(light, vec3(0.2126, 0.7152, 0.0722)) < 0.85 * dimmest)
+    {
+        ivec2 pixel = ivec2(p);
+        vec3 motion = fetchTexel(pc.motion, pixel, 0).xyz;
+        vec2 speed = motion.xy * view.viewport.xy;
+        float confidence = 0.0;
+        if ((pc.flags & HistoryValid) != 0u)
+        {
+            vec2 uv = previousRasterUV(view, texelCenter(pixel, view.viewport.xy), motion.xy);
+            if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
+            {
+                ivec2 previous = ivec2(uv * vec2(textureExtent(pc.previousDepth, 0)));
+                float expected = exp2(motion.z);
+                float actual = fetchTexel(pc.previousDepth, previous, 0).x;
+                if (abs(actual - expected) < min(pc.depthTolerance, 0.02) * expected)
+                    confidence = smoothstep(3.0, 14.0, fetchTexel(pc.previousLength, previous, 0).x);
+            }
+        }
+        float unstable = max(1.0 - confidence, 0.70 * smoothstep(0.35, 1.8, length(speed)));
+        // Use the dim end of the agreeing neighborhood to bound the correction.
+        float mean = dot(consistentLight / float(anchors), vec3(0.2126, 0.7152, 0.0722));
+        light = mix(light, consistentLight * (dimmest / max(mean * float(anchors), 1e-6)), 0.75 * unstable);
+    }
+
+    // Leave uncovered pixels to the lighting fallback if no same-plane probe supports them.
+    return vec4(light, max(value.a, total / supportSum));
 }
 #endif
 

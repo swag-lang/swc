@@ -6575,6 +6575,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   error, bias, noise, response and time per pass.
 - Related: std.prism.018, std.prism.036, std.prism.061
 
+- Evidence: ArcadeGlow Vulkan Release at 640 by 376, with the same gather ray schedule. World-guided
+  directions and a same-plane consensus for dark outliers reduce the share of wall pixels more than
+  eight levels too dark in the ten frames after a 22-degree pan from 2.43 to 2.13 %. Guiding alone
+  measures 2.32 %. On the two lateral paths, the same threshold over the first twelve frames of
+  visibility near the pillars goes from 4.74 to 4.31 % and from 6.18 to 5.51 %. The consensus lowers
+  the strong bright outliers on those paths relative to guiding alone. Blending the world probe
+  estimate in the material lowers the dark rate further after the pan and raises bright outliers
+  during lateral motion. An opposing pair of taps is less reliable than three agreeing taps on the
+  same plane on the return path.
+
 ### std.prism.129 — Clear the Prism goldens that fail on master
 
 - Evidence: on master 421e3788a4, in Release on Windows with an Intel Arc, 9 of the 59 Prism tests

@@ -136,6 +136,7 @@ impl Renderer
         .defaultMaterial = cast(u32, scene.materials.count)
 
         var meshBoxes: Array!{Bounds}
+        meshBoxes.reserve(scene.meshes.count)
         for mesh in scene.meshes
         {
             var box: Bounds

@@ -196,7 +196,7 @@ impl MeshCook
             // dropped when that goes beyond what a cook may cost.
             let sourcePoints = positions.toSlice()
             let strayed      = sampledDeviation(sourcePoints, sourcePoints, indices, MeasuredSamples)
-            let error   = Math.max(Math.max(simplifier.error(), strayed), result.infos[result.infos.count - 1].error)
+            let error        = Math.max(Math.max(simplifier.error(), strayed), result.infos[result.infos.count - 1].error)
             if error > maxError
             {
                 break

@@ -128,12 +128,13 @@ func subtitlePresentationAt(track: *const Subtitle.Track, seconds: f64, result: 
 
 func hasSubtitleExtension(fileName: string)->bool
 {
-    let extension = String.toLower(Path.extension(fileName))
-    switch extension.toString()
-    {
-    case ".srt", ".vtt", ".ass", ".ssa", ".lrc", ".sub": return true
-    default: return false
-    }
+    let extension = Path.extension(fileName) orelse ""
+    return Utf8.compare(extension, ".srt", .Latin1NoCase) == 0 or
+           Utf8.compare(extension, ".vtt", .Latin1NoCase) == 0 or
+           Utf8.compare(extension, ".ass", .Latin1NoCase) == 0 or
+           Utf8.compare(extension, ".ssa", .Latin1NoCase) == 0 or
+           Utf8.compare(extension, ".lrc", .Latin1NoCase) == 0 or
+           Utf8.compare(extension, ".sub", .Latin1NoCase) == 0
 }
 
 private func addSidecar(fileName: string, result: *Array!{*Subtitle.Track}) fail

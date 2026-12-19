@@ -490,7 +490,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     let fileName = expect videoPreviewFile(Format.toString("scope-video-subtitle-%.mp4", Guid64.random()))
     let folder   = unwrap Path.directoryName(fileName)
     let stem     = unwrap Path.fileNameWithoutExtension(fileName)
-    let sidecar  = Path.combine(folder, Format.toString("%.fr.srt", stem))
+    let sidecar  = Path.combine(folder, Format.toString("%.fr.SRT", stem))
     let attached = Path.combine(folder, Format.toString("scope-attached-%.srt", Guid64.random()))
     let replaced = Path.combine(folder, Format.toString("scope-attached-%.vtt", Guid64.random()))
     defer

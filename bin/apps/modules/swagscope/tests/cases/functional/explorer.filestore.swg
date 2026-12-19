@@ -85,6 +85,7 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
     Swag.require(videos < explorer.entries.count)
     explorer.activate(videos)
     completeExplorer(ref host, explorer)
+    Swag.require(explorer.previewAspect == ExplorerFilmPreviewAspect)
     Swag.require(mediaStoreEntry(explorer, "survey-flight.mp4") < explorer.entries.count)
     let containers = mediaStoreEntry(explorer, "Containers")
     Swag.require(containers < explorer.entries.count)

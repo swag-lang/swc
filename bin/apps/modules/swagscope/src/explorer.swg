@@ -2525,7 +2525,8 @@ impl Explorer
             let kind = .theme().fileGlyph(entry.name, false, 16).index
 
             var pluginIndex: u64
-            if .window.index.namePlugin(entry.path, ref pluginIndex) and .window.index.plugins[pluginIndex].key == "video"
+            if .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex) and
+               .window.index.plugins[pluginIndex].key == "video"
             {
                 videoPlugins += 1
             }

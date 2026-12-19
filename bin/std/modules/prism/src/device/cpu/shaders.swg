@@ -365,7 +365,8 @@ impl CpuDevice
 
         let text  = try .stageText(desc.shaders.glslCompute)
         let words = try .loadStage(.stageSource(text, .Compute, "compute"))
-        let stage = try Vulkan.Shader.Reflection.parse(words.toSlice())
+        let stageWords = words.toSlice()
+        let stage      = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)
 
@@ -373,9 +374,9 @@ impl CpuDevice
         defer #fail .pipelines.release(result)
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
-        try parseStage(words.toSlice(), ref result.compiled, ref result.compiledEntry, ref .counters)
-        result.compiledSplits = not scanStage(words.toSlice()).atomics
-        result.compiledWords.add(words.toSlice())
+        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters)
+        result.compiledSplits = not scanStage(stageWords).atomics
+        result.compiledWords.add(stageWords)
         return {.pipelines.idOf(result)}
     }
 }

@@ -314,7 +314,7 @@ private impl AnimationInstance
             }
 
             let nodeWorld = .worlds[mesh.node]
-            var morphed = mesh.bounds
+            var morphed   = mesh.bounds
             if mesh.weightCount
             {
                 let weights = .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount]

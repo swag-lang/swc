@@ -9,8 +9,8 @@ impl ImageStreaming
     const ImageAdmissionMicros  = 800_u64
     const ImageHeadersPerFrame  = 32_u32
     const ImageRequestsPerFrame = 48_u32
-    const ImageUpdateMicros = 1_000_u64
-    const ImageUpdatesPerFrame = 24_u32
+    const ImageUpdateMicros     = 1_000_u64
+    const ImageUpdatesPerFrame  = 24_u32
 
     mtd const canUpdateImages()->bool
     {
@@ -36,8 +36,7 @@ impl ImageStreaming
 
     // Makes the empty textures for this change available, borrowing no bytes from the loader
     // while the Vulkan worker runs. An earlier set stays bound until the new levels are written.
-    mtd prepareReplacement(image: *StreamedImage, first: u32, dropping: bool, desc: TextureDesc,
-                           normalZ: bool, replacements: *[2] ImageReplacement)->bool fail
+    mtd prepareReplacement(image: *StreamedImage, first: u32, dropping: bool, desc: TextureDesc, normalZ: bool, replacements: *[2] ImageReplacement)->bool fail
     {
         let vk = .uploads.device
         if not vk
@@ -50,7 +49,9 @@ impl ImageStreaming
             return false
         }
 
-        if image.preparingFirst != first or image.preparingFrom != image.resident or image.preparingDrop != dropping
+        if image.preparingFirst != first or
+           image.preparingFrom != image.resident or
+           image.preparingDrop != dropping
         {
             .cancelPreparation(image)
         }
@@ -87,7 +88,7 @@ impl ImageStreaming
         var descs: [3] TextureDesc
         if image.colorUse
         {
-            descs[0] = desc
+            descs[0]        = desc
             descs[0].format = desc.format.srgbVariant()
         }
 
@@ -98,7 +99,7 @@ impl ImageStreaming
 
         if normalZ
         {
-            descs[2] = desc
+            descs[2]        = desc
             descs[2].format = .Bc4
         }
 
@@ -115,8 +116,8 @@ impl ImageStreaming
 struct ImageTransfer
 {
     sequence: u64
-    from: u32
-    first: u32
+    from:     u32
+    first:    u32
     dropping: bool
     textures: [2] ImageReplacement
 }
@@ -152,7 +153,7 @@ impl Renderer
             return false
         }
 
-        deref result = pending.textures
+        deref result  = pending.textures
         deref pending = {}
         return true
     }

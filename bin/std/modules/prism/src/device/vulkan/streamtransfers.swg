@@ -21,66 +21,66 @@ struct VulkanStreamStaging
 
 struct VulkanStreamCopy
 {
-    kind: VulkanStreamCopyKind
-    staging: VulkanStreamStaging
-    flush: VkMappedMemoryRange
-    bytes: [..] const u8 = []
-    buffer: VkBuffer
-    offset: u64
-    size: u64
-    ordered: bool
-    image: VkImage
-    source: VkImage
-    sourceBuffer: VkBuffer
-    imageRegion: VkBufferImageCopy
-    preserved: VkImageCopy
-    layout: VkImageLayout
+    kind:          VulkanStreamCopyKind
+    staging:       VulkanStreamStaging
+    flush:         VkMappedMemoryRange
+    bytes:         [..] const u8 = []
+    buffer:        VkBuffer
+    offset:        u64
+    size:          u64
+    ordered:       bool
+    image:         VkImage
+    source:        VkImage
+    sourceBuffer:  VkBuffer
+    imageRegion:   VkBufferImageCopy
+    preserved:     VkImageCopy
+    layout:        VkImageLayout
     sampledLayout: VkImageLayout
-    sourceLayout: VkImageLayout
-    scratch: VulkanStreamStaging
+    sourceLayout:  VkImageLayout
+    scratch:       VulkanStreamStaging
 }
 
 struct VulkanStreamRead
 {
-    loader: maybe *Streaming.Loader
+    loader:  maybe *Streaming.Loader
     request: Streaming.Request
 }
 
 struct VulkanStreamChunk
 {
-    data: VulkanChunk
+    data:     VulkanChunk
     sequence: u64
 }
 
 #[Swag.NoCopy]
 struct VulkanStreamBatch
 {
-    device: maybe *VulkanDevice
-    work: Swag.Work
-    sequence: u64
+    device:    maybe *VulkanDevice
+    work:      Swag.Work
+    sequence:  u64
     submitted: u64
-    pool: VkCommandPool
-    commands: VkCommandBuffer
-    copies: Array!{VulkanStreamCopy}
-    reads: Array!{VulkanStreamRead}
-    payloads: Array!{Array!{u8}}
-    error: String
+    pool:      VkCommandPool
+    commands:  VkCommandBuffer
+    copies:    Array!{VulkanStreamCopy}
+    reads:     Array!{VulkanStreamRead}
+    payloads:  Array!{Array!{u8}}
+    error:     String
 }
 
 impl VulkanStreamBatch
 {
     mtd transition(image: VkImage, range: VkImageSubresourceLayers, before, after: VkImageLayout)
     {
-        let vk = unwrap .device
+        let vk              = unwrap .device
         let beforeUndefined = before == .VK_IMAGE_LAYOUT_UNDEFINED
-        let barrier = VkImageMemoryBarrier2{srcStageMask: beforeUndefined ? .VK_PIPELINE_STAGE_2_NONE : .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                            srcAccessMask: beforeUndefined ? .VK_ACCESS_2_NONE : .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                            dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                            dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                            oldLayout: before, newLayout: after, image: image,
-                                            srcQueueFamilyIndex: VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex: VK_QUEUE_FAMILY_IGNORED,
-                                            subresourceRange: {aspectMask: range.aspectMask, baseMipLevel: range.mipLevel, levelCount: 1,
-                                                               baseArrayLayer: range.baseArrayLayer, layerCount: range.layerCount}}
+        let barrier         = VkImageMemoryBarrier2{srcStageMask: beforeUndefined ? .VK_PIPELINE_STAGE_2_NONE : .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                                    srcAccessMask: beforeUndefined ? .VK_ACCESS_2_NONE : .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                                    dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                                    dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                                    oldLayout: before, newLayout: after, image: image,
+                                                    srcQueueFamilyIndex: VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex: VK_QUEUE_FAMILY_IGNORED,
+                                                    subresourceRange: {aspectMask: range.aspectMask, baseMipLevel: range.mipLevel, levelCount: 1,
+                                                                       baseArrayLayer: range.baseArrayLayer, layerCount: range.layerCount}}
         let dependency = VkDependencyInfo{imageMemoryBarrierCount: 1, pImageMemoryBarriers: ref barrier}
         vk.vkd.vkCmdPipelineBarrier2(.commands, ref dependency)
     }
@@ -88,15 +88,15 @@ impl VulkanStreamBatch
     mtd barrier()
     {
         let barrier = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                      srcAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                      dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT}
+                                       srcAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                       dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT}
         let dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
         .device!.vkd.vkCmdPipelineBarrier2(.commands, ref dependency)
     }
 
     mtd record() fail
     {
-        let vk = unwrap .device
+        let vk       = unwrap .device
         let poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, queueFamilyIndex: vk.queues[0].family}
         try check(vk.vkd.vkCreateCommandPool(vk.device, ref poolInfo, null, ref .pool), "vkCreateCommandPool")
         let allocation = VkCommandBufferAllocateInfo{commandPool: .pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
@@ -148,8 +148,8 @@ impl VulkanStreamBatch
                 .transition(copy.image, range, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy.sampledLayout)
 
             case .Preserve:
-                let source = copy.preserved.srcSubresource
-                let target = copy.preserved.dstSubresource
+                let source       = copy.preserved.srcSubresource
+                let target       = copy.preserved.dstSubresource
                 var sourceLayout = copy.sourceLayout
                 if sourceLayout != .VK_IMAGE_LAYOUT_GENERAL
                 {
@@ -158,8 +158,7 @@ impl VulkanStreamBatch
                 }
 
                 .transition(copy.image, target, copy.layout, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                vk.vkd.vkCmdCopyImage(.commands, copy.source, sourceLayout,
-                                      copy.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref copy.preserved)
+                vk.vkd.vkCmdCopyImage(.commands, copy.source, sourceLayout, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref copy.preserved)
                 if sourceLayout != copy.sourceLayout
                 {
                     .transition(copy.source, source, sourceLayout, copy.sourceLayout)
@@ -206,9 +205,9 @@ impl VulkanDevice
 
         let batch = Memory.new!{VulkanStreamBatch}()
         .streamSequence += 1
-        batch.device = me
-        batch.sequence = .streamSequence
-        .streamDraft = batch
+        batch.device    = me
+        batch.sequence  = .streamSequence
+        .streamDraft    = batch
         return batch
     }
 
@@ -248,7 +247,8 @@ impl VulkanDevice
                 {
                     batch.error = Errors.message(error)
                 }
-            }, executor: ref .streamExecutor)
+            },
+                              executor: ref .streamExecutor)
         }
     }
 
@@ -256,11 +256,11 @@ impl VulkanDevice
     {
         for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamCompleted
         {
-            let start = block.sequence == sequence ? block.data.used : 0
+            let start  = block.sequence == sequence ? block.data.used : 0
             let offset = (start + alignment - 1) & ~(alignment - 1)
             if offset + size <= block.data.size
             {
-                block.sequence = sequence
+                block.sequence  = sequence
                 block.data.used = offset + size
                 return {{block.data.buffer, offset, unwrap block.data.allocation.mapped + offset}, block.data.allocation}
             }
@@ -286,11 +286,11 @@ impl VulkanDevice
 
     mtd captureStreamBuffer(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail
     {
-        let batch = try .streamBatch()
+        let batch   = try .streamBatch()
         let staging = try .reserveStreamTransfer(data.count, 16, batch.sequence)
         batch.copies.add(VulkanStreamCopy{kind: .Buffer, buffer: buffer.buffer, offset: offset, size: data.count,
-                          ordered: buffer.lastStream == batch.sequence,
-                          bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})
+                                          ordered: buffer.lastStream == batch.sequence,
+                                          bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})
         buffer.lastStream = batch.sequence
     }
 
@@ -302,18 +302,17 @@ impl VulkanDevice
         target.lastStream = batch.sequence
     }
 
-    mtd captureStreamImage(texture: *VulkanTexture, level, face, width, height: u32,
-                           bytes: [..] const u8, buffer: maybe *VulkanBuffer = null, offset: u64 = 0, size: u64 = 0, alignment: u64 = 1) fail
+    mtd captureStreamImage(texture: *VulkanTexture, level, face, width, height: u32, bytes: [..] const u8, buffer: maybe *VulkanBuffer = null, offset: u64 = 0, size: u64 = 0, alignment: u64 = 1) fail
     {
         let batch = try .streamBatch()
         let image = ref texture.image
         let state = image.states[level * image.faces + face]
-        var copy = VulkanStreamCopy{kind: .Image, image: image.image, bytes: bytes, size: bytes.count,
-                                    layout: imageLayout(image, state, stateInfo(state, .All, .meshShaders)),
-                                    sampledLayout: imageLayout(image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
-                                    imageRegion: {imageSubresource: {aspectMask: image.aspect, mipLevel: level,
-                                                                   baseArrayLayer: face, layerCount: 1},
-                                                  imageExtent: {width, height, 1}}}
+        var copy  = VulkanStreamCopy{kind: .Image, image: image.image, bytes: bytes, size: bytes.count,
+                                     layout: imageLayout(image, state, stateInfo(state, .All, .meshShaders)),
+                                     sampledLayout: imageLayout(image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
+                                     imageRegion: {imageSubresource: {aspectMask: image.aspect, mipLevel: level,
+                                                                      baseArrayLayer: face, layerCount: 1},
+                                                   imageExtent: {width, height, 1}}}
         if buffer
         {
             copy.staging = {buffer.buffer, offset}
@@ -343,14 +342,14 @@ impl VulkanDevice
         let batch = try .streamBatch()
         for region in regions
         {
-            let level = region.dstSubresource.mipLevel
-            let index = level * target.image.faces
-            let state = target.image.states[index]
+            let level  = region.dstSubresource.mipLevel
+            let index  = level * target.image.faces
+            let state  = target.image.states[index]
             let layout = imageLayout(ref target.image, state, stateInfo(state, .All, .meshShaders))
             batch.copies.add(VulkanStreamCopy{kind: .Preserve, image: target.image.image, source: source.image.image,
-                              layout: layout, preserved: region,
-                              sourceLayout: imageLayout(ref source.image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
-                              sampledLayout: imageLayout(ref target.image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders))})
+                                              layout: layout, preserved: region,
+                                              sourceLayout: imageLayout(ref source.image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
+                                              sampledLayout: imageLayout(ref target.image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders))})
             for i in target.image.faces
             {
                 target.image.states[index + i] = .ShaderRead
@@ -375,7 +374,7 @@ impl VulkanDevice
                 break
             }
 
-            .streamCompleted = batch.sequence
+            .streamCompleted       = batch.sequence
             .streamCompletedSubmit = batch.submitted
             .streamBatches.removeAtOrdered(0)
             batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamExecutor)

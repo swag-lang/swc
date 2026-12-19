@@ -102,10 +102,10 @@ struct StagedProxy
     cancelled:  Swag.AtomicFlag
     source:     Array!{Vertex}
     vertices:   Array!{TracedVertex}
-    indices:   Array!{u32}
-    nodes:     Array!{BvhNode}
-    triangles: Array!{TracedTriangle}
-    work:      Swag.Work
+    indices:    Array!{u32}
+    nodes:      Array!{BvhNode}
+    triangles:  Array!{TracedTriangle}
+    work:       Swag.Work
 }
 
 impl StagedProxy
@@ -257,7 +257,7 @@ struct TraceFrameData
     environment:            Vector4       // Intensity, then cube, sampler and BRDF table entries packed as bits.
     counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, then the flags of the frame.
     topAddress:             [2] u32       // Low and high words of the top-level device address, zero for none.
-    jitterStep:             Vector2     // Change of the sub-pixel offset of the image since the previous frame, in pixels.
+    jitterStep:             Vector2       // Change of the sub-pixel offset of the image since the previous frame, in pixels.
 }
 
 impl TraceFrameData
@@ -545,34 +545,34 @@ struct RayScene
     emission:    Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
 
     // Streamed primitives, which enter and leave through their proxy levels.
-    errors:          Array!{f32}             // Error of the geometry each primitive is traced with, in local units; zero when exact.
-    spans:           Array!{TracedSpan}      // Where each primitive's geometry lies in the arrays.
-    staged:          Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
-    retired:         Array!{*StagedProxy}     // Withdrawn proxies kept alive until their worker finishes.
-    stagedTriangles: u64
-    leaving:         Array!{u32}     // Primitives that leave at the next update.
-    entered:         Array!{u32}     // Primitives the last update added, for the acceleration structures.
-    left:            Array!{u32}     // Primitives the last update removed.
-    waited:          u32             // Frames the oldest staged change has waited.
-    baseVertices:    u64             // Ends of the arrays after the upload: a compaction moves only what follows.
-    baseNodes:       u64
-    baseTriangles:   u64
-    garbage:         u64             // Triangles of departed proxies the arrays still hold.
-    emptyNode:       u32             // An empty hierarchy, the root of a primitive without triangles.
-    revision:        u64             // Changes with every update of the geometry.
-    offsets:         bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
-    counters:        TracedSceneStats
+    errors:            Array!{f32}              // Error of the geometry each primitive is traced with, in local units; zero when exact.
+    spans:             Array!{TracedSpan}       // Where each primitive's geometry lies in the arrays.
+    staged:            Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
+    retired:           Array!{*StagedProxy}     // Withdrawn proxies kept alive until their worker finishes.
+    stagedTriangles:   u64
+    leaving:           Array!{u32}     // Primitives that leave at the next update.
+    entered:           Array!{u32}     // Primitives the last update added, for the acceleration structures.
+    left:              Array!{u32}     // Primitives the last update removed.
+    waited:            u32             // Frames the oldest staged change has waited.
+    baseVertices:      u64             // Ends of the arrays after the upload: a compaction moves only what follows.
+    baseNodes:         u64
+    baseTriangles:     u64
+    garbage:           u64             // Triangles of departed proxies the arrays still hold.
+    emptyNode:         u32             // An empty hierarchy, the root of a primitive without triangles.
+    revision:          u64             // Changes with every update of the geometry.
+    offsets:           bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
+    counters:          TracedSceneStats
     publishedGeometry: TracedSceneStats
-    proxyTransfer:   u64
+    proxyTransfer:     u64
     pendingNodes:      ElementArray
     pendingVertices:   RayVertexStorage
     pendingTriangles:  ElementArray
     pendingPrimitives: ElementArray
-    pendingUpload:   bool     // Whether the CPU proxy batch still needs to reach the GPU.
-    compacted:       bool
-    keptNodes:       u64
-    keptVertices:    u64
-    keptTriangles:   u64
+    pendingUpload:     bool     // Whether the CPU proxy batch still needs to reach the GPU.
+    compacted:         bool
+    keptNodes:         u64
+    keptVertices:      u64
+    keptTriangles:     u64
 
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
@@ -896,7 +896,7 @@ impl RayScene
             directionals = 1
         }
 
-        let flags     = frame.counts[3] | (.hasProxies ? TraceFrameData.ProxiesFlag : 0)
+        let flags = frame.counts[3] | (.hasProxies ? TraceFrameData.ProxiesFlag : 0)
         .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, flags]
         if .punctual.isEmpty()
         {
@@ -1237,7 +1237,7 @@ internal impl RayScene
 
         // Only the proxies whose hierarchy is built enter, oldest first, so that the arrays
         // keep the order of arrival.
-        var ready          = 0_u64
+        var ready = 0_u64
         var readyTriangles = 0_u64
         while ready < .staged.count and not .staged[ready].work.isPending()
         {
@@ -1358,10 +1358,10 @@ internal impl RayScene
             .vertexArray.release(device)
             .triangleArray.release(device)
             .primitiveArray.release(device)
-            .blasNodeArray  = #move .pendingNodes
-            .vertexArray    = #move .pendingVertices
-            .triangleArray  = #move .pendingTriangles
-            .primitiveArray = #move .pendingPrimitives
+            .blasNodeArray     = #move .pendingNodes
+            .vertexArray       = #move .pendingVertices
+            .triangleArray     = #move .pendingTriangles
+            .primitiveArray    = #move .pendingPrimitives
             .pendingNodes      = {}
             .pendingVertices   = {}
             .pendingTriangles  = {}
@@ -1388,8 +1388,11 @@ internal impl RayScene
         {
             defer #fail .releaseProxyTransfer(device)
             try .pendingNodes.writeSnapshot(device, .blasNodeArray.buffer, elementsOf(.blasNodes.toSlice()), nodes)
-            try .pendingVertices.write(device, elementsOf(.vertices.toSlice()), device.caps.maxStorageBufferBytes,
-                                       kept: vertices, source: .vertexArray.data.buffer)
+            try .pendingVertices.write(device,
+                                       elementsOf(.vertices.toSlice()),
+                                       device.caps.maxStorageBufferBytes,
+                                       kept: vertices,
+                                       source: .vertexArray.data.buffer)
             try .pendingTriangles.writeSnapshot(device, .triangleArray.buffer, elementsOf(.triangles.toSlice()), triangles)
 
             // New catalog records may grow this array while the batch is in flight.
@@ -1411,7 +1414,7 @@ internal impl RayScene
     mtd const stats()->TracedSceneStats
     {
         var result = .counters
-        result.staged    = cast(u32, .staged.count)
+        result.staged = cast(u32, .staged.count)
         if .pendingUpload
         {
             result.proxies   = .publishedGeometry.proxies

@@ -45,7 +45,9 @@ internal impl Renderer
         let renderer = me
         if let textures = images where textures.planner
         {
-            if textures.planAvailable() and budget.hasRoom() and try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, budget|() fail
+            if textures.planAvailable() and
+               budget.hasRoom() and
+               try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, budget|() fail
             {
                 try renderer.admitMeshBatch(textures, meshes, capped, viewDemandOnly, budget)
             })
@@ -65,7 +67,8 @@ internal impl Renderer
         let renderer = me
         if let geometry = meshes where geometry.planner
         {
-            if budget.hasRoom() and try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, budget|() fail
+            if budget.hasRoom() and
+               try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, budget|() fail
             {
                 try renderer.pumpStreaming(images, geometry, capped, viewDemandOnly, budget)
             })
@@ -94,8 +97,8 @@ internal impl Renderer
         .streamUploads.clear()
         var imageBaseReady = false
         var meshBaseReady  = false
-        let preparing = .frameProfiler.beginJob("stream prepare")
-        let readyImages = images and images.planAvailable() ? images : null
+        let preparing      = .frameProfiler.beginJob("stream prepare")
+        let readyImages    = images and images.planAvailable() ? images : null
         if let ready = readyImages
         {
             if let planner = ready.planner
@@ -107,6 +110,7 @@ internal impl Renderer
                 ready.viewDemandOnly = viewDemandOnly
                 try .prepareImageUploads(ready, .streamTrim, preparing)
             }
+
             if let planner = ready.planner
             {
                 .streamUploads.add(planner.uploads.toSlice()[0 until Math.min(planner.uploads.count, 64)])
@@ -126,20 +130,20 @@ internal impl Renderer
             let batch = meshes.planner ? Math.min(count, 64) : count
             for offset in batch
             {
-                let index = (first + offset) % count
+                let index    = (first + offset) % count
                 let delivery = meshes.ready[index]
                 if not .pendingMeshUpload(delivery)
                 {
                     continue
                 }
 
-                let mesh    = ref meshes.meshes[delivery.mesh]
+                let mesh       = ref meshes.meshes[delivery.mesh]
                 let continuing = delivery.level == MeshStreaming.Whole and mesh.cookedDelivery == delivery.request
                 let level      = continuing ? mesh.resident - 1 : delivery.level
                 let base       = level == MeshStreaming.Whole or level >= Math.min(mesh.proxy, cast(u32, mesh.levels.count - 1))
                 let visible    = mesh.seen or mesh.shadow > 0
                 let detail     = base ? 0 : meshes.levelPriority(mesh, level)
-                let urgent  = visible and base
+                let urgent     = visible and base
                 .streamUploads.add({StreamingUpload.rank(visible, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
                 meshBaseReady = meshBaseReady or urgent
             }
@@ -154,6 +158,7 @@ internal impl Renderer
         {
             .streamUploads.sort(ref StreamingUpload.compare)
         }
+
         .frameProfiler.endJob(preparing)
         let writing = .frameProfiler.beginJob("stream writes")
 
@@ -177,7 +182,7 @@ internal impl Renderer
                     continue
                 }
 
-                var raise    = textures.raises[upload.index]
+                var raise = textures.raises[upload.index]
                 if baseOnly and upload.urgent and raise.partCount > 1
                 {
                     raise.first     = textures.images[raise.image].tailFirst
@@ -216,7 +221,9 @@ internal impl Renderer
                 // A warm pack can replace the fallback of its cold cook with a different
                 // level layout. The trim pass cannot evict this incompatible layout.
                 let gpu = ref .primitives[mesh.primitive]
-                if delivery.level != MeshStreaming.Whole and gpu.levelCount and gpu.levelCount != mesh.levels.count
+                if delivery.level != MeshStreaming.Whole and
+                   gpu.levelCount and
+                   gpu.levelCount != mesh.levels.count
                 {
                     .releaseLevels(mesh.primitive)
                 }

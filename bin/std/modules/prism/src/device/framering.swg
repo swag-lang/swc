@@ -30,7 +30,7 @@ struct FrameRing
 impl FrameRing
 {
     // Largest number of frames a ring keeps in flight.
-    const MaxFramesInFlight = 4_u32
+    const MaxFramesInFlight  = 4_u32
     private const QueueCount = 3_u32
 
     // Returns a ring of `framesInFlight` slots, clamped between one and [[Prism.FrameRing.MaxFramesInFlight]].

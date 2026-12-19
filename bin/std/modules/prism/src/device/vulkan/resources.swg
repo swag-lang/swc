@@ -278,22 +278,22 @@ struct VulkanChunk
 // Objects destroyed by the program, released once the GPU stops using them.
 struct VulkanGarbage
 {
-    retirement:   VulkanRetirement
-    afterStream:  u64
-    buffer:       VkBuffer
-    buffers:      Array!{VkBuffer}
-    images:       Array!{VkImage}
-    views:        Array!{VkImageView}
-    allocations:  Array!{VulkanAllocation}
-    structure:    VkAccelerationStructureKHR
-    sampler:      VkSampler
-    pipelines:    Array!{VkPipeline}
-    modules:      [4] VkShaderModule
-    queryPool:    VkQueryPool
-    tableKind:    u32     // One more than the table of a released descriptor index.
-    tableIndex:   u32
+    retirement:    VulkanRetirement
+    afterStream:   u64
+    buffer:        VkBuffer
+    buffers:       Array!{VkBuffer}
+    images:        Array!{VkImage}
+    views:         Array!{VkImageView}
+    allocations:   Array!{VulkanAllocation}
+    structure:     VkAccelerationStructureKHR
+    sampler:       VkSampler
+    pipelines:     Array!{VkPipeline}
+    modules:       [4] VkShaderModule
+    queryPool:     VkQueryPool
+    tableKind:     u32     // One more than the table of a released descriptor index.
+    tableIndex:    u32
     preparedImage: bool
-    afterUploads: bool     // Released while upload commands that may use it were recorded: retires once they are submitted.
+    afterUploads:  bool     // Released while upload commands that may use it were recorded: retires once they are submitted.
 }
 
 // Returns the Vulkan format of a texture format.
@@ -755,7 +755,10 @@ impl VulkanDevice
         var index = 0_u64
         while index < .garbage.count
         {
-            if not all and (.garbage[index].afterUploads or not .streamDone(.garbage[index].afterStream) or not .isRetired(.garbage[index].retirement, false))
+            if not all and
+               (.garbage[index].afterUploads or
+                not .streamDone(.garbage[index].afterStream) or
+                not .isRetired(.garbage[index].retirement, false))
             {
                 index += 1
                 continue
@@ -1025,7 +1028,7 @@ impl VulkanDevice
 
         // A ready transfer joins the same queue call as graphics, but has its own signal.
         // Waiting for a frame slot therefore does not wait for the following transfers.
-        var transfers: Array!{maybe *VulkanStreamBatch}
+        var transfers:       Array!{maybe *VulkanStreamBatch}
         var transferBuffers: Array!{VkCommandBufferSubmitInfo}
         if not queueIndex
         {
@@ -1047,6 +1050,7 @@ impl VulkanDevice
         }
 
         var required: [3] u64
+
         // A completed transfer is already safe to publish. The semaphore also makes
         // its writes visible to work submitted on another queue.
         required[0] = .streamCompletedSubmit
@@ -1085,9 +1089,9 @@ impl VulkanDevice
         }
 
         var transferWaits: Array!{VkSemaphoreSubmitInfo}
-        let transferValue = submitted + 1
+        let transferValue  = submitted + 1
         let transferSignal = VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: transferValue, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
-        var submissions: [2] VkSubmitInfo2 = [info, {}]
+        var submissions:   [2] VkSubmitInfo2 = [info, {}]
         if transfers.count
         {
             // Old sampled levels may also be read on a compute queue.
@@ -1098,10 +1102,10 @@ impl VulkanDevice
 
             with ref submissions[1]
             {
-                .waitSemaphoreInfoCount = cast(u32, transferWaits.count)
-                .pWaitSemaphoreInfos    = transferWaits.buffer
-                .commandBufferInfoCount = cast(u32, transferBuffers.count)
-                .pCommandBufferInfos    = transferBuffers.buffer
+                .waitSemaphoreInfoCount   = cast(u32, transferWaits.count)
+                .pWaitSemaphoreInfos      = transferWaits.buffer
+                .commandBufferInfoCount   = cast(u32, transferBuffers.count)
+                .pCommandBufferInfos      = transferBuffers.buffer
                 .signalSemaphoreInfoCount = 1
                 .pSignalSemaphoreInfos    = ref transferSignal
             }

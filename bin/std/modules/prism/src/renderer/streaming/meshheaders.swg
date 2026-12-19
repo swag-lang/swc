@@ -64,8 +64,8 @@ impl MeshPackHeader
             // The file lists its parts coarsest first, at the sizes given by the descriptor.
             for reverse in levels.count
             {
-                let part = cast(u32, levels.count - 1 - reverse)
-                let info = levels[part]
+                let part  = cast(u32, levels.count - 1 - reverse)
+                let info  = levels[part]
                 let range = index.part(resource, part)
                 if range.size != info.bytes or not info.indexCount
                 {

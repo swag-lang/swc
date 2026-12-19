@@ -161,7 +161,8 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     for 1000
     {
         expect renderer.renderViews(ref world, views)
-        if renderer.streamUploads.count >= 2 and not renderer.streamUploads[0].image and
+        if renderer.streamUploads.count >= 2 and
+           not renderer.streamUploads[0].image and
            (meshes.meshes[1].uploadSequence or meshes.meshes[1].whole)
         {
             rankedFirst = true
@@ -479,6 +480,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
     discard expect gpu.readTarget(target)
+
     // A withdrawn replacement may still be recording on the transfer worker. Its
     // allocation must retire once the frame loop has submitted and collected its ticket.
     for 1000

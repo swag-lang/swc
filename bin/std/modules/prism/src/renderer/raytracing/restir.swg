@@ -16,17 +16,17 @@ using Core, Core.Math
 // buffers follow the size of the frame, and the history restarts when it changes.
 struct EmissiveLighting
 {
-    pipeline:   PipelineHandle
-    surfaces:   [2] BufferHandle     // Surface of each pixel: this frame's and the previous one's.
-    reservoirs: [2] BufferHandle     // Reservoirs after the temporal reuse: this frame's and the previous one's.
-    light:      BufferHandle         // Light of each pixel in this frame, before the filter, with its normal and distance.
-    past:       [2] BufferHandle     // Filtered light and its count of frames: this frame's and the previous one's.
-    radiance:   BufferHandle         // Light and distance of each pixel, which the forward pass reads.
-    entries:    [BufferCount] Descriptor     // Entries of the buffers above, in their order.
-    width:      u32
-    height:     u32
-    frame:      u32     // Frames since the history restarted.
-    current:    u32     // Surface and reservoir buffers of this frame.
+    pipeline:               PipelineHandle
+    surfaces:               [2] BufferHandle             // Surface of each pixel: this frame's and the previous one's.
+    reservoirs:             [2] BufferHandle             // Reservoirs after the temporal reuse: this frame's and the previous one's.
+    light:                  BufferHandle                 // Light of each pixel in this frame, before the filter, with its normal and distance.
+    past:                   [2] BufferHandle             // Filtered light and its count of frames: this frame's and the previous one's.
+    radiance:               BufferHandle                 // Light and distance of each pixel, which the forward pass reads.
+    entries:                [BufferCount] Descriptor     // Entries of the buffers above, in their order.
+    width:                  u32
+    height:                 u32
+    frame:                  u32     // Frames since the history restarted.
+    current:                u32     // Surface and reservoir buffers of this frame.
     previousViewProjection: Matrix4x4
     previousJitter:         Vector2     // Sub-pixel offset of the previous frame, in clip units.
 
@@ -84,7 +84,7 @@ impl EmissiveLighting
         }
 
         .releaseBuffers(device)
-        let pixels         = cast(u64, width) * height
+        let pixels = cast(u64, width) * height
         let sizes: [BufferCount] u64 = [SurfaceBytes, SurfaceBytes, ReservoirBytes, ReservoirBytes, LightBytes, PastBytes, PastBytes, #sizeof(Vector4)]
         for i in BufferCount
         {
@@ -111,28 +111,28 @@ impl EmissiveLighting
     mtd advance(scene: *const RayScene, viewProjection: Matrix4x4, jitter: Vector2)
     {
         .current = 1 - .current
-        let last = 1 - .current
+        let last                = 1 - .current
         let surfaces:   [2] u32 = [.entries[.current].index, .entries[last].index]
         let reservoirs: [2] u32 = [.entries[2 + .current].index, .entries[2 + last].index]
         let light               = .entries[4].index
-        let past: [2] u32       = [.entries[5 + .current].index, .entries[5 + last].index]
+        let past:       [2] u32 = [.entries[5 + .current].index, .entries[5 + last].index]
         for ref pass in .passes
         {
-            pass.pipeline                   = .pipeline
-            pass.constants.trace            = scene.constants()
+            pass.pipeline        = .pipeline
+            pass.constants.trace = scene.constants()
             pass.constants.trace.passParams = [.width, .height, .frame, reservoirs[0]]
-            pass.constants.extra            = [past[1], past[0], light, 0]
-            pass.groupsX                    = (.width + 7) / 8
-            pass.groupsY                    = (.height + 7) / 8
+            pass.constants.extra = [past[1], past[0], light, 0]
+            pass.groupsX         = (.width + 7) / 8
+            pass.groupsY         = (.height + 7) / 8
         }
 
         .passes[0].constants.trace.passTables = [surfaces[0], surfaces[1], reservoirs[1], 0]
         .passes[1].constants.trace.passTables = [surfaces[0], light, reservoirs[0], 1]
         .passes[1].groupsX                    = (.width + 15) / 16     // One pixel in two of each row.
         .passes[2].constants.trace.passTables = [surfaces[0], surfaces[1], .radianceEntry(), 2]
-        .previousViewProjection = viewProjection
-        .previousJitter         = jitter
-        .frame                  += 1
+        .previousViewProjection               = viewProjection
+        .previousJitter                       = jitter
+        .frame += 1
     }
 
     // Returns the previous frame's view projection, or `viewProjection` when the history is new.

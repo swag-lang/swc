@@ -261,7 +261,7 @@ func checkCookedLevels(subdivisions: u32)
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
@@ -299,10 +299,10 @@ func checkCookedLevels(subdivisions: u32)
 // that allocation, the fallback must be reclaimed to let the same ready request retry.
 #test
 {
-    var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 1, 0)
-    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
-    var bytes: Array!{u8}
+    var files    = documentFiles()
+    let path     = writeSpheresDocument(ref files, 1, 0)
+    var scene    = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var bytes:  Array!{u8}
     var source: Assets.Streaming.MemorySource
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
@@ -335,7 +335,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
 
     device.bufferBudgetDenial = true
-    device.bufferQuota = 0
+    device.bufferQuota        = 0
     expect renderer.pumpStreaming(null, streaming, capped: true)
     Swag.require(renderer.primitives[0].levelCount == 0 and not renderer.primitives[0].indexCount)
     Swag.require(streaming.ready.count == 1 and mesh.levels[0].request == request)

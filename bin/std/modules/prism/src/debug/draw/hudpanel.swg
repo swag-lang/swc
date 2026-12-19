@@ -272,11 +272,12 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
     }
 
     // The bands come first and keep their room; the readings take what is left.
-    let inset      = lines.count == 0 ? 0.0_f32 : style.gap
-    let bandSlots  = cast(u64, Math.floor((placement.height - inset * 2 + style.gap) / (bandHeight + style.gap)))
-    let bands      = Math.min(warnings.count, bandSlots)
+    let inset     = lines.count == 0 ? 0.0_f32 : style.gap
+    let bandSlots = cast(u64, Math.floor((placement.height - inset * 2 + style.gap) / (bandHeight + style.gap)))
+    let bands     = Math.min(warnings.count, bandSlots)
+
     // Let visible warnings use the full log width when their values need it.
-    var wanted     = style.logWidth * 0.78
+    var wanted = style.logWidth * 0.78
     for warning in warnings[0 until bands]
     {
         let text = measureText(warning.text, {size: bandSize, padding: 0, face: .Bold}).x

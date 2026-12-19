@@ -332,7 +332,6 @@ private impl Renderer
             }
         }
     }
-
 }
 
 internal impl Renderer
@@ -351,7 +350,8 @@ internal impl Renderer
                 var failure: Swag.Error
                 catch renderer.publishStreaming(profiler, viewDemandOnly) into failure
                 renderer.streamFailure = #move failure
-            }, executor: executor)
+            },
+                              executor: executor)
             publishing.wait()
             let failure = #move .streamFailure
             if not failure.isEmpty()
@@ -398,6 +398,7 @@ private impl Renderer
                 device.sealStreamBatch()
                 device.endStreamingUploads()
             }
+
             let pump = profiler.beginJob("stream pump", streaming)
             defer profiler.endJob(pump)
             try .admitStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)

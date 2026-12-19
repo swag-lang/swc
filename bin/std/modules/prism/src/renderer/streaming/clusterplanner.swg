@@ -37,7 +37,7 @@ impl ClusterPlanner
             }
 
             remaining -= bytes
-            .kept += 1
+            .kept     += 1
         }
 
         .drop  = .kept
@@ -78,18 +78,25 @@ impl Renderer
 
             for 32
             {
-                if planner.raise == planner.kept or clock.elapsedMicroseconds() >= 750 or not .meshUploadRoom(deref spent)
+                if planner.raise == planner.kept or
+                   clock.elapsedMicroseconds() >= 750 or
+                   not .meshUploadRoom(deref spent)
                 {
                     break
                 }
 
                 let load = planner.entries[planner.order[planner.raise] & 0xFFFF_FFFF].load
                 planner.raise += 1
-                let mesh = ref streaming.meshes[load.mesh]
-                let cluster = ref mesh.clusters.clusters[load.cluster]
+                let mesh     = ref streaming.meshes[load.mesh]
+                let cluster  = ref mesh.clusters.clusters[load.cluster]
                 let resident = .meshResidentBytes()
-                let fits = resident < .meshMemoryBudget and cluster.bytes <= .meshMemoryBudget - resident
-                if room and fits and mesh.pack and not mesh.clustersFailed and mesh.priority > 0 and cluster.wanted
+                let fits     = resident < .meshMemoryBudget and cluster.bytes <= .meshMemoryBudget - resident
+                if room and
+                   fits and
+                   mesh.pack and
+                   not mesh.clustersFailed and
+                   mesh.priority > 0 and
+                   cluster.wanted
                 {
                     .meshClusterUploads.clear()
                     .pumpMeshCluster(streaming, mesh, load, spent)
@@ -126,12 +133,12 @@ impl Renderer
 
             // Inactive or failed pages go after the last eligible page and are retired.
             let eligible = mesh.pack and not mesh.clustersFailed and mesh.priority > 0
-            let key = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
+            let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
             planner.order.add((cast(u64, key) << 32) | planner.entries.count)
             planner.entries.add({load, eligible ? cluster.bytes : Swag.U64.Max})
         }
 
-        let classic = .meshResidentBytes() - resident
+        let classic  = .meshResidentBytes() - resident
         let capacity = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
         planner.revision = streaming.clusterRevision
         planner.running  = true

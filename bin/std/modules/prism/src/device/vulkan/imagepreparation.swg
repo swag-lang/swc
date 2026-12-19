@@ -32,12 +32,12 @@ impl VulkanImagePreparation
         let vk = unwrap .device
         for desc, index in .descs where desc.width
         {
-            var info = try vk.textureInfo(desc)
+            var info  = try vk.textureInfo(desc)
             let image = ref .images[index]
             try check(vk.vkd.vkCreateImage(vk.device, ref info.info, null, ref image.image), "vkCreateImage")
             vk.vkd.vkGetImageMemoryRequirements(vk.device, image.image, ref .requirements[index])
             image.describe(info.info, info.aspect)
-            image.sharedRead = vk.queues.count > 1
+            image.sharedRead  = vk.queues.count > 1
             .viewTypes[index] = info.viewType
         }
     }
@@ -91,7 +91,9 @@ impl VulkanDevice
             {
                 job.error = Errors.message(error)
             }
-        }, .Normal, ref .imageExecutor)
+        },
+                        .Normal,
+                        ref .imageExecutor)
         return job
     }
 
@@ -126,7 +128,9 @@ impl VulkanDevice
             {
                 job.error = Errors.message(error)
             }
-        }, .Normal, ref .imageExecutor)
+        },
+                        .Normal,
+                        ref .imageExecutor)
         return false
     }
 
@@ -158,9 +162,10 @@ impl VulkanDevice
                 kept += 1
                 continue
             }
-            else if job.stage != .Discard and (job.images[0].image != cast(VkImage, 0) or
-                                               job.images[1].image != cast(VkImage, 0) or
-                                               job.images[2].image != cast(VkImage, 0))
+            else if job.stage != .Discard and
+                    (job.images[0].image != cast(VkImage, 0) or
+                     job.images[1].image != cast(VkImage, 0) or
+                     job.images[2].image != cast(VkImage, 0))
             {
                 job.stage = .Discard
                 job.work.submit(func|job|() { job.destroyObjects() }, .Normal, ref .imageExecutor)

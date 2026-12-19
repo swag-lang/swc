@@ -158,17 +158,18 @@ struct ProbeResources
 impl GlobalIllumination
 {
     // Three placement and scheduling texels, then two directional radiance texels per probe.
-    private const ProbeBytes        = 80_u64
+    private const ProbeBytes = 80_u64
+
     // Frames between two edits of the lighting past which they are not one animation.
     private const LightingAnimationGap = 4_u32
-    private const ProbeCommonSource = #include("shaders/probecommon.glsl")
-    private const ProbesSource      = #include("shaders/probes.glsl")
-    private const ScheduleSource    = #include("shaders/probeschedule.comp")
-    private const TraceSource       = #include("shaders/probetrace.comp")
-    private const RelocateSource    = #include("shaders/proberelocate.comp")
-    private const UpdateSource      = #include("shaders/probeupdate.comp")
-    private const CacheSource       = #include("shaders/probecache.comp")
-    private const CacheCommonSource = #include("shaders/radiancecache.glsl")
+    private const ProbeCommonSource    = #include("shaders/probecommon.glsl")
+    private const ProbesSource         = #include("shaders/probes.glsl")
+    private const ScheduleSource       = #include("shaders/probeschedule.comp")
+    private const TraceSource          = #include("shaders/probetrace.comp")
+    private const RelocateSource       = #include("shaders/proberelocate.comp")
+    private const UpdateSource         = #include("shaders/probeupdate.comp")
+    private const CacheSource          = #include("shaders/probecache.comp")
+    private const CacheCommonSource    = #include("shaders/radiancecache.glsl")
 
     mtd opDrop()
     {

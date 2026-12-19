@@ -147,9 +147,9 @@ func requirePanelLight(panel: Panel, camera: OrbitCamera, mirror: f32 = 0, block
     // bounces, which the reference leaves out.
     if mirror
     {
-        renderer.settings.screenSpace.enabled         = true
-        renderer.settings.tracedReflections.enabled   = true
-        renderer.settings.globalIllumination.enabled  = true
+        renderer.settings.screenSpace.enabled          = true
+        renderer.settings.tracedReflections.enabled    = true
+        renderer.settings.globalIllumination.enabled   = true
         renderer.settings.globalIllumination.intensity = 0
     }
 

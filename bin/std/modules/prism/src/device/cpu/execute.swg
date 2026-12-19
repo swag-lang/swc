@@ -663,7 +663,9 @@ impl CpuEncoder
         var clear  = PassRegion{}
         if command.region.width
         {
-            if multisampled or command.region.x + command.region.width > desc.width or command.region.y + command.region.height > desc.height
+            if multisampled or
+               command.region.x + command.region.width > desc.width or
+               command.region.y + command.region.height > desc.height
             {
                 fail Errors.BadParameterError{"a region pass draws into a region of a single-sample target"}
             }

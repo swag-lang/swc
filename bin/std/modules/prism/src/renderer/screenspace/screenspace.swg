@@ -440,18 +440,18 @@ impl ScreenSpaceLighting
     const MotionFormat      = TextureFormat.Rgba16Float
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
-    private const CommonSource         = #include("shaders/screenspace.glsl")
-    private const HzbSource            = #include("../visibility/shaders/hzb.comp")
-    private const GtaoSource           = #include("shaders/gtao.comp")
-    private const TemporalSource       = #include("shaders/temporal.comp")
-    private const GatherSurfaceSource  = #include("shaders/gathersurface.glsl")
-    private const GatherTraceSource    = #include("shaders/gathertrace.glsl")
-    private const GatherProbeSource    = #include("shaders/gatherprobe.glsl")
-    private const GatherFilterSource   = #include("shaders/gatherfilter.comp")
-    private const GatherSource         = #include("shaders/finalgather.comp")
+    private const CommonSource        = #include("shaders/screenspace.glsl")
+    private const HzbSource           = #include("../visibility/shaders/hzb.comp")
+    private const GtaoSource          = #include("shaders/gtao.comp")
+    private const TemporalSource      = #include("shaders/temporal.comp")
+    private const GatherSurfaceSource = #include("shaders/gathersurface.glsl")
+    private const GatherTraceSource   = #include("shaders/gathertrace.glsl")
+    private const GatherProbeSource   = #include("shaders/gatherprobe.glsl")
+    private const GatherFilterSource  = #include("shaders/gatherfilter.comp")
+    private const GatherSource        = #include("shaders/finalgather.comp")
 
     // Cells of the gather a frame may refresh, as `gathersurface.glsl` counts them.
-    private const GatherClaims = 32768
+    private const GatherClaims         = 32768
     private const VerifySource         = #include("shaders/probeverify.comp")
     private const OcclusionTraceSource = #include("shaders/tracedocclusion.comp")
     private const ShadowTraceSource    = #include("shaders/tracedshadow.comp")
@@ -1641,8 +1641,8 @@ private impl ScreenSpaceLighting
         refresh.constants[Extra / 4 + 1] = .surfaceEntry.index
         refresh.constants[Extra / 4 + 2] = .surfaceFrame
         refresh.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
-        refresh.groupsX = GatherClaims / 64
-        refresh.groupsY = 1
+        refresh.groupsX                  = GatherClaims / 64
+        refresh.groupsY                  = 1
         .dispatches.add(refresh)
 
         // All tiles must have published their sectors before adjacent

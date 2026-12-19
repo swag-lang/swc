@@ -55,7 +55,7 @@ func requireSameFrame(a, b: Pixel.Image)
 
 struct ImagePlanGate
 {
-    release: Sync.Event
+    release:  Sync.Event
     timedOut: Swag.AtomicFlag
 }
 
@@ -90,7 +90,7 @@ struct ImagePlanGate
     if not Swag.jit()
     {
         let planner = unwrap renderer.imageStreaming!.planner
-        let gate = Memory.new!{ImagePlanGate}()
+        let gate    = Memory.new!{ImagePlanGate}()
         gate.release.init()
         defer Memory.delete(gate)
         var blocker: Swag.Work
@@ -133,7 +133,8 @@ struct ImagePlanGate
             {
                 discard waiting.timedOut.raise()
             }
-        }, executor: ref device.streamExecutor)
+        },
+                       executor: ref device.streamExecutor)
         defer
         {
             gate.release.signal()
@@ -376,6 +377,7 @@ func streamedSquare(path: string)->Prism.Scene
         renderer.setImageUploadBudget(1)
         var scene = streamedSquare(path)
         expect renderer.upload(ref scene)
+
         // Make the remaining requests wait for the buffer used by the preceding upload.
         renderer.imageStreaming!.uploads.budget = 4096
         discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)

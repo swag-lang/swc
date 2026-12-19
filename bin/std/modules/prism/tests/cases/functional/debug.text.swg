@@ -255,7 +255,9 @@ using Core, Core.Math
 
         Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 1)
         let line = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines[0]
-        Swag.require(line.category == labels[cast(u32, kind)] and line.closable and line.runs[0].text == "2 failed")
+        Swag.require(line.category == labels[cast(u32, kind)] and
+                     line.closable and
+                     line.runs[0].text == "2 failed")
     }
 }
 
@@ -264,7 +266,7 @@ using Core, Core.Math
 {
     var hud: DebugDraw.Hud
     var activity = ViewActivityLog{hud: ref hud}
-    let lines = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
+    let lines    = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
 
     settleViewCooks(ref activity, false, streaming: true)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].runs[0].text == "Streaming")

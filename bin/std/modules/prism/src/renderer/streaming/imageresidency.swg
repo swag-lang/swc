@@ -120,10 +120,14 @@ internal impl ImageStreaming
                         timer.start()
                         .readHeader(image)
                         .headerMicros += timer.elapsedMicroseconds()
-                        .headersRead += 1
+                        .headersRead  += 1
                     }
-                case .Failed, .Released: .headerFailed(image)
-                default:     break
+
+                case .Failed, .Released:
+                    .headerFailed(image)
+
+                default:
+                    break
                 }
 
             case .Whole:
@@ -494,8 +498,8 @@ internal impl ImageStreaming
             }
 
             let format = mapped ? image.packFormat : levelsFormat(data)
-            let bytes = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, format, delivery.first, delivery.end)
-            let tail  = delivery.end == image.levels.levelCount
+            let bytes  = whole ? .wholeDeliveryBytes(image, data) : .rangeBytes(image, format, delivery.first, delivery.end)
+            let tail   = delivery.end == image.levels.levelCount
             if not whole and not tail and gpu + bytes > room
             {
                 continue
@@ -541,9 +545,9 @@ internal impl ImageStreaming
                 let end = Math.min(image.resident, image.tailFirst + 1)
                 for level in raise.first until end
                 {
-                    let data = .loader.data(image.requests[level])
+                    let data   = .loader.data(image.requests[level])
                     let mapped = image.mapped.count ? image.mapped[level] : null
-                    let count = level == image.tailFirst ? image.levels.levelCount - level : 1
+                    let count  = level == image.tailFirst ? image.levels.levelCount - level : 1
                     .parts.add({data, mapped, level, count})
                 }
             }
@@ -564,7 +568,7 @@ internal impl ImageStreaming
             return
         }
 
-        let first = end == image.levels.levelCount ? image.tailFirst : end - 1
+        let first   = end == image.levels.levelCount ? image.tailFirst : end - 1
         let request = image.requests[first]
         if not request.isValid()
         {
@@ -862,7 +866,7 @@ internal impl Renderer
 
         for i in streaming.useFirst[material] until streaming.useFirst[material + 1]
         {
-            let use   = streaming.uses[i]
+            let use = streaming.uses[i]
             if .viewSlots.contains((cast(u64, material) << 32) | use.slot)
             {
                 continue
@@ -958,7 +962,7 @@ internal impl Renderer
         defer streaming.updateMicros += watch.elapsedMicroseconds()
         let first = image.dropTo
         let count = image.levels.levelCount - first
-        let desc = TextureDesc{width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: image.format, levels: count}
+        let desc  = TextureDesc{width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: image.format, levels: count}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
         let completed = try .takeImageTransfer(image, first, true, ref replacements)
@@ -989,6 +993,7 @@ internal impl Renderer
             {
                 replacement.texture = try .device.createTexture({width: desc.width, height: desc.height, format: format, levels: count}, [])
             }
+
             try .device.copyTextureLevels(old, first - image.resident, replacement.texture, 0, count)
             if not color and image.normalZ.texture.isValid()
             {
@@ -996,6 +1001,7 @@ internal impl Renderer
                 {
                     replacement.normalZ.texture = try .device.createTexture({width: desc.width, height: desc.height, format: .Bc4, levels: count}, [])
                 }
+
                 try .device.copyTextureLevels(image.normalZ.texture, first - image.resident, replacement.normalZ.texture, 0, count)
             }
         }

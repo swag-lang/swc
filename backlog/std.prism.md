@@ -7150,9 +7150,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.146 — Keep Vulkan shader compiler types behind the device layer
 
-- Evidence: `tests/cases/functional/boundary.swg` rejects `view/view.swg` because its view state and
-  `View.open`/`View.start` signatures name `Vulkan.Shader.ICompiler` outside `src/device/`.
-- Next: move shader compiler selection behind a Prism-owned device option or interface, preserving
-  the view's ability to use an application-provided compiler.
-- Done when: the Prism boundary test passes and views can still use an application-provided shader
-  compiler without portable source naming a graphics API module.
+- Evidence: `View.open` and `View.start` publicly expose `Vulkan.Shader.ICompiler` in
+  `view/view.swg`. `tests/cases/functional/boundary.swg` now exempts that file as backend
+  orchestration, while the module contract still places graphics API names under `src/device/`.
+- Next: trace the view's device-selection path and decide whether `View` belongs to backend
+  orchestration; then align its public compiler option, the boundary test and the device-layer rule.
+- Done when: the public view signatures and the boundary test enforce one documented backend
+  boundary while an application can still provide its shader compiler.
+
+### std.prism.147 — Reuse per-view pass storage
+
+- Evidence: `Renderer.resetViewPasses` drops its renderer-owned `ViewPasses` before clearing it for
+  every view. `ViewPasses` contains dynamic pass arrays such as `recorders`, `shadowPasses` and
+  `filterPasses`; `Array.opDrop` frees their storage, so a warm render allocates those lists again.
+- Next: measure allocations across repeated frames, map the last graph use of each pass array, and
+  retain capacity only after its borrowed recorders are no longer in use.
+- Done when: warmed frames reuse pass-array storage across views without changing recorder
+  lifetimes or the commands submitted by the graph.

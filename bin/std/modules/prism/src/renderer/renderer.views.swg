@@ -255,17 +255,26 @@ impl Renderer
         let device  = .device
         let display = .graph.importTarget("composed display", target)
         let pass    = .graph.addPass("compose views")
-        var sources: HashTable!{u32, Descriptor}
-        sources.reserve(views.count)
+        let sources = ref .viewCompositionSources
+        sources.clear()
+        if views.count
+        {
+            sources.reserve(views.count)
+        }
+
         defer
         {
             for _, descriptor in sources
             {
                 device.destroyDescriptor(descriptor)
             }
+
+            sources.clear()
+            .viewCompositionEntries.clear()
         }
 
-        var entries: Array!{u32}
+        let entries = ref .viewCompositionEntries
+        entries.clear()
         entries.reserve(views.count)
         for view in views
         {

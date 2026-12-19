@@ -304,6 +304,5 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     let archive = read("zip/archive.zip")
     Swag.require(archive.excerpt == "data/\ndocs/\n")
     let telemetry = read("bin/hex-telemetry.bin")
-    Swag.require(telemetry.head.count > 0 and telemetry.head.count <= 24)
-    Swag.require(byteRows(telemetry.head.toSlice()).length > 0)
+    Swag.require(telemetry.head.count == 24 and byteRows(telemetry.head.toSlice()).length == 91)
 }

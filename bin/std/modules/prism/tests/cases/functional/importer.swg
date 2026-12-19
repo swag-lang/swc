@@ -201,7 +201,8 @@ func cancelledImports()->u32
         Threading.Thread.sleep(1_ms)
     }
 
-    Swag.require(started.isRaised(), "the importer cancellation worker did not start")
+    let didStart = started.isRaised()
     task.cancel()
+    Swag.require(didStart, "the importer cancellation worker did not start")
     Swag.require((expect task.take()) == 4)
 }

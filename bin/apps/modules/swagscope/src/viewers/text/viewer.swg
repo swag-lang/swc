@@ -669,6 +669,7 @@ impl Panel
         bytes.resize(byteLimit)
         let count = catch file.read(bytes.toSlice()) { return {lineStart, 1} }
         bytes.resize(count)
+        let source = bytes.toSlice()
 
         var at      = 0_u64
         var reached = 1_u64
@@ -678,7 +679,7 @@ impl Panel
             var lineBreak = false
             if .encoding == .Utf8
             {
-                let decoded = Utf8.decodeRune(bytes.toSlice()[at to])
+                let decoded = Utf8.decodeRune(source[at to])
                 width     = Math.max(cast(u64, decoded.eat), 1)
                 lineBreak = decoded.c == '\n' or decoded.c == '\r'
             }
@@ -751,6 +752,7 @@ impl Panel
         bytes.resize(countLimit)
         let count = catch file.read(bytes.toSlice()) { return 1 }
         bytes.resize(count)
+        let source = bytes.toSlice()
 
         var at     = 0_u64
         var column = 1_u64
@@ -760,7 +762,7 @@ impl Panel
             var lineBreak = false
             if .encoding == .Utf8
             {
-                let decoded = Utf8.decodeRune(bytes.toSlice()[at to])
+                let decoded = Utf8.decodeRune(source[at to])
                 width     = Math.max(cast(u64, decoded.eat), 1)
                 lineBreak = decoded.c == '\n' or decoded.c == '\r'
             }

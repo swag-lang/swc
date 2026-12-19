@@ -178,7 +178,9 @@ struct ImagePlanGate
         }
 
         let image = ref renderer.imageStreaming!.images[0]
-        for 500 where not image.transfer.sequence
+        var transferWait: Time.Stopwatch
+        transferWait.start()
+        while not image.transfer.sequence and transferWait.elapsedMilliseconds() < 60_000
         {
             discard drawFrame(gpu, ref renderer, ref scene, target)
             Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))

@@ -540,6 +540,8 @@ impl Explorer
     // under the listing; the location is the path inside the line.
     private mtd createHeader()
     {
+        let theme    = me.theme()
+        let iconSize = themeRowIconSize(me.themeMetrics())
         with .header = Wnd.create!{Wnd}(me, Math.Rectangle{0, 0, 0, HeaderHeight}, "scope.explorer.header")
         {
             .dockStyle       = .Top
@@ -556,21 +558,21 @@ impl Explorer
         // The navigation acts on this cell's own history.
         with .backButton = IconButton.createQuiet(line, menu: false)
         {
-            .setIcon(me.theme().icon(.ChevronLeft, themeRowIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.ChevronLeft, iconSize))
             .resize(ControlSize, ControlSize)
             .sigPressed += func|view = me|(_) { view.goBack() }
         }
 
         with .forwardButton = IconButton.createQuiet(line, menu: false)
         {
-            .setIcon(me.theme().icon(.ChevronRight, themeRowIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.ChevronRight, iconSize))
             .resize(ControlSize, ControlSize)
             .sigPressed += func|view = me|(_) { view.goForward() }
         }
 
         with .upButton = IconButton.createQuiet(line, menu: false)
         {
-            .setIcon(me.theme().icon(.ParentFolder, themeRowIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.ParentFolder, iconSize))
             .resize(ControlSize, ControlSize)
             .sigPressed += func|view = me|(_) { view.goUp() }
         }
@@ -657,7 +659,7 @@ impl Explorer
         with .status = Label.create(.tools, "", {0, 0, 0, ControlSize}, null, .SecondaryText)
         {
             .layoutSpec.alignY = .Center
-            .style.setFont(me.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(theme.createDefaultFontFs(12), .Regular)
             .style.addStyleSheetColors("label_TextLight $label_TextFaint")
             .setTextAlignment(.Right, .OpticalCenter)
             .hide()
@@ -671,7 +673,7 @@ impl Explorer
         {
             .dockStyle = .Center
             .setForm(.Transparent)
-            .setIcon(me.theme().icon(.Search, themeRowIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.Search, iconSize))
             .setPlaceholder(appStrings().ui_FilterFiles)
             .toolTip = appStrings().explore_FilterSyntax
             .hide()
@@ -731,7 +733,7 @@ impl Explorer
         with .searchButton = IconButton.createQuiet(.tools, menu: false)
         {
             .layoutSpec.alignY = .Center
-            .setIcon(me.theme().icon(.Search, themeRowIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.Search, iconSize))
             .resize(ControlSize, ControlSize)
             .toolTip    = appStrings().ui_FilterFiles
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
@@ -741,7 +743,7 @@ impl Explorer
         with .paneButton = IconButton.createQuiet(.tools, SceneCommands.ExplorerPane, menu: false)
         {
             .layoutSpec.alignY = .Center
-            .setIcon(me.theme().icon(.Columns, themeRowIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.Columns, iconSize))
             .resize(ControlSize, ControlSize)
             .updateFlags(add: .Toggle | .IconOnly)
             .setCheckIndicator(.None)
@@ -753,7 +755,7 @@ impl Explorer
         // name.
         with .title = Label.create(line, "", {}, null, .Ellipsis)
         {
-            .style.setFont(me.theme().createDefaultFont(TitleFontSize, .Bold), .Regular)
+            .style.setFont(theme.createDefaultFont(TitleFontSize, .Bold), .Regular)
             .setTextAlignment(.Left, .Bottom)
             .hide()
         }

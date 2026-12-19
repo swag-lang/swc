@@ -222,6 +222,7 @@ enum OptionsPage: u8
 {
     Light
     Inspect
+    Camera
     Animation
     Quality
 }
@@ -295,6 +296,7 @@ func pageWording(option: OptionsPage)->PageWording
     {
     case .Light:     return {strings.ui_Light, .Appearance}
     case .Inspect:   return {strings.ui_Inspect, .Eye}
+    case .Camera:    return {strings.ui_Camera, .FitView}
     case .Animation: return {strings.ui_Animation, .Play}
     case .Quality:   return {strings.ui_RenderQuality, .PlaybackSpeed}
     }
@@ -630,6 +632,8 @@ struct ModelView
     failure:         Viewer.FailureDiagnostic
     camera:          Prism.OrbitCamera
     initialCamera:   Prism.OrbitCamera
+    cameraPose:      Prism.AnimationInstance
+    selectedCamera:  u32     // One-based authored camera, or zero for free navigation.
     requestedFrame:  u64
     collectedFrame:  u64
     displayedFrame:  u64
@@ -860,6 +864,12 @@ impl ModelView
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
+        .selectedCamera = 0
+        if not .summary.cameras.items.isEmpty()
+        {
+            .cameraPose = .summary.cameras.createPose()
+        }
+
         if .summary.hasAuthored
         {
             .camera = .summary.authored
@@ -1227,6 +1237,7 @@ impl ModelView
     mtd invalidateCamera()
     {
         // The frame callback requests the new camera and invalidates when its image arrives.
+        .selectedCamera = 0
         .cameraRevision += 1
         .stale = true
     }
@@ -1416,6 +1427,7 @@ impl ModelView
     mtd resetCamera()
     {
         .stopNavigation()
+        .selectedCamera = 0
         .camera         = .initialCamera
         .orbitPivot     = .camera.target
         .cameraRevision += 1
@@ -1480,6 +1492,11 @@ impl ModelView
         .addPageLink(page, .Inspect)
         .addSwitchRow(page, .Grid)
         .addSwitchRow(page, .Wireframe)
+        if not .summary.cameras.items.isEmpty()
+        {
+            .addPageLink(page, .Camera)
+        }
+
         if not .clipNames.isEmpty()
         {
             .addPageLink(page, .Animation)
@@ -1515,6 +1532,7 @@ impl ModelView
         {
         case .Light:     .describeLightOptions(page)
         case .Inspect:   .describeInspectOptions(page)
+        case .Camera:    .describeCameraOptions(page)
         case .Animation: .describeAnimationOptions(page)
         case .Quality:   .describeQualityOptions(page)
         }
@@ -1555,6 +1573,8 @@ impl ModelView
 
         case .Animation:
             return .clipLabel(.player.clip)
+        case .Camera:
+            return .cameraLabel(.selectedCamera)
 
         case .Quality:
             return String.from(.qualityLabel(.prism.quality))
@@ -1942,6 +1962,22 @@ impl ModelView
             entries.addCommand(id, me)
         }
 
+        if not .summary.cameras.items.isEmpty()
+        {
+            for index in .summary.cameras.items.count + 1
+            {
+                let id    = cast(u32, index)
+                let title = Format.toString("% · %", strings.ui_Camera, .cameraLabel(id))
+                entries.addOptionInvocation(ModelCommands.SelectCamera, "camera", Format.toString("%", id), title,
+                                            .FitView, checked: .selectedCamera == id, disabled: .paintedFrames == 0)
+            }
+        }
+
+        if .player.clip != Prism.NoAnimation
+        {
+            entries.addCommand(ModelCommands.ReplayAnimation, me)
+        }
+
         if entries.collectingCommands
         {
             for id in ModelCommands.Parameterized
@@ -2247,6 +2283,69 @@ impl IWnd for ModelView
 // and the options sheet pauses it or picks another clip.
 impl ModelView
 {
+    mtd cameraLabel(index: u32)->String
+    {
+        if index == 0
+        {
+            return String.from(texts().ui_FreeCamera)
+        }
+
+        let camera = ref .summary.cameras.items[index - 1]
+        return camera.name.isEmpty() ? Format.toString(texts().ui_CameraNumber, index) : camera.name
+    }
+
+    mtd describeCameraOptions(page: *OptionSheet.Page)
+    {
+        for index in .summary.cameras.items.count + 1
+        {
+            let id = cast(u32, index)
+            page.addChoice(.cameraLabel(id), id == .selectedCamera,
+                           func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectCamera, [Format.toString("--camera=%", id).toString()]) })
+        }
+    }
+
+    mtd selectCamera(index: u32)
+    {
+        .stopNavigation()
+        .selectedCamera = index
+        if index == 0
+        {
+            return
+        }
+
+        let clips = .summary.cameras.items[index - 1].clips.toSlice()
+        if clips.count == 0
+        {
+            .sampleSceneCamera()
+            .invalidate()
+            return
+        }
+
+        let clip = Slice.contains(clips, .player.clip) ? .player.clip : clips[0]
+        .player = {clip: clip, looping: false}
+        .applyAnimation()
+    }
+
+    private mtd sampleSceneCamera()
+    {
+        if .selectedCamera == 0
+        {
+            return
+        }
+
+        .cameraPose.players.clear()
+        if .player.isActive()
+        {
+            .cameraPose.players.add(.player)
+        }
+
+        .cameraPose.evaluateNodes()
+        .camera = .summary.cameras.frame(.selectedCamera - 1, ref .cameraPose)
+        .orbitPivot = .camera.target
+        .cameraRevision += 1
+        .stale = true
+    }
+
     // Remembers the prepared clips and starts playing the first one, if any.
     mtd prepareAnimation()
     {
@@ -2298,16 +2397,18 @@ impl ModelView
     // Hands the player to the render thread, and keeps a clock running while it plays.
     mtd applyAnimation()
     {
+        .sampleSceneCamera()
+        .stale = true
+        .invalidate()
         if .player.clip == Prism.NoAnimation
         {
             .view!.setAnimation([])
+            .animationClock.stop()
             return
         }
 
         let players: [1] Prism.AnimationPlayer = [.player]
         .view!.setAnimation(players)
-        .stale = true
-        .invalidate()
         if .player.paused
         {
             .animationClock.stop()
@@ -2322,9 +2423,21 @@ impl ModelView
     {
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
         .animationClock.restart()
-        .player.advance(elapsed, .clipDurations[.player.clip])
+        let duration = .clipDurations[.player.clip]
+        .player.advance(elapsed, duration)
+        if .selectedCamera != 0 and not .player.looping and
+           ((.player.speed > 0 and .player.time >= duration) or (.player.speed < 0 and .player.time <= 0))
+        {
+            .player.paused = true
+            .animationClock.stop()
+        }
+
         let players: [1] Prism.AnimationPlayer = [.player]
         .view!.setAnimation(players)
+        if .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), .player.clip)
+        {
+            .sampleSceneCamera()
+        }
     }
 
     // Plays or pauses the clip.
@@ -2337,7 +2450,15 @@ impl ModelView
     // Plays clip `clip` from its start.
     mtd selectClip(clip: u32)
     {
-        .player = {clip: clip}
+        let cameraClip = .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), clip)
+        .player = {clip: clip, looping: not cameraClip}
+        .applyAnimation()
+    }
+
+    mtd replayAnimation()
+    {
+        .player.time   = .player.speed < 0 ? .clipDurations[.player.clip] : 0
+        .player.paused = false
         .applyAnimation()
     }
 
@@ -2352,6 +2473,10 @@ impl ModelView
         let strings = texts()
         page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.sendCommandEvent(ModelTuning, [on ? "--playing=true" : "--playing=false"]) })
         page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
+        if .player.clip != Prism.NoAnimation
+        {
+            page.addAction(strings.cmd_ReplayAnimation, func|view = me|() { view.sendCommandEvent(ModelCommands.ReplayAnimation) }, closesSheet: true)
+        }
     }
 
     // Lists the clips of the scene, the one playing checked.

@@ -35,7 +35,13 @@ ui_FrameTimingWaiting En attente d’une mesure.
 cmd_ResetModelOptions Réinitialiser la vue
 ui_ViewSettingsReset Réglages de la vue réinitialisés.
 ui_Degrees        %°
-ui_Animation      Animation
+cmd_SelectCamera     Sélectionner la caméra
+cmd_ReadCameras      Lister les caméras
+ui_Camera            Caméra
+ui_FreeCamera        Caméra libre
+ui_CameraNumber      Caméra %
+ui_Animation         Animation
+cmd_ReplayAnimation  Rejouer l’animation
 ui_Clip           Séquence
 ui_ClipNumber     Séquence %
 ui_Bounds         Boîtes englobantes

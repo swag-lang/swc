@@ -13,6 +13,9 @@ impl ModelCommands
     const Reset       = "scope.model.resetOptions"
     const Recenter    = "scope.model.resetCamera"
     const Grid        = "scope.model.grid"
+    const SelectCamera = "scope.model.camera.select"
+    const ReadCameras = "scope.model.camera.get"
+    const ReplayAnimation = "scope.model.animation.replay"
 
     const MoveCamera   = Prism.ViewCommands.MoveCamera.name
     const SetCamera    = Prism.ViewCommands.Camera.name
@@ -25,7 +28,7 @@ impl ModelCommands
     const TextureSky   = "scope.model.environment.texture"
     const DisableSky   = "scope.model.environment.off"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode]
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -46,7 +49,7 @@ impl IActionUI for ModelCommands
         switch cxt.id
         {
         case .Options, .RenderModes, .Reset, .Recenter,
-             .FrameTimings, .LoadSky, .ResetSky, .ForgetSkies:
+             .FrameTimings, .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
             return true
 
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
@@ -57,6 +60,16 @@ impl IActionUI for ModelCommands
     {
         let view    = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
+        if cxt.id == ModelCommands.SelectCamera or cxt.id == ModelCommands.ReplayAnimation
+        {
+            let binding = cxt.id == ModelCommands.SelectCamera ? view.selectCameraBinding() : view.replayAnimationBinding()
+            Gui.describeCommand(evt, binding.spec)
+            evt.disabled = binding.disabled
+            evt.icon = view.theme().icon(cxt.id == ModelCommands.SelectCamera ? .FitView : .RepeatOne, themeRowIconSize(view.themeMetrics()))
+            evt.updatedFields |= .Disabled | .Icon
+            return true
+        }
+
         if cxt.id == ModelCommands.LoadSky or
            cxt.id == ModelCommands.ResetSky or
            cxt.id == ModelCommands.ForgetSkies
@@ -176,7 +189,7 @@ impl IActionUI for ModelCommands
 
         switch cxt.id
         {
-        case .MoveCamera, .SetCamera: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .FrameTimings: catch view.showFrameTimings() { return false }
         case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }

@@ -17,6 +17,24 @@ private struct AnimationRequest
     playing: bool
 }
 
+private struct SceneCameraRequest
+{
+    camera: u32
+}
+
+private struct SceneCameraChoice
+{
+    camera: u32
+    name:   String
+    clips:  Array!{u32}
+}
+
+private struct SceneCameraReport
+{
+    selected: u32     // One-based camera number, or zero for free navigation.
+    cameras:  Array!{SceneCameraChoice}
+}
+
 impl ModelView
 {
     // Registers the commands of the view on `catalog`: those of its Prism view, once it has one,
@@ -42,8 +60,82 @@ impl ModelView
         let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions,
                                             description: "Restore the default model and renderer options."},
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
-        try catalog.join(.commandTarget, label, [reset, skyCommand(me, ModelCommands.LoadSky),
+        try catalog.join(.commandTarget, label, [reset, .selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), skyCommand(me, ModelCommands.LoadSky),
                                                  skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
+    }
+
+    private mtd readCamerasBinding()->Commands.Binding
+    {
+        return {spec: {name: ModelCommands.ReadCameras, title: texts().cmd_ReadCameras,
+                       description: "List the model's perspective cameras, their animation clips, and the current selection."},
+                disabled: .paintedFrames == 0,
+                invoke: func|view = me|(_, arguments, receive) fail
+                {
+                    if arguments.count
+                    {
+                        fail BadParameterError{"Reading the model's cameras takes no arguments"}
+                    }
+
+                    if receive
+                    {
+                        var report = SceneCameraReport{selected: view.selectedCamera}
+                        for item, index in view.summary.cameras.items
+                        {
+                            let camera = cast(u32, index + 1)
+                            var choice = SceneCameraChoice{camera: camera, name: view.cameraLabel(camera)}
+                            for clip in item.clips
+                            {
+                                choice.clips.add(clip + 1)
+                            }
+
+                            report.cameras.add(#move choice)
+                        }
+
+                        try receive(report)
+                    }
+                }}
+    }
+
+    mtd selectCameraBinding()->Commands.Binding
+    {
+        return {spec: {name: ModelCommands.SelectCamera, title: texts().cmd_SelectCamera,
+                       description: "Use an authored perspective camera and play its animation when it has one.",
+                       argumentHelp: "Use --camera with a one-based camera number, or 0 for free navigation.",
+                       argumentRequired: true, argumentType: SceneCameraRequest},
+                disabled: .paintedFrames == 0 or .summary.cameras.items.isEmpty(),
+                invoke: func|view = me|(_, arguments, receive) fail
+                {
+                    var input: SceneCameraRequest
+                    let parsed = try CommandLine.parse(ref input, arguments)
+                    if not parsed.isSet.camera or input.camera > view.summary.cameras.items.count
+                    {
+                        fail BadParameterError{"The camera number must be from 0 to the number of perspective cameras"}
+                    }
+
+                    view.selectCamera(input.camera)
+                    view.requestFrame()
+                    if receive
+                    {
+                        let revision = view.cameraRevision
+                        try receive(Prism.CameraChange{revision, view.requestedCamera == revision ? view.requestedFrame : 0})
+                    }
+                }}
+    }
+
+    mtd replayAnimationBinding()->Commands.Binding
+    {
+        return {spec: {name: ModelCommands.ReplayAnimation, title: texts().cmd_ReplayAnimation,
+                       description: "Play the selected clip again from its beginning."},
+                disabled: .paintedFrames == 0 or .player.clip == Prism.NoAnimation,
+                invoke: func|view = me|(_, arguments, _) fail
+                {
+                    if arguments.count
+                    {
+                        fail BadParameterError{"Replaying an animation takes no arguments"}
+                    }
+
+                    view.replayAnimation()
+                }}
     }
 
     mtd submitCommandCamera()->Prism.CameraChange

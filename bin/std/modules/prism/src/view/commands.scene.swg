@@ -98,9 +98,9 @@ struct AnimationReport
     }
 }
 
-// What a host remembers of its scene so that commands can answer without holding it: the counts, the
-// nodes, the clips and the two ways to frame it. The host builds it with [[Prism.SceneSummary.of]]
-// before it hands the scene to its view.
+// What a host remembers of its scene so that commands can answer without holding it: the counts,
+// nodes, clips, bounds and cameras. The host builds it with [[Prism.SceneSummary.of]] before it
+// hands the scene to its view.
 struct SceneSummary
 {
     public
@@ -109,6 +109,7 @@ struct SceneSummary
         nodes:       Array!{SceneNodeInfo}         // Every node, by index.
         clips:       Array!{AnimationClipInfo}     // Every clip.
         bounds:      Bounds                        // The bounds of the scene.
+        cameras:     SceneCameras                  // Authored perspective cameras and their transform tracks.
         authored:    OrbitCamera                   // The view of the first camera of the scene, when it has one.
         hasAuthored: bool                          // Whether `authored` is the view of a camera of the scene.
     }
@@ -134,7 +135,16 @@ impl SceneSummary
             result.clips.add({index + 1, clip.name, clip.duration()})
         }
 
-        result.hasAuthored = result.authored.fitSceneBounds(scene, result.bounds)
+        result.cameras     = SceneCameras.of(scene, result.bounds)
+        result.hasAuthored = not result.cameras.items.isEmpty()
+        if result.hasAuthored
+        {
+            result.authored = result.cameras.items[0].rest
+        }
+        else
+        {
+            result.authored.fit(result.bounds)
+        }
         return result
     }
 }

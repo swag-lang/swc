@@ -21,6 +21,54 @@ using Core, Core.Math
     requireVector(instance.nodePose(1).position, {0, 0.5, 0})
 }
 
+// Cameras remain usable after import, including a camera moved by an animated parent.
+#test
+{
+    var scene: Scene
+    scene.cameras.add(Camera{name: String.from("Shared lens"), verticalFov: Angle.fromDegrees(39)})
+    scene.nodes.add(Node{camera: 0, name: String.from("Street"), translation: {0, 2, 1}})
+    scene.nodes.add(Node{camera: 0, translation: {0, 3, 5}})
+    scene.nodes.add(Node{translation: {3, 0, 0}, scale: {2, 2, 2}})
+    scene.nodes[2].children.add(0)
+    scene.roots.add(2)
+    scene.roots.add(1)
+
+    var translation = AnimationSampler{components: 3}
+    translation.times.add([0_f32, 2_f32])
+    translation.values.add([3_f32, 0_f32, 0_f32, 7_f32, 0_f32, 0_f32])
+    var rotation = AnimationSampler{components: 4}
+    rotation.times.add([0_f32, 2_f32])
+    rotation.values.add([0_f32, 0_f32, 0_f32, 1_f32, 0_f32, 1_f32, 0_f32, 0_f32])
+    var clip: Animation
+    clip.channels.add(AnimationChannel{2, .Translation, 0})
+    clip.channels.add(AnimationChannel{0, .Rotation, 1})
+    clip.samplers.add(#move translation)
+    clip.samplers.add(#move rotation)
+    scene.animations.add(Animation{})
+    scene.animations.add(#move clip)
+
+    let summary = SceneSummary.of(ref scene)
+    let cameras = ref summary.cameras
+    Swag.require(summary.hasAuthored and cameras.items.count == 2)
+    Swag.require(cameras.items[0].name == "Street" and cameras.items[1].name == "Shared lens")
+    Swag.require(cameras.items[0].clips.count == 1 and cameras.items[0].clips[0] == 1)
+    Swag.require(cameras.items[1].clips.isEmpty())
+    requireVector(summary.authored.position(), {3, 4, 2})
+
+    var pose = cameras.createPose()
+    pose.players.add(AnimationPlayer{clip: 1, time: 1, paused: true})
+    pose.evaluateNodes()
+    let animated = cameras.frame(0, ref pose)
+    requireVector(animated.position(), {5, 4, 2})
+    Swag.require(Math.isEqualEpsilon(Math.abs(animated.yaw.toDegrees()), 90, Tolerance))
+    Swag.require(Math.isEqualEpsilon(animated.verticalFov.toDegrees(), 39, Tolerance))
+    requireVector(cameras.frame(1, ref pose).position(), {0, 3, 5})
+
+    pose.players.clear()
+    pose.evaluateNodes()
+    requireVector(cameras.frame(0, ref pose).position(), {3, 4, 2})
+}
+
 // A minimal document with one node, a one-triangle mesh, and the buffer of `cube.gltf`'s style:
 // accessor 0 is three positions, accessor 1 two times, accessor 2 two translations.
 const AnimatedTriangle = #raw """

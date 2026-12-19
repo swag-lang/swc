@@ -270,6 +270,17 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(not book.title.isEmpty())
     let comic = read("cbz/sample.cbz")
     Swag.require(comic.pages == 2)
+
+    let mixedCaseComic = Gui.Testing.tempFilePath("scope-comic-extension-case-", ".cbz")
+    defer discard catch File.delete(mixedCaseComic)
+    var comicEntries: [3] ZipFixtureEntry
+    comicEntries[0].name = "1.PNG"
+    comicEntries[1].name = "2.JpG"
+    comicEntries[2].name = "notes.txt"
+    discard expect File.writeAllBytes(mixedCaseComic, buildZipEntries(comicEntries).toSlice())
+    var mixedCaseEntry = ExplorerEntry{name: "mixed.cbz", path: mixedCaseComic}
+    Swag.require(probeEntry(ref mixedCaseEntry) and mixedCaseEntry.pages == 2)
+
     let score = read("mid/sample.mid")
     Swag.require(score.tracks >= 1 and score.notes.count >= 1)
     for note in score.notes

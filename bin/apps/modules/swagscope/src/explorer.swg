@@ -5567,7 +5567,7 @@ impl IWnd for ExplorerGrid
         var pluginIndex: u64
         if not entry.directory and
            not entry.archiveLink and
-           .explorer.window.index.namePlugin(entry.path, ref pluginIndex)
+           .explorer.window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
         {
             result += Format.toString("\n%", .explorer.window.index.plugins[pluginIndex].displayName())
         }

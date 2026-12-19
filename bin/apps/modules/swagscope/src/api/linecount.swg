@@ -167,12 +167,13 @@ impl LineCounter
             }
 
             sampledBytes += count
+            let source = buffer.toSlice()
 
             var at         = 0_u64
             var previousCr = false
             while at < count
             {
-                let marker = encodedLineBreak(buffer.toSlice(), at, unit, feedIndex)
+                let marker = encodedLineBreak(source, at, unit, feedIndex)
                 if marker == '\r' or (marker == '\n' and not previousCr)
                 {
                     sampledLineBreaks += 1
@@ -279,10 +280,11 @@ impl LineCounter
                 return result
             }
 
+            let source = buffer.toSlice()
             var index = 0_u64
             while index < count and result.line < target
             {
-                let marker = encodedLineBreak(buffer.toSlice(), index, unit, feedIndex)
+                let marker = encodedLineBreak(source, index, unit, feedIndex)
                 if pendingCr
                 {
                     if marker == '\n'

@@ -1052,7 +1052,9 @@ internal impl View
                 {
                     catch
                     {
-                        try renderViewRequest(ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(), ref frame.picking, null, ref work, vulkan, ref output)
+                        try renderViewRequest(
+                            ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(),
+                            ref frame.picking, null, ref work, vulkan, ref output)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1088,8 +1090,13 @@ internal impl View
                     // A picking frame reads its picking target back at once; another frame goes on
                     // while the next one prepares.
                     overlapped = not request.picking
-                    let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string) { output.complete(view, ref renderer, vulkan, failure) }
-                    try renderViewRequest(ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(), ref frame.picking, overlapped ? completed : null, ref work, vulkan, ref output)
+                    let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string)
+                    {
+                        output.complete(view, ref renderer, vulkan, failure)
+                    }
+                    try renderViewRequest(
+                        ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(),
+                        ref frame.picking, overlapped ? completed : null, ref work, vulkan, ref output)
                 } as error
                 {
                     overlapped     = false

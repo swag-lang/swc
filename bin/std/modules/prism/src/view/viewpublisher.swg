@@ -285,11 +285,22 @@ private func resolutionOf(renderer: *Renderer, width, height: u32)->ViewResoluti
     return {renderWidth: size.width, renderHeight: size.height, outputWidth: width, outputHeight: height}
 }
 
-internal func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, animated: bool, rendered: *const RenderedViewFrame, pick: PickRequest)->ViewPick
+internal func pickRenderedFrame(
+    renderer: *Renderer,
+    worlds: *ViewWorlds,
+    mirrored: bool,
+    animated: bool,
+    rendered: *const RenderedViewFrame,
+    pick: PickRequest)->ViewPick
 {
     let request = ref rendered.request
-    var result  = ViewPick{frameRequest: request.serial, width: request.width, height: request.height,
-                           available: true, inBounds: pick.x < request.width and pick.y < request.height}
+    var result = ViewPick{
+        frameRequest: request.serial,
+        width: request.width,
+        height: request.height,
+        available: true,
+        inBounds: pick.x < request.width and pick.y < request.height,
+    }
     if not result.inBounds
     {
         return result
@@ -305,7 +316,8 @@ internal func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirror
     }
 
     renderer.settings = request.settings
-    result.surface    = catch renderer.pickPixel(worlds.world(mirrored), request.camera, request.width, request.height, pick.x, pick.y)
+    result.surface = catch renderer.pickPixel(
+        worlds.world(mirrored), request.camera, request.width, request.height, pick.x, pick.y)
     {
         result.available = false
         result.inBounds  = false
@@ -320,7 +332,19 @@ internal func pickRenderedFrame(renderer: *Renderer, worlds: *ViewWorlds, mirror
 // The frame's graph first brings the world of its slot up to date, after extracting a new scene
 // `work` names, and runs what `work` asks of the device beside it. With `completed`, the frame
 // goes on once this returns, and completes with `completed` while the next frame prepares.
-internal func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirrored: bool, view: *View, target: TargetHandle, request: FrameRequest, overlays: [..] const IRenderOverlay, picking: *PickingBuffer, completed: maybe func||(string), work: *ViewSceneWork, vulkan: *VulkanDevice, output: *ViewOutput) fail
+internal func renderViewRequest(
+    renderer: *Renderer,
+    worlds: *ViewWorlds,
+    mirrored: bool,
+    view: *View,
+    target: TargetHandle,
+    request: FrameRequest,
+    overlays: [..] const IRenderOverlay,
+    picking: *PickingBuffer,
+    completed: maybe func||(string),
+    work: *ViewSceneWork,
+    vulkan: *VulkanDevice,
+    output: *ViewOutput) fail
 {
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
@@ -343,7 +367,13 @@ internal func renderViewRequest(renderer: *Renderer, worlds: *ViewWorlds, mirror
         }
     }
 
-    let frame = RenderView{camera: request.camera, target: target, settings: request.settings, background: request.background, overlays: overlays}
+    let frame = RenderView{
+        camera: request.camera,
+        target: target,
+        settings: request.settings,
+        background: request.background,
+        overlays: overlays,
+    }
     if request.picking
     {
         deref picking = try renderer.renderPickingPrepared(world, prepare, frame, prepareScene)

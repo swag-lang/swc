@@ -301,22 +301,24 @@ impl CpuDevice
                 }
 
                 dest.resize(destBytes * destDepth)
-                CpuTexel.downsample(format, source.toSlice(), sourceWidth, sourceHeight, sourceDepth, dest.toSlice(), destWidth, destHeight, destDepth)
+                let destination = dest.toSlice()
+                CpuTexel.downsample(format, source.toSlice(), sourceWidth, sourceHeight, sourceDepth, destination, destWidth, destHeight, destDepth)
                 for slice in destDepth
                 {
-                    try .writeImage(ref texture.texture, level, slice, dest.toSlice()[slice * destBytes until (slice + 1) * destBytes])
+                    try .writeImage(ref texture.texture, level, slice, destination[slice * destBytes until (slice + 1) * destBytes])
                 }
             }
             else
             {
                 var dest: Array!{u8}
                 dest.resize(destBytes)
+                let destination = dest.toSlice()
                 for image in texture.images
                 {
                     let source = .readImage(ref texture.texture, level - 1, image)
                     Swag.assert(source.count == sourceBytes, "a mip source has the size of its level")
-                    CpuTexel.downsample(format, source, sourceWidth, sourceHeight, 1, dest.toSlice(), destWidth, destHeight, 1)
-                    try .writeImage(ref texture.texture, level, image, dest.toSlice())
+                    CpuTexel.downsample(format, source, sourceWidth, sourceHeight, 1, destination, destWidth, destHeight, 1)
+                    try .writeImage(ref texture.texture, level, image, destination)
                 }
             }
         }

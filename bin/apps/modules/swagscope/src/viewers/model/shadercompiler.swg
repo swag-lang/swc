@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Model
 
-using Core, Vulkan
+using Core, Prism.Vulkan
 
 // The repository launcher supplies the verified static Shaderc archive.
 #assert(#hastag("Scope.ShadercAdapter"))

@@ -5,7 +5,7 @@ This backlog covers the asset pipeline, which lives in `std/prism` under `src/as
 as the `std/assets` module; the owner merged it into Prism, because any engine that cooks or
 streams assets depends on Prism, so a later cooker finds the pipeline wherever Prism is, and a
 module of its own only made Vulkan depend on it. The shader cache moved with it
-(`Prism.ShaderCache`), so `std/vulkan` depends on core alone again. The entries below keep their
+(`Prism.ShaderCache`), so Vulkan depends on core alone again. Vulkan and SoftGpu have since joined Prism too. The entries below keep their
 identifiers and describe the pipeline as it was decided. Renderer residency and Prism's cookers
 stay in [std.prism.md](std.prism.md) (std.prism.024); the task graph a frame runs on stays in
 [std.core.md](std.core.md). [README.md](README.md) has the whole layout.

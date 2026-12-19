@@ -89,12 +89,12 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.gui.md](std.gui.md) | `std/gui` |
 | [std.gui.pdf.md](std.gui.pdf.md) | PDF engine and view in `std/gui` |
 | [std.net.md](std.net.md) | `std/net` |
-| [std.ogl.md](std.ogl.md) | `std/ogl` bindings and context dispatch |
+| [std.ogl.md](std.ogl.md) | OpenGL bindings and context dispatch (`Pixel.Ogl`, in `std/pixel`) |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
 | [std.prism.md](std.prism.md) | `std/prism` 3D rendering: device backends, renderer, scene and import |
 | [std.screen.md](std.screen.md) | `std/screen` live acquisition |
-| [std.softgpu.md](std.softgpu.md) | `std/softgpu` deterministic software GPU |
+| [std.softgpu.md](std.softgpu.md) | Deterministic software GPU (`Prism.SoftGpu`, in `std/prism`) |
 | [std.truetype.md](std.truetype.md) | `std/truetype` |
 | [std.video.md](std.video.md) | `std/video` |
 

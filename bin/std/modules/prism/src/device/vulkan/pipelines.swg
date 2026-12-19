@@ -228,7 +228,7 @@ impl VulkanDevice
     //
     // The stages are read one by one, and not merged: the texture shapes alias one binding, so a
     // stage that indexes one shape declares a runtime array where the unused shape keeps the one
-    // element glslang gives an unsized array, which [[Vulkan.Shader.Layout.merge]] refuses.
+    // element glslang gives an unsized array, which [[Prism.Vulkan.Shader.Layout.merge]] refuses.
     func checkBindings(stages: [..] const Vulkan.Shader.Reflection) fail
     {
         for index in stages.count

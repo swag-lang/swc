@@ -1,9 +1,9 @@
 # Cook shaders
 
 [[Prism.ShaderCache]] treats a compiled shader as a cooked asset of [[Prism.Cook]]: it finds the
-SPIR-V of a [[Vulkan.Shader.Source]] by its content, its included files, its definitions, its
+SPIR-V of a [[Prism.Vulkan.Shader.Source]] by its content, its included files, its definitions, its
 target and its compiler in any tier, a local one, a baked set shipped read-only with a program, or
-a shared one, and compiles it with a [[Vulkan.Shader.Compiler]] only when no tier holds it. A
+a shared one, and compiles it with a [[Prism.Vulkan.Shader.Compiler]] only when no tier holds it. A
 program without shaderc finds what its build cooked.
 
 ```swag

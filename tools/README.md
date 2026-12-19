@@ -20,7 +20,8 @@ The root contains the command runner and its host helpers. Other tools are group
 | `std/gui/` | Regenerate GUI theme rasters and compressed font resources. |
 | `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |
 | `std/prism/` | Bake Prism shaders, fit lighting tables, and prepare model fixtures. |
-| `std/vulkan/` | Generate Vulkan bindings from the pinned Khronos registry. |
+| `std/ogl/` | Generate the OpenGL extension entry points of Pixel from their signature list. |
+| `std/vulkan/` | Generate the Vulkan bindings of Prism from the pinned Khronos registry. |
 | `apps/` | Prepare application assets and run application-specific checks. |
 | `help/` | Generate website assets and audit published API pages. |
 | `design/` | Refresh charter images from approved application goldens. |
@@ -208,7 +209,7 @@ not an application dependency. Runtime checks under Wine do not replace tests on
 
 The OpenGL integration tests need an X11 display, libEGL.so.1, libGL.so.1,
 EGL_EXT_platform_xcb and OpenGL 3.3 compatibility support. They pass with Xvfb and Mesa software
-rendering; physical GPU coverage is separate. Core, Ogl, TrueType and Pixel build on Linux.
+rendering; physical GPU coverage is separate. Core, TrueType and Pixel (with its OpenGL bindings) build on Linux.
 GUI integration runs under Xvfb/Openbox with a compositor. Capture, Scope and Vault pass native graphical smokes;
 complete application workflows and physical desktop/GPU validation remain.
 

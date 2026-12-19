@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Generate the raw Vulkan bindings of bin/std/modules/vulkan from the Khronos registry.
+"""Generate the raw Vulkan bindings of Prism (`Prism.Vulkan`) from the Khronos registry.
 
 The registry is pinned by tag and SHA-256. Without --registry, the script downloads `vk.xml`
 for the pinned tag from the KhronosGroup/Vulkan-Docs repository and checks its hash before use.
 
-    python3 tools/std/vulkan/generate-bindings.py [--registry vk.xml] [--output bin/std/modules/vulkan]
+    python3 tools/std/vulkan/generate-bindings.py [--registry vk.xml] [--output bin/std/modules/prism/src/device/vulkan/api]
 
 The selection is the list of FEATURES and EXTENSIONS below. Each declaration is written to the
 file of the first selected feature that requires it: one file per core version
-(`src/vulkan.1.0.swg` ...), one per extension vendor (`vulkan.khr.swg`, `vulkan.ext.swg`). The
+(`vulkan.1.0.swg` ...), one per extension vendor (`vulkan.khr.swg`, `vulkan.ext.swg`). The
 dispatch tables go to `dispatch.swg`, and the C layout of every struct, as computed here, to the
-test file `tests/cases/functional/layout.swg`. Generated files carry a header naming the tag.
+test file `bin/std/modules/prism/tests/cases/functional/vulkan/layout.swg`. Generated files carry a header naming the tag.
 """
 
 import argparse
@@ -652,7 +652,7 @@ class Generator:
         return self.resolve_command(element.get('alias')) if element.get('alias') else name
 
     def emit_file(self, file, header):
-        out = [header, '#global export', '']
+        out = [header, '#global export', '#global namespace Vulkan', '']
         groups = {}
         for kind, name in self.files[file]:
             groups.setdefault(kind, []).append(name)
@@ -761,7 +761,7 @@ class Generator:
             elif name != 'vkGetInstanceProcAddr':
                 tables[self.dispatch_level(name)].append(name)
 
-        out = [header, '#global export', '',
+        out = [header, '#global export', '#global namespace Vulkan', '',
                '// Resolves an entry point of an instance as an untyped address: vkGetInstanceProcAddr.',
                '#[Swag.CallingConvention(.C)]',
                'alias InstanceResolver = func(VkInstance, [*] const u8)->maybe *const void',
@@ -803,7 +803,7 @@ class Generator:
             out.append('{')
             out.append('    // Resolves every entry point of the table.')
             out.append('    //')
-            out.append('    // Fails with a [[Vulkan.EntryPointError]] when a core command is missing.')
+            out.append('    // Fails with a [[Prism.Vulkan.EntryPointError]] when a core command is missing.')
             out.append(f'    func load({params})->{type_name} fail')
             out.append('    {')
             out.append('        var result: #returntype')
@@ -822,7 +822,7 @@ class Generator:
         return EOL.join(out) + EOL
 
     def emit_layout(self, header):
-        out = [header, '#global private', '',
+        out = [header, '#global private', '#global namespace Vulkan', '',
                '// Sizes, alignments and field offsets follow the C rules of the 64-bit Vulkan ABI.']
         for file in self.files:
             for kind, name in self.files[file]:
@@ -852,7 +852,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--registry', help=f'local copy of vk.xml {REGISTRY_TAG}; downloaded when omitted')
     parser.add_argument('--output', type=Path,
-                        default=Path(__file__).resolve().parents[3] / 'bin/std/modules/vulkan')
+                        default=Path(__file__).resolve().parents[3] / 'bin/std/modules/prism/src/device/vulkan/api')
+    parser.add_argument('--layout-test', type=Path,
+                        default=Path(__file__).resolve().parents[3] / 'bin/std/modules/prism/tests/cases/functional/vulkan/layout.swg')
     args = parser.parse_args()
 
     registry = Registry(load_registry(args.registry))
@@ -867,7 +869,7 @@ def main():
     for file in generator.files:
         (output / file).write_bytes(generator.emit_file(file, header).encode())
     (output / 'dispatch.swg').write_bytes(generator.emit_dispatch(header).encode())
-    layout = output / 'tests/cases/functional/layout.swg'
+    layout = args.layout_test
     layout.parent.mkdir(parents=True, exist_ok=True)
     layout.write_bytes(generator.emit_layout(header).encode())
     counts = {kind: sum(1 for f in generator.files.values() for k, _ in f if k == kind)

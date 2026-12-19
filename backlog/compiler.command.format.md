@@ -51,7 +51,7 @@ Evidence, investigations, and intended outcomes for the command stay together he
   wrapping contract at the top of `Pass.Wrap.cpp`). That keeps hand-packed data tables, but
   it also keeps garbage indentation. Forcing the canonical indent was measured and rejected:
   it flattens nested tables onto one continuation level and strips the leading blank that
-  aligns the `1,` rows under the `-1,` ones in `bin/examples/modules/opengl3/src/main.swg`.
+  aligns the `1,` rows under the `-1,` ones in the former `opengl3` example.
   Multiline function bodies used as call arguments can also retain a misplaced brace indent
   after formatting, as in `View.startSlide` in `bin/std/modules/gui/src/controls/optionsheet/view.swg`;
   a standalone equivalent formats correctly.

@@ -106,7 +106,7 @@ struct ClusterCutTables
     residency:      ElementArray
     meshes:         Array!{ClusterCutMesh}
     residencyWords: Array!{u32}
-    dirty:          Array!{u32}            // Meshes whose residency the GPU has not received.
+    dirty:          HashSet!{u32}          // Meshes whose residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
     levels:         u32                    // The most levels of a hierarchy, which bound the waves of the cut's traversal.
     pipelines:      [3] PipelineHandle     // The reset, the cut, then the occlusion test of the second phase.
@@ -135,6 +135,7 @@ impl ClusterCutTables
         .meshes.clear()
         .residencyWords.clear()
         .dirty.clear()
+        .dirty.reserve(dags.count)
         .levels = 0
         var words: Array!{u32}
         words.resize(dags.count * MeshWords)
@@ -385,9 +386,9 @@ impl ClusterCutTables
             .residencyWords[at + 1] = placement.chunk
         }
 
-        if changed and not .dirty.contains(mesh)
+        if changed
         {
-            .dirty.add(mesh)
+            discard .dirty.add(mesh)
         }
 
         return changed

@@ -541,8 +541,19 @@ private func probeScore(entry: *ExplorerEntry)
         return
     }
 
-    for ref note in score.notes where not note.isHit() and note.startTick < span and entry.notes.count < 64
+    // Notes are ordered by start time, so stop once the specimen's span or note cap is reached.
+    for ref note in score.notes
     {
+        if note.startTick >= span or entry.notes.count == 64
+        {
+            break
+        }
+
+        if note.isHit()
+        {
+            continue
+        }
+
         let end = Math.min(note.endTick, span)
         entry.notes.add(FileTile.SpecimenNote{cast(f32, note.startTick) / cast(f32, span), cast(f32, end - note.startTick) / cast(f32, span), note.key})
     }

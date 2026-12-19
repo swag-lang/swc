@@ -485,6 +485,7 @@ impl WorksheetPictureLayer
         }
 
         let renderer = painter.renderer()
+        let theme    = grid.theme()
         .textures.resize(sheet.pictures.count)
         let splitX = Math.min(grid.frozenWidth(), data.width)
         let splitY = Math.min(cast(f32, grid.frozenOffset()), data.height)
@@ -522,7 +523,7 @@ impl WorksheetPictureLayer
                 if picture.shape.present
                 {
                     painter.pushClippingRect(pane)
-                    picture.shape.paint(painter, destination, grid.theme(), grid.zoom)
+                    picture.shape.paint(painter, destination, theme, grid.zoom)
                     painter.popClippingRect()
                     continue
                 }
@@ -531,7 +532,11 @@ impl WorksheetPictureLayer
                 {
                     painter.pushClippingRect(pane)
                     picture.chart.zoom = grid.zoom
-                    picture.chart.paint(painter, destination, grid.theme().createDefaultFont(cast(u32, Math.max(Math.round(11 * grid.zoom), 1))), grid.theme().createDefaultFont(cast(u32, Math.max(Math.round(22 * grid.zoom), 1)), .Bold))
+                    let labelSize = cast(u32, Math.max(Math.round(11 * grid.zoom), 1))
+                    let titleSize = cast(u32, Math.max(Math.round(22 * grid.zoom), 1))
+                    let labelFont = theme.createDefaultFont(labelSize)
+                    let titleFont = theme.createDefaultFont(titleSize, .Bold)
+                    picture.chart.paint(painter, destination, labelFont, titleFont)
                     painter.popClippingRect()
                     continue
                 }

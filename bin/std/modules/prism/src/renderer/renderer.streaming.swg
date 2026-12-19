@@ -291,6 +291,8 @@ private impl Renderer
             if state.occlusion.usable
             {
                 .streamVisible.clear()
+                .streamVisible.reserve(items.count)
+                state.occlusion.candidates.reserve(items.count)
                 for draw in items
                 {
                     let box = world.isDeformed(draw.instance) ? world.boxes[draw.instance] :
@@ -312,6 +314,7 @@ private impl Renderer
             let eye   = request.camera.position()
             let scale = viewPixels(request.camera, frame.outputHeight)
             .viewSlots.clear()
+            .viewSlots.reserve(request.textures.count)
             for binding in request.textures
             {
                 discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))

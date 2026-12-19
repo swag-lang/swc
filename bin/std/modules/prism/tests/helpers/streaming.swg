@@ -231,7 +231,9 @@ func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage
 // The image loader also settles by default; `waitForLoader` may be false when only residency matters.
 func drawViewUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, done: func(*Prism.Renderer)->bool, expectedMeshBytes: maybe *const u64 = null, waitForLoader: bool = true)
 {
-    for 10000
+    var timer: Time.Stopwatch
+    timer.start()
+    while timer.elapsedMilliseconds() < 60_000
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.imageStreamingStats()

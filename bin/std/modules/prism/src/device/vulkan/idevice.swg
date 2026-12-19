@@ -987,7 +987,7 @@ impl ITimestampCalibration for VulkanDevice
             {timeDomain: .VK_TIME_DOMAIN_DEVICE_KHR}, {timeDomain: .timestampDomain}]
         var timestamps: [2] u64
         var deviation:  u64
-        let sample = unwrap .vkd.vkGetCalibratedTimestampsKHR
+        let sample = unwrap .sampleCalibratedTimestamps
         if sample(.device, 2, domains.buffer, timestamps.buffer, ref deviation) != .VK_SUCCESS
         {
             return {}

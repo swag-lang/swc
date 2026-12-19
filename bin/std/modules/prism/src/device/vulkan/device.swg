@@ -142,6 +142,7 @@ struct VulkanDevice
     maxAnisotropy:             f32
     timestampPeriod:           f64
     timestampDomain:           VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
+    sampleCalibratedTimestamps: maybe PFN_vkGetCalibratedTimestampsKHR
     deviceAddress:             bool
     storageImages:             bool     // Storage images in the tables: `storageTextures`.
     externalImages:            bool     // Platform memory and semaphore exports are available.
@@ -721,12 +722,12 @@ internal impl VulkanDevice
 
         var enabled: Array!{maybe [*] const u8}
         enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
-        let calibration = hasExtension(extensions, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) ?
-                          VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME :
-                          VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
+        let khrCalibration = hasExtension(extensions, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
+        let calibration = khrCalibration ? VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME :
+                                           VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
         if hasExtension(extensions, calibration)
         {
-            .timestampDomain = .findTimestampDomain()
+            .timestampDomain = .findTimestampDomain(khrCalibration)
             if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
             {
                 enabled.add(calibration.buffer)
@@ -773,9 +774,15 @@ internal impl VulkanDevice
 
         try check(.vki.vkCreateDevice(.physical, ref info, null, ref .device), "vkCreateDevice")
         .vkd = try .loader.loadDevice(.instance, .device)
-        if not .vkd.vkGetCalibratedTimestampsKHR
+        if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
         {
-            .timestampDomain = .VK_TIME_DOMAIN_DEVICE_KHR
+            let name = khrCalibration ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT"
+            let resolve = cast(DeviceResolver, unwrap .loader.resolveInstance(.instance, "vkGetDeviceProcAddr".buffer))
+            .sampleCalibratedTimestamps = cast(maybe PFN_vkGetCalibratedTimestampsKHR, resolve(.device, name.buffer))
+            if not .sampleCalibratedTimestamps
+            {
+                .timestampDomain = .VK_TIME_DOMAIN_DEVICE_KHR
+            }
         }
 
         var memoryProperties: VkPhysicalDeviceMemoryProperties
@@ -811,13 +818,17 @@ internal impl VulkanDevice
         .sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts) | 1
     }
 
-    mtd findTimestampDomain()->VkTimeDomainKHR
+    mtd findTimestampDomain(khr: bool)->VkTimeDomainKHR
     {
         const HostDomain = #os == Swag.TargetOs.Windows ?
                            VkTimeDomainKHR.VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR :
                            VkTimeDomainKHR.VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
 
-        let enumerate = .vki.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
+        // The instance loader can resolve an entry point offered by another GPU.
+        // Query the spelling advertised by this physical device.
+        let name = khr ? "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" :
+                         "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"
+        let enumerate = cast(maybe PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, .loader.resolveInstance(.instance, name.buffer))
         if not enumerate
         {
             return .VK_TIME_DOMAIN_DEVICE_KHR

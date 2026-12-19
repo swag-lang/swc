@@ -3527,6 +3527,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   exposes compatible GPU and host clocks. The profiler publishes the maximum deviation and falls
   back to anchoring the passes at submission when calibration is unavailable. The integration
   test exercises the calibrated path on Intel Arc with the Vulkan validation layer.
+- Evidence: on Windows with both Iris Xe and RTX 4050 Laptop adapters, the Vulkan loader can
+  expose the KHR calibrated-timestamp entry point even when the selected Intel adapter only
+  advertises the EXT form. Resolving each command by the selected adapter's extension restores
+  device startup on Iris Xe. Vulkan Release rendering was checked on both adapters and the two
+  profiler integration cases passed.
 - Evidence: opt-in Vulkan pipeline statistics count assembled primitives, clipping and shader
   invocations per pass. The view and benchmark expose the counters. The Intel Arc integration
   checks split graphics passes, compute-only queues and validation-clean transfer-only copies.

@@ -1486,6 +1486,7 @@ private impl RayScene
         // A composed scene may reuse nodes copied from several imported assets. Those whose
         // source indices collide use their scene node indices, like nodes built by a caller.
         var seen, reused: HashSet!{u32}
+        seen.reserve(world.placementSources.count)
         for source, index in world.placementSources where source != Swag.U32.Max
         {
             if world.nodePlacements[world.placementNodes[index]] != index

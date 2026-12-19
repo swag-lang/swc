@@ -320,15 +320,16 @@ impl ClusterCutTables
             }
 
             let points = Math.min(distinct, BoundPoints)
+            let belowSlice = below.toSlice()
             let words  = result.toSlice()[top * BoundWords until (top + 1) * BoundWords]
             words[0] = cast(u32, points)
-            words[1] = cast(u32, Math.min(indicesAt(dag, below.toSlice(), group, 0, true), Swag.U32.Max))
+            words[1] = cast(u32, Math.min(indicesAt(dag, belowSlice, group, 0, true), Swag.U32.Max))
             for point in points
             {
                 let index = points == 1 ? 0 : point * (distinct - 1) / (points - 1)
                 let error = errors[index]
                 words[2 + point * 2] = cast #bit (u32, error)
-                words[3 + point * 2] = cast(u32, Math.min(indicesAt(dag, below.toSlice(), group, error, false), Swag.U32.Max))
+                words[3 + point * 2] = cast(u32, Math.min(indicesAt(dag, belowSlice, group, error, false), Swag.U32.Max))
             }
         }
 

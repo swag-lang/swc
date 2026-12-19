@@ -621,6 +621,13 @@ internal impl ShadowMaps
             {
                 let items = ref shadows.views[viewIndex].items
                 let first = activeIndex * (parts - 1)
+                var count = items.count
+                for batch in first until first + parts - 1
+                {
+                    count += shadows.cullBatches[batch].count
+                }
+
+                items.reserve(count)
                 for batch in first until first + parts - 1
                 {
                     items.add(shadows.cullBatches[batch].toSlice())

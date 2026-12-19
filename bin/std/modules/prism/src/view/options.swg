@@ -80,26 +80,31 @@ impl RenderOptions
         return {cast(u64, offset), size, true}
     }
 
-    // Returns whether `item` edits a setting of the render settings.
-    internal mtd const isRenderItem(item: *PropertiesItem)->bool
+    // Returns the range of `item` when it edits a render setting.
+    internal mtd const renderRange(item: *PropertiesItem)->{offset: u64, size: u64, valid: bool}
     {
         let range = .offsetOf(item)
         let start = #offsetof(RenderOptions.render)
-        return range.valid and
-               range.offset >= start and
-               range.offset + range.size <= start + #sizeof(RenderSettings)
+        if not range.valid or
+           range.offset < start or
+           range.offset + range.size > start + #sizeof(RenderSettings)
+        {
+            return {0, 0, false}
+        }
+
+        return range
     }
 
     // Returns how `item` compares with the value the selected preset gives it.
     internal mtd const presetState(item: *PropertiesItem)->PropDefaultState
     {
-        if not .isRenderItem(item)
+        let range = .renderRange(item)
+        if not range.valid
         {
             return .Auto
         }
 
         let preset = RenderOptions.preset(.quality)
-        let range  = .offsetOf(item)
         let mine   = cast([*] const u8, ref .quality) + range.offset
         let theirs = cast([*] const u8, ref preset.quality) + range.offset
         return Memory.compare(mine, theirs, range.size) == 0 ? .AtDefault : .Modified
@@ -108,13 +113,13 @@ impl RenderOptions
     // Writes into `item` the value the selected preset gives it, and returns whether it did.
     internal mtd resetToPreset(item: *PropertiesItem)->bool
     {
-        if not .isRenderItem(item)
+        let range = .renderRange(item)
+        if not range.valid
         {
             return false
         }
 
         let preset = RenderOptions.preset(.quality)
-        let range  = .offsetOf(item)
         Memory.copy(cast([*] u8, ref .quality) + range.offset, cast([*] const u8, ref preset.quality) + range.offset, range.size)
         return true
     }
@@ -246,8 +251,13 @@ impl ViewOptions
     internal mtd pendingLoad(item: *PropertiesItem)->PropValidationResult
     {
         if .view == null or
-           not Reflection.hasAttribute(item.typeValue, AppliesOnLoad) or
-           not .isRenderItem(item)
+           not Reflection.hasAttribute(item.typeValue, AppliesOnLoad)
+        {
+            return {}
+        }
+
+        let range = .renderRange(item)
+        if not range.valid
         {
             return {}
         }
@@ -258,7 +268,6 @@ impl ViewOptions
             return {}
         }
 
-        let range  = .offsetOf(item)
         let start  = #offsetof(RenderOptions.render)
         let mine   = cast([*] const u8, ref .options.quality) + range.offset
         let theirs = cast([*] const u8, ref uploaded.settings) + (range.offset - start)

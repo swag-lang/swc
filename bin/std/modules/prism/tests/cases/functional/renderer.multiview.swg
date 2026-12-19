@@ -141,7 +141,7 @@ using Core, Core.Math
     {
         expect renderer.renderViews(ref world, views)
         Swag.require(timer.elapsedMicroseconds() < 15_000_000, "the near view did not receive a finer level")
-        Threading.Thread.yield()
+        Threading.Thread.sleep(1_ms)
     }
 
     let mesh      = ref streaming.meshes[0]
@@ -212,7 +212,7 @@ using Core, Core.Math
     {
         expect renderer.renderViews(ref world, views)
         Swag.require(timer.elapsedMicroseconds() < 15_000_000, "the visible image did not receive its finest mip")
-        Threading.Thread.yield()
+        Threading.Thread.sleep(1_ms)
     }
 
     let hidden = streamed(ref renderer, 2)

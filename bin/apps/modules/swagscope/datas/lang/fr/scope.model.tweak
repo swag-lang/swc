@@ -24,7 +24,7 @@ ui_BuiltInSky     Couvert (intégré)
 ui_RecentSkies    Récents
 ui_SkyNotFound    Introuvable
 ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur
-ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour orbiter
+ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour regarder autour
 cmd_ResetCamera    Recentrer la caméra
 cmd_FrameTimings   Temps de rendu
 cmd_ShowSettings   Réglages du modèle

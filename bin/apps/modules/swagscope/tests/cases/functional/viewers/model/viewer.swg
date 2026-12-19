@@ -138,14 +138,11 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     host.clickWnd(fit)
     Swag.require((view.camera.position() - eye).length() < 1e-5)
 
-    // Both inputs turn by six degrees about the same off-center point, even when the camera was coasting.
-    host.drag(screenPt, screenPt + {15, 15})
-    finishModelNavigation(ref host, view)
-    let mouseEye = view.camera.position()
-    view.resetCamera()
+    // Turning with the keyboard keeps the eye fixed even with an off-center pivot and fly momentum.
     host.click(screenPt)
     finishModelNavigation(ref host, view)
     Swag.require((view.orbitPivot - pivot).length() < 1e-4)
+    let beforeLook = view.camera
     host.moveMouse(screenPt + {85, 10})
     view.flyVelocity = {0.6, 0, 0}
     host.setModifierKeys(.Shift, true)
@@ -155,8 +152,9 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     host.setKeyState(.Right, false)
     host.setKeyState(.Up, false)
     host.setModifierKeys(.Shift, false)
-    Swag.require((view.camera.position() - mouseEye).length() < 1e-4)
-    Swag.require((view.orbitPivot - pivot).length() < 1e-4)
+    Swag.require((view.camera.position() - beforeLook.position()).length() < 1e-5)
+    Swag.require(Math.abs(view.camera.yaw.toDegrees() - beforeLook.yaw.toDegrees() + 6) < 1e-4)
+    Swag.require(Math.abs(view.camera.pitch.toDegrees() - beforeLook.pitch.toDegrees() - 6) < 1e-4)
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
     view.resetCamera()
@@ -213,15 +211,15 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     view.setFocus()
     host.keyPress(.W)
     Swag.require(not view.settings.wireframeVisible)
-    let fixed = view.orbitPivot
+    let beforeKeyboardLook = view.camera
     host.setModifierKeys(.Shift, true)
     host.setKeyState(.Right, true)
     view.advanceNavigation(0.1)
     host.setKeyState(.Right, false)
     host.setModifierKeys(.Shift, false)
-    Swag.require((view.camera.position() - eye).length() > 0.1)
-    Swag.require(view.orbitPivot == fixed)
-    Swag.require(Math.abs((view.camera.position() - fixed).length() - (eye - fixed).length()) < 1e-4)
+    Swag.require((view.camera.position() - beforeKeyboardLook.position()).length() < 1e-5)
+    Swag.require(Math.abs(view.camera.yaw.toDegrees() - beforeKeyboardLook.yaw.toDegrees() + 7.5) < 1e-4)
+    Swag.require(view.orbitPivot == view.camera.target)
     host.setKeyState(.W, true)
     view.advanceNavigation(0.1)
     host.setKeyState(.W, false)

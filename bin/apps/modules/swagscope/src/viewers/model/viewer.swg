@@ -1165,43 +1165,43 @@ impl ModelView
     {
         let keyboard  = ref .app().keyboard
         let modifiers = keyboard.pressedModifiers()
-        let orbit     = modifiers == .Shift
-        if orbit
+        let shifted   = modifiers == .Shift
+        if shifted
         {
             let yaw   = cast(f32, keyboard.isKeyPressed(.Left)) - cast(f32, keyboard.isKeyPressed(.Right))
             let pitch = cast(f32, keyboard.isKeyPressed(.Up)) - cast(f32, keyboard.isKeyPressed(.Down))
             if yaw != 0 or pitch != 0
             {
                 let degrees = 75 * seconds
-                .rotateAroundPivot(Angle.fromDegrees(yaw * degrees), Angle.fromDegrees(pitch * degrees))
+                .lookFromEye(Angle.fromDegrees(yaw * degrees), Angle.fromDegrees(pitch * degrees))
                 return
             }
         }
 
         let axes = .camera.axes()
         var direction: Math.Vector3
-        if modifiers == .None or orbit
+        if modifiers == .None or shifted
         {
             if keyboard.isKeyPressed(.W) or
                keyboard.isKeyPressed(.Z) or
-               (not orbit and keyboard.isKeyPressed(.Up))
+               (not shifted and keyboard.isKeyPressed(.Up))
             {
                 direction -= axes.back
             }
 
-            if keyboard.isKeyPressed(.S) or (not orbit and keyboard.isKeyPressed(.Down))
+            if keyboard.isKeyPressed(.S) or (not shifted and keyboard.isKeyPressed(.Down))
             {
                 direction += axes.back
             }
 
-            if keyboard.isKeyPressed(.D) or (not orbit and keyboard.isKeyPressed(.Right))
+            if keyboard.isKeyPressed(.D) or (not shifted and keyboard.isKeyPressed(.Right))
             {
                 direction += axes.right
             }
 
             if keyboard.isKeyPressed(.A) or
                keyboard.isKeyPressed(.Q) or
-               (not orbit and keyboard.isKeyPressed(.Left))
+               (not shifted and keyboard.isKeyPressed(.Left))
             {
                 direction -= axes.right
             }
@@ -1224,7 +1224,7 @@ impl ModelView
             return
         }
 
-        let desired = direction.normalizedOrZero() * speed * (orbit ? 3 : 1)
+        let desired = direction.normalizedOrZero() * speed * (shifted ? 3 : 1)
 
         // Integrate the exponential change in speed over the whole frame, including when braking.
         let response   = 12_f32
@@ -1264,6 +1264,16 @@ impl ModelView
         .invalidateCamera()
     }
 
+    private mtd lookFromEye(yaw, pitch: Angle)
+    {
+        .flyVelocity = {}
+        let eye = .camera.position()
+        .camera.orbit(yaw, pitch)
+        .camera.target += eye - .camera.position()
+        .orbitPivot    = .camera.target
+        .invalidateCamera()
+    }
+
     mtd turnCamera(gesture: MouseGesture, delta: Math.Point)
     {
         let yaw   = Angle.fromDegrees(-delta.x * DragDegreesPerPixel)
@@ -1274,11 +1284,7 @@ impl ModelView
             .rotateAroundPivot(yaw, pitch)
 
         case .Look:
-            let eye = .camera.position()
-            .camera.orbit(yaw, pitch)
-            .camera.target += eye - .camera.position()
-            .orbitPivot    = .camera.target
-            .invalidateCamera()
+            .lookFromEye(yaw, pitch)
 
         case .Pan:
             let axes  = .camera.axes()

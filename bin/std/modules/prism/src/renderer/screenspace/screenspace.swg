@@ -422,6 +422,9 @@ struct ScreenSpaceLighting
     gatherPlacementPipeline: PipelineHandle
     gatherRefreshPipeline:   PipelineHandle
     gatherFilterPipeline:    PipelineHandle
+    worldGatherPipeline:     PipelineHandle
+    worldGatherCache:        BufferHandle
+    worldGatherDescriptor:   Descriptor
     surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:            Descriptor
     surfaceFrame:            u32
@@ -571,6 +574,7 @@ impl ScreenSpaceLighting
             result += cast(string, #include("shaders/gatherpoint.glsl"))
             if placement
             {
+                result += cast(string, #include("shaders/worldgather.glsl"))
                 result += cast(string, #include("shaders/gatherplace.comp"))
                 return result
             }
@@ -740,6 +744,27 @@ impl ScreenSpaceLighting
                     .gatherFilterPipeline = try compute(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
                 }
 
+                if not .worldGatherPipeline.id
+                {
+                    var source = String.from(cast(string, GatherProbeSource))
+                    source += cast(string, #include("shaders/worldgather.comp"))
+                    source += cast(string, #include("shaders/worldgather.glsl"))
+                    .worldGatherPipeline = try compute(device, "worldgather.comp", cast(string, source), "#define WORLD_GATHER_UPDATE\n")
+                }
+
+                if not .worldGatherCache.isValid()
+                {
+                    const WorldGatherBytes = 32768 * 11 * 16_u64
+                    var zeros: Array!{u8}
+                    zeros.resize(WorldGatherBytes)
+                    .worldGatherCache = try device.createBuffer({size: WorldGatherBytes, usage: .Storage}, zeros.toSlice())
+                }
+
+                if .worldGatherDescriptor.index == 0
+                {
+                    .worldGatherDescriptor = try device.createBufferDescriptor(.worldGatherCache, 0, 0)
+                }
+
                 if not .gatherRefreshPipeline.id
                 {
                     let text = gatherSource(false, false, true)
@@ -881,6 +906,7 @@ impl ScreenSpaceLighting
         releaseOptional(device, ref .gatherPlacementPipeline)
         releaseOptional(device, ref .gatherRefreshPipeline)
         releaseOptional(device, ref .gatherFilterPipeline)
+        releaseOptional(device, ref .worldGatherPipeline)
         releaseOptional(device, ref .verifyPipeline)
         releaseOptional(device, ref .tracedOcclusionPipeline)
         releaseOptional(device, ref .tracedShadowPipeline)
@@ -913,6 +939,15 @@ impl ScreenSpaceLighting
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
         device.destroyDescriptor(.surfaceEntry)
+        if .worldGatherDescriptor.index != 0
+        {
+            device.destroyDescriptor(.worldGatherDescriptor)
+        }
+
+        device.destroyBuffer(.worldGatherCache)
+        .worldGatherCache = {}
+        .worldGatherDescriptor = {}
+
         device.destroyBuffer(.surfaceCache)
         .surfaceEntry = {}
         .surfaceCache = {}
@@ -1553,7 +1588,7 @@ private impl ScreenSpaceLighting
         const Extra   = #sizeof(TraceConstants)
         const History = Extra + 16
         let atlas     = graph.createReprojectedHistory("screen probe history", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 13, format: .Rgba32Float, mipmaps: false, storage: true})
-        let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 8, format: .Rgba32Float, mipmaps: false, storage: true})
+        let proposals = graph.createTexture("screen probe proposals", {width: dispatch.groupsX * 4, height: dispatch.groupsY * 10, format: .Rgba32Float, mipmaps: false, storage: true})
 
         // Placement selects one previous receiver for all eight rays.
         // Trace and placement must agree on the atlas and camera cut.
@@ -1583,6 +1618,23 @@ private impl ScreenSpaceLighting
                 prepareProbes.bind(History + 8, .cut, .Texture)
                 graph.read(placement, .cut)
             }
+        }
+
+        var worldCache: GraphResource
+        if .worldGatherCache.isValid() and .probes.edited != Swag.U32.Max
+        {
+            worldCache = graph.importBuffer("world directional radiance", .worldGatherCache)
+            graph.read(placement, worldCache)
+            prepareProbes.constants[Extra / 4]     = .worldGatherDescriptor.index
+            prepareProbes.constants[Extra / 4 + 1] = .surfaceFrame
+            prepareProbes.constants[Extra / 4 + 2] = .probes.edited
+        }
+
+        if .previousDepthValid
+        {
+            prepareProbes.bind(History + 4, .previousDepth, .Texture)
+            graph.read(placement, .previousDepth)
+            prepareProbes.constants[Extra / 4 + 3] = cast #bit (u32, Math.min(settings.temporal.depthTolerance, 0.02))
         }
 
         graph.write(placement, proposals)
@@ -1664,6 +1716,19 @@ private impl ScreenSpaceLighting
         spatial.bind(12, atlas.current, .Texture)
         spatial.bind(16, raw, .Storage)
         .dispatches.add(spatial)
+
+        if worldCache.isValid()
+        {
+            let update = graph.addPass("world gather update", .Compute)
+            graph.read(update, atlas.current)
+            graph.write(update, worldCache)
+            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .surfaceFrame, .probes.edited]
+            var publish = ScreenDispatch.of(.worldGatherPipeline, publishConstants, width, height)
+            publish.groupsX = dispatch.groupsX
+            publish.groupsY = dispatch.groupsY
+            publish.bind(0, atlas.current, .Texture)
+            .dispatches.add(publish)
+        }
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
         return .declareTemporal(graph,

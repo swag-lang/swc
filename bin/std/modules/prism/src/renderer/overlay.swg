@@ -222,12 +222,13 @@ internal impl OverlayLatePasses
     // Declares the draws into `target`, in order, the first one clearing its depth.
     mtd declare(graph: *RenderGraph, target: GraphResource, recorders: *Array!{IRenderPass})
     {
+        let uses = .uses.toSlice()
         for ref entry, index in .draws
         {
             let pass = graph.addPass(entry.name)
             graph.read(pass, target)
             graph.write(pass, target)
-            for access in .uses.toSlice()[entry.firstUse until entry.firstUse + entry.useCount]
+            for access in uses[entry.firstUse until entry.firstUse + entry.useCount]
             {
                 graph.use(pass, access.resource, access.usage)
             }

@@ -166,6 +166,9 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
     vec3 sum = value.rgb * value.a;
     float total = value.a;
     float supportSum = 1.0;
+    // Wide taps supply independent probes where the local gather has gaps.
+    // On a covered receiver, favor local radiance to keep lighting gradients.
+    float neighborWeight = mix(1.0, 0.15, smoothstep(0.25, 0.9, value.a));
     // Alternate axes and diagonals between neighboring signal texels.
     // The full-resolution reconstruction combines both stencils. Rotating
     // the offset visits four taps per lane without divergent loop bounds.
@@ -184,7 +187,7 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         float support = smoothstep(0.8, 0.99, dot(center.normal, other.normal)) *
                         (1.0 - smoothstep(0.25, 1.0, plane));
         vec4 sampleValue = fetchTexel(pc.current, q, 0);
-        float spatial = support * (axial ? 1.5 : 1.0);
+        float spatial = support * (axial ? 1.5 : 1.0) * neighborWeight;
         supportSum += spatial;
         float weight = spatial * sampleValue.a;
         sum += sampleValue.rgb * weight;
@@ -518,7 +521,9 @@ void main()
             float residual = abs(current.x * history.a - history.x * current.a);
             float band = max(temporalNoise + deviation.x, 0.03 * scaleY);
             float change = smoothstep(3.0, 6.0, residual / max(band * current.a * history.a, 1e-6));
-            alpha = max(alpha, 0.2 * warming * still);
+            // Follow the warming probe volume quickly on quiet receivers.
+            // Keep averaging where the current gather is noisy.
+            alpha = max(alpha, mix(0.25, 0.10, noise) * warming * still);
             alpha = mix(alpha, alpha * 0.45, still * (0.45 + 0.55 * noise) * smoothstep(32.0, 48.0, historyLength));
             alpha = max(alpha, 0.025 * change * still * (1.0 - noise));
 

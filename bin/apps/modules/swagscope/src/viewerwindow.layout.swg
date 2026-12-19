@@ -26,7 +26,10 @@ impl ViewerWindow
     // Builds the shared search row. The host reserves its space above the document.
     private mtd createSearchBar()
     {
-        let height = themeActionButtonSize(.themeMetrics())
+        let theme          = me.theme()
+        let metrics        = me.themeMetrics()
+        let height         = themeActionButtonSize(metrics)
+        let searchIconSize = themeActionIconSize(metrics)
         with .searchBar = FloatingPanel.create(me, id: "scope.search")
         {
             .padding = {x: SearchGroupSpacing, y: SearchGroupSpacing, z: SearchGroupSpacing, w: SearchGroupSpacing}
@@ -37,7 +40,7 @@ impl ViewerWindow
         .searchGroup.backgroundStyle = .Transparent
         with .searchBox = EditBox.create(.searchGroup, "", {0, 0, SearchFieldWidth, height}, flags: .ClearButton)
         {
-            .setIcon(me.theme().icon(.Search, themeActionIconSize(me.themeMetrics())))
+            .setIcon(theme.icon(.Search, searchIconSize))
             .setPlaceholder(appStrings().ui_Search)
             .setValidator(func|window = me|(edit)->EditBoxCheckResult => window.validateSearchEdit(edit))
             .sigTextChanged += func|window = me|(_)
@@ -79,7 +82,7 @@ impl ViewerWindow
         .searchNavigation.backgroundStyle = .Transparent
         with .searchCountLabel = Label.create(.searchNavigation, "", {}, null, .SecondaryText)
         {
-            .style.setFont(me.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(theme.createDefaultFontFs(12), .Regular)
             .setTextAlignment(.Center, .OpticalCenter)
         }
 

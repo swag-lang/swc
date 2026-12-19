@@ -260,8 +260,7 @@ private impl RenderWorld
         let targetFirst = .targetFirst[mesh]
         let targetLast  = .targetFirst[mesh + 1]
         let targets     = targetFirst < targetLast ? .targetBoxes[targetFirst until targetLast] : .targetBoxes.toSlice()
-        let base        = .meshBoxes[mesh].toBounds()
-        let morphed     = weights.count == 0 ? base : morphedBounds(base, targets, weights)
+        let morphed     = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
         let source      = instances[0].slot
         let skinned     = .jointCounts[source] != 0
         var bounds      = morphed
@@ -311,7 +310,7 @@ private impl RenderWorld
 // every morphed vertex whatever the sign and size of the weights.
 internal func morphedBounds(base: Bounds, targets: [..] const Bounds, weights: [..] const f32)->Bounds
 {
-    if base.isEmpty()
+    if base.isEmpty() or targets.count == 0 or weights.count == 0
     {
         return base
     }

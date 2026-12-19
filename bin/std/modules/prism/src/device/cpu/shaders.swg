@@ -335,19 +335,21 @@ impl CpuDevice
         }
 
         try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
-        let stages: [2] Vulkan.Shader.Reflection = [vertexStage, try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
+        let vertexWords   = vertex.toSlice()
+        let fragmentWords = fragment.toSlice()
+        let stages: [2] Vulkan.Shader.Reflection = [vertexStage, try Vulkan.Shader.Reflection.parse(fragmentWords)]
         try VulkanDevice.checkBindings(stages)
 
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
-        try parseStage(vertex.toSlice(), ref result.vertex, ref result.vertexEntry, ref .counters)
-        let vertexTraits = scanStage(vertex.toSlice())
+        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters)
+        let vertexTraits = scanStage(vertexWords)
         result.vertexPure = not vertexTraits.stores and not vertexTraits.atomics
-        result.vertexWords.add(vertex.toSlice())
-        try parseStage(fragment.toSlice(), ref result.fragment, ref result.fragmentEntry, ref .counters)
-        let traits = scanStage(fragment.toSlice())
+        result.vertexWords.add(vertexWords)
+        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters)
+        let traits = scanStage(fragmentWords)
         result.fragmentPure = not traits.stores and not traits.atomics
-        result.fragmentWords.add(fragment.toSlice())
+        result.fragmentWords.add(fragmentWords)
         readFragmentTraits(result)
         return {.pipelines.idOf(result)}
     }

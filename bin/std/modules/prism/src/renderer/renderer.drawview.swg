@@ -1573,15 +1573,19 @@ internal impl Renderer
 
             let layersPanes = not d.overlap.isEmpty()
             var paneDepth: GraphResource
-            if (splitsAlpha or layersPanes) and try me.preparePaneDepth(paneKeys.toSlice())
+            if splitsAlpha or layersPanes
             {
-                paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
-                paneDepthPass.keys  = paneKeys.toSlice()
-                paneDepthPass.depth = paneDepth
-                let paneDepthDecl = .addPass("transmission depth")
-                readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
-                .use(paneDepthDecl, paneDepth, .DepthTarget)
-                recorders.add(paneDepthPass)
+                let paneKeySlice = paneKeys.toSlice()
+                if try me.preparePaneDepth(paneKeySlice)
+                {
+                    paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
+                    paneDepthPass.keys  = paneKeySlice
+                    paneDepthPass.depth = paneDepth
+                    let paneDepthDecl = .addPass("transmission depth")
+                    readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
+                    .use(paneDepthDecl, paneDepth, .DepthTarget)
+                    recorders.add(paneDepthPass)
+                }
             }
 
             // Alpha fragments shade on either side of the nearest pane. Pixels with no pane

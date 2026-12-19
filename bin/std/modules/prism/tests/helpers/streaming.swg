@@ -4,6 +4,15 @@ using Core, Core.Math
 
 // Builders of the files and scenes the image streaming tests read.
 
+// Waits for an asset stream loader to become idle, failing if it does not settle.
+func waitForStreamLoader(loader: *Assets.Streaming.Loader)
+{
+    var timer: Time.Stopwatch
+    timer.start()
+    Swag.helpUntil(func|loader, ref timer|()->bool => loader.isIdle() or timer.elapsedMilliseconds() >= 60_000)
+    Swag.require(loader.isIdle(), "streaming loader did not become idle")
+}
+
 // Distance between the centers of two squares of `texturedSquares`: far enough that a camera
 // framing one does not see the next.
 const SquareSpacing = 100_f32

@@ -100,7 +100,9 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let sideState  = unwrap renderer.views[views[1].view.slot - 1].state
     let images     = unwrap renderer.imageStreaming
     let meshes     = unwrap renderer.meshStreaming
-    for 1000
+    var occlusionWait: Time.Stopwatch
+    occlusionWait.start()
+    while occlusionWait.elapsedMilliseconds() < 60_000
     {
         expect renderer.renderViews(ref world, views)
         discard expect gpu.readTarget(side)
@@ -156,9 +158,14 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     }
 
     renderer.setMeshPriority(second.firstMesh, 1)
-    Swag.helpUntil(func|meshes|()->bool => meshes.loader.isIdle())
+    var loaderWait: Time.Stopwatch
+    loaderWait.start()
+    Swag.helpUntil(func|meshes, ref loaderWait|()->bool => meshes.loader.isIdle() or loaderWait.elapsedMilliseconds() >= 60_000)
+    Swag.require(meshes.loader.isIdle(), "world mesh loader did not become idle")
     var rankedFirst = false
-    for 1000
+    var priorityWait: Time.Stopwatch
+    priorityWait.start()
+    while priorityWait.elapsedMilliseconds() < 60_000
     {
         expect renderer.renderViews(ref world, views)
         if renderer.streamUploads.count >= 2 and
@@ -202,7 +209,9 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     Swag.require(not sideState.occlusion.usable and sideState.occlusion.epoch == sideEpoch + 2)
     Swag.require(frontState.occlusion.usable and frontState.occludedDraws == HiddenInstances)
 
-    for 1000
+    var readyWait: Time.Stopwatch
+    readyWait.start()
+    while readyWait.elapsedMilliseconds() < 60_000
     {
         expect renderer.renderViews(ref world, views)
         if cells.isReady(0) and frontState.occludedDraws == HiddenInstances
@@ -286,7 +295,9 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
                  not sideState.occlusion.usable and
                  frontState.occludedDraws == 0 and
                  sideState.occludedDraws == 0)
-    for 1000
+    var packsWait: Time.Stopwatch
+    packsWait.start()
+    while packsWait.elapsedMilliseconds() < 60_000
     {
         if cells.isReady(1) and cells.isReady(2)
         {
@@ -369,7 +380,9 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
         if not step
         {
-            for 1000
+            var denialWait: Time.Stopwatch
+            denialWait.start()
+            while denialWait.elapsedMilliseconds() < 60_000
             {
                 expect renderer.render(ref world, camera, target, {})
                 if device.stats().budgetDenials > initialDenials
@@ -483,7 +496,9 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
     // A withdrawn replacement may still be recording on the transfer worker. Its
     // allocation must retire once the frame loop has submitted and collected its ticket.
-    for 1000
+    var retirementWait: Time.Stopwatch
+    retirementWait.start()
+    while retirementWait.elapsedMilliseconds() < 60_000
     {
         if not device.stats().retiringBytes
         {

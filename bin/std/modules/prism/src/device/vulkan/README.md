@@ -230,3 +230,14 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 ## Not done yet
 
 - Reversed depth.
+
+## Device loss
+
+The first observed device loss during submission, timeline polling, waits or shutdown writes
+`vulkan-device-lost.txt` under the device cache directory. Preserve that file before another
+run fails. It includes the reporting call, device and driver identity, the submitted and last
+confirmed timeline values for each queue and the streaming timeline, and up to 128 recent
+timeline submissions with graph pass names. A failed submit is identified as an attempt.
+The log orders host submissions. A pass above the last confirmed value may have completed
+since the last poll, and multiple queues can overlap. Use the outstanding passes to narrow
+a capture with validation enabled. They do not identify a faulting instruction.

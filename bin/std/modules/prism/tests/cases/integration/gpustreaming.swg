@@ -47,7 +47,9 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
 // images hold at most `budget` bytes of GPU memory.
 func drawSquareUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, square: u32)
 {
-    for 10000
+    var streamWait: Time.Stopwatch
+    streamWait.start()
+    while streamWait.elapsedMilliseconds() < 60_000
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.imageStreamingStats()

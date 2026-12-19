@@ -203,6 +203,7 @@ struct VulkanDevice
     streamTimeline:        VkSemaphore
     streamSubmitted:       u64
     streamFailure:         String
+    flightLog:             VulkanFlightLog
     submitLock:            Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:           maybe *VulkanStreamBatch
     streamExecutor:        Swag.Executor
@@ -285,7 +286,7 @@ impl VulkanDevice
             .proxyExecutor.close()
             .drainStreamTransfers()
             .streamExecutor.close()
-            discard .vkd.vkDeviceWaitIdle(.device)
+            .observeStatus(.vkd.vkDeviceWaitIdle(.device), "vkDeviceWaitIdle")
             .collectRetiredProxyRecordings(true)
             for block in .streamChunks
             {

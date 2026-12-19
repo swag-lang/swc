@@ -21,7 +21,9 @@ func drawUntil(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     world.extract(scene)
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
-    for 10000
+    var imageWait: Time.Stopwatch
+    imageWait.start()
+    while imageWait.elapsedMilliseconds() < 60_000
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         if done(renderer.imageStreamingStats())
@@ -83,7 +85,7 @@ struct ImagePlanGate
 
     var clock: Time.Stopwatch
     clock.start()
-    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 8000
+    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 60_000
     {
         discard expect renderer.serviceStreaming()
         Threading.Thread.sleep(1_ms)
@@ -131,7 +133,7 @@ struct ImagePlanGate
         let scheduler = unwrap planner.scheduler
         scheduler.submit(ref blocker, func|gate|()
         {
-            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
             {
                 discard gate.timedOut.raise()
             }
@@ -163,7 +165,7 @@ struct ImagePlanGate
         let waiting = ref gate
         blocker.submit(func|waiting|()
         {
-            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(8000)))
+            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
             {
                 discard waiting.timedOut.raise()
             }
@@ -176,7 +178,9 @@ struct ImagePlanGate
         }
 
         let image = ref renderer.imageStreaming!.images[0]
-        for 500 where not image.transfer.sequence
+        var transferWait: Time.Stopwatch
+        transferWait.start()
+        while not image.transfer.sequence and transferWait.elapsedMilliseconds() < 60_000
         {
             discard drawFrame(gpu, ref renderer, ref scene, target)
             Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))

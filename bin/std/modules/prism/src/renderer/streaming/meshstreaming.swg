@@ -17,6 +17,7 @@ struct MeshStreamingStats
         residentLevels:   u32     // Of them, those on the GPU.
         regions:          u32     // Clusters of the hierarchies of dense cooked primitives, every level, resident or not.
         residentRegions:  u32     // Of them, those on the GPU.
+        pendingRegions:   u32     // Demanded clusters without residency, including those still awaiting admission or a transfer.
         loadedRegions:    u32     // Clusters written to the GPU since the upload.
         releasedRegions:  u32     // Clusters dropped since the upload, because no view needed them or the memory budget gave their bytes to others.
         drawnRegions:     u32     // Cluster draws of the last camera, including instances.
@@ -337,6 +338,9 @@ internal struct MeshStreaming
     planScratch:     MeshPlanScratch
     evicted:         u32                           // Levels dropped for the memory budget since the upload.
     released:        u32                           // Levels dropped as finer than the screen needs since the upload.
+    visible:         u32     // Camera demand at the previous sample.
+    missing:         u32     // No drawable geometry.
+    coarse:          u32     // Classic resident level exceeds the camera error.
     residentRegions: u32                           // Clusters currently on the GPU.
     loadedRegions:   u32                           // Clusters written since the upload.
     releasedRegions: u32                           // Clusters dropped since the upload.
@@ -504,6 +508,9 @@ internal impl MeshStreaming
         .wholeBytes      = 0
         .hasClusters     = false
         .clusterRevision += 1
+        .visible         = 0
+        .missing         = 0
+        .coarse          = 0
         .residentRegions = 0
         .loadedRegions   = 0
         .releasedRegions = 0
@@ -935,9 +942,26 @@ internal impl MeshStreaming
 
     mtd resetCameraDemand()
     {
+        .visible = 0
+        .missing = 0
+        .coarse  = 0
         for index in .active.items
         {
             let streamed = ref .meshes[index]
+            if streamed.seen
+            {
+                .visible += 1
+                if not streamed.whole and streamed.resident >= streamed.levels.count
+                {
+                    .missing += 1
+                }
+                else if streamed.resident and streamed.resident < streamed.levels.count and
+                        streamed.levels[streamed.resident].error * streamed.scale > .levelError
+                {
+                    .coarse += 1
+                }
+            }
+
             streamed.scale    = 0
             streamed.coverage = 0
             streamed.seen     = false
@@ -946,6 +970,18 @@ internal impl MeshStreaming
 
     mtd resetClusterDemand()
     {
+        // A busy loader or a full upload budget can skip the previous admission.
+        // Carry its outstanding pages forward until the device can retire them.
+        for load in .previousDemand
+        {
+            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
+            if not cluster.wanted
+            {
+                .clusterDemand.add(load)
+                cluster.wanted = true
+            }
+        }
+
         for load in .clusterDemand
         {
             let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
@@ -1205,6 +1241,15 @@ internal impl MeshStreaming
                 {
                     result.proxyBytes += streamed.levels[level].bytes
                 }
+            }
+        }
+
+        for load in .clusterDemand
+        {
+            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
+            if not cluster.resident and (cluster.priority > 0 or cluster.request.isValid() or cluster.uploadSequence != 0)
+            {
+                result.pendingRegions += 1
             }
         }
 

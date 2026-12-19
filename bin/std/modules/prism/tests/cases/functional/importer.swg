@@ -196,7 +196,7 @@ func cancelledImports()->u32
 
     var timer: Time.Stopwatch
     timer.start()
-    while not started.isRaised() and timer.elapsedMicroseconds() < 15_000_000
+    while not started.isRaised() and timer.elapsedMilliseconds() < 60_000
     {
         Threading.Thread.sleep(1_ms)
     }

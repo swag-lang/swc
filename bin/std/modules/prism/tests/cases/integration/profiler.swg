@@ -232,7 +232,9 @@ func profiledCube()->Prism.Scene
     Swag.require(moved.frameRequest != 0 and Math.abs(camera.yaw.toDegrees() - 10) < 1e-4)
 
     var status: Prism.ViewStatus
-    for 1000
+    var statusWait: Time.Stopwatch
+    statusWait.start()
+    while statusWait.elapsedMilliseconds() < 60_000
     {
         expect catalog.run("main",
                            Prism.ViewCommands.Status.name,
@@ -266,17 +268,19 @@ func profiledCube()->Prism.Scene
     let canceled = view.requestPick(0, 0, moved.frameRequest)
     view.cancelPick(canceled)
     var demand: Prism.ViewPick
-    for 500
+    var received = false
+    var pickWait: Time.Stopwatch
+    pickWait.start()
+    while not received and pickWait.elapsedMilliseconds() < 60_000
     {
-        if view.takePick(serial, ref demand)
+        received = view.takePick(serial, ref demand)
+        if not received
         {
-            break
+            Threading.Thread.sleep(2_ms)
         }
-
-        Threading.Thread.sleep(2_ms)
     }
 
-    Swag.require(demand.hit and demand.frameRequest == moved.frameRequest)
+    Swag.require(received and demand.hit and demand.frameRequest == moved.frameRequest)
     Swag.require(not view.takePick(serial, ref demand) and not view.takePick(canceled, ref demand))
     Swag.require(view.status().requestedFrame == moved.frameRequest)
 

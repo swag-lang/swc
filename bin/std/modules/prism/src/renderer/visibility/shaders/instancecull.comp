@@ -342,7 +342,11 @@ void appendClassic(uint slot, uint primitive, uint mirrored, uint view)
         offset = uintBitsToFloat(WORD(push.cutTable, words)) * max(length(rows[0].xyz), max(length(rows[1].xyz), length(rows[2].xyz)));
     }
 
+    // The shared fallback count fits in 31 bits. A camera-only shortage must not
+    // invalidate the shadow cache. Keep the existing readback layout.
     atomicAdd(WORD(push.seeds, UnseededWord), 1u);
+    if (view != 0u)
+        atomicOr(WORD(push.seeds, UnseededWord), 0x80000000u);
     uint table    = WORD(push.cutTable, push.cutFrame + FrameBuckets) + (bucket + level) * 4u;
     uint capacity = WORD(push.cutTable, table + 3u);
     uint draw     = atomicAdd(WORD(push.seeds, WORD(push.cutTable, table)), 1u);

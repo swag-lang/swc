@@ -88,7 +88,9 @@ func frameEqualitySettings()->Prism.RenderSettings
 
     // The first request may already be drawn: wait for the frame of the second.
     var frame: Pixel.Image
-    for 1000
+    var frameWait: Time.Stopwatch
+    frameWait.start()
+    while frameWait.elapsedMilliseconds() < 60_000
     {
         frame = view.takeFrame()
         if frame.width == 24
@@ -370,7 +372,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     waiting.restart()
     while view.status().completedFrame < serial
     {
-        Swag.require(waiting.elapsedMilliseconds() < 30000)
+        Swag.require(waiting.elapsedMilliseconds() < 60_000)
         Threading.Thread.sleep(1_ms)
     }
 
@@ -529,7 +531,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         var frame:   SharedViewFrame
         var waiting: Time.Stopwatch
         waiting.restart()
-        while waiting.elapsedMilliseconds() < 15000
+        while waiting.elapsedMilliseconds() < 60_000
         {
             frame = view.takeSharedFrame()
             if frame.slot

@@ -245,7 +245,9 @@ impl VulkanDevice
         try check(.vkd.vkCreateFence(.device, ref create, null, ref fence), "vkCreateFence")
         defer .vkd.vkDestroyFence(.device, fence, null)
         try .submitPrivateGraphics(restore.commands, fence)
-        try check(.vkd.vkWaitForFences(.device, 1, ref fence, VK_TRUE, Swag.U64.Max), "vkWaitForFences")
+        let status = .vkd.vkWaitForFences(.device, 1, ref fence, VK_TRUE, Swag.U64.Max)
+        .observeStatus(status, "vkWaitForFences")
+        try check(status, "vkWaitForFences")
         for handle in handles
         {
             let structure = try .structure(handle)

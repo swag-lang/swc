@@ -7,14 +7,6 @@ using Core, Core.Math, Assets
 const TailBytes  = 87_380_u64
 const LevelBytes = 262_144_u64
 
-func waitForImageStreamLoader(loader: *Assets.Streaming.Loader)
-{
-    var timer: Time.Stopwatch
-    timer.start()
-    Swag.helpUntil(func|loader, ref timer|()->bool => loader.isIdle() or timer.elapsedMilliseconds() >= 60_000)
-    Swag.require(loader.isIdle(), "image streaming loader did not become idle")
-}
-
 // Every uncompressed mip is stored top first, even though the next one is filtered from
 // the image's bottom-first rows.
 #test
@@ -583,9 +575,9 @@ func waitForImageStreamLoader(loader: *Assets.Streaming.Loader)
     Swag.require(renderer.rayScene.materials[0].textures[0] == color)
     Swag.require(renderer.rayScene.materials[0].textures[2] == data)
 
-    waitForImageStreamLoader(ref streaming.loader)
+    waitForStreamLoader(ref streaming.loader)
     expect renderer.pumpImages()
-    waitForImageStreamLoader(ref streaming.loader)
+    waitForStreamLoader(ref streaming.loader)
     expect renderer.pumpImages()
     Swag.require(streaming.changes == 1 and streaming.residentBytes == 2 * TailBytes)
     Swag.require(renderer.colorEntries[0].index != color and renderer.dataEntries[0].index != data)
@@ -803,4 +795,37 @@ func waitForImageStreamLoader(loader: *Assets.Streaming.Loader)
 
         Swag.require(offset == fresh.count)
     }
+}
+
+// The device admits mapped reads from the front. A camera turn must reorder the
+// candidates before that cap, even when a background tail is first in the catalog.
+#test
+{
+    let planner   = Memory.new!{ImagePlanner}()
+    var streaming = ImageStreaming{planner: planner, viewDemandOnly: true, imageCount: 4}
+    planner.planning = true
+    streaming.loader = Streaming.Loader.create({})
+    for demand, index in [UnseenDemand, 9_f32, 11_f32, 8_f32]
+    {
+        var image = StreamedImage{stage: .Levels, levels: {width: 256, height: 256, levelCount: 2},
+                                  colorUse: true, formatKnown: true, format: .Rgba8, demand: demand,
+                                  resident: index == 0 or index == 3 ? 2 : 1, tailFirst: 1}
+        image.requests.resize(2)
+        image.mapped.resize(2)
+        streaming.images.add(#move image)
+        streaming.active.add(cast(u32, index))
+    }
+
+    streaming.prepareReads(Swag.U64.Max)
+    Swag.require(planner.mapped.count == 4 and planner.mapped[0] == 3 and planner.mapped[1] == 2 and
+                 planner.mapped[2] == 1 and planner.mapped[3] == 0)
+
+    let stats = streaming.readStats()
+    Swag.require(stats.visible == 3 and stats.visibleMissing == 1 and stats.visibleCoarse == 2)
+
+    planner.mapped.clear()
+    streaming.images[1].demand = 12
+    streaming.images[3].demand = UnseenDemand
+    streaming.prepareReads(Swag.U64.Max)
+    Swag.require(planner.mapped.count == 4 and planner.mapped[0] == 1 and planner.mapped[1] == 2)
 }

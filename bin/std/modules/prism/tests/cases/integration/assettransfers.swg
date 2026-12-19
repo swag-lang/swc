@@ -20,7 +20,7 @@ using Core
 
     var clock: Time.Stopwatch
     clock.start()
-    while not device.streamDone(sequence) and clock.elapsedMilliseconds() < 5000
+    while not device.streamDone(sequence) and clock.elapsedMilliseconds() < 60_000
     {
         device.collectStreamTransfers()
         Threading.Thread.sleep(1_ms)

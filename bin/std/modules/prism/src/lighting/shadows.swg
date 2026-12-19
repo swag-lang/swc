@@ -350,6 +350,7 @@ internal struct VirtualShadowFrame
     cascades:  u32                          // Most cascades of a light whose pages serve the opaque surfaces.
     lateReach: u32                          // Coarser levels than a pixel's the late marks ask for ([[VirtualShadowMaps.lateReach]]).
     lateFar:   f32                          // Farthest camera depth whose late marks ask for them ([[VirtualShadowMaps.lateFar]]).
+    outputHeight: u32                       // Stable display height during dynamic resolution.
     streamed:  [..] const u32 = []          // Instances whose streamed geometry changed since the last frame.
 }
 
@@ -836,7 +837,8 @@ private impl ShadowMaps
                                     farPlane: grid.view.farPlane,
                                     toWorld: toWorld,
                                     tanX: grid.tanX,
-                                    tanY: grid.tanY}
+                                    tanY: grid.tanY,
+                                    gridScale: virtual.outputHeight ? 2 * grid.tanY / cast(f32, virtual.outputHeight) : 0}
         .virtual.lateReach = virtual.lateReach
         .virtual.lateFar   = virtual.lateFar
         .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings, virtual.streamed)
@@ -880,6 +882,7 @@ private impl ShadowMaps
                 .viewProjection = page.viewProjection
                 .planes         = CullPlanes.from(page.viewProjection)
                 .tile           = {0, 0, page.texels}
+                .texelLimit     = 0
                 .key            = ShadowView.pageKey(group.light, group.level, 0, 0)
             }
 

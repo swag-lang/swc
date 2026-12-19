@@ -108,7 +108,8 @@ internal impl Renderer
         }
 
         let streaming = .meshStreaming
-        var changed: HashSet!{u32}
+        let changed = ref virtual.fallbackCasters
+        defer changed.clear()
         virtual.geometry.resize(streaming.meshes.count)
         for mesh, index in streaming.meshes where mesh.primitive < .primitives.count
         {

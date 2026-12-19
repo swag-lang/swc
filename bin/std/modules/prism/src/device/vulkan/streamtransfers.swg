@@ -280,7 +280,13 @@ impl VulkanDevice
         let submit  = VkSubmitInfo2{waitSemaphoreInfoCount: cast(u32, waits.count), pWaitSemaphoreInfos: waits.buffer,
                                     commandBufferInfoCount: 1, pCommandBufferInfos: ref command,
                                     signalSemaphoreInfoCount: 1, pSignalSemaphoreInfos: ref signal}
-        try check(.vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, cast(VkFence, 0)), "vkQueueSubmit2")
+        let status = .vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, cast(VkFence, 0))
+        if status == .VK_ERROR_DEVICE_LOST
+        {
+            .reportLoss("vkQueueSubmit2 (stream)", 0, batch.sequence)
+        }
+
+        try check(status, "vkQueueSubmit2")
         .streamSubmitted = batch.sequence
     }
 
@@ -410,7 +416,12 @@ impl VulkanDevice
         var complete: u64
         if not .streamBatches.isEmpty()
         {
-            discard .vkd.vkGetSemaphoreCounterValue(.device, .streamTimeline, ref complete)
+            let status = .vkd.vkGetSemaphoreCounterValue(.device, .streamTimeline, ref complete)
+            if status != .VK_SUCCESS
+            {
+                .observeStatus(status, "vkGetSemaphoreCounterValue (stream)")
+                return
+            }
         }
 
         while not .streamBatches.isEmpty()
@@ -421,7 +432,7 @@ impl VulkanDevice
                 break
             }
 
-            .streamCompleted = batch.sequence
+            Swag.atomicStore(ref .streamCompleted, batch.sequence)
             .streamBatches.removeAtOrdered(0)
             batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamExecutor)
             .streamReleased.add(batch)
@@ -457,7 +468,7 @@ impl VulkanDevice
         {
             let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
                                           pValues: ref .streamSubmitted}
-            discard .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
+            .observeStatus(.vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max), "vkWaitSemaphores (stream)", 0, .streamSubmitted)
         }
 
         for batch in .streamBatches where batch
@@ -472,7 +483,7 @@ impl VulkanDevice
             Memory.delete(batch)
         }
 
-        .streamCompleted = .streamSequence
+        Swag.atomicStore(ref .streamCompleted, .streamSequence)
         .streamFailure.clear()
         .streamBatches.clear()
         .streamReleased.clear()

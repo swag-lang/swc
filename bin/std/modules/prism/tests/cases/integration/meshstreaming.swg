@@ -86,7 +86,9 @@ func requireSameFrame(a, b: Pixel.Image)
 
         // One primitive a frame arrives under the budget, until all are resident.
         var resident = 0_u32
-        for 10000
+        var residencyWait: Time.Stopwatch
+        residencyWait.start()
+        while residencyWait.elapsedMilliseconds() < 60_000
         {
             discard drawFrames(gpu, ref renderer, ref deferred, camera, target, 1)
             stats = renderer.meshStreamingStats()
@@ -354,7 +356,11 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     for index in visits
     {
         let camera = cameraAt(index)
-        for frame in 10000
+        var frame = 0_u32
+        var settled = false
+        var timer: Time.Stopwatch
+        timer.start()
+        while not settled and timer.elapsedMilliseconds() < 60_000
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             let stats = renderer.meshStreamingStats()
@@ -362,11 +368,15 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
             let loads = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding
             if frame >= 3 and loads == 0 and stats.fading == 0 and stats.resident == 3
             {
+                settled = true
                 break
             }
 
+            frame += 1
             Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
         }
+
+        Swag.require(settled, "mesh streaming did not settle after moving the camera")
     }
 
     // The spheres are dense enough to draw cuts of their cluster hierarchies close by: the

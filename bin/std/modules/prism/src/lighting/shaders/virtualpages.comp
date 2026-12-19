@@ -224,16 +224,19 @@ void main()
             continue;
         }
 
+        // Count stale but usable depth even when this group exceeds its request list.
+        if ((entry & VSM_DRAWN) != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_STALE)], 1u);
         uint index = atomicAdd(vsmState[vsmGroupCounter(group, 1u)], 1u);
         if (index < VSM_LIST_CAPACITY)
         {
             vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + index] = physical;
             if (vsmInside(vsmPageOf(light, level, local), ranges + 2u))
             {
-                // Reserve slots for resident requests first. These counters will be reset to
-                // count the assigned full and moving slots after admission.
-                bool moving = vsmInput[8] != 0u && (entry & VSM_STATIC) != 0u;
-                atomicAdd(vsmState[vsmGroupCounter(group, moving ? 4u : 2u)], 1u);
+                // Reserve full slots only for requests that cannot sample previous depth.
+                // A stale page still shadows its receivers until spare capacity refreshes it.
+                if ((entry & VSM_DRAWN) == 0u)
+                    atomicAdd(vsmState[vsmGroupCounter(group, 2u)], 1u);
             }
         }
     }
@@ -295,7 +298,7 @@ void main()
         vsmState[VSM_SLOTS + slot] = 0u;
 
     // Admit misses only into slots and list entries left over by this level's resident
-    // requests, including moving pages that will need a full slot. A miss without room must
+    // requests with no usable depth. A miss without room must
     // not evict cached depth that a later frame could still sample.
     if (thread == 0u)
     {
@@ -305,10 +308,7 @@ void main()
             uint group = (order & 1u) * VSM_MAX_LEVELS + (VSM_MAX_LEVELS - 1u - order / 2u);
             uint ranges = vsmGroup(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS);
             uint full = vsmInput[ranges + 1u];
-            uint moving = vsmInput[ranges + 9u];
-            uint residentFull = vsmState[vsmGroupCounter(group, 2u)];
-            uint residentMoving = vsmState[vsmGroupCounter(group, 4u)];
-            uint reserved = residentFull + residentMoving - min(residentMoving, moving);
+            uint reserved = vsmState[vsmGroupCounter(group, 2u)];
             uint slots = full - min(full, reserved);
             uint queued = min(vsmState[vsmGroupCounter(group, 1u)], VSM_LIST_CAPACITY);
             uint misses = vsmState[vsmGroupCounter(group, 0u)];
@@ -401,68 +401,76 @@ void main()
     memoryBarrierBuffer();
     barrier();
 
-    // The slots of each level, for its requests within the rectangle its casters cover.
-    for (uint group = 0u; group < VSM_MAX_LIGHTS * VSM_MAX_LEVELS; group++)
+    // Fill holes before refreshing stale depths. Both phases visit each request on
+    // the same lane. A newly drawn page has no redraw bit, so it cannot take two slots.
+    for (uint phase = 0u; phase < 2u; ++phase)
     {
-        uint light    = group / VSM_MAX_LEVELS;
-        uint level    = group % VSM_MAX_LEVELS;
-        uint ranges   = vsmGroup(light, level);
-        uint requests = min(vsmState[vsmGroupCounter(group, 1u)], VSM_LIST_CAPACITY);
-        for (uint index = thread; index < requests; index += 256u)
+        for (uint group = 0u; group < VSM_MAX_LIGHTS * VSM_MAX_LEVELS; group++)
         {
-            uint  physical = vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + index];
-            uint  at       = VSM_PAGES + physical * 4u;
-            ivec2 page     = ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u]));
-            if (!vsmInside(page, ranges + 2u))
+            uint light    = group / VSM_MAX_LEVELS;
+            uint level    = group % VSM_MAX_LEVELS;
+            uint ranges   = vsmGroup(light, level);
+            uint requests = min(vsmState[vsmGroupCounter(group, 1u)], VSM_LIST_CAPACITY);
+            for (uint index = thread; index < requests; index += 256u)
             {
-                atomicOr(vsmState[vsmCounter(VSM_COUNT_OUTSIDE)], 1u << group);
-                atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
-                continue;
-            }
-
-            uint entry   = vsmEntry(light, level, page);
-            bool layered = vsmInput[8] != 0u;
-            bool kept    = layered && (vsmState[entry] & VSM_STATIC) != 0u;
-            uint slot    = 0xFFFFFFFFu;
-            uint kind    = 0u;
-            if (kept)
-            {
-                atomicAdd(vsmState[vsmGroupCounter(group, 6u)], 1u);
-                uint moving = atomicAdd(vsmState[vsmGroupCounter(group, 4u)], 1u);
-                if (moving < vsmInput[ranges + 9u])
+                uint  physical = vsmState[VSM_REQUESTS + group * VSM_LIST_CAPACITY + index];
+                uint  at       = VSM_PAGES + physical * 4u;
+                ivec2 page     = ivec2(int(vsmState[at + 1u]), int(vsmState[at + 2u]));
+                uint entry = vsmEntry(light, level, page);
+                if (((vsmState[entry] & VSM_REDRAW) != 0u) != (phase == 1u))
+                    continue;
+                if (!vsmInside(page, ranges + 2u))
                 {
-                    slot = vsmInput[ranges + 8u] + moving;
-                    kind = VSM_MOVING_SLOT;
+                    atomicOr(vsmState[vsmCounter(VSM_COUNT_OUTSIDE)], 1u << group);
+                    atomicAdd(vsmState[vsmGroupCounter(group, 3u)], 1u);
+                    continue;
                 }
-            }
 
-            if (slot == 0xFFFFFFFFu)
-            {
-                uint rank = atomicAdd(vsmState[vsmGroupCounter(group, 2u)], 1u);
-                if (rank < vsmInput[ranges + 1u])
-                    slot = vsmInput[ranges] + rank;
-            }
+                bool layered = vsmInput[8] != 0u;
+                bool kept    = layered && (vsmState[entry] & VSM_STATIC) != 0u;
+                uint slot    = 0xFFFFFFFFu;
+                uint kind    = 0u;
+                if (kept)
+                {
+                    atomicAdd(vsmState[vsmGroupCounter(group, 6u)], 1u);
+                    uint moving = atomicAdd(vsmState[vsmGroupCounter(group, 4u)], 1u);
+                    if (moving < vsmInput[ranges + 9u])
+                    {
+                        slot = vsmInput[ranges + 8u] + moving;
+                        kind = VSM_MOVING_SLOT;
+                    }
+                }
 
-            if (slot == 0xFFFFFFFFu)
-            {
-                atomicAdd(vsmState[vsmGroupCounter(group, kept ? 5u : 3u)], 1u);
-                continue;
-            }
+                if (slot == 0xFFFFFFFFu)
+                {
+                    uint rank = atomicAdd(vsmState[vsmGroupCounter(group, 2u)], 1u);
+                    if (rank < vsmInput[ranges + 1u])
+                        slot = vsmInput[ranges] + rank;
+                }
 
-            vsmState[VSM_SLOTS + slot * 4u]      = physical + 1u;
-            vsmState[VSM_SLOTS + slot * 4u + 1u] = group | kind;
-            vsmState[VSM_SLOTS + slot * 4u + 2u] = uint(page.x);
-            vsmState[VSM_SLOTS + slot * 4u + 3u] = uint(page.y);
-            uint held = (vsmState[entry] | VSM_DRAWN) & ~VSM_REDRAW;
-            if (kind == 0u)
-                held = layered ? held | VSM_STATIC : held & ~VSM_STATIC;
-            vsmState[entry] = held;
-            atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 1u);
+                if (slot == 0xFFFFFFFFu)
+                {
+                    atomicAdd(vsmState[vsmGroupCounter(group, kept ? 5u : 3u)], 1u);
+                    continue;
+                }
+
+                vsmState[VSM_SLOTS + slot * 4u]      = physical + 1u;
+                vsmState[VSM_SLOTS + slot * 4u + 1u] = group | kind;
+                vsmState[VSM_SLOTS + slot * 4u + 2u] = uint(page.x);
+                vsmState[VSM_SLOTS + slot * 4u + 3u] = uint(page.y);
+                if ((vsmState[entry] & VSM_DRAWN) != 0u)
+                    atomicAdd(vsmState[vsmCounter(VSM_COUNT_STALE)], 0xFFFFFFFFu);
+                uint held = (vsmState[entry] | VSM_DRAWN) & ~VSM_REDRAW;
+                if (kind == 0u)
+                    held = layered ? held | VSM_STATIC : held & ~VSM_STATIC;
+                vsmState[entry] = held;
+                atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 1u);
+            }
         }
-    }
 
-    memoryBarrierBuffer();
-    barrier();
+        memoryBarrierBuffer();
+        barrier();
+    }
 
     uint resident = 0u;
     for (uint physical = thread; physical < pages; physical += 256u)
@@ -574,10 +582,7 @@ PRISM_BUFFER(VirtualBoxes) { vec4 boxes[]; } PRISM_BUFFER_INSTANCE(virtualBoxes)
 #define vsmCut     prismBuffer(virtualWords, prismPush.params.z).words
 #define vsmBoxes   prismBuffer(virtualBoxes, prismPush.params.y).boxes
 
-shared uint vsmKept;
-shared uint vsmFill;
-shared uint vsmStart;
-shared bool vsmShort;
+shared uint vsmShort;
 
 // The rows of the transform from the world to the clip X and Y of the slot's page.
 vec4 vsmClipX;
@@ -638,58 +643,69 @@ void main()
     uint arguments = vsmTable[at + 4u];
     uint lists     = vsmTable[at + 5u];
     uint draws     = target + (keys + thin) * 5u;
-    bool short_    = false;
-    for (uint bucket = 0u; bucket < buckets; bucket++)
+    // Process independent primitive buckets in parallel. Most hold only a few instances.
+    // Keep the first 32 tests in a register so those buckets need no second box fetch.
+    // Empty slots still overwrite all indirect arguments left over from the previous frame.
+    if (thread == 0u)
+        vsmShort = 0u;
+    barrier();
+    for (uint bucket = thread; bucket < buckets; bucket += 64u)
     {
         uint written = draws + bucket * 5u;
-        if (arguments == VSM_NO_VIEW)
+        uint source  = arguments + bucket * 5u;
+        uint count   = arguments == VSM_NO_VIEW ? 0u : vsmCulled[source + 1u];
+        if (count != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], count);
+        if (!filled || count == 0u)
         {
-            if (thread < 5u)
-                vsmOutput[written + thread] = 0u;
+            for (uint word = 0u; word < 5u; ++word)
+                vsmOutput[written + word] = 0u;
             continue;
         }
 
-        uint source = arguments + bucket * 5u;
-        uint count  = vsmCulled[source + 1u];
-        uint list   = lists + vsmTable[VSM_CULL_HEADER + bucket];
-        if (thread == 0u)
-        {
-            vsmKept = 0u;
-            vsmFill = 0u;
-        }
-
-        barrier();
-        for (uint index = thread; index < count && filled; index += 64u)
+        uint list = lists + vsmTable[VSM_CULL_HEADER + bucket];
+        uint mask = 0u;
+        uint kept = 0u;
+        for (uint index = 0u; index < count; ++index)
         {
             uint instance = vsmCulled[list + index];
             if (vsmReaches(vsmBoxes[instance * 2u].xyz, vsmBoxes[instance * 2u + 1u].xyz))
-                atomicAdd(vsmKept, 1u);
+            {
+                if (index < 32u)
+                    mask |= 1u << index;
+                ++kept;
+            }
         }
 
-        barrier();
-        if (thread == 0u)
+        uint first = kept != 0u ? atomicAdd(vsmState[vsmCounter(VSM_COUNT_POOL_USED)], kept) : 0u;
+        if (first > vsmTable[3] || kept > vsmTable[3] - first)
         {
-            uint first = vsmKept != 0u ? atomicAdd(vsmState[vsmCounter(VSM_COUNT_POOL_USED)], vsmKept) : 0u;
-            vsmShort = first + vsmKept > vsmTable[3];
-            vsmStart = vsmTable[2] + first;
-            atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], count);
-            if (!vsmShort)
-                atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], vsmKept);
-            for (uint word = 0u; word < 5u; word++)
-                vsmOutput[written + word] = word == 1u ? (vsmShort ? 0u : vsmKept) : word == 4u ? vsmStart : vsmCulled[source + word];
+            atomicOr(vsmShort, 1u);
+            kept = 0u;
         }
 
-        barrier();
-        short_ = short_ || vsmShort;
-        for (uint index = thread; index < count && filled && !vsmShort; index += 64u)
+        uint start = vsmTable[2] + first;
+        for (uint word = 0u; word < 5u; ++word)
+            vsmOutput[written + word] = word == 1u ? kept : word == 4u ? start : vsmCulled[source + word];
+        if (kept == 0u)
+            continue;
+
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], kept);
+        while (mask != 0u)
+        {
+            vsmOutput[start++] = vsmCulled[list + uint(findLSB(mask))];
+            mask &= mask - 1u;
+        }
+
+        for (uint index = 32u; index < count; ++index)
         {
             uint instance = vsmCulled[list + index];
             if (vsmReaches(vsmBoxes[instance * 2u].xyz, vsmBoxes[instance * 2u + 1u].xyz))
-                vsmOutput[vsmStart + atomicAdd(vsmFill, 1u)] = instance;
+                vsmOutput[start++] = instance;
         }
-
-        barrier();
     }
+
+    barrier();
 
     // The clusters of the view the cut chose, for a slot with a page.
     uint counts = vsmTable[5] + vsmTable[at + 6u] * 2u;
@@ -704,7 +720,7 @@ void main()
     }
 
     // A slot whose instances the pool could not hold leaves its page to a later frame.
-    if (short_ && thread == 0u)
+    if (vsmShort != 0u && thread == 0u)
     {
         uint group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~VSM_MOVING_SLOT;
         ivec2 page = ivec2(int(vsmState[VSM_SLOTS + slot * 4u + 2u]), int(vsmState[VSM_SLOTS + slot * 4u + 3u]));

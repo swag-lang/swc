@@ -330,7 +330,7 @@ func decode(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
 // Fills `texels` texels of `bytes` with `value`.
 func fill(format: TextureFormat, value: [4] f32, bytes: [*] u8, texels: u64)
 {
-    let size  = cast(u64, format.bytesPerTexel())
+    let size  = cast(u64, TextureFormat.bytesPerTexel(format))
     let texel = encode(format, value)
     for index in texels
     {
@@ -350,7 +350,7 @@ func isFiltered(format: TextureFormat)->bool => not format.isInteger() and forma
 // of a two by two block for sizes that halve. The weights and the sum run in a fixed order.
 func downsample(format: TextureFormat, source: [..] const u8, sourceWidth, sourceHeight, sourceDepth: u32, dest: [..] u8, destWidth, destHeight, destDepth: u32)
 {
-    let size = cast(u64, format.bytesPerTexel())
+    let size = cast(u64, TextureFormat.bytesPerTexel(format))
     if not isFiltered(format)
     {
         for z in destDepth

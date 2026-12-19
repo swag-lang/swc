@@ -22,9 +22,8 @@ tests resolve paths relative to their own module test tree.
   authored triangle encoded with meshopt. They cover attribute codec versions 0 and 1, triangle
   and index modes, and 16-bit and 32-bit indices.
 
-Regenerate the compressed fixtures with `python tools/std/prism/generate-test-fixtures.py`.
-The checked-in output is generated locally from small coordinate arrays; Prism tests use only the
-resulting files. Regeneration requires Python 3, NumPy, DracoPy 2.2.0, and meshoptimizer 0.2.30a0.
+The compressed fixtures are versioned test inputs. They were authored from small coordinate
+arrays using DracoPy and meshoptimizer. Tests read the checked-in files directly.
 
 ## Generated scenes
 

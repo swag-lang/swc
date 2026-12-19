@@ -77,6 +77,8 @@ struct ExplorerFileStoreBreadcrumb
 
 impl ExplorerEntry
 {
+    mtd const viewerFileName()->string => .fileStoreId.isNull() ? .path.toString() : .name.toString()
+
     mtd const sameListingState(other: *const ExplorerEntry)->bool =>
         .path == other.path and
         .size == other.size and

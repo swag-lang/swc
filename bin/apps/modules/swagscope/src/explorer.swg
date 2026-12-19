@@ -2624,8 +2624,7 @@ impl Explorer
             return .theme().icon(.Link, size)
         }
 
-        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
-        return .window.fileNameIcon(lookup, size)
+        return .window.fileNameIcon(entry.viewerFileName(), size)
     }
 
     // Keeps folders navigable in file-kind filters, while the folder choice isolates them.
@@ -2644,8 +2643,7 @@ impl Explorer
         }
 
         var pluginIndex: u64
-        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
-        if not .window.index.namePlugin(lookup, ref pluginIndex)
+        if not .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
         {
             return false
         }
@@ -4661,10 +4659,9 @@ impl ExplorerGrid
     {
         var result:      #returntype
         var pluginIndex: u64
-        let lookup = entry.fileStoreId.isNull() ? entry.path.toString() : entry.name.toString()
         if entry.directory or
            entry.archiveLink or
-           not .explorer.window.index.namePlugin(lookup, ref pluginIndex)
+           not .explorer.window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
         {
             return result
         }

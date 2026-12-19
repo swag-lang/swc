@@ -291,6 +291,10 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
                      note.start + note.length <= 1.0001)
     }
 
+    let groove = read("mid/groove.mid")
+    Swag.require(groove.tracks == 5 and groove.notes.count == 53,
+                 Format.toString("specimen tracks=% notes=%", groove.tracks, groove.notes.count))
+
     let captions = read("srt/sample.srt")
     Swag.require(captions.excerpt == "The first caption.")
     let page = read("html/page.html")

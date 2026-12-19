@@ -125,13 +125,15 @@ impl ShadowCulling
             .refreshEligibility(renderer, seeds)
         }
 
-        let filter = CullFilter{true, .primitives.toSlice(), .meshes.toSlice(), .revision}
+        let primitiveSlice = .primitives.toSlice()
+        let meshSlice      = .meshes.toSlice()
+        let filter         = CullFilter{true, primitiveSlice, meshSlice, .revision}
         .cpuSlots.moving = true
         .cpuSlots.refresh(world, filter)
         .ordered.clear()
         .ordered.add(.cpuSlots.slots.toSlice())
         .ordered.sort()
-        return {true, .ordered.toSlice(), .primitives.toSlice()}
+        return {true, .ordered.toSlice(), primitiveSlice}
     }
 
     // Decides which primitives the GPU draws in the shadow views: those of the camera's culling

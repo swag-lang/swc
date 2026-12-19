@@ -138,7 +138,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     code += cast(string, TransparentVisibilityPass.RaySource)
     code += cast(string, TransparentVisibilityPass.EmissionSource)
     code += """
-        layout(local_size_x = 12) in;
+        layout(local_size_x = 13) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
         void main()
         {
@@ -189,6 +189,17 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
                                 reflectedEmitterReach(0.5, 0.70710678), reflectedEmitterReach(0.5, 1.0)));
                 return;
             }
+            if (item == 12u)
+            {
+                vec3 normal = vec3(0, 0, 1);
+                float below = traceTriangleLight(vec3(0), normal, vec3(0, 0, -1), vec3(1, 0, -1), vec3(0, 1, -1), 0.5);
+                float coplanar = traceTriangleLight(vec3(0), normal, vec3(0), vec3(1, 0, 0), vec3(0, 1, 0), 0.5);
+                float clipped = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), 1.0);
+                float above = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(1, 0, 1), vec3(0, 1, 1), 0.5);
+                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                           vec4(below == 0.0, coplanar == 0.0, !isnan(clipped) && !isinf(clipped), above > 0.0 && !isinf(above)));
+                return;
+            }
 
             const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
             float threshold = item == 5u ? 0.0625 : 0.015625;
@@ -199,7 +210,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.probeocclusion"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 12, height: 1, format: .Rgba32Float, storage: true}, [])
+    let output = expect gpu.createTexture({width: 13, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
@@ -227,6 +238,7 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     requireTexel(result, 9, 0, {1, 0, 1, 1})
     requireTexel(result, 10, 0, {8, 2, 0.5, 0.6}, 0.04)
     requireTexel(result, 11, 0, {2, 1, 0.5, 0.5})
+    requireTexel(result, 12, 0, {1, 1, 1, 1})
     Swag.require(device.stats().stateMismatches == 0)
 }
 

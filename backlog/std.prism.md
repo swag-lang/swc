@@ -6863,14 +6863,14 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 - Evidence: five readers went through the shaders of the gather, its history, the probes and the
   emissive lighting, and a second reader checked each finding against the code. All 24 were
-  confirmed by reading. None was run, measured or fixed, so the effects below are predictions.
+  confirmed by reading. Runtime results are recorded next to the corresponding findings.
 - Leads, gather placement and trace:
-  - `raytrace.glsl:1324`, `traceTriangleLight`: with the three heights at or under zero no edge is
-    visited and `normalize(vec3(0))` gives NaN; `traceMeshIrradiance` adds it (`sum += weight`,
-    line 1384). An emitter face in the plane of a gather hit then blackens a cell for many
-    frames. `restir.comp:554` guards the same integral, the gather does not. Return zero when
-    the triangle is under the horizon and skip a weight that is not finite and positive. May
-    explain "Cove is brighter without the emissive pass" (std.prism.114).
+  - `traceTriangleLight` normalized a zero edge when every vertex was at or under the receiver's
+    horizon. In Vulkan Release on an RTX 4050 Laptop GPU, the integral returned NaN for both a
+    triangle under the horizon and a coplanar one. Both now return zero, and `traceMeshIrradiance`
+    rejects invalid weights before adding them to the resampling sum. The regression also covers
+    an edge clipped at the receiver and a lit triangle above the horizon. See std.prism.114 for
+    the separate report of a missing emissive bounce in Cove.
   - `gatherprobe.glsl:13` and `:44`, `temporal.comp:182`: the plane distances of `planeSupport`,
     `probeSupport` and `gatherNeighborhood` use the normal-mapped G-buffer normal
     (`forward.frag:244`). On a mapped or smooth-shaded wall, points of the same plane reject each

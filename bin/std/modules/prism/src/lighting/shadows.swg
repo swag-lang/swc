@@ -1012,6 +1012,7 @@ private impl ShadowMaps
     mtd planLocalLights(grid: *LightGrid, settings: ShadowSettings)
     {
         .requests.clear()
+        .requests.reserve(grid.bounds.count)
         let height = cast(f32, grid.view.height)
         for bound, index in grid.bounds where bound.visible
         {

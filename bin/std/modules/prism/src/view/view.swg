@@ -454,7 +454,7 @@ impl View
         return #move .picking
     }
 
-    // Takes the next shared frame without waiting for the GPU.
+    // Takes the next completed shared frame without waiting for the GPU.
     //
     // Import its handles if present, then acquire the slot texture with
     // [[Pixel.IRenderer.acquireExternalImage]]. A slot is not reused until returned with
@@ -1065,6 +1065,10 @@ internal impl View
                                               vulkan,
                                               ref output)
                         try vulkan.transferSharedTarget(slot, true)
+                        defer #fail vulkan.destroySharedTarget(slot)
+                        // Keep the presenter's command stream free to draw the previous image
+                        // until the Vulkan ownership transfer finishes on the view's thread.
+                        try device.wait(slot.ticket)
                         sharedFrame = {sharedSlot, export}
                     } as error
                     {

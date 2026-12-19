@@ -1226,9 +1226,9 @@ impl ModelView
 
     mtd invalidateCamera()
     {
+        // The frame callback requests the new camera and invalidates when its image arrives.
         .cameraRevision += 1
         .stale = true
-        .invalidate()
     }
 
     mtd translateCamera(delta: Math.Vector3)
@@ -2211,6 +2211,11 @@ impl IWnd for ModelView
 
         case .Move where .gesture != .None:
             let delta = position - .dragOrigin
+            if delta.x == 0 and delta.y == 0
+            {
+                return
+            }
+
             .dragOrigin = position
             if .pointerNavigation.isEmpty()
             {

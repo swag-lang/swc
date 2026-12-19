@@ -226,17 +226,25 @@ func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage
     return ref streaming.images[image]
 }
 
-// Draws frames of `world` seen by `camera` into `target` until `done` holds and the loader reads
-// and decodes nothing, requiring after each frame that the streamed images hold at most
-// `budget` bytes of GPU memory.
-func drawViewUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, done: func(*Prism.Renderer)->bool)
+// Draws frames of `world` seen by `camera` into `target` until `done` and the optional mesh byte
+// count hold, requiring after each frame that the streamed images hold at most `budget` bytes.
+// The image loader also settles by default; `waitForLoader` may be false when only residency matters.
+func drawViewUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, done: func(*Prism.Renderer)->bool, expectedMeshBytes: maybe *const u64 = null, waitForLoader: bool = true)
 {
     for 10000
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.imageStreamingStats()
         Swag.require(stats.resident <= budget, "the streamed images exceed their memory budget")
-        if done(renderer) and stats.loader.reading == 0 and stats.loader.decoding == 0
+        var meshReady = true
+        if let expectedBytes = expectedMeshBytes
+        {
+            meshReady = renderer.meshStreamingStats().residentBytes == deref expectedBytes
+        }
+
+        if done(renderer) and
+           meshReady and
+           (not waitForLoader or (stats.loader.reading == 0 and stats.loader.decoding == 0))
         {
             return
         }
@@ -244,5 +252,13 @@ func drawViewUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, c
         Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
     }
 
-    Swag.require(false, "the streamed images did not settle")
+    let meshes = renderer.meshStreamingStats()
+    let images = renderer.imageStreamingStats()
+    Console.printf("streaming did not settle: mesh % bytes, % resident, image % bytes, % reads, % decodes\n",
+                   meshes.residentBytes,
+                   meshes.resident,
+                   images.resident,
+                   images.loader.reading,
+                   images.loader.decoding)
+    Swag.require(false, "the requested streaming state did not settle")
 }

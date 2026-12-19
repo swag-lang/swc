@@ -226,6 +226,11 @@ internal impl Renderer
 
             let toLight = Vector3{uniforms.lightDirection.x, uniforms.lightDirection.y, uniforms.lightDirection.z}
             preparation.emissive = not neutral and try renderer.prepareEmissiveLighting(world, deref uniforms, frame.jitter, toLight, frame.width, frame.height)
+            if neutral
+            {
+                renderer.emissiveLighting.restart()
+            }
+
             preparation.traces   = not neutral and try renderer.prepareProbeTracing(world, deref uniforms, toLight, preparation.emissive)
             preparation.reflects = frame.screenSpace and try renderer.prepareReflectionTracing(world, deref uniforms, toLight, preparation.emissive or preparation.traces, frame.width, frame.height)
             if preparation.emissive

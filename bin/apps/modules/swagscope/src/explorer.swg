@@ -2709,13 +2709,14 @@ impl Explorer
         let query     = .filter.text()
         let criteria  = parseExplorerFilterCriteria(query)
         let nameQuery = criteria.name.toString()
+        let hasNameQuery = nameQuery.count != 0
         let kindFiltered = .hasKindFilter()
         let options   = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
                                              wholeWord: .window.searchWholeWordOption,
                                              regularExpression: .window.searchRegexOption}
         var regex:   ViewerRegexSearch
         var literal: Text.NameMatcher
-        if nameQuery.count
+        if hasNameQuery
         {
             if options.regularExpression
             {
@@ -2748,7 +2749,7 @@ impl Explorer
             }
 
             let name = entry.fileStoreId.isNull() ? entry.name.toString() : entry.fileStoreText.toString()
-            if nameQuery.count
+            if hasNameQuery
             {
                 let matchesName = options.regularExpression ? regex.nextMatch(name).found : literal.isMatch(name)
                 if not matchesName

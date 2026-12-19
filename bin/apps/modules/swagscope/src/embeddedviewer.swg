@@ -452,11 +452,12 @@ private impl EmbeddedViewer
             .owner           = owner
         }
 
+        let metrics = result.themeMetrics()
         // The mini-bar the commands float on comes first: every resize places it again.
         with let commandBar = FloatingPanel.create(result, {0, 0, 0, ViewerWindow.BarHeight}, "scope.embedded.commands")
         {
-            let pad = result.themeMetrics().miniBar_Padding
-            .corner  = result.themeMetrics().miniBar_Corner
+            let pad = metrics.miniBar_Padding
+            .corner  = metrics.miniBar_Corner
             .padding = Math.Vector4{x: pad * 2, y: pad, z: pad * 2, w: pad}
             .hide()
         }
@@ -470,7 +471,7 @@ private impl EmbeddedViewer
             .backgroundStyle = .Transparent
             if not readings
             {
-                .margin = {result.themeMetrics().floating_Inset, 0, result.themeMetrics().floating_Inset, 4}
+                .margin = {metrics.floating_Inset, 0, metrics.floating_Inset, 4}
             }
         }
 

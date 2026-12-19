@@ -324,8 +324,9 @@ namespace MeshPageCook
         {
             let cluster = ref built[(deref sorted)[index]]
             let part    = ref (deref output).parts[index]
-            let bounds  = encodeCluster(part, deref header, deref source, cluster.indices.toSlice(), deref lattice)
-            let cone    = normalCone(deref source, cluster.indices.toSlice())
+            let indices = cluster.indices.toSlice()
+            let bounds  = encodeCluster(part, deref header, deref source, indices, deref lattice)
+            let cone    = normalCone(deref source, indices)
             (deref output).clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }
 

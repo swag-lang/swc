@@ -316,7 +316,9 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
     // hierarchy, and the clusters a cut on the GPU asks for come back with its frame slot.
     let settled = renderer.frames.count() + 2
     var idle    = 0_u32
-    for 10000
+    var timer: Time.Stopwatch
+    timer.start()
+    while timer.elapsedMilliseconds() < 60_000
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats().loader

@@ -348,7 +348,9 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
 func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const RenderView)
 {
     var idle = 0_u32
-    for 10000
+    var timer: Time.Stopwatch
+    timer.start()
+    while timer.elapsedMilliseconds() < 60_000
     {
         expect renderer.renderViews(world, views)
         let stats = renderer.meshStreamingStats()

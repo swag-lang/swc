@@ -142,6 +142,13 @@ impl VulkanDevice
         recording.submitted = true
     }
 
+    mtd proxyFenceStatus(fence: VkFence)->VkResult
+    {
+        let status = .vkd.vkGetFenceStatus(.device, fence)
+        .observeStatus(status, "vkGetFenceStatus")
+        return status
+    }
+
     mtd proxyRecordingComplete(recording: *VulkanProxyRecording)->bool fail
     {
         if recording.work.isPending()
@@ -154,7 +161,7 @@ impl VulkanDevice
             fail Swag.SystemError{Errors.mkString(recording.error)}
         }
 
-        let status = .vkd.vkGetFenceStatus(.device, recording.fence)
+        let status = .proxyFenceStatus(recording.fence)
         if status == .VK_NOT_READY
         {
             return false
@@ -171,7 +178,7 @@ impl VulkanDevice
             recording.work.wait()
             if recording.submitted
             {
-                discard .vkd.vkWaitForFences(.device, 1, ref recording.fence, VK_TRUE, Swag.U64.Max)
+                .observeStatus(.vkd.vkWaitForFences(.device, 1, ref recording.fence, VK_TRUE, Swag.U64.Max), "vkWaitForFences")
             }
         }
 
@@ -189,7 +196,7 @@ impl VulkanDevice
         {
             let recording = .retiredProxyRecordings[index]
             if not all and (recording.work.isPending() or
-                            (recording.submitted and .vkd.vkGetFenceStatus(.device, recording.fence) != .VK_SUCCESS))
+                            (recording.submitted and .proxyFenceStatus(recording.fence) != .VK_SUCCESS))
             {
                 index += 1
                 continue
@@ -213,7 +220,13 @@ impl VulkanDevice
         let commands = VkCommandBufferSubmitInfo{commandBuffer: buffer}
         let submit   = VkSubmitInfo2{commandBufferInfoCount: 1, pCommandBufferInfos: ref commands}
         Sync.scopedLock(ref .submitLock)
-        try check(.vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, fence), "vkQueueSubmit2")
+        let status = .vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, fence)
+        if status == .VK_ERROR_DEVICE_LOST
+        {
+            .reportLoss("vkQueueSubmit2 (acceleration)", 0, 0)
+        }
+
+        try check(status, "vkQueueSubmit2")
     }
 
     // Starts the driver's first BLAS and TLAS recording away from the render thread.

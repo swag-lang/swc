@@ -563,19 +563,20 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
                                 casterPoolWords: 8, casterPoolFull: 32}
     frame.casters.add({primitive: 0, room: 2, camera: true})
     var camera: [GpuClusterCut.HeaderWords] u32
+    camera[GpuClusterCut.UnseededWord]   = 2
     camera[GpuClusterCut.SeedsWord]      = 10
     camera[GpuClusterCut.CameraPoolWord] = 12
     let feedback: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 1, 3, 0, 0]
     renderer.readSeedFeedback(ref frame, camera, feedback)
     with ref renderer.viewState.gpuCulling
     {
-        Swag.require(.overflowCameras == 1 and .overflowSeeds == 0 and .overflows == 1)
+        Swag.require(.overflowCameras == 1 and .overflowSeeds == 2 and .overflows == 1)
         Swag.require(.cameraRoom(0).of(0) > 2 and not renderer.shadows.virtual.redrawAll)
     }
 
     frame.casters.clear()
     var shadow: [GpuClusterCut.HeaderWords] u32
-    shadow[GpuClusterCut.UnseededWord] = 1
+    shadow[GpuClusterCut.UnseededWord] = GpuClusterCut.ShadowFallback | 1
     renderer.readSeedFeedback(ref frame, shadow, [])
     with ref renderer.viewState.gpuCulling
     {
@@ -590,4 +591,10 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     {
         Swag.require(.overflowSeeds == 0 and .overflows == 3 and renderer.shadows.virtual.redrawAll)
     }
+
+    renderer.shadows.virtual.redrawAll = false
+    frame.casters.add({primitive: 3, room: 2, camera: false})
+    renderer.readSeedFeedback(ref frame, shadow, feedback)
+    Swag.require(renderer.shadows.virtual.fallbackCasters.contains(3))
+    Swag.require(not renderer.shadows.virtual.redrawAll)
 }

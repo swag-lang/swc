@@ -690,6 +690,22 @@ impl VulkanDevice
         return result
     }
 
+    // A failed timeline query leaves its output undefined. Never recycle storage from it.
+    mtd sampleTimeline(index: u32)->u64
+    {
+        let queue = ref .queues[index]
+        var value: u64
+        let status = .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
+        if status != .VK_SUCCESS
+        {
+            .observeStatus(status, "vkGetSemaphoreCounterValue", index, queue.submitted)
+            return queue.completed
+        }
+
+        Swag.atomicStore(ref queue.completed, value)
+        return value
+    }
+
     // Returns whether every queue has completed the values of `retirement`.
     mtd isRetired(retirement: VulkanRetirement, refresh: bool = true)->bool
     {
@@ -700,9 +716,7 @@ impl VulkanDevice
                 return false
             }
 
-            var value: u64
-            discard .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
-            queue.completed = value
+            let value = .sampleTimeline(cast(u32, index))
             if retirement.values[index] > value
             {
                 return false
@@ -731,11 +745,9 @@ impl VulkanDevice
     mtd collect(all: bool)
     {
         // Share one timeline sample per queue across all objects considered during collection.
-        for ref queue in .queues
+        for ref queue, index in .queues
         {
-            var value: u64
-            discard .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
-            queue.completed = value
+            let value = .sampleTimeline(cast(u32, index))
             var busy = 0_u64
             while busy < queue.busy.count
             {
@@ -1005,7 +1017,8 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0))->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0),
+                       lists: [..] *const CommandList = [], operation: string = "transfer")->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
@@ -1084,7 +1097,15 @@ impl VulkanDevice
                 .pSignalSemaphoreInfos    = ref signals[0]
             }
 
-            try check(.vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0)), "vkQueueSubmit2")
+            let status = .vkd.vkQueueSubmit2(queue.queue, 1, ref info, cast(VkFence, 0))
+            if status == .VK_ERROR_DEVICE_LOST
+            {
+                .flightLog.record(queueIndex, submitted, lists, operation)
+                .reportLoss("vkQueueSubmit2 (attempted submission)", queueIndex, submitted)
+            }
+
+            try check(status, "vkQueueSubmit2")
+            .flightLog.record(queueIndex, submitted, lists, operation)
             queue.submitted = submitted
         }
 
@@ -1131,8 +1152,9 @@ impl VulkanDevice
             return false
         }
 
+        .observeStatus(status, "vkWaitSemaphores", queueIndex, value)
         try check(status, "vkWaitSemaphores")
-        queue.completed = Math.max(queue.completed, value)
+        Swag.atomicStore(ref queue.completed, Math.max(queue.completed, value))
         return true
     }
 

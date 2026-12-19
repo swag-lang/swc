@@ -48,6 +48,42 @@ bool clusterVisible(MeshClusterRecord cluster)
     return true;
 }
 
+#if defined(PASS_SHADOW) && defined(CLUSTER_PAGES)
+// GPU cuts do not include cluster bounds. The packed position range encloses every decoded
+// vertex. Test X and Y only: a shadow caster offset changes depth along the light direction.
+bool shadowPageClusterVisible(MeshClusterRecord cluster)
+{
+    uint entry = cluster.buffers.y;
+    uint page  = cluster.range.x >> ClusterPageCornerBits;
+    uint bits  = clusterPageWord(entry, page, ClusterPageLayout);
+    float step = clusterPagePower(clusterPageExponent(clusterPageWord(entry, page, ClusterPageExponents), 0u));
+    vec3 lower, upper;
+    for (uint axis = 0u; axis < 3u; ++axis)
+    {
+        int first = int(clusterPageWord(entry, page, ClusterPagePositionMin + axis));
+        int span  = int((1u << ((bits >> (axis * 5u)) & 31u)) - 1u);
+        lower[axis] = float(first) * step;
+        upper[axis] = (float(first) + float(span)) * step;
+    }
+
+    mat4 projection = viewProjection;
+    mat4 model = prismBuffer(prismDrawTables, prismPush.drawTable).records[cluster.buffers.x].model;
+    mat4 clip  = projection * model;
+    vec3 center = 0.5 * (lower + upper);
+    vec3 extent = 0.5 * (upper - lower);
+    vec2 position = (clip * vec4(center, 1.0)).xy;
+    vec3 rowX = vec3(clip[0].x, clip[1].x, clip[2].x);
+    vec3 rowY = vec3(clip[0].y, clip[1].y, clip[2].y);
+    vec2 radius = vec2(dot(abs(rowX), extent), dot(abs(rowY), extent));
+    vec3 magnitude = (abs(model[0]) * max(abs(lower.x), abs(upper.x)) +
+                      abs(model[1]) * max(abs(lower.y), abs(upper.y)) +
+                      abs(model[2]) * max(abs(lower.z), abs(upper.z)) + abs(model[3])).xyz;
+    vec2 roundoff = abs(projection[0].xy) * magnitude.x + abs(projection[1].xy) * magnitude.y +
+                    abs(projection[2].xy) * magnitude.z + abs(projection[3].xy);
+    return all(lessThanEqual(abs(position), 1.0 + radius + 1e-5 * roundoff));
+}
+#endif
+
 // Reports whether every triangle of `cluster` faces away from the camera, so that a pass that
 // culls back faces draws none of it: the test of the normal cone of Meshoptimizer
 // (`meshopt_computeClusterBounds`) on the sphere around the cluster's box, made in the
@@ -180,7 +216,12 @@ void main()
     {
         MeshClusterRecord cluster = meshCluster(record);
         uint outcome = 0u;
-        if (!clusterVisible(cluster))
+        bool visible = clusterVisible(cluster);
+#if defined(PASS_SHADOW) && defined(CLUSTER_PAGES)
+        if (prismPush.meshOcclusion.x != 0u && meshCutRun())
+            visible = shadowPageClusterVisible(cluster);
+#endif
+        if (!visible)
             outcome = 1u;
         else if (clusterBackFacing(cluster))
             outcome = 2u;

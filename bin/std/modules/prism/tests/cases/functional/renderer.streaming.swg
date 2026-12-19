@@ -804,3 +804,36 @@ func waitForImageStreamLoader(loader: *Assets.Streaming.Loader)
         Swag.require(offset == fresh.count)
     }
 }
+
+// The device admits mapped reads from the front. A camera turn must reorder the
+// candidates before that cap, even when a background tail is first in the catalog.
+#test
+{
+    let planner   = Memory.new!{ImagePlanner}()
+    var streaming = ImageStreaming{planner: planner, viewDemandOnly: true, imageCount: 4}
+    planner.planning = true
+    streaming.loader = Streaming.Loader.create({})
+    for demand, index in [UnseenDemand, 9_f32, 11_f32, 8_f32]
+    {
+        var image = StreamedImage{stage: .Levels, levels: {width: 256, height: 256, levelCount: 2},
+                                  colorUse: true, formatKnown: true, format: .Rgba8, demand: demand,
+                                  resident: index == 0 or index == 3 ? 2 : 1, tailFirst: 1}
+        image.requests.resize(2)
+        image.mapped.resize(2)
+        streaming.images.add(#move image)
+        streaming.active.add(cast(u32, index))
+    }
+
+    streaming.prepareReads(Swag.U64.Max)
+    Swag.require(planner.mapped.count == 4 and planner.mapped[0] == 3 and planner.mapped[1] == 2 and
+                 planner.mapped[2] == 1 and planner.mapped[3] == 0)
+
+    let stats = streaming.readStats()
+    Swag.require(stats.visible == 3 and stats.visibleMissing == 1 and stats.visibleCoarse == 2)
+
+    planner.mapped.clear()
+    streaming.images[1].demand = 12
+    streaming.images[3].demand = UnseenDemand
+    streaming.prepareReads(Swag.U64.Max)
+    Swag.require(planner.mapped.count == 4 and planner.mapped[0] == 1 and planner.mapped[1] == 2)
+}

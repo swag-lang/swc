@@ -16,6 +16,8 @@ struct ImageStreamingStats
         settled:           u32     // Those that hold every level the memory budget gives them.
         visible:           u32     // Those the last frame drew.
         visibleSettled:    u32     // Those the last frame drew that are settled.
+        visibleMissing:    u32     // Visible images with no drawable level.
+        visibleCoarse:     u32     // Visible drawable images that need a finer mip for filtering before applying the memory budget.
         changes:           u64     // Changes of resident levels since the upload: raises and drops.
         evicted:           u64     // Levels dropped since the upload to stay within the memory budget.
         resident:          u64     // Bytes of GPU memory the textures of the streamed images hold.
@@ -208,7 +210,7 @@ internal struct ImageStreaming
     bindingFirst:      Array!{u32}                 // First of `bindings` of each image, then their count.
     texelScales:       Array!{[2] f32}             // Texture units per local unit of each primitive, by coordinate set.
     steps:             Array!{PlanStep}            // Finer levels the plan weighs.
-    keys:              Array!{u64}                 // Order of `steps`.
+    keys:              Array!{u64}                 // Reused for header, residency and level request ordering.
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           ImageUploadPool
@@ -592,19 +594,46 @@ internal impl ImageStreaming
         return 0
     }
 
+    // The coarsest missing prerequisite ranks the read. A visible tail already in
+    // flight must reach the screen before its detail competes for admission.
+    mtd const missingLevel(image: *const StreamedImage)->u32
+    {
+        if image.resident == image.levels.levelCount
+        {
+            if not image.requests[image.tailFirst].isValid()
+            {
+                return image.tailFirst
+            }
+
+            if .viewDemandOnly
+            {
+                return NoLevel
+            }
+        }
+
+        let end = Math.min(image.tailFirst, image.resident)
+        if end > image.target
+        {
+            for offset in reversed(end - image.target)
+            {
+                let level = image.target + cast(u32, offset)
+                if not image.requests[level].isValid()
+                {
+                    return level
+                }
+            }
+        }
+
+        return NoLevel
+    }
+
     // Requests every level down to its target that an image does not hold and has not requested:
     // the tail when it is not resident, then each finer level. Reads the header again when the
     // image released it.
     mtd requestLevels(image: *StreamedImage, index = Swag.U32.Max)
     {
-        let tail    = image.resident == image.levels.levelCount and not image.requests[image.tailFirst].isValid()
-        var missing = tail
-        for level in image.target until image.tailFirst where level < image.resident and not image.requests[level].isValid()
-        {
-            missing = true
-        }
-
-        if not missing
+        let first = .missingLevel(image)
+        if first == NoLevel
         {
             return
         }
@@ -621,7 +650,7 @@ internal impl ImageStreaming
         }
 
         var after: [1] Streaming.Request = [image.head]
-        if tail
+        if first == image.tailFirst
         {
             image.requests[image.tailFirst] = .requestRange(image, image.tailFirst, image.levels.levelCount - image.tailFirst, after)
             if not image.requests[image.tailFirst].isValid()
@@ -826,6 +855,16 @@ internal impl ImageStreaming
             if image.demand != UnseenDemand
             {
                 result.visible += 1
+                let status = .imageStatus(image)
+                if not status.drawable
+                {
+                    result.visibleMissing += 1
+                }
+                else if status.coarse
+                {
+                    result.visibleCoarse += 1
+                }
+
                 if settled
                 {
                     result.visibleSettled += 1

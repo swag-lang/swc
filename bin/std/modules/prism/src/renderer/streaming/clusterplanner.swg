@@ -4,8 +4,9 @@ using Core
 
 struct ClusterPlanEntry
 {
-    load:  MeshClusterLoad
-    bytes: u64
+    load:     MeshClusterLoad
+    bytes:    u64
+    resident: bool
 }
 
 #[Swag.NoCopy]
@@ -28,19 +29,28 @@ impl ClusterPlanner
         Slice.sort(.order.toSlice())
         var remaining = room
         .kept = 0
+        .drop = 0
         for key in .order
         {
-            let bytes = .entries[key & 0xFFFF_FFFF].bytes
+            let entry = .entries[key & 0xFFFF_FFFF]
+            let bytes = entry.bytes
             if bytes > remaining
             {
                 break
             }
 
             remaining -= bytes
-            .kept     += 1
+            .drop     += 1
+
+            // The budget includes resident pages. The device only needs to service
+            // missing ones. Compact the prefix without changing the eviction suffix.
+            if not entry.resident
+            {
+                .order[.kept] = key
+                .kept += 1
+            }
         }
 
-        .drop  = .kept
         .raise = 0
     }
 }
@@ -76,11 +86,9 @@ impl Renderer
                 return
             }
 
-            for 32
+            while planner.raise < planner.kept
             {
-                if planner.raise == planner.kept or
-                   clock.elapsedMicroseconds() >= 750 or
-                   not .meshUploadRoom(deref spent)
+                if clock.elapsedMicroseconds() >= 750
                 {
                     break
                 }
@@ -89,6 +97,12 @@ impl Renderer
                 planner.raise += 1
                 let mesh     = ref streaming.meshes[load.mesh]
                 let cluster  = ref mesh.clusters.clusters[load.cluster]
+                if cluster.uploadSequence
+                {
+                    try .writeMeshCluster(streaming, mesh, load.cluster)
+                    continue
+                }
+
                 let resident = .meshResidentBytes()
                 let fits     = resident < .meshMemoryBudget and cluster.bytes <= .meshMemoryBudget - resident
                 if room and
@@ -135,7 +149,7 @@ impl Renderer
             let eligible = mesh.pack and not mesh.clustersFailed and mesh.priority > 0
             let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
             planner.order.add((cast(u64, key) << 32) | planner.entries.count)
-            planner.entries.add({load, eligible ? cluster.bytes : Swag.U64.Max})
+            planner.entries.add({load, eligible ? cluster.bytes : Swag.U64.Max, cluster.resident})
         }
 
         let classic  = .meshResidentBytes() - resident

@@ -101,6 +101,7 @@ internal impl ImageStreaming
     mtd readDeliveries()
     {
         let capped = .uploads.device != null
+        .keys.clear()
         for index in .active.items
         {
             let image = ref .images[index]
@@ -114,13 +115,9 @@ internal impl ImageStreaming
                     {
                         .readHeader(image)
                     }
-                    else if .headersRead < ImageHeadersPerFrame and .headerMicros < ImageAdmissionMicros
+                    else
                     {
-                        var timer: Time.Stopwatch
-                        timer.start()
-                        .readHeader(image)
-                        .headerMicros += timer.elapsedMicroseconds()
-                        .headersRead  += 1
+                        .queueRead(index, true)
                     }
 
                 case .Failed, .Released:
@@ -141,6 +138,21 @@ internal impl ImageStreaming
             default:
                 break
             }
+        }
+
+        Slice.sort(.keys.toSlice())
+        for key in .keys
+        {
+            if .headersRead >= ImageHeadersPerFrame or .headerMicros >= ImageAdmissionMicros
+            {
+                break
+            }
+
+            var timer: Time.Stopwatch
+            timer.start()
+            .readHeader(ref .images[key & 0xFFFF_FFFF])
+            .headerMicros += timer.elapsedMicroseconds()
+            .headersRead  += 1
         }
     }
 
@@ -398,6 +410,16 @@ internal impl ImageStreaming
         }
     }
 
+    // A loader can only prioritize work it has received. Rank headers and the next
+    // missing levels before either admission cap, including reads mapped by the device.
+    mtd queueRead(index: u32, base: bool, level: u32 = 0)
+    {
+        let image  = ref .images[index]
+        let detail = base ? 0 : .levelPriority(image, level, 1)
+        let rank   = StreamingUpload.rank(image.demand != UnseenDemand, base, image.coverage, image.priority, detail)
+        .keys.add((cast(u64, ~orderedBits(rank)) << 32) | index)
+    }
+
     // Brings the requests of a streamed image in line with its plan: cancels the levels finer
     // than its target, follows the demand, and requests the levels missing.
     mtd updateRequests(image: *StreamedImage, index: u32)
@@ -409,7 +431,20 @@ internal impl ImageStreaming
         }
 
         .followDemand(image)
-        .requestLevels(image, index)
+        let level = .missingLevel(image)
+        if level == NoLevel
+        {
+            return
+        }
+
+        if .uploads.device or .viewDemandOnly
+        {
+            .queueRead(index, level == image.tailFirst, level)
+        }
+        else
+        {
+            .requestLevels(image, index)
+        }
     }
 
     // Gives the requests of an image the priorities of its current demand when it changed by

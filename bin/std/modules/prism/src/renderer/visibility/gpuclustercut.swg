@@ -875,11 +875,12 @@ impl GpuClusterCut
     // Header words that count the words of the value pool the seeded casters asked for, the seeds
     // the instance culling appended for gated views and the words of the value pool the camera's
     // gated views asked for, room or not, and the views that fell back to a classic level when no
-    // seed was available.
+    // seed was available. The high bit records whether any such view cast shadows.
     const CasterPoolWord = 6_u64
     const SeedsWord      = 7_u64
     const CameraPoolWord = 8_u64
     const UnseededWord   = 9_u64
+    const ShadowFallback = 0x8000_0000_u32
 
     // Header words that count the groups left hidden at the end of the frame, whose descent the
     // traversal skipped, and the groups the first phase left hidden that the second descended.
@@ -2131,7 +2132,7 @@ impl Renderer
                                         shadow: true,
                                         pixels: texels.pixels,
                                         scale: largestScale(transform),
-                                        error: .meshShadowError,
+                                        error: .clusterShadowError(view),
                                         resident: true}
 
         // The classic level within the same error, as [[wantedMeshClusters]] picks it.
@@ -2865,7 +2866,7 @@ impl Renderer
                 let view   = ref .shadows.views[index]
                 let texels = shadowTexels(view)
                 let first  = shadowSeedFirst + ordinal * viewBuckets
-                shadowRecords.add({viewProjection: view.viewProjection, depth: texels.depth, pixels: texels.pixels, error: .meshShadowError,
+                shadowRecords.add({viewProjection: view.viewProjection, depth: texels.depth, pixels: texels.pixels, error: .clusterShadowError(view),
                                    bucket: cast(u32, first),
                                    classic: cast(u32, first + shadowCasters.count * cast(u64, chunks)),
                                    runs: cast(u32, ordinal * shadowCasters.count)})
@@ -3041,7 +3042,8 @@ impl Renderer
         culling.overflowCasters = 0
         culling.classicCameras  = 0
         culling.overflowCameras = 0
-        culling.overflowSeeds   = header[GpuClusterCut.UnseededWord]
+        let unseeded = header[GpuClusterCut.UnseededWord]
+        culling.overflowSeeds   = unseeded & ~GpuClusterCut.ShadowFallback
         if last.casters.count * ClusterSeedPrimitive.FeedbackWords != words.count
         {
             return
@@ -3083,6 +3085,10 @@ impl Renderer
             {
                 culling.classicCasters  += feedback[0]
                 culling.overflowCasters += feedback[1]
+                if feedback[1]
+                {
+                    discard .shadows.virtual.fallbackCasters.add(caster.primitive)
+                }
                 shortShadow = culling.casterRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or shortShadow
             }
 
@@ -3115,8 +3121,9 @@ impl Renderer
             culling.overflows += 1
         }
 
-        // A missing shared seed may be from a shadow view even when its caster pool had room.
-        if shortShadow or culling.overflowCasters or culling.overflowSeeds
+        // The per-primitive counters identify the affected casters. Only a shortage
+        // without that feedback needs to revisit the entire cache.
+        if (shortShadow and not culling.overflowCasters) or (unseeded & GpuClusterCut.ShadowFallback) != 0
         {
             .shadows.virtual.redrawDrawn()
         }

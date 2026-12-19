@@ -888,7 +888,7 @@ impl IDevice for VulkanDevice
             .counters.parallelLists += desc.lists.count
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice())
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), lists: desc.lists)
         .collect(false)
         return {desc.queue, value}
     }
@@ -1242,7 +1242,7 @@ internal impl VulkanDevice
         barriers.clear()
         .transitionImage(ref barriers, image, level, 1, face, 1, state == .Undefined ? .ShaderRead : state, .All, false, .Undefined)
         .emitBarriers(commands, barriers.toSlice(), [])
-        return try .submitCommands(0, [commands], [])
+        return try .submitCommands(0, [commands], [], operation: "image readback")
     }
 
     // Destroys the objects of a pipeline that was never handed out.

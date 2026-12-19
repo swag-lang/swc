@@ -74,6 +74,13 @@ struct RendererMemory
         imageResident:  u64              // Bytes of uploaded and streamed scene textures.
         imageEvicted:   u64              // Image levels dropped since the upload because the budget needed their bytes.
         imageBudgetSet: bool             // Whether [[Prism.Renderer.setImageMemoryBudget]] chose the image budget, rather than the device memory.
+        meshVisible:    u32              // Streamed primitives in the previous camera demand sample.
+        meshMissing:    u32              // Of those, primitives without drawable geometry.
+        meshCoarse:     u32              // Of those, primitives whose finest resident classic level exceeds the camera error. Cluster cuts can supply finer detail.
+        imageVisible:   u32              // Streamed images in the latest published demand sample.
+        imageMissing:   u32              // Of those, images with no drawable level.
+        imageCoarse:    u32              // Of those, drawable images needing finer detail for filtering before the memory budget is applied.
+        imageSettled:   u32              // Of those, images settled under the current budget, including failures.
     }
 }
 
@@ -101,12 +108,20 @@ impl Renderer
         if let meshes = .meshStreaming
         {
             result.meshEvicted = meshes.evicted
+            result.meshVisible = meshes.visible
+            result.meshMissing = meshes.missing
+            result.meshCoarse  = meshes.coarse
         }
 
         if let images = .imageStreaming
         {
             result.imageResident += images.residentBytes
             result.imageEvicted  = images.evicted
+            let sample = images.planner ? images.planner.stats : images.readStats()
+            result.imageVisible = sample.visible
+            result.imageMissing = sample.visibleMissing
+            result.imageCoarse  = sample.visibleCoarse
+            result.imageSettled = sample.visibleSettled
         }
 
         return result

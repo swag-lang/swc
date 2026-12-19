@@ -113,4 +113,5 @@ func budgetedCube()->Prism.Scene
     Swag.require(invalid.value() != null)
     let json = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.memory"}""")
     Swag.require(Utf8.contains(json, "meshBudget") and Utf8.contains(json, "warnings"))
+    Swag.require(Utf8.contains(json, "meshMissing") and Utf8.contains(json, "imageCoarse"))
 }

@@ -917,8 +917,9 @@ internal impl LightGrid
         .clipSlice(sliceIndex)
         let near    = slice.near
         let far     = slice.far
-        let columns = slice.edges.toSlice()[0 until .tilesX]
-        let rows    = slice.edges.toSlice()[.tilesX until .tilesX + .tilesY]
+        let edges   = slice.edges.toSlice()
+        let columns = edges[0 until .tilesX]
+        let rows    = edges[.tilesX until .tilesX + .tilesY]
         for boundIndex, index in slice.lights
         {
             let rect = slice.rects[index]

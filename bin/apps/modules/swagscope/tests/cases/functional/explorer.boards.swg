@@ -237,7 +237,9 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(probeEntry(ref archive) and archive.members == 2)
     Swag.require(probeEntry(ref picture) and picture.width == 5000 and picture.height == 367)
     Swag.require(probeEntry(ref pdf) and pdf.pages == 1)
-    Swag.require(probeEntry(ref code) and code.lines == 9 and not code.excerpt.isEmpty())
+    Swag.require(probeEntry(ref code) and
+                 code.lines == 9 and
+                 Utf8.startsWith(code.excerpt, "#include <cstdint>\n\n// Generic C++ lexer verification fixture.\n"))
     Swag.require(probeEntry(ref notes) and notes.sections == 7)
     Swag.require(probeEntry(ref font) and Utf8.contains(font.face.toString(), "Swag Scope Arabic Fixture"))
     Swag.require(not probeEntry(ref other))

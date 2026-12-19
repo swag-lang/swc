@@ -222,6 +222,7 @@ impl InstanceTree
     private mtd refit(records: [..] const CullRecord, changed: [..] const u32)
     {
         var nodes: Array!{u32}
+        nodes.reserve(Math.min(changed.count, cast(u64, .leaves)))
         for slot in changed where .leafOf[slot] != NoNode and not nodes.contains(.leafOf[slot])
         {
             nodes.add(.leafOf[slot])
@@ -231,6 +232,7 @@ impl InstanceTree
         while not nodes.isEmpty()
         {
             var above: Array!{u32}
+            above.reserve(Math.min(nodes.count, cast(u64, .nodeCount - .leaves)))
             for node in nodes
             {
                 let box = .boxOf(records, node)

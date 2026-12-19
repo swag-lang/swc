@@ -1189,16 +1189,20 @@ impl ViewerWindow
     // Keeps the few decorative glyphs aligned with the active palette and document kind.
     mtd refreshArtwork()
     {
-        .commandsCaptionButton.button.setIcon(.theme().icon(.MainMenu, .themeMetrics().wnd_CaptionButtonGlyph))
+        let theme       = .theme()
+        let metrics     = .themeMetrics()
+        let captionSize = metrics.wnd_CaptionButtonGlyph
+        let actionSize  = themeActionIconSize(metrics)
+        .commandsCaptionButton.button.setIcon(theme.icon(.MainMenu, captionSize))
         if .isWorkspacePrimary()
         {
-            .outlineCaptionButton.button.setIcon(.scopeIcon(.DocumentOutline, .themeMetrics().wnd_CaptionButtonGlyph))
+            .outlineCaptionButton.button.setIcon(.scopeIcon(.DocumentOutline, captionSize))
         }
 
-        .returnExplorerCaptionButton.button.setIcon(.theme().icon(.ChevronLeft, .themeMetrics().wnd_CaptionButtonGlyph))
-        .searchPrevious.setIcon(.theme().icon(.SearchPrevious, themeActionIconSize(.themeMetrics())))
-        .searchNext.setIcon(.theme().icon(.SearchNext, themeActionIconSize(.themeMetrics())))
-        .searchCancelButton.setIcon(.theme().icon(.Stop, themeActionIconSize(.themeMetrics())))
+        .returnExplorerCaptionButton.button.setIcon(theme.icon(.ChevronLeft, captionSize))
+        .searchPrevious.setIcon(theme.icon(.SearchPrevious, actionSize))
+        .searchNext.setIcon(theme.icon(.SearchNext, actionSize))
+        .searchCancelButton.setIcon(theme.icon(.Stop, actionSize))
         .refreshSearchPresentation()
         .refreshExplorerCaption()
     }

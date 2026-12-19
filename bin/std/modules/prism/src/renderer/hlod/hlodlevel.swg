@@ -175,9 +175,10 @@ impl Scene
         var generated = try build.finish(me, ratio, maxError, cook, cookStats, storagePath.count != 0, stagingBytes, spool: ref spool)
         if storagePath.count
         {
+            let parentSlice = parents.toSlice()
             var descriptors: Array!{Mesh}
             var repair:      Array!{bool}
-            if not try writeHlodLevel(storagePath, cellSize, me, parents.toSlice(), ref generated, maxIndexBytes, ref repair, ref descriptors, ref spool)
+            if not try writeHlodLevel(storagePath, cellSize, me, parentSlice, ref generated, maxIndexBytes, ref repair, ref descriptors, ref spool)
             {
                 // Recheck failed blocks through the normal cooker. Keep healthy
                 // blocks deferred and use the same staging budget for rebuilds.
@@ -186,7 +187,7 @@ impl Scene
                 if not try writeHlodLevel(storagePath,
                                           cellSize,
                                           me,
-                                          parents.toSlice(),
+                                          parentSlice,
                                           ref generated,
                                           maxIndexBytes,
                                           descriptors: ref descriptors,
@@ -199,7 +200,7 @@ impl Scene
                     discard try writeHlodLevel(storagePath,
                                                cellSize,
                                                me,
-                                               parents.toSlice(),
+                                               parentSlice,
                                                ref generated,
                                                maxIndexBytes,
                                                descriptors: ref descriptors,

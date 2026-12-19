@@ -236,6 +236,8 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     var other   = ExplorerEntry{name: "notes.bin", path: Path.combine(folder, "notes.bin")}
     Swag.require(probeEntry(ref archive) and archive.members == 2)
     Swag.require(probeEntry(ref picture) and picture.width == 5000 and picture.height == 367)
+    var upperPicture = ExplorerEntry{name: "title.PNG", path: picture.path}
+    Swag.require(probeEntry(ref upperPicture) and upperPicture.width == 5000 and upperPicture.height == 367)
     Swag.require(probeEntry(ref pdf) and pdf.pages == 1)
     Swag.require(probeEntry(ref code) and
                  code.lines == 9 and

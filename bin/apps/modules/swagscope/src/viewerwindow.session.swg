@@ -1388,10 +1388,11 @@ impl ViewerWindow
         }
 
         let chosen = .fileViewer(file)
+        let observed = .openingRequest ? .openingFile.observed : .fileWatch.current
         if not chosen.count and
            .reloading and
-           .fileWatch.current.hasVersion and
-           .readingState.matchesHexVersion(.fileWatch.current.version)
+           observed.hasVersion and
+           .readingState.matchesHexVersion(observed.version)
         {
             return "hex"
         }

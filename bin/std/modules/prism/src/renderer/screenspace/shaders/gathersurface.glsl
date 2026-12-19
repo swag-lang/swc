@@ -80,12 +80,16 @@ vec3 gatherUnpackDirection(uint packed)
 // `GatherClaims` leaves the others to the next.
 void gatherClaim(uint cell, uvec4 entry, float count, TraceSurface s)
 {
-    uint now = (passExtra.z & 0xffffffu) << 8u;
-    if (atomicCompSwap(gatherCell(cell).y, entry.y, now | uint(count)) != entry.y)
+    uint claimed = ((passExtra.z & 0xffffffu) << 8u) | uint(count);
+    if (atomicCompSwap(gatherCell(cell).y, entry.y, claimed) != entry.y)
         return;
     uint claim = (passExtra.z & 1u) == 0u ? atomicAdd(gatherCell(GatherCells).x, 1u) : atomicAdd(gatherCell(GatherCells).y, 1u);
     if (claim >= GatherClaims)
+    {
+        // A cell without a queue slot still has its original age.
+        atomicCompSwap(gatherCell(cell).y, claimed, entry.y);
         return;
+    }
     uint at = GatherCells + 1u + claim * 2u;
     gatherCell(at)      = uvec4(floatBitsToUint(s.position), cell);
     gatherCell(at + 1u) = uvec4(gatherPackDirection(s.normal), gatherPackDirection(s.geometric), passExtra.z, entry.x);

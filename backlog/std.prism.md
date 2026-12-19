@@ -6883,9 +6883,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
     offset across the view ray.
   - `gatherplace.comp:127` and `:182`: a tile that keeps one receiver duplicates it, and the copy
     never matches its own sector history: half the rays of such tiles leave the history.
-  - `gathersurface.glsl:84`: a cell is stamped as refreshed before its claim is granted; past
-    `GatherClaims` (32768) the refused cells are skipped by the refresh and never go stale.
-    Whether a frame overflows was not checked.
+  - `gatherClaim` stamped every claimed cell as refreshed before admitting it to the queue. At
+    1869 × 1100 in Vulkan Release on an RTX 4050 Laptop GPU, Sponza attempted 34,530 to 39,572
+    claims in each of 84 measured frames against 32,768 slots. A refused claim now restores its
+    old timestamp. The regression fills all but one slot and checks the admitted cell and the
+    cell immediately after it.
   - `gathertrace.glsl:61` and `:71`: a screen-traced hit leaves `diffuseTransmission` unset
     (software path and frames without a top level).
 - Leads, history (`temporal.comp`):

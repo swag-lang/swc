@@ -30,7 +30,7 @@ struct Texts
     ui_RecentSkies:                string = "Recent"        // Heading of the HDR skies chosen lately.
     ui_SkyNotFound:                string = "Not found"     // Detail of a recent sky whose file is gone.
     ui_CameraControls:             string = "% · Left drag to orbit · Right drag to look · Middle drag to pan · Scroll to zoom at the pointer"
-    ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to orbit"
+    ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to look around"
     cmd_ResetCamera:               string = "Recenter Camera"
     cmd_SelectCamera:              string = "Select Camera"
     cmd_ReadCameras:                string = "List Cameras"

@@ -311,6 +311,7 @@ struct RasterTriangle
     ivec2 last;
     int   area;
     bool  front;
+    bool  wide;
     uint  pixels;     // Pixel centers of its box, for the choice of the raster of its cluster.
 };
 
@@ -323,6 +324,7 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
     result.kind   = TriangleDropped;
     result.area   = 0;
     result.front  = true;
+    result.wide   = false;
     result.pixels = 0u;
     if (triangle >= triangles)
         return result;
@@ -370,7 +372,20 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
 
     // Twice the signed area in window coordinates, positive for the winding that Vulkan's
     // counter-clockwise front face keeps; a mirrored draw winds the other way.
-    result.area  = edgeAt(result.snapped[0], result.snapped[1], result.snapped[2]);
+    result.wide = any(greaterThan(result.high - result.low, ivec2(SmallSpan * SubpixelOne)));
+    if (result.wide)
+    {
+        // The hardware tail only needs the winding. Classify it without overflowing
+        // the 32-bit edge arithmetic reserved for triangles rasterized in compute.
+        ivec2 ab = result.snapped[1] - result.snapped[0];
+        ivec2 ac = result.snapped[2] - result.snapped[0];
+        int64_t area = int64_t(ab.x) * int64_t(ac.y) - int64_t(ab.y) * int64_t(ac.x);
+        result.area = area > 0 ? 1 : area < 0 ? -1 : 0;
+    }
+    else
+    {
+        result.area = edgeAt(result.snapped[0], result.snapped[1], result.snapped[2]);
+    }
     result.front = (draw.flags & VisibilityMirrored) != 0u ? result.area < 0 : result.area > 0;
     if (!any(greaterThan(result.first, result.last)) &&
         result.area != 0 &&
@@ -600,7 +615,7 @@ void main()
             appendTail(chunk + part, local);
             count(VisibilityRasterClusterTriangles, 1u);
         }
-        else if (any(greaterThan(t.high - t.low, ivec2(SmallSpan * SubpixelOne))))
+        else if (t.wide)
         {
             appendTail(chunk + part, local);
             count(VisibilityRasterWideTriangles, 1u);

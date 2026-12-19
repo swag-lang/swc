@@ -2,6 +2,48 @@
 
 using Core, Core.Math
 
+struct EmissiveBuffer
+{
+    buffer: BufferHandle
+    entry:  Descriptor
+}
+
+impl EmissiveBuffer
+{
+    func create(device: IDevice, bytes: u64)->EmissiveBuffer fail
+    {
+        let buffer = try device.createBuffer({size: bytes, usage: .Storage | .CopySource}, [])
+        defer #fail device.destroyBuffer(buffer)
+        return {buffer, try device.createBufferDescriptor(buffer, 0, 0)}
+    }
+
+    mtd release(device: IDevice)
+    {
+        device.destroyDescriptor(.entry)
+        device.destroyBuffer(.buffer)
+        deref me = {}
+    }
+}
+
+struct EmissiveHistory
+{
+    size:       [2] u32
+    surfaces:   EmissiveBuffer
+    reservoirs: EmissiveBuffer
+    filtered:   EmissiveBuffer
+}
+
+impl EmissiveHistory
+{
+    mtd release(device: IDevice)
+    {
+        .surfaces.release(device)
+        .reservoirs.release(device)
+        .filtered.release(device)
+        .size = [0, 0]
+    }
+}
+
 // The direct light of the emissive triangles of the scene in the raster frame, by reservoir
 // resampling in compute over the [[RayScene]] of the renderer (`shaders/restir.comp`).
 //
@@ -13,18 +55,14 @@ using Core, Core.Math
 //
 // The surfaces, the reservoirs and the filtered light alternate between two buffers, so that a pixel
 // compares its surface with the one the previous frame saw there, and reuses what it kept. The
-// buffers follow the size of the frame, and the history restarts when it changes.
+// previous bank keeps its original size for reprojection when the new render size changes.
 struct EmissiveLighting
 {
     pipeline:               PipelineHandle
-    surfaces:               [2] BufferHandle             // Surface of each pixel: this frame's and the previous one's.
-    reservoirs:             [2] BufferHandle             // Reservoirs after the temporal reuse: this frame's and the previous one's.
-    light:                  BufferHandle                 // Light of each pixel in this frame, before the filter, with its normal and distance.
-    past:                   [2] BufferHandle             // Filtered light and its count of frames: this frame's and the previous one's.
-    radiance:               BufferHandle                 // Light and distance of each pixel, which the forward pass reads.
-    entries:                [BufferCount] Descriptor     // Entries of the buffers above, in their order.
-    width:                  u32
-    height:                 u32
+    history:                [2] EmissiveHistory
+    light:                  EmissiveBuffer     // Light before the filter, with its normal and distance.
+    radiance:               EmissiveBuffer     // Light and distance read by the forward pass.
+    scratchSize:            [2] u32
     frame:                  u32     // Frames since the history restarted.
     current:                u32     // Surface and reservoir buffers of this frame.
     previousViewProjection: Matrix4x4
@@ -52,7 +90,7 @@ impl EmissiveLighting
     // Returns the compute stage of the pass.
     func source()->String
     {
-        var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n")
+        var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
         result += cast(string, RayScene.ShaderSource)
         result += cast(string, Shader)
         return result
@@ -72,38 +110,45 @@ impl EmissiveLighting
     {
         device.destroyPipeline(.pipeline)
         .pipeline = {}
-        .releaseBuffers(device)
+        for ref bank in .history
+        {
+            bank.release(device)
+        }
+
+        .light.release(device)
+        .radiance.release(device)
+        .scratchSize = [0, 0]
+        .restart()
     }
 
-    // Makes the buffers match a frame of `width` by `height`.
+    // Resizes the bank this frame writes, leaving the bank it reads intact.
     mtd prepare(device: IDevice, width, height: u32) fail
     {
-        if width == .width and height == .height
+        let size: [2] u32 = [width, height]
+        let pixels        = cast(u64, width) * height
+        let next          = ref .history[1 - .current]
+        if next.size != size
         {
-            return
+            var bank = EmissiveHistory{size: size}
+            defer #fail bank.release(device)
+            bank.surfaces   = try EmissiveBuffer.create(device, pixels * SurfaceBytes)
+            bank.reservoirs = try EmissiveBuffer.create(device, pixels * ReservoirBytes)
+            bank.filtered   = try EmissiveBuffer.create(device, pixels * PastBytes)
+            next.release(device)
+            deref next = bank
         }
 
-        .releaseBuffers(device)
-        let pixels = cast(u64, width) * height
-        let sizes: [BufferCount] u64 = [SurfaceBytes, SurfaceBytes, ReservoirBytes, ReservoirBytes, LightBytes, PastBytes, PastBytes, #sizeof(Vector4)]
-        for i in BufferCount
+        if .scratchSize != size
         {
-            let buffer = try device.createBuffer(BufferDesc{size: pixels * sizes[i], usage: .Storage | .CopySource}, [])
-            switch i
-            {
-            case 0, 1: .surfaces[i] = buffer
-            case 2, 3: .reservoirs[i - 2] = buffer
-            case 4:    .light = buffer
-            case 5, 6: .past[i - 5] = buffer
-            default:   .radiance = buffer
-            }
-
-            .entries[i] = try device.createBufferDescriptor(buffer, 0, 0)
+            var light = try EmissiveBuffer.create(device, pixels * LightBytes)
+            defer #fail light.release(device)
+            let radiance = try EmissiveBuffer.create(device, pixels * #sizeof(Vector4))
+            .light.release(device)
+            .radiance.release(device)
+            .light       = light
+            .radiance    = radiance
+            .scratchSize = size
         }
-
-        .width  = width
-        .height = height
-        .frame  = 0
     }
 
     // Moves to the next surface, reservoir and light buffers, and prepares the recorders of this
@@ -111,25 +156,26 @@ impl EmissiveLighting
     mtd advance(scene: *const RayScene, viewProjection: Matrix4x4, jitter: Vector2)
     {
         .current = 1 - .current
-        let last                = 1 - .current
-        let surfaces:   [2] u32 = [.entries[.current].index, .entries[last].index]
-        let reservoirs: [2] u32 = [.entries[2 + .current].index, .entries[2 + last].index]
-        let light               = .entries[4].index
-        let past:       [2] u32 = [.entries[5 + .current].index, .entries[5 + last].index]
+        let current = ref .history[.current]
+        let last    = ref .history[1 - .current]
+        let width   = current.size[0]
+        let height  = current.size[1]
+        let light   = .light.entry.index
         for ref pass in .passes
         {
-            pass.pipeline        = .pipeline
-            pass.constants.trace = scene.constants()
-            pass.constants.trace.passParams = [.width, .height, .frame, reservoirs[0]]
-            pass.constants.extra = [past[1], past[0], light, 0]
-            pass.groupsX         = (.width + 7) / 8
-            pass.groupsY         = (.height + 7) / 8
+            pass.pipeline                   = .pipeline
+            pass.constants.trace            = scene.constants()
+            pass.constants.trace.passParams = [width, height, .frame, current.reservoirs.entry.index]
+            pass.constants.extra            = [last.filtered.entry.index, current.filtered.entry.index, light, 0]
+            pass.constants.previousSize     = last.size
+            pass.groupsX                    = (width + 7) / 8
+            pass.groupsY                    = (height + 7) / 8
         }
 
-        .passes[0].constants.trace.passTables = [surfaces[0], surfaces[1], reservoirs[1], 0]
-        .passes[1].constants.trace.passTables = [surfaces[0], light, reservoirs[0], 1]
-        .passes[1].groupsX                    = (.width + 15) / 16     // One pixel in two of each row.
-        .passes[2].constants.trace.passTables = [surfaces[0], surfaces[1], .radianceEntry(), 2]
+        .passes[0].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, last.reservoirs.entry.index, 0]
+        .passes[1].constants.trace.passTables = [current.surfaces.entry.index, light, current.reservoirs.entry.index, 1]
+        .passes[1].groupsX                    = (width + 15) / 16     // One pixel in two of each row.
+        .passes[2].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, .radianceEntry(), 2]
         .previousViewProjection               = viewProjection
         .previousJitter                       = jitter
         .frame += 1
@@ -139,7 +185,7 @@ impl EmissiveLighting
     mtd const previous(viewProjection: Matrix4x4)->Matrix4x4 => .frame ? .previousViewProjection : viewProjection
 
     // Returns how far the sub-pixel offset `jitter`, in clip units, moved since the previous frame, in
-    // pixels: what separates the reprojection of a still point from the center of its pixel.
+    // pixels of the previous image.
     mtd const jitterStep(jitter: Vector2)->Vector2
     {
         if not .frame
@@ -147,67 +193,36 @@ impl EmissiveLighting
             return {}
         }
 
-        let step = .previousJitter - jitter
-        return {step.x * 0.5 * cast(f32, .width), step.y * 0.5 * cast(f32, .height)}
+        let size = .history[.current].size
+        let step = (.previousJitter - jitter) * 0.5
+        return {step.x * cast(f32, size[0]), step.y * cast(f32, size[1])}
     }
 
     // Returns the buffers of the frame that `advance` started, each before the one it alternates with.
     mtd const buffers()->[BufferCount] BufferHandle
     {
-        let last = 1 - .current
-        return [.surfaces[.current], .surfaces[last], .reservoirs[.current], .reservoirs[last], .light, .past[.current], .past[last], .radiance]
+        let current = ref .history[.current]
+        let last    = ref .history[1 - .current]
+        return [current.surfaces.buffer, last.surfaces.buffer, current.reservoirs.buffer, last.reservoirs.buffer,
+                .light.buffer, current.filtered.buffer, last.filtered.buffer, .radiance.buffer]
     }
 
     // Returns the light the forward pass reads, in the buffer table.
-    mtd const radianceEntry()->u32 => .entries[BufferCount - 1].index
+    mtd const radianceEntry()->u32 => .radiance.entry.index
 
     // Forgets the history: the next frame starts without reuse from the previous one.
     mtd restart()
     {
         .frame = 0
     }
-
-    private mtd releaseBuffers(device: IDevice)
-    {
-        for entry in .entries
-        {
-            device.destroyDescriptor(entry)
-        }
-
-        for buffer in .surfaces
-        {
-            device.destroyBuffer(buffer)
-        }
-
-        for buffer in .reservoirs
-        {
-            device.destroyBuffer(buffer)
-        }
-
-        for buffer in .past
-        {
-            device.destroyBuffer(buffer)
-        }
-
-        device.destroyBuffer(.light)
-        device.destroyBuffer(.radiance)
-        .entries    = [{}, {}, {}, {}, {}, {}, {}, {}]
-        .surfaces   = [{}, {}]
-        .reservoirs = [{}, {}]
-        .light      = {}
-        .past       = [{}, {}]
-        .radiance   = {}
-        .width      = 0
-        .height     = 0
-        .frame      = 0
-    }
 }
 
 // Push constants of `shaders/restir.comp`.
 struct EmissiveLightingConstants
 {
-    trace: TraceConstants
-    extra: [4] u32     // Filtered light of the previous frame and of this one, then the light to filter. First dispatch: the G-buffer.
+    trace:        TraceConstants
+    extra:        [4] u32     // Filtered light of the previous frame and of this one, then the light to filter. First dispatch: the G-buffer.
+    previousSize: [2] u32
 }
 
 // Records one dispatch of the emissive lighting.

@@ -1084,16 +1084,20 @@ internal impl Renderer
             let lighting = ref me.emissiveLighting
             let handles  = lighting.buffers()
             var buffers: [EmissiveLighting.BufferCount] GraphResource
-            for i in EmissiveLighting.BufferCount
+            for handle, i in handles where handle.isValid()
             {
-                buffers[i] = .importBuffer(names[i], handles[i])
+                buffers[i] = .importBuffer(names[i], handle)
             }
 
             let sampled = .addPass("emissive samples", .Compute)
             .write(sampled, buffers[0])
-            .read(sampled, buffers[1])
             .write(sampled, buffers[2])
-            .read(sampled, buffers[3])
+            if buffers[1].isValid()
+            {
+                .read(sampled, buffers[1])
+                .read(sampled, buffers[3])
+            }
+
             if d.top.isValid()
             {
                 .read(sampled, d.top)
@@ -1123,11 +1127,15 @@ internal impl Renderer
 
             let filtered = .addPass("emissive filter", .Compute)
             .read(filtered, buffers[0])
-            .read(filtered, buffers[1])
             .read(filtered, buffers[4])
             .write(filtered, buffers[5])
-            .read(filtered, buffers[6])
             .write(filtered, buffers[7])
+            if buffers[1].isValid()
+            {
+                .read(filtered, buffers[1])
+                .read(filtered, buffers[6])
+            }
+
             recorders.add(ref lighting.passes[2])
             d.emissiveRadiance = buffers[7]
         }

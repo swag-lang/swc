@@ -326,7 +326,9 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
         expect File.delete(path)
         writeCopy(ref cache, .Environment, key, payload.toSlice())
         let job = cache.pending.back()
-        while job.work.isPending()
+        var waiting: Time.Stopwatch
+        waiting.start()
+        while job.work.isPending() and waiting.elapsedMilliseconds() < 60_000
         {
             if File.exists(path)
             {
@@ -336,6 +338,7 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
             Threading.Thread.yield()
         }
 
+        Swag.require(not job.work.isPending(), "the environment cache write did not finish")
         cache.wait()
         Swag.require(sameBytes(path, whole.toSlice()))
     }

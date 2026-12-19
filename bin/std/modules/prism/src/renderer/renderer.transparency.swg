@@ -7,12 +7,12 @@ internal impl Renderer
     // Keep sorted draws until every capture pipeline is ready for this view.
     mtd prepareAlphaCapture(keys: [..] const u64)->bool fail
     {
+        .alphaCaptures.clear()
         if not keys.count
         {
             return false
         }
 
-        .alphaCaptures.clear()
         .alphaCaptures.reserve(keys.count)
         var ready = true
         for key in keys

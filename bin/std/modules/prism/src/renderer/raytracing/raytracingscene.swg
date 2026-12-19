@@ -245,14 +245,16 @@ impl RayTracingScene
         indices.resize(cast(u64, record.triangleCount) * 3 * #sizeof(u32))
         let xyz     = cast([*] f32, unwrap positions.buffer)
         let corners = cast([*] u32, unwrap indices.buffer)
-        for vertex, index in scene.vertices.toSlice()[span.firstVertex until span.firstVertex + span.vertexCount]
+        let vertices  = scene.vertices.toSlice()
+        let triangles = scene.triangles.toSlice()
+        for vertex, index in vertices[span.firstVertex until span.firstVertex + span.vertexCount]
         {
             xyz[index * 3]     = vertex.position.x
             xyz[index * 3 + 1] = vertex.position.y
             xyz[index * 3 + 2] = vertex.position.z
         }
 
-        for triangle, index in scene.triangles.toSlice()[record.firstTriangle until record.firstTriangle + record.triangleCount]
+        for triangle, index in triangles[record.firstTriangle until record.firstTriangle + record.triangleCount]
         {
             corners[index * 3]     = triangle.a - span.firstVertex
             corners[index * 3 + 1] = triangle.b - span.firstVertex
@@ -456,7 +458,8 @@ impl RayTracingScene
         defer #fail .proxyBuilding.clear()
         let count    = Math.min(.proxyBuilds.count, 8)
         var consumed = 0_u64
-        for build in .proxyBuilds.toSlice()[0 until count]
+        let builds = .proxyBuilds.toSlice()
+        for build in builds[0 until count]
         {
             let inputs = ref .proxyInputs[build.primitive]
             if inputs.pending != build.bottom

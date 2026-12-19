@@ -2,6 +2,14 @@
 
 using Core, Core.Math
 
+func waitForMeshLevelLoader(loader: *Assets.Streaming.Loader)
+{
+    var timer: Time.Stopwatch
+    timer.start()
+    Swag.helpUntil(func|loader, ref timer|()->bool => loader.isIdle() or timer.elapsedMilliseconds() >= 60_000)
+    Swag.require(loader.isIdle(), "mesh level loader did not become idle")
+}
+
 // Returns the primitive of a unit icosphere subdivided `levels` times, with its normals.
 func spherePrimitive(levels: u32)->Primitive
 {
@@ -225,7 +233,7 @@ func checkCookedLevels(subdivisions: u32)
     expect renderer.upload(ref scene)
 
     let streaming = unwrap renderer.meshStreaming
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForMeshLevelLoader(ref streaming.loader)
     var camera = OrbitCamera{distance: 4, sceneRadius: 20}
     expect renderer.render(ref world, camera, target, {})
     Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 5)
@@ -271,7 +279,7 @@ func checkCookedLevels(subdivisions: u32)
     expect renderer.upload(ref scene)
 
     let streaming = unwrap renderer.meshStreaming
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForMeshLevelLoader(ref streaming.loader)
     let camera = OrbitCamera{distance: 4, sceneRadius: 3}
     expect renderer.render(ref world, camera, target, {})
     let partial = renderer.meshStreamingStats()
@@ -281,7 +289,7 @@ func checkCookedLevels(subdivisions: u32)
     renderer.setMeshStreamingActive(0, false)
     Swag.require(not streaming.transfer.request.isValid())
     renderer.setMeshStreamingActive(0, true)
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForMeshLevelLoader(ref streaming.loader)
     expect renderer.render(ref world, camera, target, {})
     let together = renderer.meshStreamingStats()
     Swag.require(together.bytes == Budget * 2 and together.resident == 0)
@@ -332,7 +340,7 @@ func checkCookedLevels(subdivisions: u32)
     let request = streaming.loader.request({source: ref source, resource: "level", size: bytes.count})
     mesh.levels[0].request = request
     streaming.owners.add(request.id(), 0)
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForMeshLevelLoader(ref streaming.loader)
 
     device.bufferBudgetDenial = true
     device.bufferQuota        = 0

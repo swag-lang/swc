@@ -2,6 +2,14 @@
 
 using Core, Core.Math
 
+func waitForWorldImageLoader(loader: *Assets.Streaming.Loader)
+{
+    var timer: Time.Stopwatch
+    timer.start()
+    Swag.helpUntil(func|loader, ref timer|()->bool => loader.isIdle() or timer.elapsedMilliseconds() >= 60_000)
+    Swag.require(loader.isIdle(), "world image loader did not become idle")
+}
+
 // Mounts one pack while another may still be loading. Existing scene instances and catalog
 // indices survive while both packs deliver geometry and images from their own file ranges.
 #test
@@ -198,9 +206,9 @@ using Core, Core.Math
     renderer.setImageStreamingActive(1, false)
     renderer.setImageStreamingActive(0, true)
     let streaming = unwrap renderer.imageStreaming
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForWorldImageLoader(ref streaming.loader)
     expect renderer.render(ref world, camera, target, {})
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForWorldImageLoader(ref streaming.loader)
     expect renderer.render(ref world, camera, target, {})
     let resident = renderer.rayScene.materials[0].textures
     Swag.require(resident[0] != placeholder and resident[3] == placeholder)

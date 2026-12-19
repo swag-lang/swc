@@ -7,6 +7,14 @@ using Core, Core.Math, Assets
 const TailBytes  = 87_380_u64
 const LevelBytes = 262_144_u64
 
+func waitForImageStreamLoader(loader: *Assets.Streaming.Loader)
+{
+    var timer: Time.Stopwatch
+    timer.start()
+    Swag.helpUntil(func|loader, ref timer|()->bool => loader.isIdle() or timer.elapsedMilliseconds() >= 60_000)
+    Swag.require(loader.isIdle(), "image streaming loader did not become idle")
+}
+
 // Every uncompressed mip is stored top first, even though the next one is filtered from
 // the image's bottom-first rows.
 #test
@@ -575,9 +583,9 @@ const LevelBytes = 262_144_u64
     Swag.require(renderer.rayScene.materials[0].textures[0] == color)
     Swag.require(renderer.rayScene.materials[0].textures[2] == data)
 
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForImageStreamLoader(ref streaming.loader)
     expect renderer.pumpImages()
-    Swag.helpUntil(func|streaming|()->bool => streaming.loader.isIdle())
+    waitForImageStreamLoader(ref streaming.loader)
     expect renderer.pumpImages()
     Swag.require(streaming.changes == 1 and streaming.residentBytes == 2 * TailBytes)
     Swag.require(renderer.colorEntries[0].index != color and renderer.dataEntries[0].index != data)

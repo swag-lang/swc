@@ -263,7 +263,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     let docx = read("docx/christmas-carol.docx")
     Swag.require(docx.title == "A Christmas Carol" and docx.pages == 1)
     let odt = read("odt/christmas-carol.odt")
-    Swag.require(odt.pages == 1)
+    Swag.require(odt.title == "A Christmas Carol" and odt.pages == 1)
     let workbook = read("xlsx/formats.xlsx")
     Swag.require(workbook.excerpt == "Everyday numbers\nDates & time\n")
     let budget = read("ods/monthly-budget.ods")

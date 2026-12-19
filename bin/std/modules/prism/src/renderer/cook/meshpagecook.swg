@@ -126,6 +126,7 @@ namespace MeshPageCook
         {
             parts.add(part.toSlice())
         }
+        let partSlice = parts.toSlice()
 
         var clusters: Array!{Streaming.Pack.ResourceInput}
         clusters.reserve(dag.clusters.count)
@@ -135,7 +136,7 @@ namespace MeshPageCook
             let first = dag.groups[group].firstChild
             for child in first until first + dag.groups[group].childCount
             {
-                clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: clusterName(child), parts: parts.toSlice()[child until child + 1]})
+                clusters.add({kind: cast(u32, CookedSection.MeshClusters), name: clusterName(child), parts: partSlice[child until child + 1]})
             }
         }
 

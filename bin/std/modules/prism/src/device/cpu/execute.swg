@@ -1134,14 +1134,16 @@ impl CpuEncoder
 
             try .runVertices(shaded.toSlice(), baseVertex, firstInstance + instance, bindingsItf, ref vertices)
 
-            let bands = .bandCount(ref state, vertices.toSlice(), indices.toSlice())
+            let vertexOutput = vertices.toSlice()
+            let indexList    = indices.toSlice()
+            let bands        = .bandCount(ref state, vertexOutput, indexList)
             if bands > 1
             {
-                try .drawBands(ref state, vertices.toSlice(), indices.toSlice(), ref attachments, bindingsItf, bands)
+                try .drawBands(ref state, vertexOutput, indexList, ref attachments, bindingsItf, bands)
             }
             else
             {
-                try SoftGpu.Raster.drawIndexed(ref state, vertices.toSlice(), indices.toSlice(), ref attachments, runnerItf)
+                try SoftGpu.Raster.drawIndexed(ref state, vertexOutput, indexList, ref attachments, runnerItf)
             }
         }
     }

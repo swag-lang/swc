@@ -317,7 +317,12 @@ internal func pickRenderedFrame(
 
     renderer.settings = request.settings
     result.surface = catch renderer.pickPixel(
-        worlds.world(mirrored), request.camera, request.width, request.height, pick.x, pick.y)
+        worlds.world(mirrored),
+        request.camera,
+        request.width,
+        request.height,
+        pick.x,
+        pick.y)
     {
         result.available = false
         result.inBounds  = false

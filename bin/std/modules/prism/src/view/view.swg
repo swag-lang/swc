@@ -1053,8 +1053,18 @@ internal impl View
                     catch
                     {
                         try renderViewRequest(
-                            ref renderer, ref worlds, mirrored, view, slot.target, request, drawn.toSlice(),
-                            ref frame.picking, null, ref work, vulkan, ref output)
+                            ref renderer,
+                            ref worlds,
+                            mirrored,
+                            view,
+                            slot.target,
+                            request,
+                            drawn.toSlice(),
+                            ref frame.picking,
+                            null,
+                            ref work,
+                            vulkan,
+                            ref output)
                         try vulkan.transferSharedTarget(slot, true)
                         sharedFrame = {sharedSlot, export}
                     } as error
@@ -1095,8 +1105,18 @@ internal impl View
                         output.complete(view, ref renderer, vulkan, failure)
                     }
                     try renderViewRequest(
-                        ref renderer, ref worlds, mirrored, view, target, request, drawn.toSlice(),
-                        ref frame.picking, overlapped ? completed : null, ref work, vulkan, ref output)
+                        ref renderer,
+                        ref worlds,
+                        mirrored,
+                        view,
+                        target,
+                        request,
+                        drawn.toSlice(),
+                        ref frame.picking,
+                        overlapped ? completed : null,
+                        ref work,
+                        vulkan,
+                        ref output)
                 } as error
                 {
                     overlapped     = false

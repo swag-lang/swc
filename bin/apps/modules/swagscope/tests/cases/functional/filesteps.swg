@@ -122,6 +122,8 @@ func selectedPath(explorer: *Explorer)->string
     let window = workspace.activeDocument()
     completeQueuedViewerFile(ref host, window)
     assertSteps(window, false, false)
+    Swag.require(not window.readingLine.fileSteps.isLocallyVisible(),
+                 "A single file has no previous or next file controls")
 
     let second = fileStepText(folder, "B.txt", "Second")
     window.queueFile(first)

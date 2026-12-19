@@ -100,7 +100,8 @@ impl ViewerWindow
     {
         let steps    = .readingLine.fileSteps
         let sequence = .fileSequence()
-        let show     = not .fullScreen and
+        let show     = sequence.files.count > 1 and
+                       not .fullScreen and
                        not .currentFile.isEmpty() and
                        not .isExploring() and
                        .isWorkspaceActive() and

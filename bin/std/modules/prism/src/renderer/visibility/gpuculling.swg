@@ -1241,7 +1241,8 @@ impl Renderer
         }
 
         let table = .drawTable()
-        if not frame.gpuCulling or not world.slotCount() or table.cullRecords.count != world.slotCount()
+        let slots = world.slotCount()
+        if not frame.gpuCulling or not slots or table.cullRecords.count != slots
         {
             return
         }
@@ -1457,7 +1458,7 @@ impl Renderer
 
         // Words created anew by the reservation hold no visibility. The words of the nodes of the
         // tree follow those of the slots.
-        let visibilityWords = world.slotCount() + table.tree.nodeCount
+        let visibilityWords = slots + table.tree.nodeCount
         let remembered      = occludes and history and culling.visibilityCapacity >= visibilityWords
         if occludes
         {
@@ -1473,7 +1474,7 @@ impl Renderer
             .buffer    = output
             .readback  = demands and not occludes ? buffer.readback : BufferHandle{}
             .pyramid   = {}
-            .groups    = cast(u32, (world.slotCount() + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
+            .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .levels    = culling.treeCulling ? table.tree.levels : 0
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
                                                cullTable: table.cullBuffer.descriptor.index,
@@ -1481,7 +1482,7 @@ impl Renderer
                                                meshes: table.meshPrimitives.descriptor.index,
                                                input: buffer.inputDescriptor.index,
                                                output: descriptor,
-                                               slotCount: cast(u32, world.slotCount()),
+                                               slotCount: cast(u32, slots),
                                                bucketCount: cast(u32, count),
                                                frustum: cast(u32, frustum),
                                                phase: occludes ? InstanceCullConstants.FirstPhase : InstanceCullConstants.FrustumOnly,

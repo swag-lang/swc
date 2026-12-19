@@ -278,11 +278,12 @@ namespace MeshPageCook
         }
 
         // The root holds what no group reduced further.
-        var root = enclosing(clusters.toSlice(), frontier.toSlice())
+        let clusterSlice = clusters.toSlice()
+        var root         = enclosing(clusterSlice, frontier.toSlice())
         root.error = Swag.F32.Max
         groups.add(root)
         members.add(frontier)
-        return publish(clusters.toSlice(), groups.toSlice(), members.toSlice(), head, source)
+        return publish(clusterSlice, groups.toSlice(), members.toSlice(), head, source)
     }
 
     // Orders the clusters by group, as children of consecutive ranges, and encodes them.

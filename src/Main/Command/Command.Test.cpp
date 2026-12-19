@@ -556,11 +556,6 @@ namespace
 
         uint32_t expectedTestCount = 0;
 
-        if (CommandRun::afterPauses(ctx, [&] {
-                return compiler.ensureCompilerMessagePass(Runtime::CompilerMsgKind::PassBeforeRunByteCode);
-            }) != Result::Continue)
-            return false;
-
         std::vector<SymbolFunction*> allFunctions;
         std::vector<SymbolFunction*> initFunctions;
         std::vector<SymbolFunction*> preMainFunctions;

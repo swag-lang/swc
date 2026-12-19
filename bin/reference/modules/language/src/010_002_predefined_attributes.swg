@@ -58,7 +58,6 @@ needs 'typeinfo' and cannot exist in the bootstrap.
 | 'PrintMicro(stages: string...)' | Print generated Micro IR at selected pipeline stages |
 | 'Inline()' | Require inlining |
 | 'NoInline()' | Ask the backend not to inline |
-| 'PlaceHolder()' | Generate an empty function body |
 | 'Optimize(level: bool)' | Enable or disable optimized code generation |
 
 'PrintAst' and 'PrintMicro' are development aids: they write compiler output and

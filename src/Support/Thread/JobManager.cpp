@@ -293,7 +293,7 @@ void JobManager::printStats(const TaskContext& ctx) const
     entries.push_back({.label = "Dependency wakes", .value = std::format("{}", stats_.dependencyWoken)});
 
     // Rounds that ended in a wake of every sleeper, by what the driver published.
-    static constexpr std::array<const char*, NUM_BARRIER_CAUSES> CAUSE_NAMES = {"compiler messages", "changed", "compiler-defined", "lazy body", "typeinfo generation", "final"};
+    static constexpr std::array<const char*, NUM_BARRIER_CAUSES> CAUSE_NAMES = {"changed", "compiler-defined", "lazy body", "typeinfo generation", "final"};
     for (size_t i = 0; i < NUM_BARRIER_CAUSES; ++i)
     {
         if (stats_.barrierCauses[i])

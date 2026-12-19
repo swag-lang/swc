@@ -715,8 +715,6 @@ namespace
             return false;
         if (!symbolFunction.decl() || symbolFunction.decl()->isNot(AstNodeId::FunctionDecl))
             return false;
-        if (symbolFunction.attributes().hasRtFlag(RtAttributeFlagsE::PlaceHolder))
-            return false;
         if (exportsForeignDeclaration(ctx, symbolFunction))
             return false;
 

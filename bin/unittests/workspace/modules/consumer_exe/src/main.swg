@@ -156,8 +156,6 @@ func verifyExportAndStaticModules()
     Swag.assert(DEP_MULTI_A == 13)
     Swag.assert(DEP_MULTI_B == 17)
     Swag.assert(depFutureExport() == 7)
-    Swag.assert(depGeneratedExport() == 42)
-    Swag.assert(depPlaceholderExport(35) == 42)
     Swag.assert(depGenericIdentity(42) == 42)
     Swag.assert(depSupportCompute(20) == 123)
     var supportReader: DepSupportReader

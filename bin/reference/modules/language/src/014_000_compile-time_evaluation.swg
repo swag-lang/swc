@@ -4,8 +4,7 @@
 
 Swag reuses the language for compile-time work. Constant expressions evaluate
 pure computations needed by types and declarations; '#run' executes arbitrary
-compile-time code; directives select or validate source; '#message' observes
-compiler events.
+compile-time code; directives select or validate source.
 
 Compile-time execution can generate runtime declarations, but it is still part
 of the build. Keep it deterministic, report errors at the source that caused

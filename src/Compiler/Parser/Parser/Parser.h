@@ -245,7 +245,6 @@ private:
     AstNodeRef parseCompilerGlobal();
     AstNodeRef parseCompilerImport();
     AstNodeRef parseCompilerInject();
-    AstNodeRef parseCompilerMessageFunc();
     AstNodeRef parseScope();
     AstNodeRef parseCompilerTypeExpr();
     AstNodeRef parseCompilerTypeOf();

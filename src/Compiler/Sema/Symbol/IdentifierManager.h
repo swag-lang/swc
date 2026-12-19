@@ -91,7 +91,6 @@ public:
         Inline,
         NoInline,
         Optimize,
-        PlaceHolder,
         Macro,
         Mixin,
         Implicit,

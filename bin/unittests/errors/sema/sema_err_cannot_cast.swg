@@ -24,18 +24,8 @@ const CannotCastSwitchPointerBytes  = ['x'_u8, 'y'_u8]
 
 #test
 {
-    let c   = Swag.compiler()
-    let msg = c.getMessage()
-    let cfg = c.getBuildCfg()
-    c.compileString("")
-    #assert(#typeof(msg) == maybe *const Swag.CompilerMessage)
+    let cfg = Swag.compiler().getBuildCfg()
     #assert(#typeof(cfg) == maybe *Swag.Build.Config)
-}
-
-#test
-{
-    let c = Swag.compiler()
-    c.compileString(1)     // swc-expected-error {{sema_err_cannot_cast}}
 }
 
 #test

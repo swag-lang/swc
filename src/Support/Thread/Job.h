@@ -23,7 +23,6 @@ enum class JobKind
     CodeGen,
     JitPatch,
     JitExec,
-    CompilerMessage,
     NativeArtifact,
     NativeObj,
     NativeLinkPrepare,

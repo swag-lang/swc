@@ -146,7 +146,6 @@
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.SymbolMap.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.ModuleApiPublication.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Failure.cpp"/>
-        <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Messages.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.NodePayload.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.OptimizerRemarks.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.PrintMicro.cpp"/>
@@ -477,13 +476,11 @@
         <ClCompile Include="src\Main\FileSystem.cpp"/>
         <ClCompile Include="src\Main\FileSystem.IO.cpp"/>
         <ClCompile Include="src\Main\Global.cpp"/>
-        <ClCompile Include="src\Main\CompilerMessageTypeInfoJob.cpp"/>
         <ClCompile Include="src\Main\CompilerTagRegistry.cpp"/>
         <ClCompile Include="src\Support\Os\ReadOnlyFileMapping.Windows.cpp"/>
         <ClCompile Include="src\Main\CompilerCacheStore.cpp"/>
         <ClCompile Include="src\Main\CompilerInstance.cpp"/>
         <ClCompile Include="src\Main\CompilerInstance.Module.cpp"/>
-        <ClCompile Include="src\Main\CompilerInstance.Message.cpp"/>
         <ClCompile Include="src\Main\ExternalModuleManager.cpp"/>
         <ClCompile Include="src\Compiler\ModuleApi\ModuleApi.Decl.cpp"/>
         <ClCompile Include="src\Compiler\ModuleApi\ModuleApi.Source.cpp"/>
@@ -859,7 +856,6 @@
         <ClInclude Include="src\Main\TaskState.h"/>
         <ClInclude Include="src\Main\FileSystem.h"/>
         <ClInclude Include="src\Main\Global.h"/>
-        <ClInclude Include="src\Main\CompilerMessageTypeInfoJob.h"/>
         <ClInclude Include="src\Main\CompilerTagRegistry.h"/>
         <ClInclude Include="src\Main\CompilerInstance.h"/>
         <ClInclude Include="src\Main\ExternalModuleManager.h"/>

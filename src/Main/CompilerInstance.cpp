@@ -17,6 +17,7 @@
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/Sema/Symbol/Symbols.h"
+#include "Compiler/ModuleApi/ModuleApi.h"
 #include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Compiler/SourceFile.h"
@@ -36,6 +37,7 @@
 #include "Support/Math/Sha256.h"
 #include "Support/Memory/mimalloc/include/mimalloc.h"
 #include "Support/Os/Os.h"
+#include "Compiler/ModuleApi/ModuleApi.h"
 #include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
 #include "Support/Report/Logger.h"
@@ -774,15 +776,18 @@ void CompilerInstance::setupRuntimeCompiler()
     runtimeCompiler_.obj      = this;
     runtimeCompiler_.itable   = runtimeCompilerITable_;
     runtimeCompilerITable_[0] = nullptr;
-    runtimeCompilerITable_[1] = JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&CompilerInstance::runtimeCompilerGetMessage), 1);
-    runtimeCompilerITable_[2] = JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&CompilerInstance::runtimeCompilerGetBuildCfg), 1);
-    // Swag borrows the string descriptor indirectly. The host C++ ABI may instead split a
-    // by-value Runtime::String into registers, so dereference it inside a native scalar bridge.
-    const auto compileBorrowedString = +[](const CompilerInstance* owner, const Runtime::String* str) {
-        SWC_ASSERT(str != nullptr);
-        runtimeCompilerCompileString(owner, *str);
-    };
-    runtimeCompilerITable_[3] = JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(compileBorrowedString), 2);
+    runtimeCompilerITable_[1] = JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&CompilerInstance::runtimeCompilerGetBuildCfg), 1);
+}
+
+Runtime::BuildCfg* CompilerInstance::runtimeCompilerGetBuildCfg(CompilerInstance* owner)
+{
+    SWC_ASSERT(owner != nullptr);
+    return &owner->buildCfg();
+}
+
+void CompilerInstance::onSymbolSemaCompleted(TaskContext& ctx, Symbol& symbol)
+{
+    ModuleApi::onSymbolSemaCompleted(threadModuleApiData(), ctx, symbol);
 }
 
 uint64_t* CompilerInstance::runtimeContextTlsIdStorage()

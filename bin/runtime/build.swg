@@ -33,59 +33,12 @@ namespace Swag
     // Compiler
     // #########################################################
 
-    // The kind of message in [[CompilerMessage]]
-    enum CompilerMsgKind: u32
-    {
-        PassAfterSemantic         // Called once the program semantic has been done
-        PassBeforeRunByteCode     // Called just before running bytecode
-        PassBeforeOutput          // Called just before generating the native code
-        PassAllDone               // Called when everything has been done
-        SemFunctions              // Called for each function in the module
-        SemTypes                  // Called for each type in the module
-        SemGlobals                // Called for each global variable in the module
-        AttributeGen
-    }
-
-    // The type of message you want to retrieve in a '#message' function.
-    //
-    // The function could be called for more than one reason, as this is a mask.
-    #[EnumFlags]
-    enum CompilerMsgMask: u64
-    {
-        PassAfterSemantic = 1 << cast(u32, CompilerMsgKind.PassAfterSemantic)
-        PassBeforeRun     = 1 << cast(u32, CompilerMsgKind.PassBeforeRunByteCode)
-        PassBeforeOutput  = 1 << cast(u32, CompilerMsgKind.PassBeforeOutput)
-        PassAllDone       = 1 << cast(u32, CompilerMsgKind.PassAllDone)
-        SemFunctions      = 1 << cast(u32, CompilerMsgKind.SemFunctions)
-        SemTypes          = 1 << cast(u32, CompilerMsgKind.SemTypes)
-        SemGlobals        = 1 << cast(u32, CompilerMsgKind.SemGlobals)
-        AttributeGen      = 1 << cast(u32, CompilerMsgKind.AttributeGen)
-        All               = 0xFFFFFFFF_FFFFFFFF
-    }
-
-    // A message received in a '#message' function.
-    //
-    // In a '#message' function, retrieve the associated message by calling 'getMessage' on the
-    // interface returned by [[Swag.compiler]].
-    struct CompilerMessage
-    {
-        public
-        {
-            moduleName: maybe string              // Name of the module for which the message is sent.
-            name:       maybe string              // Depends on 'kind'
-            type:       maybe *const TypeInfo     // Depends on 'kind'
-            kind:       CompilerMsgKind           // Kind of the message
-        }
-    }
-
     // This is the interface to communicate with the compiler.
     //
     // The intrinsic 'Swag.compiler()' will return that interface at compile-time, and 'null' at runtime.
     interface ICompiler
     {
-        mtd getMessage()->maybe *const CompilerMessage     // Returns the compiler message in a '#message' function
         mtd getBuildCfg()->maybe *Build.Config             // Returns the build configuration of the current module
-        mtd compileString(str: string)
     }
 }
 

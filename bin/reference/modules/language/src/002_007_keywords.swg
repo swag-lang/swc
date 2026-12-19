@@ -59,7 +59,7 @@ configuration, source inclusion, diagnostics, and code injection.
 ```swag
 #ast  #assert  #code  #error
 #foreignlib  #global  #import  #include  #inject
-#load  #main  #message  #premain  #print  #run
+#load  #main  #premain  #print  #run
 #static  #test  #type  #warning  #init  #drop
 ```
 

@@ -82,7 +82,6 @@ namespace SemaRuntime
             case AstNodeId::CompilerCallOne:
             case AstNodeId::CompilerCall:
             case AstNodeId::CompilerTypeExpr:
-            case AstNodeId::CompilerMessageFunc:
             case AstNodeId::CompilerRunBlock:
             case AstNodeId::CompilerRunExpr:
             case AstNodeId::CompilerCodeBlock:

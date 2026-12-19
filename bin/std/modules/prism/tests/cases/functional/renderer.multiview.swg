@@ -339,6 +339,8 @@ using Core, Core.Math
     Swag.require(renderer.graph.passes.count == 1)
     Swag.require(renderer.graph.passes[0].name == "compose views" and renderer.graph.resources.count == 3)
     Swag.require(renderer.graph.poolFrame == 5)
+    expect renderer.composeViews(display, layout)
+    Swag.require(renderer.graph.passes.count == 1 and renderer.graph.resources.count == 3)
 }
 
 struct SlotOverlay

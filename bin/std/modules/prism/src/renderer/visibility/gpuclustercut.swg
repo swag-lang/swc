@@ -696,6 +696,7 @@ struct ClusterSeedShadow
     depth:          Vector4
     pixels:         f32
     error:          f32
+    classicError:   f32
     bucket:         u32
     classic:        u32
     runs:           u32
@@ -1235,6 +1236,7 @@ impl GpuClusterCut
             record[22] = shadow.bucket
             record[23] = shadow.classic
             record[24] = cast(u32, runs) + shadow.runs
+            record[25] = cast #bit (u32, shadow.classicError)
         }
 
         // A buffer created anew holds no stamp of this frame only once its values are zeroed.
@@ -2867,6 +2869,7 @@ impl Renderer
                 let texels = shadowTexels(view)
                 let first  = shadowSeedFirst + ordinal * viewBuckets
                 shadowRecords.add({viewProjection: view.viewProjection, depth: texels.depth, pixels: texels.pixels, error: .clusterShadowError(view),
+                                   classicError: .meshShadowError,
                                    bucket: cast(u32, first),
                                    classic: cast(u32, first + shadowCasters.count * cast(u64, chunks)),
                                    runs: cast(u32, ordinal * shadowCasters.count)})

@@ -240,12 +240,11 @@ internal impl ViewOutput
         view.publishMemory(memory, ref .hudState.budgets)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
-        let images       = renderer.imageStreaming ? renderer.imageStreaming.loader.stats() : Streaming.LoaderStats{}
-        let meshes       = renderer.meshStreaming ? renderer.meshStreaming.loader.stats() : Streaming.LoaderStats{}
-        let reading      = images.queued or images.reading or meshes.queued or meshes.reading
-        let idle         = not (reading or images.waiting or images.decoding or meshes.waiting or meshes.decoding)
-        let transferring = vulkan.streamDraft != null or not vulkan.streamBatches.isEmpty()
-        settleViewCooks(ref view.activity, idle, record.failure.isEmpty() and (reading or transferring))
+        let images = renderer.imageStreaming ? renderer.imageStreaming.loader.stats() : Streaming.LoaderStats{}
+        let meshes = renderer.meshStreaming ? renderer.meshStreaming.loader.stats() : Streaming.LoaderStats{}
+        let idle   = not (images.queued or images.reading or images.waiting or images.decoding or
+                          meshes.queued or meshes.reading or meshes.waiting or meshes.decoding)
+        settleViewCooks(ref view.activity, idle)
 
         // The device thread publishes the frame before, whose copy the GPU has had the time of
         // this frame to complete, then copies this frame into a readback buffer. With a later

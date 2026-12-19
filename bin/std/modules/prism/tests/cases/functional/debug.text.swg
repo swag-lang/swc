@@ -261,29 +261,25 @@ using Core, Core.Math
     }
 }
 
-// Streaming shares the preparation heading while a cook is active and leaves no line at rest.
+// Loading assets does not add a log line. The preparation group follows active cooks.
 #test
 {
     var hud: DebugDraw.Hud
     var activity = ViewActivityLog{hud: ref hud}
     let lines    = ref hud.logs[cast(u32, DebugDraw.HudAnchor.BottomRight)].lines
 
-    settleViewCooks(ref activity, false, streaming: true)
-    Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].runs[0].text == "Streaming")
+    settleViewCooks(ref activity, false)
+    Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
     reportViewCook(ref activity, .Textures, .Started)
-    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title == "Preparation / Streaming")
 
     settleViewCooks(ref activity, false)
-    Swag.require(lines.isEmpty() and hud.groups[0].title == "Preparation")
-    settleViewCooks(ref activity, false, streaming: true)
+    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title == "Preparation")
     reportViewCook(ref activity, .Textures, .Finished)
-    Swag.require(not hud.hasGroup(PrepareGroup) and lines.count == 1 and lines[0].runs[0].text == "Streaming")
+    settleViewCooks(ref activity, false)
+    Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
 
     settleViewCooks(ref activity, true)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
-    settleViewCooks(ref activity, false, streaming: true)
-    resetViewCooks(ref activity)
-    Swag.require(lines.isEmpty())
 }
 
 // Pipeline creation keeps its own activity and name even when it reads a cached shader.

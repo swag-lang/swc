@@ -87,7 +87,6 @@ internal struct ViewActivityLog
     pending:              ViewActivity
     hud:                  maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
     logs:                 bool = true     // Follows [[Prism.ViewHud]]: the HUD shows, with its log.
-    streaming:            bool
     bc1:                  u32
     bc5:                  u32
     accelerationRestored: bool
@@ -106,7 +105,7 @@ internal impl ViewActivityLog
     {
         if .logs and .hud
         {
-            logViewCooks(.hud, ref .group, .cooks, .activePipeline(), failedPipeline, .streaming)
+            logViewCooks(.hud, ref .group, .cooks, .activePipeline(), failedPipeline)
         }
     }
 }
@@ -232,19 +231,20 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
     }
 }
 
-// Updates the streaming indication and forgets cooks whose requests were released before decoding.
-internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool, streaming = false)
+// Forgets cooks whose requests were released before decoding once the loaders are idle.
+internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
 {
-    Sync.scopedLock(ref log.mutex)
-    var changed = log.streaming != streaming
-    log.streaming = streaming
-    if loadersIdle
+    if not loadersIdle
     {
-        for ref count in log.cooks where count.queued
-        {
-            count.queued = 0
-            changed      = true
-        }
+        return
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    var changed = false
+    for ref count in log.cooks where count.queued
+    {
+        count.queued = 0
+        changed      = true
     }
 
     if changed
@@ -257,9 +257,8 @@ internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool, streamin
 internal func resetViewCooks(log: *ViewActivityLog)
 {
     Sync.scopedLock(ref log.mutex)
-    log.bc1       = 0
-    log.bc5       = 0
-    log.streaming = false
+    log.bc1 = 0
+    log.bc5 = 0
     log.accelerationRestored = false
     for index in log.cooks.count
     {

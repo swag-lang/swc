@@ -83,12 +83,13 @@ impl HlodSpool
         }
 
         scratch.resize(length)
-        if not try .file.readExactAt(offset, scratch.toSlice())
+        let payload = scratch.toSlice()
+        if not try .file.readExactAt(offset, payload)
         {
             fail Errors.InvalidFormatError{"truncated HLOD cook pack"}
         }
 
-        return scratch.toSlice()
+        return payload
     }
 }
 

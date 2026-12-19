@@ -18,9 +18,9 @@ using Swag, Core
         }
     }
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(Size + 2, Size)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     defer render.end()

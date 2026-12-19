@@ -51,10 +51,10 @@ impl PdfResidentPage
     }
 
     // Uploads images and mask coverage only when a visible mark asks for their pixels.
-    mtd textureFor(renderer: IRenderer, item: *const Pdf.Item, index: u64, size: Pdf.PageImageSize)->Texture
+    mtd textureFor(renderer: IDevice, item: *const Pdf.Item, index: u64, size: Pdf.PageImageSize)->Texture
         => Pdf.pageTexture(renderer, item, ref .textures[index], size)
 
-    mtd releaseTextures(renderer: Pixel.IRenderer)
+    mtd releaseTextures(renderer: Pixel.IDevice)
     {
         .tiles         = {}
         .previousTiles = {}
@@ -313,7 +313,7 @@ impl PdfPageCache
     // too much of a scanned book. A page from `keepFrom` to `keepTo` is never evicted, whatever
     // the bounds: the frame about to run needs it. Among the others the least recently shown goes
     // first, which keeps the page a reader just left in memory for the step back.
-    mtd trim(renderer: Pixel.IRenderer, keepFrom, keepTo, limit, budget: u64, pinned: maybe *PdfResidentPage = null)
+    mtd trim(renderer: Pixel.IDevice, keepFrom, keepTo, limit, budget: u64, pinned: maybe *PdfResidentPage = null)
     {
         while .pages.count > limit or .memoryUsage() > budget
         {

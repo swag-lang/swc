@@ -56,9 +56,9 @@ private func hashClipStateImage(image: *Image)->u64
 #[Swag.TestTag("functional.pixel.clip.state.parity")]
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(48, 32)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var painter = Painter.create(renderer)
     painter.begin()
     paintClipStateTransitionScene(ref painter)

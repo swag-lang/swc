@@ -21,7 +21,7 @@ const EdgeSize = 16_u32
 // Draws the edge scene into the multisampled targets of one test and reads them back.
 struct EdgeScene
 {
-    gpu:      IDevice
+    gpu:      Prism.IDevice
     readback: ITargetTexelReadback
     vertices: BufferHandle
     pipeline: PipelineHandle
@@ -33,7 +33,7 @@ impl EdgeScene
     // cover every share of their four samples.
     func create(device: *VulkanDevice)->EdgeScene
     {
-        let gpu:        IDevice              = device
+        let gpu:        Prism.IDevice              = device
         let readback:   ITargetTexelReadback = device
         let corners:    [6] f32              = [-1, -1, 1, -0.35, -1, 1]
         let attributes: [1] VertexAttribute  = [{location: 0, format: .Float2, slot: 0}]
@@ -182,7 +182,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
+    let gpu: Prism.IDevice = device
     var renderer     = expect Renderer.create(gpu, {mode: .Thumbnail})
     renderer.settings.samples = 4
 

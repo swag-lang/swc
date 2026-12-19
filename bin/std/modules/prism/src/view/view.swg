@@ -462,7 +462,7 @@ impl View
     // Takes the next completed shared frame without waiting for the GPU.
     //
     // Import its handles if present, then acquire the slot texture with
-    // [[Pixel.IRenderer.acquireExternalImage]]. A slot is not reused until returned with
+    // [[Pixel.IDevice.acquireExternalImage]]. A slot is not reused until returned with
     // [[Prism.View.releaseSharedFrame]]. If import fails, switch to [[Prism.View.useCpuFrames]]
     // or close the view. Close handles you have taken if you do not pass them to the importer.
     mtd takeSharedFrame()->SharedViewFrame

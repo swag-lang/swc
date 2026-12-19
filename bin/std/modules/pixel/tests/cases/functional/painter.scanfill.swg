@@ -87,9 +87,9 @@ using Core
 // Pending fills own their contours, and their stencil coverage cuts subsequent commands.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(32, 24)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var painter = Painter.createScanline(ref cpu)
     painter.begin()
@@ -128,9 +128,9 @@ using Core
 // A flat-ended stroke covers its fractional endpoints without a tessellation.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(16, 10)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var painter = Painter.createScanline(ref cpu)
     painter.begin()
@@ -159,9 +159,9 @@ using Core
 // Clip coverage is the intersection of the actual sample spans at a shared pixel.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(8, 8)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var painter = Painter.createScanline(ref cpu)
     painter.begin()
@@ -195,9 +195,9 @@ using Core
 // Self-crossing strokes composite once and preserve the gaps in a rounded dash pattern.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(30, 28)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var painter = Painter.createScanline(ref cpu)
     painter.begin()
@@ -247,9 +247,9 @@ using Core
     var images: [2] Image
     for draw in 2
     {
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(Width, Height)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var painter = Painter.createScanline(ref cpu)
         painter.begin()
@@ -308,9 +308,9 @@ using Core
     var images: [2] Image
     for draw in 2
     {
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(Width, Height)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var painter = Painter.createScanline(ref cpu)
         painter.begin()
@@ -408,9 +408,9 @@ using Core
     var images: [2] Image
     for serial in 2
     {
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(Width, Height)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var painter = Painter.createScanline(ref cpu)
         painter.begin()

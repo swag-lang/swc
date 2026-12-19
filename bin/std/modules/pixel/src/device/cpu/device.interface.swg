@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-impl IRenderer for RenderCpu
+impl IDevice for CpuDevice
 {
     mtd const impl needsNativeWindow()->bool => false
 
@@ -24,12 +24,12 @@ impl IRenderer for RenderCpu
 
     mtd impl setCurrentContext(rc: RenderContext)
     {
-        RenderCpu.begin(me, rc.width, rc.height)
+        CpuDevice.begin(me, rc.width, rc.height)
     }
 
     mtd impl begin(rc: RenderContext)
     {
-        RenderCpu.begin(me, rc.width, rc.height)
+        CpuDevice.begin(me, rc.width, rc.height)
     }
 
     mtd impl end()
@@ -153,7 +153,7 @@ impl IRenderer for RenderCpu
     }
 }
 
-impl RenderCpu
+impl CpuDevice
 {
     // Registers a read-only image for CPU sampling without a pixel copy.
     //

@@ -547,7 +547,7 @@ impl Theme
     // [[Gui.Theme.ensureAtlasScale]] cannot reuse a coarser atlas: building at 1 first would
     // throw that work away on every scaled display. Fonts and vector art resolve through
     // `resources`; an unreadable or malformed disk override falls back to its embedded source.
-    internal mtd setupDefault(renderer: IRenderer, resources: *const Resources.Bundle, dpiScale = 1.0_f32)
+    internal mtd setupDefault(renderer: IDevice, resources: *const Resources.Bundle, dpiScale = 1.0_f32)
     {
         .initialized = true
         .fonts       = renderer.fontCache()
@@ -580,7 +580,7 @@ impl Theme
     // would sample its neighbor. The atlas only sharpens; a request at or below the current
     // scale returns immediately, so a surface moving to a coarser monitor keeps the sharp
     // atlas, which minifies cleanly.
-    mtd ensureAtlasScale(renderer: IRenderer, scale: f32)
+    mtd ensureAtlasScale(renderer: IDevice, scale: f32)
     {
         let wanted = Math.max(Math.ceil(scale), 1.0)
         if wanted <= .res.atlasScale
@@ -608,7 +608,7 @@ impl Theme
     //
     // The atlas comes back at the density it had, from the vector document it caches; the icon
     // frames come back from their own atlas. Textures that are still valid are left alone.
-    internal mtd restoreLostTextures(renderer: IRenderer)
+    internal mtd restoreLostTextures(renderer: IDevice)
     {
         if .res.atlasScale > 0 and not .res.imgWidgets.isValid()
         {
@@ -621,7 +621,7 @@ impl Theme
     }
 
     // Sets up document fonts and light paper defaults for a renderer with no window.
-    internal mtd setupDocumentFonts(renderer: IRenderer)
+    internal mtd setupDocumentFonts(renderer: IDevice)
     {
         .setupDocumentFonts(renderer.fontCache())
     }

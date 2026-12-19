@@ -14,8 +14,8 @@ using Core
     {
         let source  = Format.toString(Source, rule)
         let drawing = expect Svg.Drawing.parse(source.toString(), {preferScanFills: true})
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         defer renderer.end()
 
@@ -63,8 +63,8 @@ using Core
         </svg>
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -119,8 +119,8 @@ using Core
         </svg>
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -262,8 +262,8 @@ using Core
     source.append("'/><path fill-opacity='.5' d='M0 0H38V61H0Z'/></svg>")
 
     let drawing = expect Svg.Drawing.parse(source.toString(), {preferScanFills: true})
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -316,8 +316,8 @@ using Core
     let options   = Svg.ParseOptions{preferScanFills: true}
     let drawing   = expect Svg.Drawing.parse(compound.toString(), options)
     let reference = expect Svg.Drawing.parse(rows.toString(), options)
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -404,8 +404,8 @@ using Core
           <path fill-opacity='.37' d='M.625 2.375h18l8 8h-18z'/>
           <path d='M6.25 4.75h16.5v5.25h-16.5z'/>
         </svg>""", {preferScanFills: true})
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -431,8 +431,8 @@ using Core
     let options   = Svg.ParseOptions{preferScanFills: true}
     let drawing   = expect Svg.Drawing.parse(source.toString(), options)
     let reference = expect Svg.Drawing.parse(Preprojected, options)
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 

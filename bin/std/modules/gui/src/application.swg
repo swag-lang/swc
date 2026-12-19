@@ -75,11 +75,11 @@ struct Application
 
         readonly
         {
-            late renderer: Pixel.IRenderer     // Renderer selected before the first surface is created.
+            late renderer: Pixel.IDevice     // Renderer selected before the first surface is created.
         }
     }
 
-    rendererOgl:            Pixel.RenderOgl     // Default OpenGL renderer, owned by the window thread.
+    rendererOgl:            Pixel.OglDevice     // Default OpenGL renderer, owned by the window thread.
     renderingSuspended:     bool     // The next paint needs a usable rendering context.
     deterministicStreaming: bool     // Headless hosts limit streaming turns by work alone.
 
@@ -1014,7 +1014,7 @@ private impl Application
             return
         }
 
-        if .renderer is Pixel.RenderOgl as ogl
+        if .renderer is Pixel.OglDevice as ogl
         {
             let recovered = catch ogl.recoverLostDevice()
             {
@@ -1554,8 +1554,8 @@ impl Application
     // Selects the renderer borrowed by every painter and surface of this application.
     //
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the
-    // application. When omitted, the first surface selects [[Pixel.RenderOgl]].
-    mtd setRenderer(renderer: Pixel.IRenderer)
+    // application. When omitted, the first surface selects [[Pixel.OglDevice]].
+    mtd setRenderer(renderer: Pixel.IDevice)
     {
         Swag.assert(not .mainSurface, "renderer must be selected before creating a surface")
         .renderer = renderer

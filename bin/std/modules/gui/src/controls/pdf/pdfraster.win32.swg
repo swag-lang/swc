@@ -8,7 +8,7 @@ const PdfGpuVertexBudget = 32 * 1024 * 1024
 
 impl PdfRasterJob
 {
-    private mtd submitRaster(renderer: IRenderer, painter: *Painter)->bool fail
+    private mtd submitRaster(renderer: IDevice, painter: *Painter)->bool fail
     {
         if not .useCpu and painter.vertexBuffer.count > PdfGpuVertexBudget / #sizeof(VertexLayout)
         {
@@ -20,7 +20,7 @@ impl PdfRasterJob
         return true
     }
 
-    private mtd rasterizeTiles(peer: maybe *RenderOgl, renderer: IRenderer, painter: *Painter, page: *Pdf.Page, fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
+    private mtd rasterizeTiles(peer: maybe *OglDevice, renderer: IDevice, painter: *Painter, page: *Pdf.Page, fonts: *Pdf.RenderFontCache, textures: Pdf.PageTextureSource) fail
     {
         let request = ref .request
         var paintIndex: Pdf.TilePaintIndex
@@ -105,7 +105,7 @@ impl PdfRasterJob
         .requestedEpoch = owner.deviceResets
         if not .useCpu and (not .workerContext.data or .workerEpoch != .requestedEpoch)
         {
-            var peer = catch owner.reserveSharedOffscreenContext() orelse RenderOglPeerContext{}
+            var peer = catch owner.reserveSharedOffscreenContext() orelse OglDevicePeerContext{}
             .peer = #move peer
         }
 
@@ -138,7 +138,7 @@ impl PdfRasterJob
     {
         if .workerContext.data
         {
-            let renderer: IRenderer = ref .workerRenderer
+            let renderer: IDevice = ref .workerRenderer
             renderer.deleteContext(ref .workerContext)
             Swag.drop(ref .workerRenderer, 1)
             Swag.init(ref .workerRenderer, 1)
@@ -176,8 +176,8 @@ impl PdfRasterJob
         if .useCpu
         {
             preparation.wait()
-            var cpu:      RenderCpu
-            let renderer: IRenderer = ref cpu
+            var cpu:      CpuDevice
+            let renderer: IDevice = ref cpu
             var context = try renderer.createContext(null, request.width, request.height)
             defer renderer.deleteContext(ref context)
             renderer.begin(context)
@@ -193,7 +193,7 @@ impl PdfRasterJob
         }
 
         let ogl = ref .workerRenderer
-        let renderer: IRenderer = ogl
+        let renderer: IDevice = ogl
         if not .workerContext.data
         {
             .workerContext = catch ogl.openSharedOffscreenContext(ref .peer, request.width, request.height) orelse RenderContext{}
@@ -225,7 +225,7 @@ impl PdfRasterJob
         try .rasterizePage(renderer, .sharedContext ? ogl : null)
     }
 
-    private mtd rasterizePage(renderer: IRenderer, peer: maybe *RenderOgl) fail
+    private mtd rasterizePage(renderer: IDevice, peer: maybe *OglDevice) fail
     {
         if Swag.isCancelled()
         {
@@ -258,7 +258,7 @@ impl PdfRasterJob
         var cropped: RenderTarget
         defer renderer.deleteRenderTarget(ref cropped)
         var painter = Painter.create(renderer)
-        if renderer is RenderCpu as cpu
+        if renderer is CpuDevice as cpu
         {
             painter = Painter.createScanline(cpu)
         }

@@ -424,8 +424,8 @@ backends are the supported architecture. Refresh measurements before using them 
   DevMode builds with six workers emitted identical artifacts. Per-worker `.swgsrc` dumps and
   the manifest's read times differ by design.
 - Evidence: parallel `pixel` rebuilds can keep the same function order and still emit different
-  `.text` bytes in `RenderCpu.tryDrawStrokeIntervalBand`, `RenderCpu.drawScanFillBand`,
-  `RenderCpu.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.
+  `.text` bytes in `CpuDevice.tryDrawStrokeIntervalBand`, `CpuDevice.drawScanFillBand`,
+  `CpuDevice.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.
 - Evidence: a variant of the workspace case with an explicit inline between `specialized` and
   `adjust` varies across repeated builds with four workers.
 - Progress: indexed native link partitions derive from the function count, so worker count

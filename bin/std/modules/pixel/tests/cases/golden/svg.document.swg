@@ -17,8 +17,8 @@ using Swag, Core
 
     let drawing = expect Svg.Drawing.parse(Source)
 
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
 
     var target = renderer.createRenderTarget(120, 72)

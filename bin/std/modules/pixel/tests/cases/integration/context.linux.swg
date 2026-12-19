@@ -9,8 +9,8 @@ using Core
 {
     var firstWindow         = expect Env.createWindow({identifier: "pixel-shared-first", title: "First Pixel drawable", width: 32, height: 32})
     var secondWindow        = expect Env.createWindow({identifier: "pixel-shared-second", title: "Second Pixel drawable", width: 32, height: 32})
-    var backend:  RenderOgl
-    let renderer: IRenderer = ref backend
+    var backend:  OglDevice
+    let renderer: IDevice = ref backend
     var first               = expect renderer.createContext(firstWindow.nativeRenderHandle(), 32, 32)
     defer renderer.deleteContext(ref first)
     renderer.setCurrentContext(first)

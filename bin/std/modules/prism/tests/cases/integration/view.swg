@@ -499,8 +499,8 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
 
     var window = expect Env.createWindow({identifier: "prism-sharing-test", title: "Prism sharing test", width: 64, height: 48})
     expect window.showOffScreen()
-    var renderer: Pixel.RenderOgl
-    let gpu:      Pixel.IRenderer = ref renderer
+    var renderer: Pixel.OglDevice
+    let gpu:      Pixel.IDevice = ref renderer
     var context = expect gpu.createContext(window.nativeRenderHandle(), 64, 48)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

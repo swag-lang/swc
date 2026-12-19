@@ -3,7 +3,7 @@
 using Core, Ogl, Core.Math
 
 #[Swag.Strict]
-alias ShaderHandle = u64     // Opaque OpenGL program handle owned by [[Pixel.RenderOgl]].
+alias ShaderHandle = u64     // Opaque OpenGL program handle owned by [[Pixel.OglDevice]].
 const InvalidShaderHandle: ShaderHandle = cast(ShaderHandle, 0)     // Sentinel that identifies no shader program.
 
 #[Swag.Strict]
@@ -12,7 +12,7 @@ const InvalidShaderParamHandle: ShaderParamHandle = cast(ShaderParamHandle, -1) 
 
 // Stores a shader program and the uniform locations shared by Pixel shaders.
 //
-// Handles are initialized by [[Pixel.IRenderer.init]] and remain owned by that renderer.
+// Handles are initialized by [[Pixel.IDevice.init]] and remain owned by that renderer.
 struct ShaderBase
 {
     public

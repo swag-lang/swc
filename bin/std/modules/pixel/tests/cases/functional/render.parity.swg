@@ -75,8 +75,8 @@ using Swag, Core
 
 #test
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     let font   = makeRenderParityFont(renderer, 40, .Msdf)
     var target = renderer.createRenderTarget(RenderTextWidth, RenderTextHeight)

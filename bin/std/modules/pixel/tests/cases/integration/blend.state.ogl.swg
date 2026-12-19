@@ -6,7 +6,7 @@ using Core
 const BlendStateWidth  = 64
 const BlendStateHeight = 48
 
-func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
+func drawBlendStatePass(renderer: IDevice, target: *RenderTarget, pass: s32)
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -54,8 +54,8 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
     var cpuTarget = reference.createRenderTarget(BlendStateWidth, BlendStateHeight)
     defer reference.deleteRenderTarget(ref cpuTarget)
@@ -63,9 +63,9 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
     drawBlendStatePass(reference, ref cpuTarget, 1)
     let expected = reference.readRenderTarget(ref cpuTarget, 0, 0, BlendStateWidth, BlendStateHeight)
 
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, BlendStateWidth, BlendStateHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

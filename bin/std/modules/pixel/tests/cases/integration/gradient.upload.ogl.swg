@@ -5,7 +5,7 @@ using Swag, Core
 const GradientUploadTestWidth  = 192
 const GradientUploadTestHeight = 64
 
-func renderGradientUploadScene(renderer: IRenderer)->Image
+func renderGradientUploadScene(renderer: IDevice)->Image
 {
     var target = renderer.createRenderTarget(GradientUploadTestWidth, GradientUploadTestHeight)
     defer renderer.deleteRenderTarget(ref target)
@@ -63,16 +63,16 @@ func renderGradientUploadScene(renderer: IRenderer)->Image
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, GradientUploadTestWidth, GradientUploadTestHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
 
     let expected = renderGradientUploadScene(reference)

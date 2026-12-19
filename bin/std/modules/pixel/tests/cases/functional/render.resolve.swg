@@ -16,9 +16,9 @@ func checkResolve(width, height: s32)
 
         Memory.clear(source.pixels.storage(), cast(u64, source.rowStride * factor))
 
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(width, height)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(source)
         defer renderer.removeTexture(ref texture)
@@ -102,8 +102,8 @@ func checkResolve(width, height: s32)
             }
         }
 
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         var texture = renderer.addImage(source)
         defer renderer.removeTexture(ref texture)
         var target = renderer.createRenderTarget(width, Height)

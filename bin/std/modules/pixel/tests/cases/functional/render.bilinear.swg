@@ -18,9 +18,9 @@ func blend(first, second: Color, weight: u32)->Color
     const Bytes: [16] u8 = [229, 31, 149, 0, 17, 181, 83, 127,
                             255, 3, 5, 255, 64, 192, 0, 1]
     let source = Image.create(2, 2, .BGRA8, Bytes)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(16, 16)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -66,9 +66,9 @@ func blend(first, second: Color, weight: u32)->Color
     const Bytes: [16] u8 = [229, 31, 149, 0, 17, 181, 83, 127,
                             255, 3, 5, 255, 64, 192, 0, 1]
     let source = Image.create(2, 2, .BGRA8, Bytes)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(Width, Height)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -124,7 +124,7 @@ func blend(first, second: Color, weight: u32)->Color
     for weight in 65_537_u32
     {
         let packed = Math.Simd.splat(cast #bit(s16, cast(u16, weight & 0xFFFF)))
-        let result = RenderCpu.lerpBgra8x4(a, b, packed, weight >= 32768)
+        let result = CpuDevice.lerpBgra8x4(a, b, packed, weight >= 32768)
         for channel in 16
         {
             Swag.require(result[channel] == cast(u8, (cast(u32, A[channel]) * (65536 - weight) + cast(u32, B[channel]) * weight) >> 16))
@@ -148,9 +148,9 @@ func blend(first, second: Color, weight: u32)->Color
             source.pixels[i] = cast(u8, (17 * i + i / 503) & 255)
         }
 
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(Width, Height)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(source)
         defer renderer.removeTexture(ref texture)

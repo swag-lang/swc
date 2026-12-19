@@ -14,7 +14,7 @@ func arcadeWallLuminance(color: Color)->f32
 {
     let device = expect VulkanDevice.open({shaderFallbacks: false})
     defer VulkanDevice.close(device)
-    let gpu: IDevice = device
+    let gpu: Prism.IDevice = device
     if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not Upscaler.supports(gpu.features())
     {
         return

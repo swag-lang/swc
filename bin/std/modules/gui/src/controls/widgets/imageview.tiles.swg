@@ -5,7 +5,7 @@ using Core, Pixel
 #[Swag.NoCopy]
 struct ViewportImageTile
 {
-    renderer: maybe IRenderer
+    renderer: maybe IDevice
     texture:  Texture
 }
 
@@ -73,7 +73,7 @@ impl ImageViewTileRender
         .requested.clear()
     }
 
-    mtd upload(renderer: IRenderer, bounds: Math.Rectangle, image: *const Image)->Texture
+    mtd upload(renderer: IDevice, bounds: Math.Rectangle, image: *const Image)->Texture
     {
         let texture  = image.isValid() ? renderer.addImage(deref image) : Texture{}
         var retained = ViewportImageTile{renderer, texture}

@@ -45,7 +45,7 @@ impl IWnd for SettledPaintWnd
     {
         var host: Testing.HeadlessHost
         host.setup(48, 32)
-        Swag.require(host.app.renderer is RenderCpu and not host.app.renderer.needsNativeWindow())
+        Swag.require(host.app.renderer is CpuDevice and not host.app.renderer.needsNativeWindow())
         host.setReducedMotion(false)
         let view = Wnd.create!{SettledPaintWnd}(ref host.root, {0, 0, 48, 32})
 
@@ -69,7 +69,7 @@ impl IWnd for SettledPaintWnd
 // normal GUI lifecycle without allocating a native window or replacing that backend with OpenGL.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     var app: Application
     app.setRenderer(ref cpu)
 

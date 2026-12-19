@@ -2,8 +2,8 @@ using Swag, Core
 
 #test
 {
-    var renderer: RenderOgl
-    let render:   IRenderer = ref renderer
+    var renderer: OglDevice
+    let render:   IDevice = ref renderer
 
     var image: Image
     let texture = render.addImage(image)
@@ -21,7 +21,7 @@ using Swag, Core
     const Plain  = [0x23_u8, 0x76, 0x65, 0x72]
     const Mark   = [0xEF_u8, 0xBB]
 
-    Swag.require(RenderOgl.shaderSource(Marked) == "#ver")
-    Swag.require(RenderOgl.shaderSource(Plain) == "#ver")
-    Swag.require(RenderOgl.shaderSource(Mark).count == 2)
+    Swag.require(OglDevice.shaderSource(Marked) == "#ver")
+    Swag.require(OglDevice.shaderSource(Plain) == "#ver")
+    Swag.require(OglDevice.shaderSource(Mark).count == 2)
 }

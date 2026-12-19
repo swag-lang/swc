@@ -245,7 +245,7 @@ struct HtmlImageCache
     entries:        Array!{HtmlImageEntry}
     index:          HashTable!{String, u32}
     inlineIndex:    HashTable!{u64, u32}
-    renderer:       maybe IRenderer
+    renderer:       maybe IDevice
     asynchronous:   bool
     parsing:        Array!{*HtmlImageParse}
     loadingPhase:   f32
@@ -673,14 +673,14 @@ impl HtmlImageCache
 
     // Rasterizes vectors at their displayed pixel size, retaining the largest requested raster.
     // Layout only parses the source; invisible vectors do not allocate or render a bitmap.
-    mtd texture(renderer: IRenderer, source: string, pixelWidth, pixelHeight: f32)->maybe *Texture
+    mtd texture(renderer: IDevice, source: string, pixelWidth, pixelHeight: f32)->maybe *Texture
     {
         .finishParsing()
         let entry = .fetch(source)
         return entry ? .textureEntry(renderer, entry, pixelWidth, pixelHeight) : null
     }
 
-    private mtd textureEntry(renderer: IRenderer, entry: *HtmlImageEntry, pixelWidth, pixelHeight: f32)->maybe *Texture
+    private mtd textureEntry(renderer: IDevice, entry: *HtmlImageEntry, pixelWidth, pixelHeight: f32)->maybe *Texture
     {
         if entry.isVector
         {

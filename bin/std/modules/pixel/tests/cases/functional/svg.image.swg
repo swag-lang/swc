@@ -173,8 +173,8 @@ using Swag, Core
             return drawing.rasterize(Width, Height, 1)
         }
 
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         defer renderer.end()
         return drawing.rasterizeWithSampleTileSide(renderer, Width, Height, samples, 48, paired ? ref cpu : null)

@@ -177,7 +177,7 @@ func assertRenderersAgree(cpu, gpu: *const Image, name: string, options: ImageGo
 // Compares owned pixels against the PNG golden named `name`.
 //
 // Goldens live under `tests/goldens/<name>.png`. A PNG golden is a CPU reference: only
-// [[Pixel.RenderCpu]] produces the same pixels on every machine, so a golden is recorded,
+// [[Pixel.CpuDevice]] produces the same pixels on every machine, so a golden is recorded,
 // compared and replaced from a CPU render and from nothing else. The comparison is exact.
 // A missing golden is created and passes, like [[Pixel.Testing.assertGolden]]. A mismatch writes
 // `<name>.actual.png`, reports its first differing pixel, and fails the test through

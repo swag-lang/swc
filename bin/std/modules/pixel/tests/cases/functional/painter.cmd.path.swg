@@ -97,8 +97,8 @@ using Swag, Core
     }
 
     let pen = Pen.createSolid(Color.fromArgb(Argb.White), 4)
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     cpu.begin(64, 64)
     defer renderer.end()
 

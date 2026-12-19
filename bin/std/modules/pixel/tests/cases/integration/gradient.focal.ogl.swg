@@ -7,9 +7,9 @@ using Core
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let renderer: IRenderer = ref ogl
+    let renderer: IDevice = ref ogl
     var context = expect renderer.createContext(null, 192, 64)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)

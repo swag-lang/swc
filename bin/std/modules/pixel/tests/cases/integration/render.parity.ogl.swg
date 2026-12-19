@@ -6,17 +6,17 @@ using Core
 // Execute the same recorded scenes on both backends, including the first GPU frame.
 func assertPortableParity(scene: RenderParityScene, name: string)
 {
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, 360, 168)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
     gpu.begin(context)
 
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
 
     // These scenes have opaque backgrounds; overlap-safe strokes use target alpha as scratch.
@@ -35,7 +35,7 @@ func assertPortableParity(scene: RenderParityScene, name: string)
 {
     // Avoid exact pixel-center ties: OpenGL leaves their ownership rule to the implementation.
     // Fractional positioning still exercises narrow strokes, every cap/join, curves and dashes.
-    func scene(renderer: IRenderer)->Image => renderStrokeParityScene(renderer, 0.25)
+    func scene(renderer: IDevice)->Image => renderStrokeParityScene(renderer, 0.25)
     assertPortableParity(ref scene, "render.parity.stroke.cpu-ogl")
 }
 

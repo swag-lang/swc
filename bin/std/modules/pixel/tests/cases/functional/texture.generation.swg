@@ -35,8 +35,8 @@
 // Resetting a CPU renderer retires descriptors before their numeric handles are reused.
 #test
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     var source              = Image.create(1, 1, .BGRA8)
     var oldImage            = renderer.addImage(source)
     var oldTarget           = renderer.createRenderTarget(1, 1)
@@ -72,8 +72,8 @@
 // A painter recorded with a render target retired by reset fails before using a reused handle.
 #test
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.begin({width: 2, height: 2})
     var oldTarget = renderer.acquireRenderTarget(1, 1)
     var painter   = Painter.create(renderer)
@@ -102,8 +102,8 @@
 // A retired backdrop capture target must not alias a new texture after CPU renderer reset.
 #test
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.begin({width: 2, height: 2})
     var oldTarget = renderer.createRenderTarget(1, 1)
     var painter   = Painter.create(renderer)
@@ -125,8 +125,8 @@
 // Releasing a target retired by reset destroys only its descriptor, never a reused target.
 #test
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     var oldTarget = renderer.acquireRenderTarget(1, 1)
     var painter   = Painter.create(renderer)
     painter.begin()

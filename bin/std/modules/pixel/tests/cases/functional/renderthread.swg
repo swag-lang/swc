@@ -11,7 +11,7 @@ using Core, Core.Math
     Swag.require(worker.isReady())
     worker.start(ref backend)
     defer worker.close()
-    let renderer: IRenderer = ref worker
+    let renderer: IDevice = ref worker
     scope
     {
         var context = expect renderer.createContext(null, 64, 64)
@@ -43,7 +43,7 @@ using Core, Core.Math
     var worker: RenderThread
     worker.start(ref backend)
     defer worker.close()
-    let renderer: IRenderer = ref worker
+    let renderer: IDevice = ref worker
     for 3
     {
         var errorOutcome: Swag.Error

@@ -6,7 +6,7 @@ using Swag, Core, Ogl
 const ShaderSimpleTextureWidth  = 64
 const ShaderSimpleTextureHeight = 48
 
-func createShaderSimpleAlphaTexture(renderer: IRenderer)->Texture
+func createShaderSimpleAlphaTexture(renderer: IDevice)->Texture
 {
     var image = Image.create(4, 4, .BGRA8)
     for index in 16
@@ -20,7 +20,7 @@ func createShaderSimpleAlphaTexture(renderer: IRenderer)->Texture
     return renderer.addImage(image)
 }
 
-func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, disableTextureFastPath: bool, includeAntialiasedTriangle: bool)->Image
+func renderShaderSimpleTextureScene(renderer: IDevice, target: *RenderTarget, texture: Texture, disableTextureFastPath: bool, includeAntialiasedTriangle: bool)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -99,7 +99,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, 
     return renderer.readRenderTarget(target, 0, 0, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
 }
 
-func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, forceDefaultShader: bool)->Image
+func renderShaderSimpleCopyTextureScene(renderer: IDevice, target: *RenderTarget, texture: Texture, forceDefaultShader: bool)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -153,8 +153,8 @@ func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarg
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
     var cpuTexture = createShaderSimpleAlphaTexture(reference)
     defer reference.removeTexture(ref cpuTexture)
@@ -162,9 +162,9 @@ func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarg
     defer reference.deleteRenderTarget(ref cpuTarget)
     let expected = renderShaderSimpleTextureScene(reference, ref cpuTarget, cpuTexture, true, false)
 
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -186,8 +186,8 @@ func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarg
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
     var cpuTexture = createShaderSimpleAlphaTexture(reference)
     defer reference.removeTexture(ref cpuTexture)
@@ -195,9 +195,9 @@ func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarg
     defer reference.deleteRenderTarget(ref cpuTarget)
     let expected = renderShaderSimpleCopyTextureScene(reference, ref cpuTarget, cpuTexture, true)
 
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

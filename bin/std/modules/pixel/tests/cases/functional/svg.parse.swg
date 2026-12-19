@@ -523,8 +523,8 @@ private const ManyStopSvg = """\
         <path d='M1 67 L67 1' stroke='white' stroke-width='1'/></svg>"""
 
     let drawing = expect Svg.Drawing.parse(Source)
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     cpu.begin(68, 68)
     defer renderer.end()
 

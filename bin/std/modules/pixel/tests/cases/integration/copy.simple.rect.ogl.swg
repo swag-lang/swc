@@ -60,9 +60,9 @@ private func hashCopyRectImage(image: *Image)->u64
     paintCopyRectScene(ref cpuPainter)
     var expected = renderCpu(CopyRectWidth, CopyRectHeight, ref cpuPainter)
 
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     var context        = expect gpu.createContext(null, CopyRectWidth, CopyRectHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

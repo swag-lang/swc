@@ -1,7 +1,7 @@
 using Core
 
 // Fractional source bounds must select the same texels in a non-power-of-two texture.
-func renderFractionalSourceScene(renderer: IRenderer)->Image
+func renderFractionalSourceScene(renderer: IDevice)->Image
 {
     var source = renderer.createRenderTarget(192, 192)
     defer renderer.deleteRenderTarget(ref source)
@@ -40,12 +40,12 @@ func assertFractionalSourceScene(image: Image)
 
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     assertFractionalSourceScene(renderFractionalSourceScene(ref cpu))
 }
 
 // The allocation need not be divisible by the resolve factor. Blocks start at the content origin.
-func renderResolvePaddingScene(renderer: IRenderer, factor: s32)->Image
+func renderResolvePaddingScene(renderer: IDevice, factor: s32)->Image
 {
     var source = Image.create(128, 128, .BGRA8)
     for y in source.height
@@ -92,7 +92,7 @@ func assertResolvePaddingScene(image: Image)
 
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     for factor in [2, 3]
     {
         assertResolvePaddingScene(renderResolvePaddingScene(ref cpu, factor))

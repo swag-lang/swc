@@ -7,7 +7,7 @@ using Core, Pixel
 // A codec reconstructs luma and two chroma planes; turning them into packed RGB costs more than
 // every other stage of a 4K decode put together, and a consumer that draws the picture through a
 // renderer does not need it done on the processor at all. A reader hands the planes over as they
-// are through [[Pixel.IRenderer.addImage]]. The resulting texture is drawn with
+// are through [[Pixel.IDevice.addImage]]. The resulting texture is drawn with
 // [[Pixel.Painter.drawTexture]]; a shader backend converts it while sampling.
 //
 // `resize` creates tightly packed rows, while the public strides also describe padded planes when
@@ -24,8 +24,8 @@ using Core, Pixel
 // ```
 //
 // Keep `texture` alive until the submitted frame is rendered, then release it with
-// [[Pixel.IRenderer.removeTexture]]. Reuse it for later pictures of the same size with
-// [[Pixel.IRenderer.updateTexture]].
+// [[Pixel.IDevice.removeTexture]]. Reuse it for later pictures of the same size with
+// [[Pixel.IDevice.updateTexture]].
 struct PlanarFrame
 {
     public
@@ -89,7 +89,7 @@ impl PlanarFrame
 
     // Describes the picture as a borrowed planar view.
     //
-    // Hand it to [[Pixel.IRenderer.addImage]] or [[Pixel.IRenderer.updateTexture]] and the
+    // Hand it to [[Pixel.IDevice.addImage]] or [[Pixel.IDevice.updateTexture]] and the
     // renderer converts where it draws, which is the whole reason a decoder produces planes.
     // The pointers borrow this frame's storage; keep the frame alive and unchanged while the
     // view is in use.

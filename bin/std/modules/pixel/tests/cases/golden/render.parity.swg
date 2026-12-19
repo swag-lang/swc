@@ -11,7 +11,7 @@ using Swag, Core
 #[Swag.TestTag("golden")]
 #test
 {
-    func scene(renderer: IRenderer)->Image => renderStrokeParityScene(renderer)
+    func scene(renderer: IDevice)->Image => renderStrokeParityScene(renderer)
     let image = renderCpu(ref scene)
     Testing.assertImageGolden(ref image, "render.parity.stroke")
 }

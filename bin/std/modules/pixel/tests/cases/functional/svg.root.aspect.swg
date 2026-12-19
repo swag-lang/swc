@@ -4,8 +4,8 @@ using Swag, Core
 #test
 {
     const Ink = 0xFF2468AC_u32
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 

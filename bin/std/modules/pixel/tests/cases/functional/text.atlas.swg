@@ -70,8 +70,8 @@ private func testAtlasUpload(mode: FontRenderMode)
     let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     let font = cache.createFont(face, 24, .Bitmap)
 
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.begin({width: 96, height: 48})
     var painter = Painter.create(renderer)
     painter.begin()

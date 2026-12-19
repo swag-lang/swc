@@ -107,7 +107,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     return result
 }
 
-func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
+func renderCompressedTexture(renderer: IDevice, texture: Texture)->Image fail
 {
     var target = renderer.createRenderTarget(4, 4)
     if not target.colorBuffer.isValid()
@@ -134,9 +134,9 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, 4, 4)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -184,8 +184,8 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
         }
 
         var expectedImage = expect source.decode()
-        var cpu:         RenderCpu
-        let cpuRenderer: IRenderer = ref cpu
+        var cpu:         CpuDevice
+        let cpuRenderer: IDevice = ref cpu
         cpuRenderer.init()
         var cpuTexture = cpuRenderer.addImage(#move expectedImage)
         let expected   = expect renderCompressedTexture(cpuRenderer, cpuTexture)
@@ -220,8 +220,8 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     }
 
     var bc7ExpectedImage = expect bc7SourceLinear.decode()
-    var bc7Cpu:         RenderCpu
-    let bc7CpuRenderer: IRenderer = ref bc7Cpu
+    var bc7Cpu:         CpuDevice
+    let bc7CpuRenderer: IDevice = ref bc7Cpu
     bc7CpuRenderer.init()
     var bc7CpuTexture = bc7CpuRenderer.addImage(#move bc7ExpectedImage)
     let bc7Expected   = expect renderCompressedTexture(bc7CpuRenderer, bc7CpuTexture)

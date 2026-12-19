@@ -19,9 +19,9 @@ func renderDashPattern(pattern: [..] const f32, blankScale: f32 = 1)->Image
     painter.drawLine(8, 24, 152, 24, pen)
     painter.end()
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(160, 48)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     expect render.draw(ref painter)
     render.end()
     return renderer.surfaceImage()
@@ -47,9 +47,9 @@ func renderDashPattern(pattern: [..] const f32, blankScale: f32 = 1)->Image
 {
     for dash in [6.75_f32, 60.0]
     {
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(176, 100)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var outputs:  [2] Image
         var contours: [2] u64

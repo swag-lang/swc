@@ -22,9 +22,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     painter.drawRichString({0, 0, 32, 32}, ref text, format)
     painter.end()
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(32, 32)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     discard expect render.draw(ref painter)
     render.end()
     run.rendered = true
@@ -72,8 +72,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // Beginning with a background fills both fresh and reused pixel storage.
 #test
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     let first = Color.fromArgb(255, 17, 35, 91)
     let next  = Color.fromArgb(90, 29, 11, 144)
     cpu.begin(7, 5, first)
@@ -90,9 +90,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // A transferred surface retains its pixels after the renderer starts a fresh frame.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(8, 8)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var painter:  Painter
     painter.begin()
     painter.setColorMaskFull()
@@ -261,8 +261,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     const Dst = Color.fromArgb(255_u8, 64_u8, 128_u8, 192_u8)
     const Src = Color.fromArgb(128_u8, 192_u8, 64_u8, 128_u8)
 
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     var target = renderer.createRenderTarget(72, 12)
     defer renderer.deleteRenderTarget(ref target)
@@ -386,9 +386,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // Each transient texture gets a cleanup command after the frame consumes it.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(4, 2)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     let source   = Image.create(2, 2, .RGBA8)
     let textures = [renderer.addImage(source), renderer.addImage(source)]
     var painter  = Painter.create(renderer)
@@ -421,9 +421,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         0, 0, 255, 255, 255, 255, 255, 255]
     let source = Image.create(2, 2, .RGBA8, pixels)
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(8, 8)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     defer render.end()
@@ -460,9 +460,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(12, 12)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     defer render.end()
@@ -511,9 +511,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     const formats = [PixelFormat.BGRA8, PixelFormat.RGBA8, PixelFormat.BGR8, PixelFormat.RGB8]
     for format in formats
     {
-        var renderer: RenderCpu
+        var renderer: CpuDevice
         renderer.begin(5, 5)
-        let render: IRenderer = ref renderer
+        let render: IDevice = ref renderer
         var texture = render.addImage(source.convertedTo(format))
         defer render.removeTexture(ref texture)
         defer render.end()
@@ -551,9 +551,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(8, 6)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     defer render.end()
@@ -597,9 +597,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(10, 8)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -664,9 +664,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(7, 5)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -719,9 +719,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
 
         let source = bgra.convertedTo(format)
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(7, 5)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(source)
         defer renderer.removeTexture(ref texture)
@@ -770,9 +770,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(7, 5)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -825,9 +825,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     for format in [PixelFormat.RGBA8, .RGB8, .BGR8, .Gray8]
     {
         let expected = source.convertedTo(format)
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(11, 7)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         defer renderer.end()
         var texture = renderer.addImage(expected)
         defer renderer.removeTexture(ref texture)
@@ -878,9 +878,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(7, 5)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -916,9 +916,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 #test
 {
     let brush = Brush.createLinearGradient(2, 0, 5, 0, Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(7, 5)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
 
     var images: [2] Image
@@ -959,9 +959,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 #test
 {
     let brush = Brush.createLinearGradient(0, 1, 0, 4, Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(7, 5)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
 
     var images: [2] Image
@@ -1014,9 +1014,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(11, 9)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     var texture = renderer.addImage(source)
     defer renderer.removeTexture(ref texture)
@@ -1073,9 +1073,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 #test
 {
     let source = Image.create(1, 1, .RGBA8, [34_u8, 79, 212, 255])
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(4, 4)
-    let render: IRenderer = ref cpu
+    let render: IDevice = ref cpu
     defer render.end()
     var texture = cpu.addBorrowedImage(ref source)
     const Other = [99_u8, 85, 76, 255]
@@ -1103,8 +1103,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     let red    = Image.create(1, 1, .RGBA8, [255_u8, 0, 0, 255])
     let green  = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
     let blue   = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     var first  = cpu.addBorrowedImage(ref red)
     let second = cpu.addBorrowedImage(ref green)
     let third  = cpu.addBorrowedImage(ref blue)
@@ -1132,9 +1132,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     }
 
     let rgb = gray.convertedTo(.RGB8)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(121, 83)
-    let render: IRenderer = ref cpu
+    let render: IDevice = ref cpu
     defer render.end()
 
     var results: [2] Image
@@ -1166,7 +1166,7 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     let image    = Image.create(3, 2, .BGRA8, Samples)
     let x        = cast(Math.Simd.F32x4, [-0.5_f32, 0.375, 1.5, 2.5])
     let y        = cast(Math.Simd.F32x4, [0.25_f32, 0.875, 0.0, 1.5])
-    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(ref image, x, y))
+    let actual   = cast #bit(Math.Simd.U32x4, CpuDevice.sampleBilinearTexels4(ref image, x, y))
     let expected = cast(Math.Simd.U32x4, [0x2E201008, 0x2E311F26, 0xB63A4985, 0xCD6D4EDC])
     Swag.require(Math.Simd.allTrue(actual == expected))
 }
@@ -1178,9 +1178,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
                     31, 206, 210, 0, 90, 43, 89, 46, 156, 71, 240, 218]
     let source     = Image.create(3, 2, .RGBA8, Pixels)
     let background = Color.fromArgb(231_u8, 140, 70, 193)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(47, 29)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var texture = cpu.addBorrowedImage(ref source)
     defer renderer.removeTexture(ref texture)
     defer renderer.end()
@@ -1230,9 +1230,9 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     const Texels = [240_u8, 120, 80, 128, 240, 120, 80, 128,
                     240, 120, 80, 128, 240, 120, 80, 128]
     let source = Image.create(2, 2, .RGBA8, Texels)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(16, 12)
-    let render: IRenderer = ref cpu
+    let render: IDevice = ref cpu
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     defer render.end()
@@ -1286,8 +1286,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // The CPU backend executes nested targets with stable texture handles.
 #test
 {
-    var renderer: RenderCpu
-    let render:   IRenderer = ref renderer
+    var renderer: CpuDevice
+    let render:   IDevice = ref renderer
     var outer = render.createRenderTarget(12, 12)
     defer render.deleteRenderTarget(ref outer)
     var inner = render.createRenderTarget(4, 4)
@@ -1316,8 +1316,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // paintAlpha replays geometry into alpha after overlap-safe color rendering.
 #test
 {
-    var renderer: RenderCpu
-    let render:   IRenderer = ref renderer
+    var renderer: CpuDevice
+    let render:   IDevice = ref renderer
     var target = render.createRenderTarget(32, 32)
     defer render.deleteRenderTarget(ref target)
 
@@ -1353,8 +1353,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // Alpha replay preserves translucent coverage rather than multiplying it by itself.
 #test
 {
-    var renderer: RenderCpu
-    let render:   IRenderer = ref renderer
+    var renderer: CpuDevice
+    let render:   IDevice = ref renderer
     var target = render.createRenderTarget(8, 8)
     defer render.deleteRenderTarget(ref target)
     var painter = Painter.create(render)
@@ -1376,8 +1376,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // neither color nor coverage, or a fading layer composites a dark rim where the clip fell.
 #test
 {
-    var renderer: RenderCpu
-    let render:   IRenderer = ref renderer
+    var renderer: CpuDevice
+    let render:   IDevice = ref renderer
     var target = render.createRenderTarget(8, 8)
     defer render.deleteRenderTarget(ref target)
     var painter = Painter.create(render)
@@ -1407,8 +1407,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     let white = source.pixels.storage() + cast(u64, ((source.height - 4 - 1) * source.rowStride + 4 * source.bytesPerPixel))
     white[0], white[1], white[2], white[3] = 255
 
-    var renderer: RenderCpu
-    let render:   IRenderer = ref renderer
+    var renderer: CpuDevice
+    let render:   IDevice = ref renderer
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     var target = render.createRenderTarget(9, 9)
@@ -1865,8 +1865,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
         }
     }
 
-    var renderer: RenderCpu
-    let render:   IRenderer = ref renderer
+    var renderer: CpuDevice
+    let render:   IDevice = ref renderer
     var texture = render.addImage(source)
     defer render.removeTexture(ref texture)
     var target = render.createRenderTarget(2, 2)
@@ -2024,8 +2024,8 @@ private func checkSharedEdge(mode: s32)
 {
     const Source   = Color.fromArgb(128_u8, 255_u8, 0_u8, 0_u8)
     const Expected = Color.fromArgb(255_u8, 128_u8, 0_u8, 0_u8)
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     cpu.begin(40, 40)
     defer renderer.end()
@@ -2157,9 +2157,9 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
     shape.lineTo(2.25, 8)
     shape.close()
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(16, 10)
-    let backend: IRenderer = ref renderer
+    let backend: IDevice = ref renderer
     var painter = Painter.createScanline(ref renderer)
     painter.begin()
     painter.setColorMaskFull()

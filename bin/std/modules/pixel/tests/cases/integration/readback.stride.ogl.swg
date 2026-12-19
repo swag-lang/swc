@@ -6,9 +6,9 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     var context        = expect gpu.createContext(null, 2, 2)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)
@@ -17,7 +17,7 @@ using Core, Ogl
     var target = gpu.createRenderTarget(2, 2)
     defer gpu.deleteRenderTarget(ref target)
     Swag.require(target.colorBuffer.isValid())
-    var readback: RenderOglReadback
+    var readback: OglDeviceReadback
     defer readback.release()
     Swag.require(readback.submit(ref target, 0, 0, 1, 2))
 

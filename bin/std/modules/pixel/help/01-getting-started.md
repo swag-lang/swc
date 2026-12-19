@@ -10,9 +10,9 @@ that solves the problem.
 | Express a color | [[Pixel.Color]] and [[Pixel.Argb]] |
 | Draw shapes, paths, textures, or text | [[Pixel.Painter]] |
 | Build reusable vector geometry | [[Pixel.LinePath]] and [[Pixel.LinePathList]] |
-| Write backend-independent rendering code | [[Pixel.IRenderer]] |
-| Render recorded commands with OpenGL | [[Pixel.RenderOgl]] |
-| Render deterministic pixels without a GPU | [[Pixel.RenderCpu]] |
+| Write backend-independent rendering code | [[Pixel.IDevice]] |
+| Render recorded commands with OpenGL | [[Pixel.OglDevice]] |
+| Render deterministic pixels without a GPU | [[Pixel.CpuDevice]] |
 | Draw into an image without managing a frame | [[Pixel.ImageCanvas]] |
 | Load and lay out fonts | [[Pixel.TypeFace]], [[Pixel.FontCache]], [[Pixel.Font]], and [[Pixel.RichString]] |
 
@@ -33,7 +33,7 @@ Image operations that change dimensions or encoding update the same value. Copyi
 an image copies its owned bytes; it does not create a shared view.
 
 For vector drawing, create a concrete renderer, borrow it as an
-[[Pixel.IRenderer]], and pass that interface to [[Pixel.Painter.create]]. The
+[[Pixel.IDevice]], and pass that interface to [[Pixel.Painter.create]]. The
 renderer owns textures and targets; the painter only records the commands that
 refer to them. See [Rendering recorded commands](#guide_Rendering_recorded_commands)
 for complete CPU and OpenGL lifecycles.

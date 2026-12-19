@@ -7321,8 +7321,8 @@ impl Drawing
 
     private mtd const rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
     {
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         cpu.begin(pixelWidth, pixelHeight)
         var target      = renderer.createRenderTarget(pixelWidth, pixelHeight)
         var tilePainter = Painter.create(renderer)
@@ -7942,8 +7942,8 @@ impl Drawing
     {
         Swag.assert(width > 0 and height > 0)
 
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         var result = .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide, ref cpu)
         renderer.end()
@@ -7957,10 +7957,10 @@ impl Drawing
     // into aligned tiles, so the renderer never retains a target larger than 1024 by
     // 1024 samples; only the finished image crosses back to the caller.
     //
-    // The renderer must be ready to draw — its context selected and [[Pixel.IRenderer.init]]
+    // The renderer must be ready to draw — its context selected and [[Pixel.IDevice.init]]
     // called — because this records a complete painter submission and executes it.
     // Returns an invalid image when the backend cannot allocate, draw, or read a tile.
-    mtd const rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
+    mtd const rasterize(renderer: IDevice, width, height: s32, supersample: u8 = 2)->Image
     {
         Swag.assert(width > 0 and height > 0)
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
@@ -8021,8 +8021,8 @@ impl Drawing
             return .rasterizeScanFills(width, height, Math.max(width, height), transform, cancellable: true)
         }
 
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         defer renderer.end()
         return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true)
@@ -8030,8 +8030,8 @@ impl Drawing
 
     internal mtd const rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
     {
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         defer renderer.end()
         return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true, filterScope: rangeIndex)
@@ -8051,7 +8051,7 @@ impl Drawing
     }
 
     // Rasterizes with an explicit sampled-tile bound for module tests.
-    internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *RenderCpu = null)->Image
+    internal mtd const rasterizeWithSampleTileSide(renderer: IDevice, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *CpuDevice = null)->Image
     {
         Swag.assert(width > 0 and height > 0)
         Swag.assert(sampleTileSide > 0)
@@ -8061,7 +8061,7 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, ss, sampleTileSide, cpu, transform)
     }
 
-    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
+    private mtd const rasterizeTransformed(renderer: IDevice, width, height, ss, sampleTileSide: s32, cpu: maybe *CpuDevice, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
     {
         if cpu and
            .filterStarts.isEmpty() and

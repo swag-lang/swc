@@ -4,9 +4,9 @@ using Swag, Core
 
 func renderCpu(width, height: s32, painter: *Painter)->Image
 {
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(width, height)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     expect render.draw(painter)
     render.end()
     return renderer.surfaceImage()
@@ -131,7 +131,7 @@ func solutionArea(paths: Pixel.Clipper.ClipperPaths)->f64
 }
 
 // An offscreen colored shape selects the two-matte reference for the same visible geometry.
-func assertSvgMaskRaster(renderer: IRenderer, sampleTileSide: s32, ink: string)
+func assertSvgMaskRaster(renderer: IDevice, sampleTileSide: s32, ink: string)
 {
     const Content = """
         <defs><clipPath id='c'><circle cx='46' cy='38' r='34'/></clipPath></defs>
@@ -152,7 +152,7 @@ func assertSvgMaskRaster(renderer: IRenderer, sampleTileSide: s32, ink: string)
         var expected = reference.rasterizeWithSampleTileSide(renderer, 91, 75, samples, sampleTileSide)
         #static if #os == Swag.TargetOs.Windows
         {
-            if renderer is RenderOgl as ogl where expect ogl.recoverLostDevice()
+            if renderer is OglDevice as ogl where expect ogl.recoverLostDevice()
             {
                 image    = drawing.rasterizeWithSampleTileSide(renderer, 91, 75, samples, sampleTileSide)
                 expected = reference.rasterizeWithSampleTileSide(renderer, 91, 75, samples, sampleTileSide)

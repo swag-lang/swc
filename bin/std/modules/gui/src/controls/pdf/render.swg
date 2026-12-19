@@ -1325,7 +1325,7 @@ private func viewerImageSize(item: *const Item, placed: Transform2, density: f32
 
 // Uploads the visible image or mask once at its requested size. The source remains available
 // for the next zoom and the renderer can restore it after a device reset.
-internal func pageTexture(renderer: IRenderer, item: *const Item, texture: *Texture, size: PageImageSize)->Texture
+internal func pageTexture(renderer: IDevice, item: *const Item, texture: *Texture, size: PageImageSize)->Texture
 {
     let image  = item.kind == .Image ? (unwrap item.imageValue()) : ref item.maskImage
     let width  = size.width ? size.width : image.width
@@ -1852,8 +1852,8 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     let region  = bounds.region
     let width   = bounds.width
     let height  = bounds.height
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     cpu.setRenderTargetAlphaCompositing(isolatedLayer)
     var context = #move try renderer.createContext(null, width, height)
     defer renderer.deleteContext(ref context)

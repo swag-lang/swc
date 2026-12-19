@@ -17,9 +17,9 @@ func outlineTestRender(pen: Pen)->Image
     painter.drawLine(20, 60, 120, 60, pen)
     painter.end()
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(OutlineTestWidth, OutlineTestHeight)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     expect render.draw(ref painter)
     render.end()
     return renderer.surfaceImage()
@@ -164,9 +164,9 @@ func outlineTestPen(outline: f32, cap: LineCapStyle, dash: DashStyle)->Pen
     painter.drawLine(40, 60, 120, 60, pen)
     painter.end()
 
-    var renderer: RenderCpu
+    var renderer: CpuDevice
     renderer.begin(OutlineTestWidth, OutlineTestHeight)
-    let render: IRenderer = ref renderer
+    let render: IDevice = ref renderer
     expect render.draw(ref painter)
     render.end()
 

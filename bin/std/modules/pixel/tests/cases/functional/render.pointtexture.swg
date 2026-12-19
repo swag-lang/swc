@@ -18,9 +18,9 @@ using Core
     for format in [PixelFormat.RGB8, .BGR8, .Gray8]
     {
         let source = picture.convertedTo(format)
-        var cpu: RenderCpu
+        var cpu: CpuDevice
         cpu.begin(77, 61)
-        let renderer: IRenderer = ref cpu
+        let renderer: IDevice = ref cpu
         var texture = cpu.addBorrowedImage(ref source)
         defer renderer.end()
         defer renderer.removeTexture(ref texture)
@@ -55,9 +55,9 @@ using Core
 {
     const Samples = [20_u8, 193, 157, 36, 49, 224, 127, 71, 218, 183, 15, 97]
     let source = Image.create(4, 3, .Gray8, Samples)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(31, 43)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var texture = cpu.addBorrowedImage(ref source)
     defer renderer.end()
     defer renderer.removeTexture(ref texture)
@@ -91,9 +91,9 @@ using Core
     const Samples = [20_u8, 193, 157, 36, 49, 224, 127, 71, 218, 183, 15, 97]
     let source = Image.create(4, 3, .Gray8, Samples)
     let white  = Color.fromArgb(Argb.White)
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(351, 281)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var texture = cpu.addBorrowedImage(ref source)
     defer renderer.end()
     defer renderer.removeTexture(ref texture)

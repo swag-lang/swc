@@ -78,13 +78,13 @@ struct PdfRasterJob
     underPointer:  bool
     fitted:        Image
     fittedTexture: Texture
-    owner:         maybe *RenderOgl
+    owner:         maybe *OglDevice
     ownerContext:  RenderContext
     #static if #os == Swag.TargetOs.Windows
     {
-        peer:           RenderOglPeerContext
+        peer:           OglDevicePeerContext
         executor:       Swag.Executor
-        workerRenderer: RenderOgl
+        workerRenderer: OglDevice
         workerContext:  RenderContext
         workerEpoch, requestedEpoch: u32
         sharedContext:  bool
@@ -107,7 +107,7 @@ impl PdfView
         let eligible = surface and
                        painter == ref surface.painter and
                        renderer.needsNativeWindow() and
-                       renderer is RenderOgl and
+                       renderer is OglDevice and
                        base.isTranslationOnly() and
                        (tiled or (singlePage and background.a == 255 and viewport.contains(box)))
         var request = PdfRasterRequest{
@@ -256,7 +256,7 @@ impl PdfView
             entry.rasterNeedsFullPaint = false
         }
 
-        if renderer is RenderOgl as owner
+        if renderer is OglDevice as owner
         {
             .raster.queue(entry, request, owner, surface!.renderingContext())
             .raster.underPointer = underPointer
@@ -323,7 +323,7 @@ impl PdfView
         .raster.signalled = published
     }
 
-    private mtd adoptRasterTiles(entry: *PdfResidentPage, renderer: IRenderer, published: u64)
+    private mtd adoptRasterTiles(entry: *PdfResidentPage, renderer: IDevice, published: u64)
     {
         for index in .raster.adopted until published
         {
@@ -350,7 +350,7 @@ impl PdfView
         }
     }
 
-    private mtd adoptRaster(entry: *PdfResidentPage, renderer: IRenderer)
+    private mtd adoptRaster(entry: *PdfResidentPage, renderer: IDevice)
     {
         let request = ref .raster.request
         if request.tiled
@@ -410,7 +410,7 @@ impl PdfRasterJob
         .tiles.sort(func(a, b) => a.priority <=> b.priority)
     }
 
-    mtd queue(page: *PdfResidentPage, request: PdfRasterRequest, owner: *RenderOgl, ownerContext: RenderContext)
+    mtd queue(page: *PdfResidentPage, request: PdfRasterRequest, owner: *OglDevice, ownerContext: RenderContext)
     {
         .page         = page
         .request      = request
@@ -452,7 +452,7 @@ impl PdfRasterJob
     {
         if .owner
         {
-            let renderer: IRenderer = .owner
+            let renderer: IDevice = .owner
             for ref tile in .tiles where tile.texture.isValid()
             {
                 renderer.removeTexture(ref tile.texture)
@@ -488,7 +488,7 @@ impl PdfRasterJob
             .task.wait()
             if .owner
             {
-                let renderer: IRenderer = .owner
+                let renderer: IDevice = .owner
                 renderer.setCurrentContext(.ownerContext)
             }
         }

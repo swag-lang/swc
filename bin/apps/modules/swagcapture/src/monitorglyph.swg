@@ -10,7 +10,7 @@ struct CaptureMonitorGlyph
 
 impl CaptureMonitorGlyph
 {
-    mtd setup(renderer: Pixel.IRenderer, number: u64)
+    mtd setup(renderer: Pixel.IDevice, number: u64)
     {
         const Digits = ["M0 1Q0 0 1.5 0T3 1v3q0 1-1.5 1T0 4z",
                         "M0.6 1l1.2-1v5",

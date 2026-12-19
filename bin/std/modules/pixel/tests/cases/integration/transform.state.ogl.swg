@@ -37,9 +37,9 @@ func triangleBatchCount(painter: *Painter)->u64
     const ImageWidth  = 64
     const ImageHeight = 48
 
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, ImageWidth, ImageHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

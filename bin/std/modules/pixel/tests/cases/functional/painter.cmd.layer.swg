@@ -3,7 +3,7 @@ using Swag, Core
 // Restoring a state that changed only its transform does not emit a redundant color mask.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     var painter = Painter.create(ref cpu)
     painter.begin()
     painter.pushState()
@@ -35,8 +35,8 @@ using Swag, Core
 {
     func renderScaledLayer(transformed: bool)->Image
     {
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         var target = renderer.createRenderTarget(240, 160)
         defer renderer.deleteRenderTarget(ref target)
@@ -73,7 +73,7 @@ using Swag, Core
 // An opaque retained layer can replace destination colors without a second alpha blend.
 #test
 {
-    var cpu:   RenderCpu
+    var cpu:   CpuDevice
     var painter = Painter.create(ref cpu)
     var layer: Layer
     var draw:  LayerDrawInfo
@@ -110,8 +110,8 @@ using Swag, Core
 {
     func renderLayerShadow(reuseShadow: bool)->Image
     {
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
+        var cpu:      CpuDevice
+        let renderer: IDevice = ref cpu
         renderer.init()
         var target = renderer.createRenderTarget(96, 64)
         defer renderer.deleteRenderTarget(ref target)
@@ -156,9 +156,9 @@ using Swag, Core
 // Releasing a retained layer between painter recordings returns its targets before the next begin.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(16, 16)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var painter = Painter.create(renderer)
     var layer:    Layer
 
@@ -186,9 +186,9 @@ using Swag, Core
 // Starting a new recording abandons the old stream and still releases its queued targets.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(16, 16)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var painter = Painter.create(renderer)
     var layer:    Layer
 
@@ -212,14 +212,14 @@ using Swag, Core
 // A released layer can outlive its renderer and then bind to a new one safely.
 #test
 {
-    var firstCpu: RenderCpu
+    var firstCpu: CpuDevice
     firstCpu.begin(16, 16)
-    let firstRenderer: IRenderer = ref firstCpu
+    let firstRenderer: IDevice = ref firstCpu
     var firstPainter = Painter.create(firstRenderer)
 
-    var secondCpu: RenderCpu
+    var secondCpu: CpuDevice
     secondCpu.begin(16, 16)
-    let secondRenderer: IRenderer = ref secondCpu
+    let secondRenderer: IDevice = ref secondCpu
     var secondPainter = Painter.create(secondRenderer)
 
     var layer: Layer
@@ -245,9 +245,9 @@ using Swag, Core
 // Releasing after painter.end still waits until the pending command stream unbinds the layer.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(16, 16)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     var painter = Painter.create(renderer)
     var layer:    Layer
 

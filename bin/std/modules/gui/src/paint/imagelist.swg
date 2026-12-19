@@ -73,7 +73,7 @@ impl ImageList
     //
     // Call this before pointing the list at another atlas, or the previous texture leaks in the
     // renderer.
-    mtd release(renderer: IRenderer)
+    mtd release(renderer: IDevice)
     {
         let revision = nextImageListRevision()
         if .texture.isValid()
@@ -86,7 +86,7 @@ impl ImageList
     }
 
     // Replaces only the renderer texture while preserving icons that borrow this list.
-    internal mtd replace(renderer: IRenderer, texture: Texture, frameWidth = 0, frameHeight = 0, frameCount = 0)
+    internal mtd replace(renderer: IDevice, texture: Texture, frameWidth = 0, frameHeight = 0, frameCount = 0)
     {
         let revision = .revision != 0 ? .revision : nextImageListRevision()
         if .texture.isValid()

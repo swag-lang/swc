@@ -3,7 +3,7 @@
 using Swag, Core, Ogl
 
 // Repeated one-rectangle streams exercise the vertex layout across submission boundaries.
-func renderSmallSubmissions(renderer: IRenderer)->Image
+func renderSmallSubmissions(renderer: IDevice)->Image
 {
     var target = renderer.createRenderTarget(64, 64)
     defer renderer.deleteRenderTarget(ref target)
@@ -44,16 +44,16 @@ func renderSmallSubmissions(renderer: IRenderer)->Image
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, 64, 64)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
 
-    var cpuRenderer: RenderCpu
-    let cpu:         IRenderer = ref cpuRenderer
+    var cpuRenderer: CpuDevice
+    let cpu:         IDevice = ref cpuRenderer
     cpu.init()
 
     let expected = renderSmallSubmissions(cpu)

@@ -434,7 +434,7 @@ impl IWnd for LibraryView
 
     // Releases the thumbnail texture of `it`. SCC items retain their compressed PNG, not a decoded
     // image plus a texture for every file in the library, so only those can give it back.
-    mtd releaseThumbnail(it: *LibraryItem, renderer: IRenderer)
+    mtd releaseThumbnail(it: *LibraryItem, renderer: IDevice)
     {
         .mutexLoaded.lock()
         let capture = it.capture
@@ -446,7 +446,7 @@ impl IWnd for LibraryView
     }
 
     // Uploads the thumbnail of a visible capture and releases the transient pixels.
-    private mtd uploadThumbnail(it: *LibraryItem, capture: *Capture, renderer: IRenderer)
+    private mtd uploadThumbnail(it: *LibraryItem, capture: *Capture, renderer: IDevice)
     {
         if not capture.preview.isValid()
         {

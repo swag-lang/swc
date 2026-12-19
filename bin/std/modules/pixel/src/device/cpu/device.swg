@@ -5,14 +5,14 @@ using Swag, Core, Core.Math
 // Executes [[Pixel.Painter]] command streams into deterministic CPU-owned pixel buffers.
 //
 // A CPU renderer owns its texture descriptors and render targets. It needs no native
-// window, graphics context, or GPU driver. Call [[Pixel.RenderCpu.begin]], record and submit a painter,
+// window, graphics context, or GPU driver. Call [[Pixel.CpuDevice.begin]], record and submit a painter,
 // then read the surface or an off-screen target back as an [[Pixel.Image]].
 //
 // Every renderer-independent painter operation, including MSDF font effects, blur, and
 // supersampling resolve, is interpreted directly. Custom OpenGL shaders remain specific to
-// [[Pixel.RenderOgl]] and are a programmer error when submitted to this backend.
+// [[Pixel.OglDevice]] and are a programmer error when submitted to this backend.
 #[Swag.NoCopy, Swag.ReflectPublic]
-struct RenderCpu
+struct CpuDevice
 {
     // Glyph storage and font views owned by this renderer.
     public fonts: FontCache
@@ -107,7 +107,7 @@ internal impl CpuBackdropCache
     mtd const retainedBytes()->u64 => .source.pixels.count + .result.pixels.count
 }
 
-// A texture of [[Pixel.RenderCpu]], held in system memory.
+// A texture of [[Pixel.CpuDevice]], held in system memory.
 #[Swag.Opaque]
 internal struct CpuTexture
 {
@@ -397,7 +397,7 @@ private impl FontFrame
     mtd const at(w1, w2: f32)->AtlasPoint => {.baseX, .baseY, .origin + .edge1 * w1 + .edge2 * w2}
 }
 
-private impl RenderCpu
+private impl CpuDevice
 {
     mtd ensureGeneration()->bool
     {
@@ -538,7 +538,7 @@ private impl RenderCpu
     // Returns the transform mapping painter-stream positions to device pixels.
     //
     // The content scale is applied last, so positions and translations scale alike
-    // (see RenderOgl.buildModelMatrix).
+    // (see OglDevice.buildModelMatrix).
     mtd deviceTransform()->Transform2
     {
         var result = .worldTransform
@@ -1768,15 +1768,15 @@ private impl RenderCpu
         var y = 0.0_f32
         if mode == .Pixel
         {
-            y = RenderCpu.fetchPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
+            y = CpuDevice.fetchPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
         }
         else
         {
-            y = RenderCpu.samplePlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
+            y = CpuDevice.samplePlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
         }
 
-        let d       = RenderCpu.samplePlanarPlane(ref texture.chromaB, texture.chromaWidth, texture.chromaHeight, u, v, repeat) - 128.0
-        let e       = RenderCpu.samplePlanarPlane(ref texture.chromaR, texture.chromaWidth, texture.chromaHeight, u, v, repeat) - 128.0
+        let d       = CpuDevice.samplePlanarPlane(ref texture.chromaB, texture.chromaWidth, texture.chromaHeight, u, v, repeat) - 128.0
+        let e       = CpuDevice.samplePlanarPlane(ref texture.chromaR, texture.chromaWidth, texture.chromaHeight, u, v, repeat) - 128.0
         let factors = yuvConversionFactors(texture.matrix, texture.studioRange)
         let c       = Math.max(y - cast(f32, factors.lumaOffset), 0.0) * cast(f32, factors.lumaScale)
         let r       = (c + cast(f32, factors.redCr) * e + 128.0) / 256.0
@@ -2212,7 +2212,7 @@ private impl RenderCpu
                     let ty   = (paintPos.y - p.boundRect.y) / dstH
                     let u    = p.textureRect.x + tx * (p.textureRect.z - p.textureRect.x)
                     let v    = 1.0 - (p.textureRect.y + ty * (p.textureRect.w - p.textureRect.y))
-                    return RenderCpu.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, false)
+                    return CpuDevice.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, false)
                 }
 
                 return sampleSubRect(image, paintPos, ref batch.subRect)
@@ -2237,7 +2237,7 @@ private impl RenderCpu
 
             if batch.paintPlanar
             {
-                return RenderCpu.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, repeat)
+                return CpuDevice.samplePlanar(batch.paintPlanar, u, v, p.interpolationMode, repeat)
             }
 
             if .program == CpuProgram_Blur
@@ -8234,11 +8234,11 @@ private impl RenderCpu
             }
             else
             {
-                Swag.assert(false, "RenderCpu does not support custom shaders")
+                Swag.assert(false, "CpuDevice does not support custom shaders")
             }
 
         case .SetShaderParam:
-            Swag.assert(false, "RenderCpu does not support custom shader parameters")
+            Swag.assert(false, "CpuDevice does not support custom shader parameters")
 
         case .SetFontEffect:
             .fontEffect = cmd.fontEffect
@@ -8246,7 +8246,7 @@ private impl RenderCpu
     }
 }
 
-impl RenderCpu
+impl CpuDevice
 {
     // Releases pooled render-target descriptors owned by the renderer.
     mtd opDrop()
@@ -8273,7 +8273,7 @@ impl RenderCpu
     // over. No native context is created.
     mtd begin(width, height: s32)
     {
-        Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
+        Swag.assert(width > 0 and height > 0, "CpuDevice.begin needs positive width and height")
         .ensureSurface(width, height)
         .resetTransformImpl()
     }
@@ -8283,7 +8283,7 @@ impl RenderCpu
     // Reuses a same-sized surface, replacing every pixel and resetting its stencil.
     mtd begin(width, height: s32, background: Color)
     {
-        Swag.assert(width > 0 and height > 0, "RenderCpu.begin needs positive width and height")
+        Swag.assert(width > 0 and height > 0, "CpuDevice.begin needs positive width and height")
         .ensureSurface(width, height, ref background)
         .resetTransformImpl()
     }
@@ -8537,7 +8537,7 @@ impl RenderCpu
 
     // Binds an off-screen target for following direct operations or painter submission.
     //
-    // The target is borrowed until [[Pixel.RenderCpu.unbindRenderTarget]] restores its parent.
+    // The target is borrowed until [[Pixel.CpuDevice.unbindRenderTarget]] restores its parent.
     internal mtd bindRenderTargetImpl(rt: *RenderTarget)
     {
         Swag.assert(rt != null, "bindRenderTarget needs a target")
@@ -8895,7 +8895,7 @@ impl RenderCpu
     // Acquires a pooled off-screen target at least as large as the requested size.
     //
     // The renderer owns the returned descriptor. Return it with
-    // [[Pixel.RenderCpu.releaseRenderTarget]] after unbinding it.
+    // [[Pixel.CpuDevice.releaseRenderTarget]] after unbinding it.
     internal mtd acquireRenderTargetImpl(width, height: s32)->*RenderTarget
     {
         Swag.assert(width > 0 and height > 0, "acquireRenderTarget needs positive width and height")
@@ -8908,7 +8908,7 @@ impl RenderCpu
             return result
         }
 
-        // Match RenderOgl's small buckets and let larger, unused targets expire.
+        // Match OglDevice's small buckets and let larger, unused targets expire.
         for rt, idx in .stackReleasedRT
         {
             let candidate = unwrap rt
@@ -8927,7 +8927,7 @@ impl RenderCpu
     // Returns a pooled target to this renderer; `null` is ignored.
     //
     // `target` must be a currently unbound pointer returned by
-    // [[Pixel.RenderCpu.acquireRenderTarget]]. Ownership transfers back to the renderer.
+    // [[Pixel.CpuDevice.acquireRenderTarget]]. Ownership transfers back to the renderer.
     internal mtd releaseRenderTargetImpl(target: maybe *RenderTarget)
     {
         if not target

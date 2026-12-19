@@ -9,7 +9,7 @@ const TwoStopGradientHeight = 96
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    func renderScene(renderer: IRenderer)->Image
+    func renderScene(renderer: IDevice)->Image
     {
         var target = renderer.createRenderTarget(TwoStopGradientWidth, TwoStopGradientHeight)
         defer renderer.deleteRenderTarget(ref target)
@@ -42,14 +42,14 @@ const TwoStopGradientHeight = 96
         return renderer.readRenderTarget(ref target, 0, 0, TwoStopGradientWidth, TwoStopGradientHeight)
     }
 
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
     let expected = renderScene(reference)
 
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, TwoStopGradientWidth, TwoStopGradientHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

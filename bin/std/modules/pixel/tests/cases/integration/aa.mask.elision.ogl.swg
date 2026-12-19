@@ -78,8 +78,8 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu:       RenderCpu
-    let reference: IRenderer = ref cpu
+    var cpu:       CpuDevice
+    let reference: IDevice = ref cpu
     reference.init()
     var cpuTarget = reference.createRenderTarget(AaContractWidth, AaContractHeight)
     defer reference.deleteRenderTarget(ref cpuTarget)
@@ -92,9 +92,9 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
     expect reference.draw(ref cpuPainter)
     let expected = reference.readRenderTarget(ref cpuTarget, 0, 0, AaContractWidth, AaContractHeight)
 
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, AaContractWidth, AaContractHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -118,9 +118,9 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
 #test
 {
     let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, AaStressWidth, AaStressHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -144,9 +144,9 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var ogl: RenderOgl
+    var ogl: OglDevice
     ogl.setOffscreen()
-    let gpu: IRenderer = ref ogl
+    let gpu: IDevice = ref ogl
     var context        = expect gpu.createContext(null, AaStressWidth, AaStressHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

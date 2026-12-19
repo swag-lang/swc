@@ -11,10 +11,10 @@ struct StrokeScratchCapture
     cleared: u64
 }
 
-func renderStrokeScratch(renderer: *RenderOgl, target: *RenderTarget, splitSubmission = false, writeAlpha = false)->StrokeScratchCapture fail
+func renderStrokeScratch(renderer: *OglDevice, target: *RenderTarget, splitSubmission = false, writeAlpha = false)->StrokeScratchCapture fail
 {
     renderer.resetScratchCounters()
-    let gpu: IRenderer = renderer
+    let gpu: IDevice = renderer
     var painter        = Painter.create(gpu)
     painter.begin()
     painter.bindRenderTarget(target)
@@ -53,9 +53,9 @@ func renderStrokeScratch(renderer: *RenderOgl, target: *RenderTarget, splitSubmi
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu:      IRenderer = ref renderer
+    let gpu:      IDevice = ref renderer
     var context = expect gpu.createContext(null, StrokeScratchWidth, StrokeScratchHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

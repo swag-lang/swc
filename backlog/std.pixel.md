@@ -340,7 +340,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
 
-- Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `RenderCpu` samples
+- Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `CpuDevice` samples
   those bytes directly. OpenGL uploads the bounding rectangle of appended glyphs. In a cold
   32 px MSDF run, two pages retained 512 KiB; adding five glyphs copied 22.7 KiB and uploaded a
   95.9 KiB rectangle. A packed staging buffer would reduce that incremental upload, but measured
@@ -379,8 +379,8 @@ ships; history lives in Git, not here.
 
 ### std.pixel.034 — Complete renderer initialization and readback failure recovery
 
-- Evidence: `RenderOgl.initImpl` and built-in texture creation still panic when initial GPU
-  resources fail. `RenderOglReadback` marks mapping and fence failures, but some early exits
+- Evidence: `OglDevice.initImpl` and built-in texture creation still panic when initial GPU
+  resources fail. `OglDeviceReadback` marks mapping and fence failures, but some early exits
   leave the corresponding OpenGL error pending. Runtime drawing now reports recoverable
   submission failures; these initialization and asynchronous-transfer boundaries still need
   deterministic allocation, mapping, and fence-failure coverage.
@@ -555,7 +555,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.050 — Update changed texture regions without reuploading the full image
 
-- Evidence: `IRenderer.updateTexture` replaces a texture's complete storage. The OpenGL
+- Evidence: `IDevice.updateTexture` replaces a texture's complete storage. The OpenGL
   glyph cache already uploads a region through its private atlas path. Skia supports source
   subset operations and explicit input row stride.
   [Skia pixmap subsets](https://github.com/google/skia/blob/main/include/core/SkPixmap.h)

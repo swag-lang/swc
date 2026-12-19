@@ -6,9 +6,9 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu:      IRenderer = ref renderer
+    let gpu:      IDevice = ref renderer
     var context = expect gpu.createContext(null, 64, 48)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
@@ -27,7 +27,7 @@ using Core, Ogl
     expect gpu.draw(ref painter)
     let expected = gpu.readRenderTarget(ref target, 3, 5, 21, 29)
     var actual   = Image.create(21, 29, .BGRA8)
-    var readback: RenderOglReadback
+    var readback: OglDeviceReadback
     defer readback.release()
     for width in [21_s32, 32_s32, 21_s32]
     {
@@ -121,9 +121,9 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     var context        = expect gpu.createContext(null, 32, 32)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)
@@ -190,9 +190,9 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     var context        = expect gpu.createContext(null, 16, 16)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)

@@ -2,9 +2,9 @@
 
 using Core, Core.Math
 
-// Platform context operations. Each backend supplies the implementation used by RenderOgl.
+// Platform context operations. Each backend supplies the implementation used by OglDevice.
 #[Swag.Opaque]
-internal struct NativeRenderOgl
+internal struct NativeOglDevice
 {
     notifiesReset: bool     // Whether the shared context reports that the driver reset the device.
 }
@@ -26,12 +26,12 @@ internal struct OglContext
     }
 }
 
-internal impl NativeRenderOgl
+internal impl NativeOglDevice
 {
     mtd setCurrentContext(rc: OglContext) => expect .makeCurrent(rc)
 }
 
-internal impl RenderOgl
+internal impl OglDevice
 {
     mtd registerContext(ogl: OglContext, renderHandle: maybe *const void)->RenderContext
     {
@@ -43,7 +43,7 @@ internal impl RenderOgl
     }
 }
 
-impl IRenderer for RenderOgl
+impl IDevice for OglDevice
 {
     mtd const impl needsNativeWindow()->bool => not .offscreen
 
@@ -256,7 +256,7 @@ impl IRenderer for RenderOgl
     }
 }
 
-impl ICompressedTextureRenderer for RenderOgl
+impl ICompressedTextureRenderer for OglDevice
 {
     mtd impl addCompressedImage(source: *const CompressedTextureSource)->Texture => .addCompressedImageImpl(source)
 }

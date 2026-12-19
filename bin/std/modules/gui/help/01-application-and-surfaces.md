@@ -23,13 +23,13 @@ var app: Application
 }
 ```
 
-The first surface initializes the selected [[Pixel.IRenderer]] and default theme.
+The first surface initializes the selected [[Pixel.IDevice]] and default theme.
 OpenGL is selected by default. To use the CPU renderer or a third-party backend,
 select it before creating the first surface; the concrete renderer must outlive
 the application:
 
 ```swag
-var cpu: Pixel.RenderCpu
+var cpu: Pixel.CpuDevice
 var app: Application
 app.setRenderer(ref cpu)
 let surface = try app.createSurface(0, 0, 640, 420)

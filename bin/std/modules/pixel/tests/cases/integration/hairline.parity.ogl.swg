@@ -9,7 +9,7 @@ const HairlineHeight = 112
 // One-pixel rules the way a grid draws them: horizontal and vertical, each a tenth of a pixel
 // further from the device grid than the one before, so the set crosses every place where a rule
 // has to choose the row or the column it lands on.
-func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
+func renderHairlines(renderer: IDevice, antialiased: bool)->Image
 {
     var target = renderer.createRenderTarget(HairlineWidth, HairlineHeight)
     defer renderer.deleteRenderTarget(ref target)
@@ -44,7 +44,7 @@ func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    func scene(renderer: IRenderer)->Image => renderHairlines(renderer, false)
+    func scene(renderer: IDevice)->Image => renderHairlines(renderer, false)
     assertSceneParity(ref scene, "hairline.parity.aliased", HairlineWidth, HairlineHeight)
 }
 
@@ -52,6 +52,6 @@ func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    func scene(renderer: IRenderer)->Image => renderHairlines(renderer, true)
+    func scene(renderer: IDevice)->Image => renderHairlines(renderer, true)
     assertSceneParity(ref scene, "hairline.parity.antialiased", HairlineWidth, HairlineHeight)
 }

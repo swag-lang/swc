@@ -13,7 +13,7 @@ using Swag, Core
 #[Swag.TestTag("golden")]
 #test
 {
-    var cpu:   RenderCpu
+    var cpu:   CpuDevice
     var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
@@ -35,7 +35,7 @@ using Swag, Core
 #[Swag.TestTag("golden")]
 #test
 {
-    var cpu:   RenderCpu
+    var cpu:   CpuDevice
     var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
@@ -58,7 +58,7 @@ using Swag, Core
 #[Swag.TestTag("golden")]
 #test
 {
-    var cpu:   RenderCpu
+    var cpu:   CpuDevice
     var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo
@@ -83,7 +83,7 @@ using Swag, Core
 #[Swag.TestTag("golden")]
 #test
 {
-    var cpu:   RenderCpu
+    var cpu:   CpuDevice
     var painter = Painter.create(ref cpu)
     var layer: Layer
     var begin: LayerBeginInfo

@@ -1185,7 +1185,7 @@ impl Surface
     {
         if .directPresentation
         {
-            let ogl = assume cast(*Pixel.RenderOgl, .app.renderer)
+            let ogl = assume cast(*Pixel.OglDevice, .app.renderer)
             return try ogl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
         }
 

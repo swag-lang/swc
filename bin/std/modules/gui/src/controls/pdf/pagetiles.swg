@@ -8,7 +8,7 @@ const PdfTileSide = 1024
 #[Swag.NoCopy]
 struct PdfPageTile
 {
-    renderer: maybe IRenderer
+    renderer: maybe IDevice
     target:   maybe *RenderTarget
     texture:  Texture
 }

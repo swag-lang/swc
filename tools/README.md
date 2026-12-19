@@ -576,7 +576,7 @@ python tools/tool.py coverage --configuration release --suite parity
 The compatibility alias `fast` selects `functional`. The legacy `full` suite adds goldens in Release
 for `std` and `apps`. Use `--test-tag stress` with a workspace launcher to focus its scale cases.
 
-`HeadlessHost` always uses `RenderCpu`. This also applies to direct compiler invocations.
+`HeadlessHost` always uses `CpuDevice`. This also applies to direct compiler invocations.
 Native application scenarios and dedicated OpenGL integrations create their own graphics
 contexts through the code under test.
 
@@ -594,7 +594,7 @@ python tools/tool.py coverage --configuration release --suite goldens --workspac
 ```
 
 **Parity compares the renderers.** Tests tagged `integration.renderer.opengl` draw one scene with
-`RenderCpu` and with the GPU renderer and compare the two images through
+`CpuDevice` and with the GPU renderer and compare the two images through
 `Pixel.Testing.assertRenderersAgree`. That comparison accepts what separates one graphics device
 from another: three levels on every channel anywhere, for rounding in blending, and 35% of the
 contrast around the pixel, for antialiasing and filtering. A flat area therefore only gets the

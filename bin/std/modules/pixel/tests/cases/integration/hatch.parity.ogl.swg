@@ -17,7 +17,7 @@ const HatchStyles: [36] HatchStyle = [
 // Every built-in hatch in its own cell. A pattern is authored from its top row down, and most
 // of them are not their own mirror image: a renderer that stores them the other way up turns a
 // forward diagonal into a backward one, which a symmetric pattern alone never shows.
-func renderHatches(renderer: IRenderer)->Image
+func renderHatches(renderer: IDevice)->Image
 {
     var target = renderer.createRenderTarget(HatchSceneWidth, HatchSceneHeight)
     defer renderer.deleteRenderTarget(ref target)

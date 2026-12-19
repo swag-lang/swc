@@ -4,8 +4,8 @@ using Core
 
 private func renderFallbackText(mode: FontRenderMode, explicitFaces: bool)->Image fail
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     let cache = renderer.fontCache()
     cache.setFallbackTypeFaces([try fallbackTestFace(true)], false)

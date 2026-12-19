@@ -33,9 +33,9 @@ using Swag, Core
 // Tiled monochrome masks preserve CPU coverage at every supersampling factor.
 #test
 {
-    var cpu: RenderCpu
+    var cpu: CpuDevice
     cpu.begin(91, 75)
-    let renderer: IRenderer = ref cpu
+    let renderer: IDevice = ref cpu
     defer renderer.end()
     assertSvgMaskRaster(renderer, 64, "white")
     assertSvgMaskRaster(renderer, 64, "black")
@@ -63,8 +63,8 @@ using Swag, Core
           <rect x="67" y="46" width="24" height="27" fill="#407649" opacity=".4"/>
         </svg>
         """
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     defer renderer.end()
 
@@ -93,8 +93,8 @@ using Swag, Core
 #test
 {
     let drawing = expect Svg.Drawing.parse("<svg width='96' height='96'><rect width='96' height='96' fill='white'/><defs><clipPath id='outer'><rect x='4' y='4' width='88' height='88'/></clipPath><clipPath id='inner'><circle cx='48' cy='48' r='40'/></clipPath></defs><g clip-path='url(#outer)'><g clip-path='url(#inner)'><rect width='48' height='96' fill='#204060'/><rect x='48' width='48' height='96' fill='#806040'/></g></g></svg>")
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     cpu.begin(96, 96)
     defer renderer.end()
     let tiled = drawing.rasterizeWithSampleTileSide(renderer, 96, 96, 2, 64)

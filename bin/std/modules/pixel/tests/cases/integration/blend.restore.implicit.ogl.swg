@@ -39,9 +39,9 @@ func drawOverlapBlendSequence(painter: *Painter)
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     var context        = expect gpu.createContext(null, BlendRestoreWidth, BlendRestoreHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

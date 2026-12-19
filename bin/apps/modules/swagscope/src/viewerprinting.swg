@@ -179,7 +179,7 @@ func renderViewerForPrint(view: *Wnd, surface: *Surface)->Image fail
     renderer.begin(surface.renderingContext())
     defer
     {
-        if renderer is RenderOgl as ogl
+        if renderer is OglDevice as ogl
         {
             ogl.finishFrameWithoutPresent()
         }

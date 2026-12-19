@@ -7,9 +7,9 @@ using Core, Ogl, Win32
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     Swag.require(not gpu.needsNativeWindow())
     var first  = expect gpu.createContext(null, 64, 48)
     var second = expect gpu.createContext(null, 32, 24, ref first)
@@ -61,9 +61,9 @@ using Core, Ogl, Win32
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var owner: RenderOgl
+    var owner: OglDevice
     owner.setOffscreen()
-    let gpu: IRenderer = ref owner
+    let gpu: IDevice = ref owner
     var context        = expect gpu.createContext(null, 32, 24)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)
@@ -74,12 +74,12 @@ using Core, Ogl, Win32
     var reservation   = #move expect owner.reserveSharedOffscreenContext()
     Swag.require(wglGetCurrentContext() == ownerContext and wglGetCurrentDC() == ownerDrawable)
 
-    var fence: RenderOglSharedFence
+    var fence: OglDeviceSharedFence
     var work:  Swag.Task!{Texture}
     work.submit(func|ref reservation, ref fence|()->Texture fail
     {
-        var peer:     RenderOgl
-        let renderer: IRenderer = ref peer
+        var peer:     OglDevice
+        let renderer: IDevice = ref peer
         var source = try peer.openSharedOffscreenContext(ref reservation, 32, 24)
         defer renderer.deleteContext(ref source)
         renderer.begin(source)

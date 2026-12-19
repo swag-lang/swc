@@ -8,9 +8,9 @@ using Core, Ogl
 {
     const Width  = 16
     const Height = 16
-    var renderer: RenderOgl
+    var renderer: OglDevice
     renderer.setOffscreen()
-    let gpu: IRenderer = ref renderer
+    let gpu: IDevice = ref renderer
     var context        = expect gpu.createContext(null, Width, Height)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)

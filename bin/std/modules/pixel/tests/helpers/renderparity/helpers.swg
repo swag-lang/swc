@@ -35,17 +35,17 @@ const RenderSvgSource = """\
     <stop offset='1' stop-color='#0000ff'/></linearGradient></defs>\
     </svg>"""
 
-alias RenderParityScene = func||(IRenderer)->Image
+alias RenderParityScene = func||(IDevice)->Image
 
 func renderCpu(scene: RenderParityScene)->Image
 {
-    var cpu:      RenderCpu
-    let renderer: IRenderer = ref cpu
+    var cpu:      CpuDevice
+    let renderer: IDevice = ref cpu
     renderer.init()
     return scene(renderer)
 }
 
-func makeRenderParityTexture(renderer: IRenderer)->Texture
+func makeRenderParityTexture(renderer: IDevice)->Texture
 {
     var image = Image.create(4, 4, .BGRA8)
     let colors: [4] Color = [Color.fromArgb(Argb.Crimson),
@@ -73,7 +73,7 @@ func makeRenderParityTexture(renderer: IRenderer)->Texture
 // Records the portable painter surface once so both backends execute the exact same operations.
 // Strokes measured from the centre line, over the widths, angles, joins and caps that decide
 // whether one quad can stand in for a quad and two bands.
-func renderStrokeParityScene(renderer: IRenderer, pixelOffset = 0.0_f32)->Image
+func renderStrokeParityScene(renderer: IDevice, pixelOffset = 0.0_f32)->Image
 {
     var target = renderer.createRenderTarget(RenderParityWidth, RenderParityHeight)
     defer renderer.deleteRenderTarget(ref target)
@@ -149,7 +149,7 @@ func renderStrokeParityScene(renderer: IRenderer, pixelOffset = 0.0_f32)->Image
     return renderer.readRenderTarget(ref target, 0, 0, RenderParityWidth, RenderParityHeight)
 }
 
-func renderParityScene(renderer: IRenderer)->Image
+func renderParityScene(renderer: IDevice)->Image
 {
     var texture = makeRenderParityTexture(renderer)
     defer renderer.removeTexture(ref texture)
@@ -235,14 +235,14 @@ func renderParityScene(renderer: IRenderer)->Image
     return renderer.readRenderTarget(ref target, 0, 0, RenderParityWidth, RenderParityHeight)
 }
 
-func makeRenderParityFont(renderer: IRenderer, size: u32, mode: FontRenderMode)->*Font
+func makeRenderParityFont(renderer: IDevice, size: u32, mode: FontRenderMode)->*Font
 {
     let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     return renderer.fontCache().createFont(face, size, mode)
 }
 
 // Exercises bitmap text and every renderer-independent MTSDF effect through one atlas.
-func renderTextParityScene(renderer: IRenderer)->Image
+func renderTextParityScene(renderer: IDevice)->Image
 {
     let bitmap = makeRenderParityFont(renderer, 20, .Bitmap)
     let msdf   = makeRenderParityFont(renderer, 40, .Msdf)
@@ -289,7 +289,7 @@ func renderTextParityScene(renderer: IRenderer)->Image
 }
 
 // Runs nested targets, paint-alpha replay, supersampling resolve and both blur axes.
-func renderLayerParityScene(renderer: IRenderer)->Image
+func renderLayerParityScene(renderer: IDevice)->Image
 {
     var target = renderer.createRenderTarget(RenderLayerWidth, RenderLayerHeight)
     defer renderer.deleteRenderTarget(ref target)
@@ -320,7 +320,7 @@ func renderLayerParityScene(renderer: IRenderer)->Image
 // Rasterizing a vector document is a complete renderer round trip: an alpha-preserving
 // supersampled pass, its resolve, and a readback. Whichever backend owns it, the image
 // handed back has to be the same one.
-func renderSvgParityScene(renderer: IRenderer)->Image
+func renderSvgParityScene(renderer: IDevice)->Image
 {
     let drawing = expect Svg.Drawing.parse(RenderSvgSource)
     return drawing.rasterize(renderer, RenderSvgWidth, RenderSvgHeight, RenderSvgSupersample)
@@ -390,7 +390,7 @@ func makeRenderPlanarPicture(storage: *Array!{u8})->YuvPlanarView
 }
 
 // Draws one planar picture at its own size, which is what a video view does for every frame.
-func renderPlanarParityScene(renderer: IRenderer)->Image
+func renderPlanarParityScene(renderer: IDevice)->Image
 {
     var storage: Array!{u8}
     let picture = makeRenderPlanarPicture(ref storage)
@@ -437,7 +437,7 @@ func assertPlanarCornersUpright(image: *const Image, view: *const YuvPlanarView)
 
 // Two clipping regions in a row. The second starts from an empty plane rather than from what
 // the first wrote, and a texture filled through a region lands where the region is.
-func renderClipRegionParityScene(renderer: IRenderer)->Image
+func renderClipRegionParityScene(renderer: IDevice)->Image
 {
     var texture = makeRenderParityTexture(renderer)
     defer renderer.removeTexture(ref texture)
@@ -499,7 +499,7 @@ func hasSoftEdge(image: *const Image, x, y: s32, fill: Color)->bool
 // Every artistic mode over a backdrop whose alpha plane is not being written. The upper row is
 // drawn over a colour stored with zero alpha, the lower row over the same colour stored opaque;
 // with alpha excluded from the colour mask the plane is scratch, so the two rows must agree.
-func renderOpaqueBackdropParityScene(renderer: IRenderer)->Image
+func renderOpaqueBackdropParityScene(renderer: IDevice)->Image
 {
     var target = renderer.createRenderTarget(RenderBlendWidth, RenderBlendHeight)
     defer renderer.deleteRenderTarget(ref target)

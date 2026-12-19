@@ -1854,14 +1854,15 @@ impl Explorer
                         return false
                     }
 
-                    let name     = String.from(typed[begin until offset]).toLower()
+                    let name     = String.from(typed[begin until offset])
                     let children = catch .load.catalog.listFolder(parentId)
                     {
                         return false
                     }
 
                     var found: Guid128
-                    for child in children where child.isFolder and child.name.toLower() == name
+                    for child in children where child.isFolder and
+                                               Utf8.compare(child.name.toSlice(), name.toSlice(), .Latin1NoCase) == 0
                     {
                         found = child.id
                         break

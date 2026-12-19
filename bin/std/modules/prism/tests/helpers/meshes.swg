@@ -321,13 +321,14 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
     while timer.elapsedMilliseconds() < 60_000
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
-        let stats = renderer.meshStreamingStats().loader
+        let meshStats = renderer.meshStreamingStats()
+        let stats     = meshStats.loader
         let quiet = stats.queued == 0 and
                     stats.reading == 0 and
                     stats.waiting == 0 and
                     stats.decoding == 0 and
                     stats.ready == 0 and
-                    renderer.meshStreamingStats().fading == 0 and
+                    meshStats.fading == 0 and
                     done(renderer)
         idle = quiet ? idle + 1 : 0
         if idle == settled

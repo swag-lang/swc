@@ -602,7 +602,8 @@ func picturedViewer(fileName: string, light: bool, golden: string, width = 960, 
 {
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, fileName, light, width, height)
-    if window.choices[window.activeChoiceIndex].key == "image"
+    let viewKey = window.choices[window.activeChoiceIndex].key
+    if viewKey == "image"
     {
         let view = assume cast(*Picture.Panel, window.currentView)
         if view.imageView.movie.isAnimated()
@@ -622,8 +623,23 @@ func picturedViewer(fileName: string, light: bool, golden: string, width = 960, 
         window.updateFileInfo(view.shownDetails())
         Swag.require(window.siblings.count == 2 and window.siblingIndex == 0)
     }
+    else
+    {
+        isolateScopeFileSequence(window)
+    }
 
     photographViewer(ref host, window, golden)
+}
+
+// Document captures do not inherit neighboring fixtures from their shared format folder.
+func isolateScopeFileSequence(window: *ViewerWindow)
+{
+    window.siblings.clear()
+    window.siblings.add(window.currentFile)
+    window.siblingIndex  = 0
+    window.siblingsDirty = false
+    window.updateFileInfo(window.instances[window.activeChoiceIndex].details)
+    Swag.require(window.siblings.count == 1 and window.siblingIndex == 0)
 }
 
 // Opens `fileName` in the viewer named `key` rather than the one it opens in.

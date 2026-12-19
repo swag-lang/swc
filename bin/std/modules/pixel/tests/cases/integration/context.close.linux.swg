@@ -102,7 +102,7 @@ func sendManagedClose(window: *Env.Window)
 }
 
 // Exercises a close request and focus transfer on an X11 display with OpenGL.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.host.linux")]
 #test
 {
     g_ManagedClose = {}

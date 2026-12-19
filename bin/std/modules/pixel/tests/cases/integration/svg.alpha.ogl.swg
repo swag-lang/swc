@@ -6,11 +6,10 @@ using Core, Ogl
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "svg-white-mask-test", title: "SVG white mask test", width: 96, height: 80})
-    expect window.showOffScreen()
     var ogl:      RenderOgl
+    ogl.setOffscreen()
     let renderer: IRenderer = ref ogl
-    var context = expect renderer.createContext(window.nativeRenderHandle(), 96, 80)
+    var context = expect renderer.createContext(null, 96, 80)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()

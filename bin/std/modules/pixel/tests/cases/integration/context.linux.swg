@@ -4,7 +4,7 @@
 using Core
 
 // Deleting the first drawable keeps the renderer's context and offscreen objects alive.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.host.linux")]
 #test
 {
     var firstWindow         = expect Env.createWindow({identifier: "pixel-shared-first", title: "First Pixel drawable", width: 32, height: 32})

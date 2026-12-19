@@ -123,8 +123,9 @@ impl LtcTable
             distance = -distance
         }
 
-        let dualA            = axisB.cross(normal) / axisA.cross(axisB).dot(normal)
-        let dualB            = normal.cross(axisA) / axisA.cross(axisB).dot(normal)
+        let denominator      = axisA.cross(axisB).dot(normal)
+        let dualA            = axisB.cross(normal) / denominator
+        let dualB            = normal.cross(axisA) / denominator
         let g1v              = dualA * distance - normal * center.dot(dualA)
         let g2v              = dualB * distance - normal * center.dot(dualB)
         let g1:      [3] f32 = [g1v.x, g1v.y, g1v.z]
@@ -156,11 +157,12 @@ impl LtcTable
                                  {q[2, 0] / largest, q[2, 1] / largest, q[2, 2] / largest - values.x}]
         for pair in 3
         {
-            let c = rows[pair].cross(rows[(pair + 1) % 3])
-            if c.lengthSquared() > best
+            let candidate     = rows[pair].cross(rows[(pair + 1) % 3])
+            let lengthSquared = candidate.lengthSquared()
+            if lengthSquared > best
             {
-                best = c.lengthSquared()
-                axis = c
+                best = lengthSquared
+                axis = candidate
             }
         }
 

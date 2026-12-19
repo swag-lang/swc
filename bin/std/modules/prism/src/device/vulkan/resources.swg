@@ -702,6 +702,13 @@ impl VulkanDevice
             return queue.completed
         }
 
+        // A queue timeline can only advance to a value signaled by one of our submissions.
+        // A device about to report loss can return a larger value even with VK_SUCCESS.
+        if value > queue.submitted
+        {
+            return queue.completed
+        }
+
         Swag.atomicStore(ref queue.completed, value)
         return value
     }

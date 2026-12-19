@@ -21,7 +21,7 @@ func captureTransfer(commands: VkCommandBuffer, dependency: maybe *const VkDepen
 func unexpectedQueueCommand() { Swag.require(false, "unexpected Vulkan command in the ownership encoder") }
 
 #[Swag.CallingConvention(.C)]
-func resolveQueueCommand(_: VkDevice, name: [*] const u8)->maybe *const void
+func resolveQueueCommand(device: VkDevice, name: [*] const u8)->maybe *const void
 {
     let command = cast(string, cast(const cstring, name))
     if command == "vkCmdPipelineBarrier2"
@@ -31,6 +31,11 @@ func resolveQueueCommand(_: VkDevice, name: [*] const u8)->maybe *const void
 
     if command == "vkGetSemaphoreCounterValue"
     {
+        if device != cast(VkDevice, 0)
+        {
+            return cast(*const void, ref overflowCounter)
+        }
+
         return cast(*const void, ref lostCounter)
     }
 
@@ -102,11 +107,18 @@ func resolveQueueCommand(_: VkDevice, name: [*] const u8)->maybe *const void
 }
 
 #[Swag.CallingConvention(.C)]
-func lostCounter(_: VkDevice, _: VkSemaphore, value: maybe *u64)->VkResult
+func overflowCounter(_: VkDevice, _: VkSemaphore, value: maybe *u64)->VkResult
 {
-    // An error leaves the output undefined. Even a high value must not release live storage.
     let invalid = Swag.U64.Max
     Memory.copy(unwrap value, ref invalid, #sizeof(u64))
+    return .VK_SUCCESS
+}
+
+#[Swag.CallingConvention(.C)]
+func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->VkResult
+{
+    // An error leaves the output undefined. Even a high value must not release live storage.
+    discard overflowCounter(device, semaphore, value)
     return .VK_ERROR_DEVICE_LOST
 }
 
@@ -122,6 +134,11 @@ func lostCounter(_: VkDevice, _: VkSemaphore, value: maybe *u64)->VkResult
     device.cacheDirectory = directory
     device.queues.add(VulkanQueue{family: 2, graphics: true, submitted: 8, completed: 5})
     device.flightLog.record(0, 8, [], "image readback")
+    // An invalid counter can be observed before the next Vulkan call reports device loss.
+    device.vkd = expect DeviceTable.load(ref resolveQueueCommand, cast(VkDevice, 1))
+    Swag.require(not device.isRetired(device.retirement()))
+    Swag.require(device.queues[0].completed == 5)
+    device.vkd = expect DeviceTable.load(ref resolveQueueCommand, device.device)
     Swag.require(not device.isRetired(device.retirement()))
     Swag.require(device.queues[0].completed == 5)
     device.observeStatus(.VK_ERROR_DEVICE_LOST, "secondary error")

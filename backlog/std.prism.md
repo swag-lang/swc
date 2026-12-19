@@ -4869,6 +4869,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   With the Draco accessor counts repaired the Bistro completed 2,087 frames in 150 seconds
   with zero mesh cook failures. The five Vulkan forward/visibility comparisons in
   `visibilitybuffer.swg` passed on Windows Release.
+- Evidence: on Windows Vulkan Release, the RTX 4050 Laptop GPU (555.99) also loses the device
+  during a 1869 × 1100 Sponza camera run with extra scene lights. It happens with virtual shadows
+  and with cascades, before and after the gather-cache queue fix. The corresponding 640 × 376
+  captures complete. The NVIDIA event log records `nvlddmkm` event 153. The failing submission
+  contains several passes, so the responsible GPU work remains unidentified.
+- The device-loss logs had recorded a completed timeline at the maximum 64-bit value while the
+  queue had submitted fewer than 400 signals. Graphics queue timelines now retain their last
+  known completion when a query returns a value greater than the last submitted signal. The
+  retirement regression checks both the impossible success value and the subsequent device-loss
+  error.
 - Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
   `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
   `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world

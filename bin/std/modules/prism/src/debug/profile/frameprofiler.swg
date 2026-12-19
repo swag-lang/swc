@@ -516,12 +516,12 @@ internal impl FrameProfiler
             for counters, queue in slot.counters where counters.queries
             {
                 .statistics.resize(counters.queries)
-                catch statistics.readPipelineStatistics(counters.pool, 0, .statistics.toSlice())
+                let statisticsSlice = .statistics.toSlice()
+                catch statistics.readPipelineStatistics(counters.pool, 0, statisticsSlice)
                 {
                     continue
                 }
 
-                let statisticsSlice = .statistics.toSlice()
                 var first = 0_u32
                 for ref pass, index in slot.stats.passes where cast(u32, pass.queue) == queue
                 {

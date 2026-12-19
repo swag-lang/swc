@@ -342,6 +342,8 @@ private impl Renderer
     {
         .viewOutputs.clear()
         .viewHandles.clear()
+        .viewOutputs.reserve(views.count)
+        .viewHandles.reserve(views.count)
         .cameraFrames.resize(views.count)
         for request, index in views
         {
@@ -365,6 +367,7 @@ private impl Renderer
         for request, index in views where request.textures.count
         {
             .viewSlots.clear()
+            .viewSlots.reserve(request.textures.count)
             for input in request.textures
             {
                 if input.material + 1_u64 >= .materials.count or (input.slot != .BaseColor and input.slot != .Emissive)

@@ -221,12 +221,37 @@ impl InstanceTree
     // Takes again the boxes of the leaves of the slots `changed` and of the nodes above them.
     private mtd refit(records: [..] const CullRecord, changed: [..] const u32)
     {
+        func sortUnique(values: *Array!{u32})
+        {
+            if values.count < 2
+            {
+                return
+            }
+
+            Slice.sort(values.toSlice())
+            var write = 0_u64
+            for read in values.count
+            {
+                let value = values[read]
+                if write and values[write - 1] == value
+                {
+                    continue
+                }
+
+                values[write] = value
+                write += 1
+            }
+
+            values.resize(write)
+        }
+
         var nodes: Array!{u32}
         nodes.reserve(Math.min(changed.count, cast(u64, .leaves)))
-        for slot in changed where .leafOf[slot] != NoNode and not nodes.contains(.leafOf[slot])
+        for slot in changed where .leafOf[slot] != NoNode
         {
             nodes.add(.leafOf[slot])
         }
+        sortUnique(ref nodes)
 
         // Each pass takes the boxes of one level and gathers the parents of those that changed.
         while not nodes.isEmpty()
@@ -249,12 +274,13 @@ impl InstanceTree
 
                 .setBox(node, box)
                 let parent = .parents[node]
-                if parent != NoNode and not above.contains(parent)
+                if parent != NoNode
                 {
                     above.add(parent)
                 }
             }
 
+            sortUnique(ref above)
             nodes = above
         }
     }

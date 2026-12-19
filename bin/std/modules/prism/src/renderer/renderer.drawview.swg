@@ -1567,17 +1567,17 @@ internal impl Renderer
                               me.settings.samples == 1 and
                               me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, paneKeys, blendKeys)
+            let paneKeySlice = paneKeys.toSlice()
             let splitsAlpha = partitioned and not blendKeys.isEmpty()
             if partitioned and (not splitsAlpha or orderedAlpha)
             {
-                d.overlap = me.paneOverlap(d.world, paneKeys.toSlice(), blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height)
+                d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height)
             }
 
             let layersPanes = not d.overlap.isEmpty()
             var paneDepth: GraphResource
             if splitsAlpha or layersPanes
             {
-                let paneKeySlice = paneKeys.toSlice()
                 if try me.preparePaneDepth(paneKeySlice)
                 {
                     paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
@@ -1618,7 +1618,7 @@ internal impl Renderer
                 overlappingBack.keys       = overlappingFront.keys
                 overlappingBack.paneDepth  = paneDepth
                 overlappingBack.paneClip   = .AlphaBehind
-                transparentPass.keys       = paneKeys.toSlice()
+                transparentPass.keys       = paneKeySlice
             }
 
             if paneDepth.isValid() and layersPanes and (not splitsAlpha or d.alphaStages[1])

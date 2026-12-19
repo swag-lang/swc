@@ -474,7 +474,7 @@ struct RenderGraph
     memoryCache:   Array!{GraphMemoryEntry}     // Memory of the transient descriptions of recent frames.
     placing:       Array!{u32}                  // Placed resources of one heap, while the frame is laid out.
     spans:         Array!{GraphSpan}            // Ranges taken at the same time as the resource being placed.
-    counted:       Array!{u32}                  // Pooled resources whose memory the statistics counted.
+    counted:       HashSet!{u32}                // Pooled resources whose memory the statistics counted.
     stats:         TransientMemoryStats         // Memory of the transient resources of the last execution.
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
@@ -2100,9 +2100,10 @@ private impl RenderGraph
     mtd countMemory()
     {
         .counted.clear()
+        .counted.reserve(.resources.count)
         for resource in .resources where resource.pooled and not resource.heap and not .counted.contains(resource.pooled)
         {
-            .counted.add(resource.pooled)
+            discard .counted.add(resource.pooled)
             .stats.transientBytes += resource.memory.size
         }
 

@@ -691,7 +691,12 @@ internal impl LightGrid
                 return cast #bit (f32, words[8]) + cast #bit (f32, words[9]) + cast #bit (f32, words[10])
             }
 
-            .directional.sort(func|records|(a, b: u32)->s32 => brightness(records, a) > brightness(records, b) ? -1 : 1)
+            .directional.sort(func|records|(a, b: u32)->s32
+            {
+                let brightnessA = brightness(records, a)
+                let brightnessB = brightness(records, b)
+                return brightnessA > brightnessB ? -1 : brightnessA < brightnessB ? 1 : a <=> b
+            })
             .directional.resize(MaxDirectionalLights)
         }
 

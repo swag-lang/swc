@@ -923,8 +923,9 @@ impl ViewerHome
             return
         }
 
-        let place  = .layout()
-        let height = .themeMetrics().btnPush_Height
+        let place   = .layout()
+        let metrics = .themeMetrics()
+        let height  = metrics.btnPush_Height
         if .isVacant()
         {
             // The actions are measured again each time, so a narrow cell never shrinks them for good.
@@ -962,7 +963,7 @@ impl ViewerHome
 
         let label = .rows.count > 1 ? place.recentLabel : place.heroLabel
         let width = .clearButton.position.width
-        let quiet = .themeMetrics().quiet_Height
+        let quiet = metrics.quiet_Height
         .clearButton.setPosition({label.right() - width, label.vertCenter() - quiet * 0.5, width, quiet})
     }
 

@@ -357,6 +357,19 @@ impl Viewer.Host for ViewerPluginHost
 
     mtd impl createYieldingReading(id: string)->*Label
     {
+        if .infoParent is ViewerReadingLine as line
+        {
+            Swag.assert(line.probe == null)
+            with let result = Label.create(line, "", {0, 0, 0, ViewerReadingLine.Height}, id, .SecondaryText)
+            {
+                .style.setFont(line.theme().createDefaultFontFs(12), .Regular)
+                .setTextAlignment(.Left, .OpticalCenter)
+            }
+
+            line.probe = result
+            return result
+        }
+
         let group = assume cast(*ViewerInfoGroup, .session.info)
         Swag.assert(group.yielding == null)
         with let result = Label.create(group, "", {0, 0, 0, ViewerReadingLine.Height}, id, .SecondaryText)

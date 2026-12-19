@@ -2049,6 +2049,13 @@ private impl Panel
 
         .probeLabel.preferredSize.x = width
         .probeLabel.position.width  = width
+        if let parent = .probeLabel.parent
+        {
+            if parent is ViewerReadingLine as line
+            {
+                line.computeLayout()
+            }
+        }
     }
 
     // Records the extent of what `content` brings, its largest item when it is a set, in the units

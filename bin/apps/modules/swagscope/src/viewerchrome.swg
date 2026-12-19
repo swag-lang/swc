@@ -197,6 +197,7 @@ struct ViewerReadingLine
     using wnd: Wnd
 
     late details:   *Label
+    probe:          maybe *Label
     caption:        maybe *ViewerFileCaption
     late fileSteps: *ViewerFileSteps
 }
@@ -270,6 +271,7 @@ impl ViewerReadingLine
     {
         var result: #returntype
         for child in .children where child != cast(*Wnd, .details) and
+                                     child != cast(maybe *Wnd, .probe) and
                                      child != cast(maybe *Wnd, .caption) and
                                      child != cast(*Wnd, .fileSteps) and
                                      child.isLocallyVisible()
@@ -390,6 +392,20 @@ impl ViewerReadingLine
         if named and right - left < 80
         {
             left = right
+        }
+
+        if .probe
+        {
+            let probe = .probe
+            let width = probe.preferredSize.x
+            let textWidth = Math.ceil(.details.itf.measureContent({}).x)
+            let gap = textWidth > 0 ? spacing : 0.0
+            let shown = width > 0 and textWidth + gap + width <= right - left
+            probe.show(shown)
+            if shown
+            {
+                probe.setPosition(Math.Rectangle{left + textWidth + gap, client.y, width, client.height}, computeLayout: false)
+            }
         }
 
         .details.setPosition(Math.Rectangle{left, client.y, Math.max(right - left, 0), client.height}, computeLayout: false)

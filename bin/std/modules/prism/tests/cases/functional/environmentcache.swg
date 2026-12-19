@@ -332,6 +332,8 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
             {
                 Swag.require(sameBytes(path, whole.toSlice()), "a reader saw a file partly written")
             }
+
+            Threading.Thread.yield()
         }
 
         cache.wait()

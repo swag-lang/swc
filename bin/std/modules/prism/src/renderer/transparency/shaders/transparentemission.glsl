@@ -6,6 +6,9 @@ uint packTransparentEmission(vec4 emission)
     float exponent = clamp(ceil(log2(max(peak, exp2(-15.0)))), -15.0, 16.0);
     uvec3 mantissa = uvec3(round(clamp(emission.rgb * exp2(-exponent), 0.0, 1.0) * 31.0));
     uint coverage = uint(round(clamp(emission.w, 0.0, 1.0) * 15.0));
+    // The exponent has no effect when all three mantissas round to zero.
+    if (all(equal(mantissa, uvec3(0u))))
+        return coverage << 20u;
     return mantissa.x | (mantissa.y << 5u) | (mantissa.z << 10u) |
            (uint(exponent + 15.0) << 15u) | (coverage << 20u);
 }

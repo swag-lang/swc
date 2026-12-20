@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Viewers
+using Core
 
 struct ZipFixtureEntry
 {
@@ -8,8 +8,6 @@ struct ZipFixtureEntry
     plain:      Array!{u8}
     packed:     Array!{u8}
     method:     u16
-    crc32:      u32
-    local:      u64
     creator:    u8
     attributes: u32
 }
@@ -33,127 +31,90 @@ struct StoredZipFile
     bytes: [..] const u8
 }
 
+private struct ZipFixtureWriter
+{
+    bytes:     Array!{u8}
+    directory: Array!{u8}
+    count:     u64
+}
+
+impl ZipFixtureWriter
+{
+    mtd add(name: string, plain, packed: [..] const u8, method = 0_u16, creator = 0_u8, attributes = 0_u32)
+    {
+        let local = .bytes.count
+        let crc   = Hash.Crc32.compute(plain)
+        zipFixtureU32(ref .bytes, 0x04034B50)
+        zipFixtureU16(ref .bytes, 20)
+        zipFixtureU16(ref .bytes, 1 << 11)
+        zipFixtureU16(ref .bytes, method)
+        zipFixtureU16(ref .bytes, 0)
+        zipFixtureU16(ref .bytes, 0)
+        zipFixtureU32(ref .bytes, crc)
+        zipFixtureU32(ref .bytes, cast(u32, packed.count))
+        zipFixtureU32(ref .bytes, cast(u32, plain.count))
+        zipFixtureU16(ref .bytes, cast(u16, name.count))
+        zipFixtureU16(ref .bytes, 0)
+        .bytes.add(cast([..] const u8, name))
+        .bytes.add(packed)
+
+        zipFixtureU32(ref .directory, 0x02014B50)
+        zipFixtureU16(ref .directory, (cast(u16, creator) << 8) | 20)
+        zipFixtureU16(ref .directory, 20)
+        zipFixtureU16(ref .directory, 1 << 11)
+        zipFixtureU16(ref .directory, method)
+        zipFixtureU16(ref .directory, 0)
+        zipFixtureU16(ref .directory, 0)
+        zipFixtureU32(ref .directory, crc)
+        zipFixtureU32(ref .directory, cast(u32, packed.count))
+        zipFixtureU32(ref .directory, cast(u32, plain.count))
+        zipFixtureU16(ref .directory, cast(u16, name.count))
+        zipFixtureU16(ref .directory, 0)
+        zipFixtureU16(ref .directory, 0)
+        zipFixtureU16(ref .directory, 0)
+        zipFixtureU16(ref .directory, 0)
+        zipFixtureU32(ref .directory, attributes)
+        zipFixtureU32(ref .directory, cast(u32, local))
+        .directory.add(cast([..] const u8, name))
+        .count += 1
+    }
+
+    mtd finish()->Array!{u8}
+    {
+        let directoryAt = .bytes.count
+        .bytes.add(.directory.toSlice())
+        zipFixtureU32(ref .bytes, 0x06054B50)
+        zipFixtureU16(ref .bytes, 0)
+        zipFixtureU16(ref .bytes, 0)
+        zipFixtureU16(ref .bytes, cast(u16, .count))
+        zipFixtureU16(ref .bytes, cast(u16, .count))
+        zipFixtureU32(ref .bytes, cast(u32, .directory.count))
+        zipFixtureU32(ref .bytes, cast(u32, directoryAt))
+        zipFixtureU16(ref .bytes, 0)
+        return #move .bytes
+    }
+}
+
 // Returns a ZIP archive holding `files` uncompressed and in order, with UTF-8 names.
 func storedZipBytes(files: [..] const StoredZipFile)->Array!{u8}
 {
-    var result:  #returntype
-    var crcs:    Array!{u32}
-    var offsets: Array!{u32}
+    var writer: ZipFixtureWriter
     for file in files
     {
-        let crc = Hash.Crc32.compute(file.bytes)
-        crcs.add(crc)
-        offsets.add(cast(u32, result.count))
-        zipFixtureU32(ref result, 0x04034B50)
-        zipFixtureU16(ref result, 20)
-        zipFixtureU16(ref result, 1 << 11)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU32(ref result, crc)
-        zipFixtureU32(ref result, cast(u32, file.bytes.count))
-        zipFixtureU32(ref result, cast(u32, file.bytes.count))
-        zipFixtureU16(ref result, cast(u16, file.name.count))
-        zipFixtureU16(ref result, 0)
-        result.add(cast([..] const u8, file.name))
-        result.add(file.bytes)
+        writer.add(file.name, file.bytes, file.bytes)
     }
 
-    // The central directory repeats each local header and records where it starts.
-    let directoryAt = result.count
-    for file, index in files
-    {
-        zipFixtureU32(ref result, 0x02014B50)
-        zipFixtureU16(ref result, 20)
-        zipFixtureU16(ref result, 20)
-        zipFixtureU16(ref result, 1 << 11)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU32(ref result, crcs[index])
-        zipFixtureU32(ref result, cast(u32, file.bytes.count))
-        zipFixtureU32(ref result, cast(u32, file.bytes.count))
-        zipFixtureU16(ref result, cast(u16, file.name.count))
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU32(ref result, 0)
-        zipFixtureU32(ref result, offsets[index])
-        result.add(cast([..] const u8, file.name))
-    }
-
-    let directorySize = result.count - directoryAt
-    zipFixtureU32(ref result, 0x06054B50)
-    zipFixtureU16(ref result, 0)
-    zipFixtureU16(ref result, 0)
-    zipFixtureU16(ref result, cast(u16, files.count))
-    zipFixtureU16(ref result, cast(u16, files.count))
-    zipFixtureU32(ref result, cast(u32, directorySize))
-    zipFixtureU32(ref result, cast(u32, directoryAt))
-    zipFixtureU16(ref result, 0)
-    return result
-}
-
-func addZipFixtureEntry(bytes: *Array!{u8}, entry: *ZipFixtureEntry)
-{
-    entry.crc32 = Hash.Crc32.compute(entry.plain.toSlice())
-    entry.local = bytes.count
-    zipFixtureU32(bytes, 0x04034B50)
-    zipFixtureU16(bytes, 20)
-    zipFixtureU16(bytes, 1 << 11)
-    zipFixtureU16(bytes, entry.method)
-    zipFixtureU16(bytes, 0)
-    zipFixtureU16(bytes, 0)
-    zipFixtureU32(bytes, entry.crc32)
-    zipFixtureU32(bytes, cast(u32, entry.packed.count))
-    zipFixtureU32(bytes, cast(u32, entry.plain.count))
-    zipFixtureU16(bytes, cast(u16, entry.name.length))
-    zipFixtureU16(bytes, 0)
-    bytes.add(entry.name.toSlice())
-    bytes.add(entry.packed.toSlice())
+    return writer.finish()
 }
 
 // Builds a stored or Deflate ZIP from the authored entries, including its central directory.
-func buildZipEntries(entries: [..] ZipFixtureEntry)->Array!{u8}
+func buildZipEntries(entries: [..] const ZipFixtureEntry)->Array!{u8}
 {
-    var result: #returntype
+    var writer: ZipFixtureWriter
     for ref entry in entries
     {
-        addZipFixtureEntry(ref result, entry)
+        writer.add(entry.name, entry.plain.toSlice(), entry.packed.toSlice(), entry.method, entry.creator, entry.attributes)
     }
 
-    let directoryAt = result.count
-    for entry in entries
-    {
-        zipFixtureU32(ref result, 0x02014B50)
-        zipFixtureU16(ref result, (cast(u16, entry.creator) << 8) | 20)
-        zipFixtureU16(ref result, 20)
-        zipFixtureU16(ref result, 1 << 11)
-        zipFixtureU16(ref result, entry.method)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU32(ref result, entry.crc32)
-        zipFixtureU32(ref result, cast(u32, entry.packed.count))
-        zipFixtureU32(ref result, cast(u32, entry.plain.count))
-        zipFixtureU16(ref result, cast(u16, entry.name.length))
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU16(ref result, 0)
-        zipFixtureU32(ref result, entry.attributes)
-        zipFixtureU32(ref result, cast(u32, entry.local))
-        result.add(entry.name.toSlice())
-    }
-
-    let directorySize = result.count - directoryAt
-    zipFixtureU32(ref result, 0x06054B50)
-    zipFixtureU16(ref result, 0)
-    zipFixtureU16(ref result, 0)
-    zipFixtureU16(ref result, cast(u16, entries.count))
-    zipFixtureU16(ref result, cast(u16, entries.count))
-    zipFixtureU32(ref result, cast(u32, directorySize))
-    zipFixtureU32(ref result, cast(u32, directoryAt))
-    zipFixtureU16(ref result, 0)
-    return result
+    return writer.finish()
 }

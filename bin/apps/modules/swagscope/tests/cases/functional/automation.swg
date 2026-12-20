@@ -67,7 +67,7 @@ using Core, Gui, Viewers
                                        "dxf/north-basin.dxf", "djvu/survey-bundle.djvu", "dds/imageset-array.dds", "svg/dense-solid.svg",
                                        "odt/christmas-carol.odt", "ods/chart-callouts.ods", "odp/drawing-paint.odp", "psd/imageset-layers-0.psd",
                                        "rtf/alternate-picture.rtf", "vsdx/north-basin.vsdx", "tar/field-kit.tar", "wav/sample.wav",
-                                       "ogg/sample.ogg", "tif/sample.tif"]
+                                       "ogg/sample.ogg", "tiff/imageset-pages-raw.tiff"]
     var missing: String
     for fixture in fixtures
     {

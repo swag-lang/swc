@@ -10,8 +10,6 @@ const DialogButtonHeight = 30.0
 
 var app:           Application
 var g_Surface:     maybe *Surface
-var g_View:        maybe *Wnd
-var g_Browser:     maybe *FileBrowserCtrl
 var g_ThemeButton: maybe *PushButton
 var g_DarkTheme:   bool
 
@@ -163,14 +161,13 @@ func toggleTheme(_: *Button)
     applyTheme()
 }
 
-func createRootView()
+func createRootView(surface: *Surface)
 {
-    let view = g_Surface!.view()
-    g_View = view
+    let view = surface.view()
     view.backgroundStyle = .View
 
     // Title bar (docked top so the layout reflows on resize).
-    with let title = Label.create(unwrap g_View, "Dialogs and File Browser", {0, 0, 0, 46})
+    with let title = Label.create(view, "Dialogs and File Browser", {0, 0, 0, 46})
     {
         .dockStyle = .Top
         .margin    = {16, 12, 16, 0}
@@ -179,7 +176,7 @@ func createRootView()
     }
 
     // Content area below the title.
-    let content = Wnd.create!{Wnd}(unwrap g_View, {})
+    let content = Wnd.create!{Wnd}(view, {})
     content.dockStyle       = .Center
     content.backgroundStyle = .Transparent
 
@@ -200,7 +197,7 @@ func createRootView()
     opt.shortcuts.add({type: Env.SpecialDirectory.UserDocuments, name: "Documents"})
     opt.shortcuts.add({type: Env.SpecialDirectory.Desktop, name: "Desktop"})
 
-    with g_Browser = FileBrowserCtrl.create(content, opt, {0, 0, 620, 600})
+    with let browser = FileBrowserCtrl.create(content, opt, {0, 0, 620, 600})
     {
         .dockStyle = .Left
         .margin    = {16, 8, 12, 16}
@@ -239,6 +236,7 @@ func createRootView()
     }
 
     view.applyLayout()
+    view.hookOnEvent = ref onRootEvent
 }
 
 func onRootEvent(_: *Wnd, evt: IEvent)->bool
@@ -247,8 +245,6 @@ func onRootEvent(_: *Wnd, evt: IEvent)->bool
     {
         app.sigFrame.disable()
         g_Surface     = null
-        g_View        = null
-        g_Browser     = null
         g_ThemeButton = null
         return true
     }
@@ -280,8 +276,7 @@ func onRootEvent(_: *Wnd, evt: IEvent)->bool
     g_Surface       = surface
     surface.setTitle("GUI9 dialogs showcase")
 
-    createRootView()
-    g_View!.hookOnEvent = ref onRootEvent
+    createRootView(surface)
 
     // In automated test mode we just exercise the composite/build and exit;
     // the modal dialogs require interaction so they are not auto-opened.

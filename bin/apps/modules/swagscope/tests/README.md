@@ -106,18 +106,19 @@ absolute-tick events, sorted per track and encoded with MIDI variable-length del
 The original table, text, code, caption and MIDI fixtures are committed here. The
 field notes and timed captions describe fictional North Basin observations. The Markdown, HTML and
 MIDI examples retain their format and visual-regression cases while using repository-authored
-content. All are covered by this repository's licence. Aliases are copied byte-for-byte from their
-canonical source.
+content. All are covered by this repository's licence. The format tests copy the HTML, MIDI and
+TSV fixtures to filenames ending in `.htm`, `.midi` and `.tab` to exercise those extensions.
 
 | Fixture | SHA-256 |
 | --- | --- |
 | `csv/sample.csv` | `24722bb5a9db1c8a06c197826ce09ad2c307a1e4aac676cd9229321804c08035` |
 | `cpp/code-example.cpp` | `e133a8b6e37f6c3522ad21c27b14324a6000062e58006dca04aa29fe6f12b0b8` |
 | `svg/logo.svg` | `2e5bc368f6ba73a8040fe72a20f6c8aec069cf29a57c95d6d1307da05bbf84a8` |
-| `tsv/sample.tsv`, `tab/sample.tab` | `991a55334925c2915c4ba87c769a15260e2dc9bb7364b9aa4c85caa0db68b6bb` |
+| `tsv/sample.tsv` | `991a55334925c2915c4ba87c769a15260e2dc9bb7364b9aa4c85caa0db68b6bb` |
 | `txt/sample.txt` | `a04b9fbc1391d2c6fa0aa99e19d4267b13b6dcd5c9d51140513ffd726980997b` |
-| `md/sample.md`, `markdown/sample.markdown` | `ff9ebfd100c4a6e4175c310087e9414b70ef3df3e236b6aa2440f6c880f3319b` |
-| `html/sample.html`, `htm/sample.htm` | `66116fcd25c258950d17807ff06aad6c58139c6343ff17b8032f4bbfd4d448a6` |
+| `md/sample.md` | `40d91bde4d5bc8bb4c3ab0967fbbba05ba83203485c628017e7376db242ee183` |
+| `markdown/sample.markdown` | `ff9ebfd100c4a6e4175c310087e9414b70ef3df3e236b6aa2440f6c880f3319b` |
+| `html/sample.html` | `66116fcd25c258950d17807ff06aad6c58139c6343ff17b8032f4bbfd4d448a6` |
 | `xhtml/sample.xhtml` | `cc8af806e5e4372a8b6f0a53c19c8cb1b7af7ec20763e955c2320e0d0f6edddf` |
 | `xml/sample.xml` | `a5776c4fdda29984424ea3049e6a8fe4f0586e6b41add0cfab700c03151ebbcb` |
 | `json/document.json` | `d5094c581af24caea570a83945a26cfb02c18bac578e0d4b0644d59b9302623a` |
@@ -133,7 +134,7 @@ canonical source.
 | `lrc/sample.lrc` | `b839798de0198c4b8f0c1dad6478037c1e9fd2ebf6ea2fc96d9a9229167a0e31` |
 | `sub/sample.sub` | `90a4c464a23766e375e5c6bab35528445a8545b79849019d8f47d84183ef55fc` |
 | `srt/reading.srt` | `23aeeb959500d708475ab260ca7fd71c73d61d3180a9863b9212edc4e0fd06d2` |
-| `mid/sample.mid`, `midi/sample.midi` | `ee70c63ebf2fc85a33be54fc7db56c4924059fba9b6f72db9168dec00ed32d1e` |
+| `mid/sample.mid` | `ee70c63ebf2fc85a33be54fc7db56c4924059fba9b6f72db9168dec00ed32d1e` |
 | `mid/groove.mid` | `4ec87798a4c829f24e8b64853f7b87a510f5b1a4d6adb61860f9d5d33e02e5b2` |
 
 `mid/sample.mid` is an original format-0, one-track, seven-note melody with 120 BPM, 4/4 and C-major
@@ -978,16 +979,17 @@ artwork or image data; these generated fixtures are covered by this repository's
 - `exr/imageset-parts.exr` SHA-256
   `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
 
-`png/sample.png`, `jpg/sample.jpg`/`jpeg/sample.jpeg`, `bmp/sample.bmp`, `tga/sample.tga`, `jpg/cmyk.jpg`, and
+`png/sample.png`, `jpg/sample.jpg`, `bmp/sample.bmp`, `tga/sample.tga`, `jpg/cmyk.jpg`, and
 `jpg/progressive.jpg` were drawn with Pillow 12.3.0 from original geometry. They depict a
 fictional watershed. These generated images are covered by this repository's licence.
+The format tests exercise `.jpeg` with a temporary copy of `jpg/sample.jpg`.
 Copies appear in `docx/image.docx`, `odt/image.odt`, `odp/sample.odp`,
 `rtf/pictures.rtf`, and `rtf/alternate-picture.rtf`.
 
 | Generated file | Format properties | SHA-256 |
 | --- | --- | --- |
 | `png/sample.png` | RGB, 512×512 | `3304c4b972b9a80095f643b857cf352c6213bd36f4c0c71d1d392fcf6d1f43d8` |
-| `jpg/sample.jpg`, `jpeg/sample.jpeg` | identical baseline RGB JPEG, 1024×768 | `31efe8f0aac20ddd5783bd1e580421dcb0c65153ae3a3d0ef27c7edf53cb1a7e` |
+| `jpg/sample.jpg` | baseline RGB JPEG, 1024×768 | `31efe8f0aac20ddd5783bd1e580421dcb0c65153ae3a3d0ef27c7edf53cb1a7e` |
 | `bmp/sample.bmp` | 24-bit RGB BMP, 4×4 | `911f8622dd9f2eed1fc5d904539b85219917549441bbddf4119a6c1460f44679` |
 | `tga/sample.tga` | 24-bit RLE RGB, 660×441 | `9d0565eea6f1dc93c0a6a373ccaa06aec0faa4d0911c3789dd5c8d3757d5afa2` |
 | `jpg/cmyk.jpg` | four-component CMYK JPEG, 48×32 | `f730e8550ff124f4b06bf6f7f1c7077b0678c524a31e9763c3be86eb89375230` |
@@ -1003,15 +1005,16 @@ with Pillow 12.3.0. The source is procedural
 geometry only; it reads no external images, profiles, fonts, or random data. The APNG, GIF, and
 WebP each contain three visibly distinct 320×240 watershed frames, durations 40/120/80 ms and a
 finite loop count of 1. TIFF pages have different dimensions (320×220, 240×360, 400×260), and the
-ICO has 16, 32 and 48 pixel variants. All files are covered by this repository's licence.
+ICO has 16, 32 and 48 pixel variants. The format tests generate the `.tif` alias from the TIFF
+fixture. All files are covered by this repository's licence.
 
 | Generated file(s) | Format properties | SHA-256 |
 | --- | --- | --- |
 | `apng/imageset-animation.apng` | 3-frame APNG, finite loop | `763cea335c91a67fa3e5cc8480d91faa93ca6bdbe1aeb76f75907c98ca1ff24b` |
 | `gif/imageset-animation.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
 | `webp/imageset-animation.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
-| `ico/imageset-icons.ico`, `ico/sample.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
-| `tiff/imageset-pages-raw.tiff`, `tif/sample.tif`, `tiff/sample.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
+| `ico/imageset-icons.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
+| `tiff/imageset-pages-raw.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
 
 Audio and video `viewer.*` files likewise copy the corresponding fixtures in the standard Audio
 and Video test corpora; their source names and format variants are listed in `README.md` here.
@@ -1216,7 +1219,7 @@ They contain original test content and are covered by this repository's licence.
 | `avi/mpeg4-mp3.avi` | Twelve synthetic MPEG-4 Part 2 pictures with a 48 kHz stereo Layer III track. The channels carry 440 Hz and 660 Hz tones. Encoded with FFmpeg through PyAV 17.1.0. |
 | `dts/huffman.dts` | Twelve synthetic 44.1 kHz stereo DTS Core frames with Huffman-coded allocation indices and three-level sample symbols. |
 | `oga/flac.oga` | Byte-identical copy of the Audio suite's `flac-stereo-44100.oga`, a synthetic stereo signal remuxed into Ogg. |
-| `jpe/alias.jpe`, `jfif/alias.jfif` | The same small, generated JFIF image under both JPEG aliases. |
+| `jfif/alias.jfif` | Small, generated JFIF image. The format tests copy it to a `.jpe` filename as well. |
 | `svg/dense-solid.svg` | An original compound path containing 528 small contours and a larger contour with a hole. |
 | `odt/legacy-manifest.odt` | Minimal text package with a legacy external DOCTYPE in its manifest. |
 | `ods/manifest-only.ods` | Minimal spreadsheet with a root media type in the manifest and no separate mimetype member. |

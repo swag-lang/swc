@@ -33,7 +33,7 @@ private struct Fixture
         Fixture{"markdown/sample.markdown", "markdown"},
         Fixture{"html/sample.html", "html"},
         Fixture{"html/field-guide.html", "html"},
-        Fixture{"htm/sample.htm", "html"},
+        Fixture{"sample.htm", "html", "html/sample.html"},
         Fixture{"xhtml/sample.xhtml", "html"},
         Fixture{"pdf/sample.pdf", "pdf"},
         Fixture{"epub/sample.epub", "epub"},
@@ -96,9 +96,9 @@ private struct Fixture
         Fixture{"csv/trailing-quote.csv", "table"},
         Fixture{"csv/field-observations.csv", "table"},
         Fixture{"tsv/sample.tsv", "table"},
-        Fixture{"tab/sample.tab", "table"},
+        Fixture{"sample.tab", "table", "tsv/sample.tsv"},
         Fixture{"mid/sample.mid", "midi"},
-        Fixture{"midi/sample.midi", "midi"},
+        Fixture{"sample.midi", "midi", "mid/sample.mid"},
         Fixture{"mid/ensemble.mid", "midi"},
         Fixture{"srt/sample.srt", "subtitle"},
         Fixture{"vtt/sample.vtt", "subtitle"},
@@ -119,10 +119,10 @@ private struct Fixture
         Fixture{"dds/imageset-array.dds", "image"},
         Fixture{"exr/imageset-parts.exr", "image"},
         Fixture{"gif/imageset-animation.gif", "image"},
-        Fixture{"ico/sample.ico", "image"},
+        Fixture{"ico/imageset-icons.ico", "image"},
         Fixture{"jpg/sample.jpg", "image"},
-        Fixture{"jpeg/sample.jpeg", "image"},
-        Fixture{"jpe/alias.jpe", "image"},
+        Fixture{"sample.jpeg", "image", "jpg/sample.jpg"},
+        Fixture{"alias.jpe", "image", "jfif/alias.jfif"},
         Fixture{"jfif/alias.jfif", "image"},
         Fixture{"viewer.jif", "image", "jpg/sample.jpg"},
         Fixture{"viewer.jfi", "image", "jpg/sample.jpg"},
@@ -135,8 +135,8 @@ private struct Fixture
         Fixture{"viewer.icb", "image", "tga/sample.tga"},
         Fixture{"viewer.vda", "image", "tga/sample.tga"},
         Fixture{"viewer.vst", "image", "tga/sample.tga"},
-        Fixture{"tif/sample.tif", "image"},
-        Fixture{"tiff/sample.tiff", "image"},
+        Fixture{"sample.tif", "image", "tiff/imageset-pages-raw.tiff"},
+        Fixture{"tiff/imageset-pages-raw.tiff", "image"},
         Fixture{"webp/imageset-animation.webp", "image"},
         Fixture{"webp/synthetic-review.webp", "image"},
         Fixture{"webp/icc-profile.webp", "image"},
@@ -333,10 +333,10 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 // Pixel variants are actual decodable images, including hand-authored QOI and renamed aliases.
 #test
 {
-    const Cases: [26] string = [
+    const Cases: [23] string = [
         "bmp/sample.bmp", "dds/imageset-array.dds", "exr/imageset-parts.exr", "gif/imageset-animation.gif",
-        "ico/sample.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
-        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tif/sample.tif", "tiff/sample.tiff",
+        "ico/imageset-icons.ico", "jpg/sample.jpg", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
+        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tiff/imageset-pages-raw.tiff",
         "webp/imageset-animation.webp", "jpg/cmyk.jpg", "jpg/progressive.jpg", "apng/imageset-animation.apng",
         "cur/sample.cur", "webp/icc-profile.webp", "jpg/icc-profile.jpg",
         "webp/icc-profile-mluc.webp", "webp/xmp.webp", "jpg/xmp.jpg"]
@@ -349,6 +349,17 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
         }
 
         Swag.require(image.isValid(), name)
+    }
+
+    const Aliases = [{source: "tiff/imageset-pages-raw.tiff", name: "sample.tif"},
+                     {source: "jpg/sample.jpg", name: "sample.jpeg"},
+                     {source: "jfif/alias.jfif", name: "alias.jpe"}]
+    for fixtureAlias in Aliases
+    {
+        let path = isolatedScopeFixture(fixtureAlias.source, asName: fixtureAlias.name)
+        defer discardIsolatedScopeFixture(path)
+        let image = expect Image.load(path)
+        Swag.require(image.isValid(), fixtureAlias.name)
     }
 
     let qoi = expect Image.load(scopeTestFixturePath("qoi/sample.qoi"))

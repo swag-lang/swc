@@ -1567,8 +1567,6 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, 
         {
             content = String.from(content.toString()[3 to])
         }
-
-        try Package.validatePartXml(content, invalid, tooLarge)
     }
     else
     {
@@ -1579,6 +1577,12 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, 
         }
 
         content = try File.readAllText(fileName)
+    }
+
+    // The preview stops building pages early, so check the whole flat document first.
+    if textPreview or firstPage
+    {
+        try Package.validatePartXml(content, invalid, tooLarge)
     }
 
     var scan      = Package.Scanner.create(content)

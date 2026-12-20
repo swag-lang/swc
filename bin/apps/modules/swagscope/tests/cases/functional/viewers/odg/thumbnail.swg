@@ -46,7 +46,7 @@ using Core, Gui, Viewers
     Swag.require(fill.r == 0x21 and fill.g == 0x6A and fill.b == 0x56)
 }
 
-// Image-only drawings keep the neutral preview and never load embedded pictures for their labels.
+// Image-only Draw and Flat Draw thumbnails retain the embedded map from the opening page.
 #test
 {
     let thumbnail = unwrap Odg.viewerPlugin().thumbnail
@@ -55,13 +55,25 @@ using Core, Gui, Viewers
         let path    = scopeTestFixturePath(fixture)
         let drawing = expect Odg.loadPreviewDrawing(path)
         Swag.require(drawing.slides.count == 1)
-        for shape in drawing.slides[0].shapes
-        {
-            Swag.require(not shape.picture and not Utf8.contains(shape.html, "data:image"))
-        }
+        let shapes = drawing.slides[0].shapes
+        Swag.require(shapes.count == 1 and shapes[0].picture and Utf8.contains(shapes[0].html, "data:image/png;base64,"))
 
         let image = expect thumbnail(path, 96)
-        Swag.require(not image.isValid())
+        Swag.require(image.isValid() and Math.max(image.width, image.height) == 96)
+        var riverPixels: u32
+        for y in image.height
+        {
+            for x in image.width
+            {
+                let color = image.pixelColor(x, y)
+                if color.r < 160 and color.b > 170
+                {
+                    riverPixels += 1
+                }
+            }
+        }
+
+        Swag.require(riverPixels >= 16, "the preview should show the blue river in the embedded map")
     }
 }
 

@@ -202,7 +202,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Atan2:
         for i in n
         {
-            f[d + i] = Math.atan2(f[a + i], f[b + i])
+            // Irradiance integrates differences of solid angles, where a one-bit
+            // error from the host's float atan2 can survive the subtraction.
+            f[d + i] = cast(f32, Math.atan2(cast(f64, f[a + i]), cast(f64, f[b + i])))
         }
 
     case GlslOp.Pow:

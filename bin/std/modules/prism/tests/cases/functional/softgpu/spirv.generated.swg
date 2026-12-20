@@ -555,6 +555,12 @@ using Swag, Core
         0x3E10B1EF, 0x3CCCD7BA, 0x3F8D763E, 0x3F80E3EB, 0xC0935D8E, 0xC0D49A78, 0x3F21866C, 0x3DCCCCCD]
     let got = runWords("trans.spv", input, 152)
     requireClose(got.toSlice(), expected, 3e-05)
+
+    // The corner (-1, -3/4) of a cube face gave different atan2 bits across hosts.
+    input[0] = 0x3FCC_E665     // sqrt(1 + 1 + (3/4)^2), rounded to f32.
+    input[1] = 0x3F40_0000     // The product of its coordinates.
+    let solidAngle = runWords("trans.spv", input, 152)
+    Swag.require(solidAngle[6] == 0x3EE0_5512)
 }
 
 // Opcode family `nofma`: 8 invocations, 7 words each.

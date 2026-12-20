@@ -664,7 +664,7 @@ impl Timeline
 
         if plot.contains(position) and .app().keyboard.isKeyPressed(.Space) and delta.y != 0
         {
-            .zoom(Math.pow(1.007, cast(f64, -delta.y)), cast(f64, (position.x - plot.x) / plot.width))
+            .zoom(Math.pow(1.25, cast(f64, -delta.y)), cast(f64, (position.x - plot.x) / plot.width))
             if .drag == .Pan
             {
                 .dragPoint  = position
@@ -977,7 +977,6 @@ impl Timeline
         let colors = .themeColors()
         let box    = .clientRect()
         let size   = .themeMetrics()
-        let gap    = size.action_Gap
         let fixed  = .rowsArea(plot, true)
         let scrolled = .rowsArea(plot, false)
         .paintRowHeaders(painter, plot, false)
@@ -988,9 +987,9 @@ impl Timeline
         painter.fillRect({box.x, rows.bottom(), box.width, 1}, colors.line)
         .paintRuler(painter, rows)
         // Keep the last pixel inside the panel's own outline when rows extend to the edge.
-        var selectionPlot = rows
-        selectionPlot.height = Math.max(0, Math.min(rows.bottom(), box.bottom() - 1) - rows.y)
-        let measure = .measurementBand(selectionPlot)
+        var measurePlot = rows
+        measurePlot.height = Math.max(0, Math.min(rows.bottom(), box.bottom() - 1) - rows.y)
+        let measure = .measurementBand(measurePlot)
         if not measure.bounds.isEmpty()
         {
             painter.fillRect(measure.bounds, colors.arc.withAlphaF32(0.10))
@@ -1001,30 +1000,6 @@ impl Timeline
         if .document.contains(.selection)
         {
             let selected = .document.event(.selection)
-            let left     = Math.max(plot.x, .xAt(plot, selected.start))
-            let right    = Math.min(plot.right(), .xAt(plot, selected.end))
-            if right > left and not selectionPlot.isEmpty()
-            {
-                painter.fillRect({left, selectionPlot.y, right - left, selectionPlot.height}, colors.arc.withAlphaF32(0.10))
-                let border = colors.arc.withAlphaF32(0.48)
-                let dash   = 2 * gap
-                var mark   = selectionPlot.y
-                while mark < selectionPlot.bottom()
-                {
-                    let height = Math.min(gap, selectionPlot.bottom() - mark)
-                    painter.fillRect({left, mark, 1, height}, border)
-                    painter.fillRect({right - 1, mark, 1, height}, border)
-                    mark += dash
-                }
-
-                var bottomDash = left
-                while bottomDash < right
-                {
-                    painter.fillRect({bottomDash, selectionPlot.bottom() - 1, Math.min(gap, right - bottomDash), 1}, border)
-                    bottomDash += dash
-                }
-            }
-
             if let frame = .document.timing(selected.frame)
             {
                 linked = frame.location
@@ -1119,6 +1094,34 @@ impl Timeline
         return Slice.findSorted(events.toSlice(), location.event)
     }
 
+    private mtd paintEventLabel(painter: *Painter, box: Math.Rectangle, name: string, durationUs: f64, ink: Color)
+    {
+        let size  = .themeMetrics()
+        let scale = .deviceScale()
+        let inset = size.action_Gap
+        let x     = box.x + inset
+        let y     = box.y + (box.height - .monoFont.height) * 0.5
+        var room  = box.width - 2 * inset
+
+        if durationUs > 0
+        {
+            let duration = timeText(durationUs)
+            let width    = Painter.measureStringSnapped(duration, .monoFont, deviceScale: scale)
+            if width <= room
+            {
+                room -= width + inset
+                let durationX = room >= 3 * size.keycap_Padding ? box.right() - inset - width : x
+                painter.drawString(durationX, y, duration, .monoFont, ink)
+            }
+        }
+
+        if room >= 3 * size.keycap_Padding
+        {
+            let label = Painter.elideString(name, .monoFont, room, scale)
+            painter.drawString(x, y, label, .monoFont, ink)
+        }
+    }
+
     private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32,
                             paletteColors: *const EventPaintColors, linked: Location, selectedFrame: s64)
     {
@@ -1210,15 +1213,10 @@ impl Timeline
                 }
             }
 
-            if width > 5 * size.keycap_Padding
+            if box.width > 5 * size.keycap_Padding
             {
-                let label   = .document.names[event.name].toString()
-                let clipped = Painter.elideString(label, .monoFont, width - 2 * inset)
-                painter.drawString(left + inset,
-                                   band.top + (band.height - .monoFont.height) * 0.5,
-                                   clipped,
-                                   .monoFont,
-                                   selected ? colors.onArc : hover ? paletteColors.hoverInks[palette] : paletteColors.inks[palette])
+                let ink = selected ? colors.onArc : hover ? paletteColors.hoverInks[palette] : paletteColors.inks[palette]
+                .paintEventLabel(painter, box, .document.names[event.name], event.end - event.start, ink)
             }
 
             at += 1

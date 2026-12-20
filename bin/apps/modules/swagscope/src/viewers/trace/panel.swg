@@ -16,6 +16,7 @@ struct Panel
     searchNames:   Array!{u8}
     navigation:    maybe *Navigation
     late zoomLabel: *IconButton
+    late navigationHint: *Label
     overview:      maybe *Overview
     body:          maybe *Wnd
     trackFinder:   maybe *Wnd
@@ -42,6 +43,14 @@ impl Panel
         }
 
         result.navigation = Navigation.create(result, host.fileName())
+        with result.navigationHint = Label.create(result, "", id: "scope.trace.navigationHint", flags: .SecondaryText | .Ellipsis)
+        {
+            .dockStyle = .Bottom
+            .setTextAlignment(.Left, .OpticalCenter)
+            .hide()
+        }
+
+        result.refreshNavigationHint()
         // The information group follows the footer layout used by other Scope viewers.
         const TraceZoomWidth = 72.0
         let info = host.createInfoGroup(TraceZoomWidth + result.themeMetrics().action_Gap)
@@ -116,7 +125,8 @@ impl Panel
 
         let navigationHeight = .navigation!.position.height
         let overviewHeight = .overview and .overview.isLocallyVisible() ? .overview.position.height : 0
-        let height = Math.max(0, .clientRect().height - navigationHeight - overviewHeight)
+        let hintHeight = .navigationHint.isLocallyVisible() ? .navigationHint.position.height : 0
+        let height = Math.max(0, .clientRect().height - navigationHeight - overviewHeight - hintHeight)
         .occurrences?.arrange(height)
     }
 
@@ -226,6 +236,17 @@ impl Panel
         let summary  = frames ? Format.toString(texts().ui_TotalFrames, duration, tracks, frames, events) :
                                Format.toString(texts().ui_Total, duration, tracks, events)
         .services.showDetails(me, summary)
+    }
+
+    private mtd refreshNavigationHint()
+    {
+        let size = .themeMetrics()
+        with .navigationHint
+        {
+            .resize(.position.width, size.hintLine_Height, computeLayout: false)
+            .style.setFont(.theme().createDefaultFont(size.hintLine_FontSize), .Regular)
+            .setText(Format.toString(texts().ui_NavigationHint, Gui.strings().key_Space))
+        }
     }
 
     private mtd refreshZoom(timeline: *Timeline)
@@ -467,6 +488,7 @@ private impl IWnd for Panel
         }
 
         .navigation!.refresh(timeline)
+        .navigationHint.show(timeline.document.count != 0)
         .refreshZoom(timeline)
         .applyLayout()
         .reportDetails(timeline)
@@ -481,6 +503,11 @@ private impl IWnd for Panel
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
+        if evt.kind == .LanguageChanged or evt.kind == .ThemeChanged
+        {
+            .refreshNavigationHint()
+        }
+
         if evt.kind == .LanguageChanged
         {
             .occurrences?.translate()

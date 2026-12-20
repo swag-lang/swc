@@ -165,6 +165,9 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(timeline.document.count == 5)
     Swag.require(not inspector.isLocallyVisible())
     Swag.require(window.sendComputeCommandStateEvent(TraceCommands.Fit).accepted)
+    let hint = view.navigationHint
+    Swag.require(hint.isVisible() and hint.surfaceRect().y >= timeline.surfaceRect().bottom())
+    Swag.require(hint.text() == "Hold Space · wheel to zoom · drag to pan")
 
     let overview      = unwrap view.overview
     let overviewWidth = overview.clientRect().width
@@ -182,14 +185,19 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     let plot    = timeline.plot()
     let anchor  = 0.63_f32
     let pointer = timeline.localToSurface(Math.Point{plot.x + plot.width * anchor, plot.vertCenter()})
-    host.mouseWheel(pointer, 120)
+    host.mouseWheel(pointer, 1)
     Swag.require(timeline.span == whole)
     host.drag(pointer, pointer - {48, 0})
     Swag.require(timeline.start == 0)
 
     host.setKeyState(.Space, true)
-    host.mouseWheel(pointer, 120)
-    Swag.require(timeline.span < whole * 0.5 and timeline.start > 0)
+    host.mouseWheel(pointer, 1)
+    Swag.require(Math.abs(timeline.span - whole * 0.8) < 0.01 and timeline.start > 0)
+    Swag.require(Math.abs(timeline.start + timeline.span * cast(f64, anchor) - whole * cast(f64, anchor)) < 0.01)
+    host.mouseWheel(pointer, -1)
+    Swag.require(Math.abs(timeline.span - whole) < 0.01 and timeline.start < 0.01)
+    host.mouseWheel(pointer, 2)
+    Swag.require(Math.abs(timeline.span - whole * 0.64) < 0.01 and timeline.start > 0)
     Swag.require(Math.abs(timeline.start + timeline.span * cast(f64, anchor) - whole * cast(f64, anchor)) < 0.01)
     let beforeDrag = timeline.start
     host.drag(pointer, pointer - {48, 0})

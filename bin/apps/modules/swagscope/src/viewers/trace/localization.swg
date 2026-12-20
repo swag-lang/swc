@@ -13,6 +13,7 @@ struct Texts
     ui_TrackId:             string = "TID %"
     ui_Overview:            string = "Overview"
     ui_Elapsed:             string = "Elapsed Time"
+    ui_NavigationHint:      string = "Hold % · wheel to zoom · drag to pan"
     ui_TrackCount:          string = "% tracks"
     ui_VisibleTracks:       string = "% of % tracks"
     ui_Tracks:              string = "Tracks"

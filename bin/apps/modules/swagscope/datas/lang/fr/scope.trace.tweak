@@ -6,6 +6,7 @@ ui_TrackId TID %
 ui_QueueId File %
 ui_Overview Vue d’ensemble
 ui_Elapsed Temps écoulé
+ui_NavigationHint Maintenir % · tourner la molette pour zoomer · glisser pour déplacer la vue
 ui_TrackCount % pistes
 ui_VisibleTracks % pistes sur %
 ui_Tracks Pistes

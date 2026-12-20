@@ -115,6 +115,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     host.clickWnd(grid)
     Swag.require(view.settings.gridVisible and grid.sendComputeCommandStateEvent(grid.id).checked)
 
+    discard showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     let eye      = view.camera.position()
     let startPt  = Math.Point{rect.horzCenter() + 38, rect.vertCenter() + 24}
     let localPt  = view.surfaceToLocal(startPt)
@@ -139,6 +140,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require((view.camera.position() - eye).length() < 1e-5)
 
     // Turning with the keyboard keeps the eye fixed even with an off-center pivot and fly momentum.
+    discard showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     host.click(screenPt)
     finishModelNavigation(ref host, view)
     Swag.require((view.orbitPivot - pivot).length() < 1e-4)
@@ -158,6 +160,7 @@ func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(view.flyVelocity.lengthSquared() == 0)
 
     view.resetCamera()
+    discard showModelFrame(ref host, window, view, frames: view.framesShown + 2)
     let distance = view.camera.distance
     host.mouseWheel(screenPt, 1)
     host.mouseWheel(screenPt, 1)

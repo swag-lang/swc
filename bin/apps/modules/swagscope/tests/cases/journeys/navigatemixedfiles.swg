@@ -87,9 +87,11 @@ using Audio, Core, Gui, Viewers
             input.shortcut(.Right, .None)
 
         case Film.Panel as film:
-            let previous = film.currentSeconds()
+
+            // This three-frame fixture can finish before the native shortcut is delivered.
+            pinVideoFrame(film, 0)
             input.shortcut(.Right, .None)
-            journey.waitFor("video seek", func|film, previous|()->bool => film.currentSeconds() > previous)
+            journey.waitFor("video seek", func|film|()->bool => not film.awaitingFrame and film.frameIndex > 0)
         }
 
         Swag.require(reader.currentFile == path)

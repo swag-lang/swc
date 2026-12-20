@@ -392,7 +392,8 @@ const Far  = Vector3{0.5, 0.5, -6}
     mark(ref bench, far, Far)
     runFrame(ref bench)
     Swag.require(maps.stats.requested == 3 and
-                 maps.stats.unplaced == 1 and maps.stats.stale == 0 and
+                 maps.stats.unplaced == 1 and
+                 maps.stats.stale == 0 and
                  maps.stats.drawn == 2 and
                  maps.stats.waiting == 1 and
                  maps.stats.resident == 2)
@@ -530,7 +531,7 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
 // full-page limit even when many more slots are available to moving casters.
 #test
 {
-    var maps: VirtualShadowMaps
+    var maps:  VirtualShadowMaps
     var world: RenderWorld
     twoTriangles(ref world)
     maps.resetPool(1024)
@@ -539,7 +540,7 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     bounds.add(Vector3{20, 4, 20})
     var light: [1] VirtualLightInput = [{0, {0, -1, 0}, bounds}]
     var settings = ShadowSettings{softShadows: false, virtual: {enabled: true, pagesPerFrame: 256, fullPagesPerFrame: 4}}
-    let camera = benchCamera({0, 2, 5})
+    let camera   = benchCamera({0, 2, 5})
     maps.update(ref world, camera, light, settings)
     Swag.require(maps.slots == 4)
 
@@ -646,7 +647,10 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     Swag.require(not bench.placed.lights[0].regions[level].holds(page.x, page.y))
     mark(ref bench, level, behind, anywhere: true)
     runFrame(ref bench)
-    Swag.require(maps.stats.requested == 1 and maps.stats.drawn == 0 and maps.stats.waiting == 1 and maps.outsideGroups == (1_u32 << level))
+    Swag.require(maps.stats.requested == 1 and
+                 maps.stats.drawn == 0 and
+                 maps.stats.waiting == 1 and
+                 maps.outsideGroups == (1_u32 << level))
     runFrame(ref bench)
     Swag.require(maps.stats.drawn == 1 and maps.stats.waiting == 0 and maps.outsideGroups == 0)
     runFrame(ref bench)
@@ -822,11 +826,11 @@ func reachesPage(view: Matrix4x4, box: WorldBox)->bool
 // The grid survives both directions of a dynamic resolution step. Only the sampling footprint changes.
 #test
 {
-    var maps: VirtualShadowMaps
+    var maps:  VirtualShadowMaps
     var world: RenderWorld
     twoTriangles(ref world)
     var camera = benchCamera({0, 2, 5})
-    camera.gridScale = camera.pixelScale
+    camera.gridScale  = camera.pixelScale
     camera.pixelScale *= 2
     var casters: Bounds
     casters.add(Vector3{-20, -1, -20})

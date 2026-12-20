@@ -38,7 +38,7 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group" open>
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">8</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">9</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Video">Video</a></li>
@@ -46,6 +46,7 @@
 <li><a href="#namespace_Video_Avif">Video.Avif</a></li>
 <li><a href="#namespace_Video_H264">Video.H264</a></li>
 <li><a href="#namespace_Video_Heif">Video.Heif</a></li>
+<li><a href="#namespace_Video_Matroska">Video.Matroska</a></li>
 <li><a href="#namespace_Video_Mp4">Video.Mp4</a></li>
 <li><a href="#namespace_Video_Subtitle">Video.Subtitle</a></li>
 <li><a href="#namespace_Video_Y4m">Video.Y4m</a></li>
@@ -117,10 +118,11 @@
 </ul>
 </details>
 <details class="toc-group" open>
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">6</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">7</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Video_Heif_UncompressedCompressionMode">Heif.UncompressedCompressionMode</a></li>
+<li><a href="#Video_Matroska_TrackSupport">Matroska.TrackSupport</a></li>
 <li><a href="#Video_Subtitle_Format">Subtitle.Format</a></li>
 <li><a href="#Video_FrameSyncStatus">Video.FrameSyncStatus</a></li>
 <li><a href="#Video_IsoBmffColorKind">Video.IsoBmffColorKind</a></li>
@@ -136,7 +138,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">229</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">231</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Video_H264_AnnexBAccessUnit_parse">AnnexBAccessUnit.parse</a></li>
@@ -246,6 +248,8 @@
 <li><a href="#Video_ITimedDecoder_frameAtTime">ITimedDecoder.frameAtTime</a></li>
 <li><a href="#Video_ITimedDecoder_frameTimestamp">ITimedDecoder.frameTimestamp</a></li>
 <li><a href="#Video_IVideoSignatureProbe_matchesSignature">IVideoSignatureProbe.matchesSignature</a></li>
+<li><a href="#Video_Matroska_probeTrackSupport">Matroska.probeTrackSupport</a></li>
+<li><a href="#Video_Matroska_readTrackSupport">Matroska.readTrackSupport</a></li>
 <li><a href="#Video_Mp4_copyRanges">Mp4.copyRanges</a></li>
 <li><a href="#Video_Mp4_copyVideoRanges">Mp4.copyVideoRanges</a></li>
 <li><a href="#Video_Mp4_openReader">Mp4.openReader</a></li>
@@ -691,6 +695,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <tr><td class="code-type"><a href="#namespace_Video_Avif">Video.Avif</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_H264">Video.H264</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Heif">Video.Heif</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Video_Matroska">Video.Matroska</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Mp4">Video.Mp4</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Subtitle">Video.Subtitle</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Y4m">Video.Y4m</a></td></tr>
@@ -825,6 +830,8 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Video_Heif_UncompressedCompressionMode">Heif.UncompressedCompressionMode</a></td><td><p>Selects how an otherwise uncompressed HEIF item is stored.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Video_Matroska_TrackSupport">Matroska.TrackSupport</a></td><td><p>Describes the media available from an identified Matroska or WebM track table.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_Subtitle_Format">Subtitle.Format</a></td><td><p>Text subtitle syntax decoded into timed cues.</p>
 </td></tr>
@@ -1063,6 +1070,10 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <tr><td class="code-type"><a href="#Video_ITimedDecoder_frameTimestamp">ITimedDecoder.frameTimestamp</a></td><td><p>Returns the presentation time of frame <span class="code-inline">index</span>, in seconds.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_IVideoSignatureProbe_matchesSignature">IVideoSignatureProbe.matchesSignature</a></td><td><p>Reports whether <span class="code-inline">bytes</span> identifies a stream belonging to this decoder.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Video_Matroska_probeTrackSupport">Matroska.probeTrackSupport</a></td><td><p>Identifies supported tracks from a complete Tracks element in the first 4096 bytes of <span class="code-inline">bytes</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Video_Matroska_readTrackSupport">Matroska.readTrackSupport</a></td><td><p>Reads track support when a file's track table was outside the probed prefix.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_Mp4_copyRanges">Mp4.copyRanges</a></td><td><p>Copies key-frame-aligned H.264 ranges with every AAC-LC track from a fragmented MP4.</p>
 </td></tr>
@@ -1324,6 +1335,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <tr><td class="code-type"><a href="#namespace_Video_Avif">Video.Avif</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_H264">Video.H264</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Heif">Video.Heif</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Video_Matroska">Video.Matroska</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Mp4">Video.Mp4</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Subtitle">Video.Subtitle</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Video_Y4m">Video.Y4m</a></td></tr>
@@ -1488,6 +1500,28 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <tr><td class="code-type"><a href="#Video_Heif_registerImageDecoder">Heif.registerImageDecoder</a></td><td><p>Registers the native decoder of HEIF still pictures with <a href="std.pixel.html#Pixel_Image">Pixel.Image</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_Heif_registerImageEncoder">Heif.registerImageEncoder</a></td><td><p>Registers the HEIF still encoder with <a href="std.pixel.html#Pixel_Image">Pixel.Image</a> for saving <span class="code-inline">.heif</span> files.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Video_Matroska" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Video.Matroska</span> <a class="api-item-permalink" href="#namespace_Video_Matroska" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Video.Matroska</span>.</p>
+<h3 id="namespace_Video_Matroska_enumerations">Enumerations</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Video_Matroska_TrackSupport">Matroska.TrackSupport</a></td><td><p>Describes the media available from an identified Matroska or WebM track table.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Video_Matroska_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Video_Matroska_probeTrackSupport">Matroska.probeTrackSupport</a></td><td><p>Identifies supported tracks from a complete Tracks element in the first 4096 bytes of <span class="code-inline">bytes</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Video_Matroska_readTrackSupport">Matroska.readTrackSupport</a></td><td><p>Reads track support when a file's track table was outside the probed prefix.</p>
 </td></tr>
 </tbody>
 </table>
@@ -3032,6 +3066,8 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 </td></tr>
 <tr><td id="Video_StreamInfo_sampleAspectWidth" class="code-type">sampleAspectWidth</td><td class="code-type">u32</td><td><p>Declared horizontal sample spacing, or zero when unavailable.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Video_StreamInfo_unavailablePictureCodec">unavailablePictureCodec</a></td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Codec identifier of a picture track the reader could not decode while opening the</p>
+</td></tr>
 <tr><td id="Video_StreamInfo_width" class="code-type">width</td><td class="code-type">s32</td><td><p>Frame width, in pixels.</p>
 </td></tr>
 </tbody>
@@ -3048,6 +3084,9 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <section class="api-member-detail"><h4 id="Video_StreamInfo_frameCount"><span class="api-member-name">frameCount</span><a class="api-member-permalink" href="#Video_StreamInfo_frameCount" aria-label="Permalink">#</a></h4>
 <p>Number of frames in the stream, or zero when the format cannot report it without decoding the whole stream.</p>
 <p>Zero is not an error and not an empty stream: it means the count is unknown, so a caller reads frames in order until decoding fails at the end of the stream instead of driving a bounded loop. It is always zero when an encoder is handed one, since a writer accepts frames until it is ended.</p>
+</section>
+<section class="api-member-detail"><h4 id="Video_StreamInfo_unavailablePictureCodec"><span class="api-member-name">unavailablePictureCodec</span><a class="api-member-permalink" href="#Video_StreamInfo_unavailablePictureCodec" aria-label="Permalink">#</a></h4>
+<p>Codec identifier of a picture track the reader could not decode while opening the sound alone. Empty when a picture is available or the container has only sound.</p>
 </section>
 </div>
 <section class="api-symbol">
@@ -3132,6 +3171,25 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <tr><td id="Video_Heif_UncompressedCompressionMode_None" class="code-type">None</td><td><p>Stores packed samples directly.</p>
 </td></tr>
 <tr><td id="Video_Heif_UncompressedCompressionMode_Zlib" class="code-type">Zlib</td><td><p>Wraps packed samples in an RFC 1950 stream with an Adler-32 checksum.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Video_Matroska_TrackSupport" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Matroska.TrackSupport</span> <a class="api-item-permalink" href="#Video_Matroska_TrackSupport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/matroska/matroska.swg#L3243">src</a></div>
+<p>Describes the media available from an identified Matroska or WebM track table.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">TrackSupport</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Video_Matroska_TrackSupport_Picture" class="code-type">Picture</td><td><p>A playable picture track is available.</p>
+</td></tr>
+<tr><td id="Video_Matroska_TrackSupport_Sound" class="code-type">Sound</td><td><p>Playable sound is available and no picture can be decoded.</p>
+</td></tr>
+<tr><td id="Video_Matroska_TrackSupport_Unknown" class="code-type">Unknown</td><td><p>The prefix did not contain a complete recognizable track table.</p>
+</td></tr>
+<tr><td id="Video_Matroska_TrackSupport_Unsupported" class="code-type">Unsupported</td><td><p>The track table contains neither playable pictures nor sound.</p>
 </td></tr>
 </tbody>
 </table>
@@ -3836,6 +3894,16 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <div class="api-item api-item-func"><span id="Video_IVideoSignatureProbe_matchesSignature" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IVideoSignatureProbe.matchesSignature</span> <a class="api-item-permalink" href="#Video_IVideoSignatureProbe_matchesSignature" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/reader.swg#L91">src</a></div>
 <p>Reports whether <span class="code-inline">bytes</span> identifies a stream belonging to this decoder.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">matchesSignature</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Video_Matroska_probeTrackSupport" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Matroska.probeTrackSupport</span> <a class="api-item-permalink" href="#Video_Matroska_probeTrackSupport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/matroska/matroska.swg#L3253">src</a></div>
+<p>Identifies supported tracks from a complete Tracks element in the first 4096 bytes of <span class="code-inline">bytes</span>. The probe never decodes packets and returns <span class="code-inline">.Unknown</span> when the prefix is inconclusive.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">probeTrackSupport</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Video_Matroska_TrackSupport">TrackSupport</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Video_Matroska_readTrackSupport" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Matroska.readTrackSupport</span> <a class="api-item-permalink" href="#Video_Matroska_readTrackSupport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/matroska/matroska.swg#L3261">src</a></div>
+<p>Reads track support when a file's track table was outside the probed prefix. The reader follows the container metadata and leaves media packets and cue indexes unread. File access or invalid container metadata report <span class="code-inline">fail</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">readTrackSupport</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Video_Matroska_TrackSupport">TrackSupport</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Video_Mp4_copyRanges" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.copyRanges</span> <a class="api-item-permalink" href="#Video_Mp4_copyRanges" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/fragmented.cut.swg#L357">src</a></div>
@@ -4556,7 +4624,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1196</div>
 </footer>
 </section>
 </main>
@@ -4817,6 +4885,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "n|Video.Avif|namespace_Video_Avif|",
 "n|Video.H264|namespace_Video_H264|",
 "n|Video.Heif|namespace_Video_Heif|",
+"n|Video.Matroska|namespace_Video_Matroska|",
 "n|Video.Mp4|namespace_Video_Mp4|",
 "n|Video.Subtitle|namespace_Video_Subtitle|",
 "n|Video.Y4m|namespace_Video_Y4m|",
@@ -4877,6 +4946,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "v|Video.StreamInfo.isoBmffFileType|Video_StreamInfo_isoBmffFileType|File-type declaration when the ISO-BMFF source supplies one.",
 "v|Video.StreamInfo.sampleAspectHeight|Video_StreamInfo_sampleAspectHeight|Declared vertical sample spacing, or zero when unavailable.",
 "v|Video.StreamInfo.sampleAspectWidth|Video_StreamInfo_sampleAspectWidth|Declared horizontal sample spacing, or zero when unavailable.",
+"v|Video.StreamInfo.unavailablePictureCodec|Video_StreamInfo_unavailablePictureCodec|Codec identifier of a picture track the reader could not decode while opening the",
 "v|Video.StreamInfo.width|Video_StreamInfo_width|Frame width, in pixels.",
 "s|Video.Timebase|Video_Timebase|Describes an integer media clock in ticks per second.",
 "s|Video.FrameDiagnostics|Video_FrameDiagnostics|Indexed timing for one presented picture, with its source clock and playback clock separate.",
@@ -5024,6 +5094,11 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "k|Video.FrameSyncStatus.NonSync|Video_FrameSyncStatus_NonSync|The source sync-sample table omits this sample.",
 "k|Video.FrameSyncStatus.Sync|Video_FrameSyncStatus_Sync|The source sync-sample table includes this sample.",
 "k|Video.FrameSyncStatus.Unavailable|Video_FrameSyncStatus_Unavailable|The reader has no source sync status for this picture.",
+"e|Video.Matroska.TrackSupport|Video_Matroska_TrackSupport|Describes the media available from an identified Matroska or WebM track table.",
+"k|Video.Matroska.TrackSupport.Picture|Video_Matroska_TrackSupport_Picture|A playable picture track is available.",
+"k|Video.Matroska.TrackSupport.Sound|Video_Matroska_TrackSupport_Sound|Playable sound is available and no picture can be decoded.",
+"k|Video.Matroska.TrackSupport.Unknown|Video_Matroska_TrackSupport_Unknown|The prefix did not contain a complete recognizable track table.",
+"k|Video.Matroska.TrackSupport.Unsupported|Video_Matroska_TrackSupport_Unsupported|The track table contains neither playable pictures nor sound.",
 "e|Video.Heif.UncompressedCompressionMode|Video_Heif_UncompressedCompressionMode|Selects how an otherwise uncompressed HEIF item is stored.",
 "k|Video.Heif.UncompressedCompressionMode.Deflate|Video_Heif_UncompressedCompressionMode_Deflate|Wraps packed samples in an RFC 1951 stream.",
 "k|Video.Heif.UncompressedCompressionMode.None|Video_Heif_UncompressedCompressionMode_None|Stores packed samples directly.",
@@ -5133,6 +5208,8 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "f|Video.Heif.loadThumbnail|Video_Heif_loadThumbnail|Loads an upright thumbnail stored in an HEIF still picture.",
 "f|Video.Heif.matchesFileName|Video_Heif_matchesFileName|Reports whether fileName has a registered HEIF still-image extension, ignoring case.",
 "f|Video.Heif.registerImageDecoder|Video_Heif_registerImageDecoder|Registers the native decoder of HEIF still pictures with Pixel.Image.",
+"f|Video.Matroska.probeTrackSupport|Video_Matroska_probeTrackSupport|Identifies supported tracks from a complete Tracks element in the first 4096 bytes of bytes.",
+"f|Video.Matroska.readTrackSupport|Video_Matroska_readTrackSupport|Reads track support when a file's track table was outside the probed prefix.",
 "f|Video.Mp4.FragmentedIndex.close|Video_Mp4_FragmentedIndex_close|Releases the indexed file; repeated calls do nothing.",
 "f|Video.Mp4.FragmentedIndex.entryCount|Video_Mp4_FragmentedIndex_entryCount|Returns the number of indexed key frames.",
 "f|Video.Mp4.FragmentedIndex.open|Video_Mp4_FragmentedIndex_open|Opens the final random-access index for trackId, which is one for this module's writer.",

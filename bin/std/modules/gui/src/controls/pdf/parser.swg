@@ -1949,6 +1949,7 @@ impl PdfParser
 
         var decodeErrorOutcome: Swag.Error
         var decoded: #decltype(expect .decodeStream(streamId))
+
         // Object resolution must finish independently of cancellation. Otherwise a valid
         // compressed object may look missing and trigger repair of the shared parser state.
         catch { decoded = try .decodeStream(streamId, cancellable: false) } into decodeErrorOutcome

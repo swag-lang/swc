@@ -887,8 +887,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
     for fileName, index in ["vp9-opus-audio-fallback.webm", "vp9-opus-late-tracks.webm"]
     {
-        let path = videoFixturePath(fileName)
-        let bytes = expect File.readAllBytes(path)
+        let path     = videoFixturePath(fileName)
+        let bytes    = expect File.readAllBytes(path)
         let expected = index ? Matroska.TrackSupport.Unknown : Matroska.TrackSupport.Sound
         Swag.require(Matroska.probeTrackSupport(bytes.toSlice()) == expected)
         Swag.require((expect Matroska.readTrackSupport(path)) == .Sound)
@@ -900,7 +900,9 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         for language, track in ["eng", "fra"]
         {
             let sound = unwrap reader.audioTrack(cast(u32, track))
-            Swag.require(sound.language() == language and sound.sampleRateHz() == 48000 and sound.numChannels() == 1)
+            Swag.require(sound.language() == language and
+                         sound.sampleRateHz() == 48000 and
+                         sound.numChannels() == 1)
             Swag.require(sound.sampleFrameCount() > 16000)
             var signal = false
             expect sound.decodePcm16(0, 960, func|ref signal|(samples: [..] const s16)->bool

@@ -654,7 +654,10 @@ internal impl Page
         // The writer needs the original shading clip. An image painted as a textured shape
         // also needs its rectangle, since the shape can reach past the image's unit square.
         let shapedImage = item.kind == .Image and item.clipPath != InvalidClipPath
-        if item.hasClip and not item.hasAxialShading and not shapedImage and item.clip.contains(item.paintBounds())
+        if item.hasClip and
+           not item.hasAxialShading and
+           not shapedImage and
+           item.clip.contains(item.paintBounds())
         {
             item.hasClip = false
         }

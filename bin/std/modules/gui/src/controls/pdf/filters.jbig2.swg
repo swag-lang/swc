@@ -5,11 +5,11 @@ using Core, Core.Errors, Pixel
 // ITU-T T.88 segments in the sequential, single-page form embedded in PDF streams.
 private struct Jbig2Segment
 {
-    number, page: u32
-    kind:         u8
+    number, page:   u32
+    kind:           u8
     referenceCount: u8
     references:     [4] u32
-    bytes:        [..] const u8
+    bytes:          [..] const u8
 }
 
 private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail

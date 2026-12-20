@@ -54,14 +54,14 @@ struct VulkanStreamChunk
 #[Swag.NoCopy]
 struct VulkanStreamBatch
 {
-    device:    maybe *VulkanDevice
-    work:      Swag.Work
-    sequence:  u64
-    pool:      VkCommandPool
-    commands:  VkCommandBuffer
-    copies:    Array!{VulkanStreamCopy}
-    reads:     Array!{VulkanStreamRead}
-    payloads:  Array!{Array!{u8}}
+    device:   maybe *VulkanDevice
+    work:     Swag.Work
+    sequence: u64
+    pool:     VkCommandPool
+    commands: VkCommandBuffer
+    copies:   Array!{VulkanStreamCopy}
+    reads:    Array!{VulkanStreamRead}
+    payloads: Array!{Array!{u8}}
 }
 
 impl VulkanStreamBatch
@@ -277,9 +277,9 @@ impl VulkanDevice
         let command = VkCommandBufferSubmitInfo{commandBuffer: batch.commands}
         let signal  = VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: batch.sequence,
                                             stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
-        let submit  = VkSubmitInfo2{waitSemaphoreInfoCount: cast(u32, waits.count), pWaitSemaphoreInfos: waits.buffer,
-                                    commandBufferInfoCount: 1, pCommandBufferInfos: ref command,
-                                    signalSemaphoreInfoCount: 1, pSignalSemaphoreInfos: ref signal}
+        let submit = VkSubmitInfo2{waitSemaphoreInfoCount: cast(u32, waits.count), pWaitSemaphoreInfos: waits.buffer,
+                                   commandBufferInfoCount: 1, pCommandBufferInfos: ref command,
+                                   signalSemaphoreInfoCount: 1, pSignalSemaphoreInfos: ref signal}
         let status = .vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, cast(VkFence, 0))
         if status == .VK_ERROR_DEVICE_LOST
         {
@@ -467,7 +467,7 @@ impl VulkanDevice
         if .streamSubmitted
         {
             let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
-                                          pValues: ref .streamSubmitted}
+                                           pValues: ref .streamSubmitted}
             .observeStatus(.vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max), "vkWaitSemaphores (stream)", 0, .streamSubmitted)
         }
 

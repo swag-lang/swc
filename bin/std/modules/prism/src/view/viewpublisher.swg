@@ -242,8 +242,14 @@ internal impl ViewOutput
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
         let images = renderer.imageStreaming ? renderer.imageStreaming.loader.stats() : Streaming.LoaderStats{}
         let meshes = renderer.meshStreaming ? renderer.meshStreaming.loader.stats() : Streaming.LoaderStats{}
-        let idle   = not (images.queued or images.reading or images.waiting or images.decoding or
-                          meshes.queued or meshes.reading or meshes.waiting or meshes.decoding)
+        let idle   = not (images.queued or
+                          images.reading or
+                          images.waiting or
+                          images.decoding or
+                          meshes.queued or
+                          meshes.reading or
+                          meshes.waiting or
+                          meshes.decoding)
         settleViewCooks(ref view.activity, idle)
         if record.failure.isEmpty()
         {

@@ -915,8 +915,8 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
             </c:ser>
           </c:barChart></c:plotArea><c:legend/>
         </c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    let chart = Xlsx.WorksheetChart.parse(source, sheets, 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    let chart  = Xlsx.WorksheetChart.parse(source, sheets, 0, ref theme)
     Swag.require(chart.pivot and chart.columns and chart.legend)
     Swag.require(chart.series[0].values.count == 2 and chart.categories.count == 2)
     Swag.require(chart.categories[0] == "Jan" and chart.series[0].values[0] == 14)
@@ -940,8 +940,8 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
             <c:tickLblPos val="none"/>
           </c:valAx>
         </c:plotArea></c:chart>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.valueBounds.minimum == 0 and not Math.isFinite(chart.valueBounds.maximum))
     Swag.require(chart.hideValueLabels and chart.gridLines)
     Swag.require(chart.series[0].values[2] == -10 and chart.series[0].values[3] == -20)
@@ -985,7 +985,10 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require(capped.authored and capped.high == 7 and capped.low <= -5)
     let fixed = Xlsx.ChartValueScale.create({minimum: 2, maximum: 7.5}, -5, 20, .None, false)
     let ticks = fixed.divisions()
-    Swag.require(fixed.low == 2 and fixed.high == 7.5 and fixed.tickValue(0, ticks) == 7.5 and fixed.tickValue(ticks, ticks) == 2)
+    Swag.require(fixed.low == 2 and
+                 fixed.high == 7.5 and
+                 fixed.tickValue(0, ticks) == 7.5 and
+                 fixed.tickValue(ticks, ticks) == 2)
     let invalid = Xlsx.ChartValueScale.create({minimum: 10, maximum: 5}, -5, 20, .None, false)
     Swag.require(not invalid.authored and invalid.low <= -5 and invalid.high >= 20)
 }

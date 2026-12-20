@@ -47,7 +47,7 @@ impl ClusterPlanner
             if not entry.resident
             {
                 .order[.kept] = key
-                .kept += 1
+                .kept         += 1
             }
         }
 
@@ -95,8 +95,8 @@ impl Renderer
 
                 let load = planner.entries[planner.order[planner.raise] & 0xFFFF_FFFF].load
                 planner.raise += 1
-                let mesh     = ref streaming.meshes[load.mesh]
-                let cluster  = ref mesh.clusters.clusters[load.cluster]
+                let mesh    = ref streaming.meshes[load.mesh]
+                let cluster = ref mesh.clusters.clusters[load.cluster]
                 if cluster.uploadSequence
                 {
                     try .writeMeshCluster(streaming, mesh, load.cluster)

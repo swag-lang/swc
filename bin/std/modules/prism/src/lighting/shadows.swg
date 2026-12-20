@@ -345,13 +345,13 @@ internal struct TracedCascades
 // What the virtual shadow maps of a frame need besides the light grid ([[ShadowMaps.plan]]).
 internal struct VirtualShadowFrame
 {
-    active:    bool                         // Whether the frame shadows its directional lights through virtual shadow maps.
-    world:     maybe *const RenderWorld     // The instances whose changes invalidate pages.
-    cascades:  u32                          // Most cascades of a light whose pages serve the opaque surfaces.
-    lateReach: u32                          // Coarser levels than a pixel's the late marks ask for ([[VirtualShadowMaps.lateReach]]).
-    lateFar:   f32                          // Farthest camera depth whose late marks ask for them ([[VirtualShadowMaps.lateFar]]).
-    outputHeight: u32                       // Stable display height during dynamic resolution.
-    streamed:  [..] const u32 = []          // Instances whose streamed geometry changed since the last frame.
+    active:       bool                         // Whether the frame shadows its directional lights through virtual shadow maps.
+    world:        maybe *const RenderWorld     // The instances whose changes invalidate pages.
+    cascades:     u32                          // Most cascades of a light whose pages serve the opaque surfaces.
+    lateReach:    u32                          // Coarser levels than a pixel's the late marks ask for ([[VirtualShadowMaps.lateReach]]).
+    lateFar:      f32                          // Farthest camera depth whose late marks ask for them ([[VirtualShadowMaps.lateFar]]).
+    outputHeight: u32                          // Stable display height during dynamic resolution.
+    streamed:     [..] const u32 = []          // Instances whose streamed geometry changed since the last frame.
 }
 
 // One point or spot light asking for shadow views.
@@ -1035,7 +1035,7 @@ private impl ShadowMaps
         }
 
         .requests.sort(func(a, b: ShadowRequest)->s32 => a.importance > b.importance ? -1 :
-                                                         a.importance < b.importance ? 1 : a.bound <=> b.bound)
+                       a.importance < b.importance ? 1 : a.bound <=> b.bound)
 
         var budget = settings.localViews
         for request in .requests

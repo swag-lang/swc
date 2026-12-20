@@ -84,6 +84,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     {
         previewMessage = previewMessage[0 until previewMessage.count - "...".count]
     }
+
     Swag.require(overlay.detail.text() == previewMessage)
     expect window.appearanceButton.setAppearanceLanguage("fr", notify: true)
     previewMessage = appStrings().ui_ReadingImagePreview
@@ -95,6 +96,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     {
         previewMessage = previewMessage[0 until previewMessage.count - "...".count]
     }
+
     Swag.require(overlay.detail.text() == previewMessage, overlay.detail.text())
     expect window.appearanceButton.setAppearanceLanguage(ReferenceLanguage, notify: true)
 

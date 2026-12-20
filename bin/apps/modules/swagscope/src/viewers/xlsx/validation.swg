@@ -191,7 +191,8 @@ impl Workbook
         for ref sheet, index in .sheets
         {
             for ref validation in sheet.validationLists where validation.vector.sheet >= .sheets.count and
-                    not validation.source.isEmpty() and validation.source[0] != '"'_u8
+                                                              not validation.source.isEmpty() and
+                                                              validation.source[0] != '"'_u8
             {
                 validation.vector = validationVector(validation.source, stored, index, names)
             }
@@ -204,7 +205,8 @@ impl Workbook
     {
         let sheet = ref .sheets[index]
         for ref rule in sheet.validationLists where not Swag.isCancelled() and
-                rule.vector.sheet < .sheets.count and rule.vector.sheet != index
+                                                    rule.vector.sheet < .sheets.count and
+                                                    rule.vector.sheet != index
         {
             let vector = rule.vector
             rule.vector = {}
@@ -219,7 +221,7 @@ impl Workbook
                 continue
             }
 
-            var bytes = 0_u64
+            var bytes  = 0_u64
             let copied = visitValidationCells(ref .sheets[vector.sheet], vector, func|rule, budget, bytes = ref bytes|(cell)->bool
             {
                 let size = cell.text.count + 2 * #sizeof(String)
@@ -235,8 +237,8 @@ impl Workbook
 
             if copied
             {
-                rule.savedRange = true
-                deref budget -= bytes
+                rule.savedRange  = true
+                deref budget     -= bytes
                 sheet.cacheBytes += bytes
             }
             else

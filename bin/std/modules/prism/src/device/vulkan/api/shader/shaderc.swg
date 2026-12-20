@@ -25,38 +25,38 @@ const shaderc_optimization_level_size        = 1_s32
 const shaderc_optimization_level_performance = 2_s32
 
 #[Swag.CallingConvention(.C)]
-alias shaderc_compiler_initialize_fn                    = func()->maybe *void
+alias shaderc_compiler_initialize_fn                     = func()->maybe *void
 #[Swag.CallingConvention(.C)]
-alias shaderc_compiler_release_fn                       = func(*void)
+alias shaderc_compiler_release_fn                        = func(*void)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_initialize_fn             = func()->maybe *void
+alias shaderc_compile_options_initialize_fn              = func()->maybe *void
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_release_fn                = func(*void)
+alias shaderc_compile_options_release_fn                 = func(*void)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_add_macro_definition_fn   = func(*void, [*] const u8, u64, maybe [*] const u8, u64)
+alias shaderc_compile_options_add_macro_definition_fn    = func(*void, [*] const u8, u64, maybe [*] const u8, u64)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_set_source_language_fn    = func(*void, s32)
+alias shaderc_compile_options_set_source_language_fn     = func(*void, s32)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_set_target_env_fn         = func(*void, s32, u32)
+alias shaderc_compile_options_set_target_env_fn          = func(*void, s32, u32)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_set_target_spirv_fn       = func(*void, u32)
+alias shaderc_compile_options_set_target_spirv_fn        = func(*void, u32)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_set_optimization_level_fn = func(*void, s32)
+alias shaderc_compile_options_set_optimization_level_fn  = func(*void, s32)
 #[Swag.CallingConvention(.C)]
 alias shaderc_compile_options_set_generate_debug_info_fn = func(*void)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_options_set_bool_fn               = func(*void, bool)
+alias shaderc_compile_options_set_bool_fn                = func(*void, bool)
 #[Swag.CallingConvention(.C)]
-alias shaderc_compile_into_spv_fn                       = func(*void, [*] const u8, u64, s32, maybe [*] const u8, maybe [*] const u8, *void)->maybe *void
+alias shaderc_compile_into_spv_fn                        = func(*void, [*] const u8, u64, s32, maybe [*] const u8, maybe [*] const u8, *void)->maybe *void
 #[Swag.CallingConvention(.C)]
-alias shaderc_result_release_fn                         = func(*void)
+alias shaderc_result_release_fn                          = func(*void)
 #[Swag.CallingConvention(.C)]
-alias shaderc_result_get_length_fn                      = func(*void)->u64
+alias shaderc_result_get_length_fn                       = func(*void)->u64
 #[Swag.CallingConvention(.C)]
-alias shaderc_result_get_bytes_fn                       = func(*void)->maybe [*] const u8
+alias shaderc_result_get_bytes_fn                        = func(*void)->maybe [*] const u8
 #[Swag.CallingConvention(.C)]
-alias shaderc_result_get_compilation_status_fn          = func(*void)->s32
+alias shaderc_result_get_compilation_status_fn           = func(*void)->s32
 #[Swag.CallingConvention(.C)]
-alias shaderc_result_get_error_message_fn               = func(*void)->maybe [*] const u8
+alias shaderc_result_get_error_message_fn                = func(*void)->maybe [*] const u8
 #[Swag.CallingConvention(.C)]
-alias shaderc_get_spv_version_fn                        = func(*u32, *u32)
+alias shaderc_get_spv_version_fn                         = func(*u32, *u32)

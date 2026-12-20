@@ -3,12 +3,12 @@
 
 using Core, Gui, Pixel
 
-private const MaxChartPoints = 4096_u32
+private const MaxChartPoints     = 4096_u32
 private const MaxLinkedChartText = 8 * 1024 * 1024_u64
-private const MaxChartSeries = 8
-private const ChartAccents   = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
-const ChartSeriesColors      = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
-                                0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
+private const MaxChartSeries     = 8
+private const ChartAccents       = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+const ChartSeriesColors          = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
+                                    0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
 
 struct ChartPointGradient
 {
@@ -226,8 +226,8 @@ impl ChartValueScale
             if Math.isFinite(span)
             {
                 // A fixed end outside the data still needs room for an automatic opposite end.
-                let step = chartTickStep(span > 0 ? span : Math.max(Math.abs(low), 1))
-                let automatic = chartAutoBounds(low, high, step, margin)
+                let step         = chartTickStep(span > 0 ? span : Math.max(Math.abs(low), 1))
+                let automatic    = chartAutoBounds(low, high, step, margin)
                 let resolvedLow  = fixedLow ? low : Math.min(automatic.low, high - step)
                 let resolvedHigh = fixedHigh ? high : Math.max(automatic.high, low + step)
                 if resolvedHigh > resolvedLow and Math.isFinite(resolvedHigh - resolvedLow)
@@ -237,8 +237,8 @@ impl ChartValueScale
             }
         }
 
-        let span = maximum - minimum
-        let step = stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
+        let span      = maximum - minimum
+        let step      = stack == .Percent and span <= 1 ? 0.1 : chartTickStep(span)
         let automatic = chartAutoBounds(minimum, maximum, step, margin)
         return {automatic.low, automatic.high, step}
     }
@@ -267,63 +267,63 @@ impl ChartValueScale
 
 struct WorksheetChart
 {
-    title:             String
-    categoryTitle:     String
-    valueTitle:        String
-    series:            Array!{WorksheetChartSeries}
-    categories:        Array!{string}
-    groups:            Array!{ChartCategoryGroup}
-    levels:            u32
-    legend:            bool
-    legendPosition:    u8  = 'r'
-    legendBox:         Math.Rectangle     // The box of a legend placed by hand (position `m`), in unzoomed pixels from the chart's corner.
-    subtitle:          String
-    gridLines:         bool
-    columns:           bool
-    horizontal:        bool
-    area:              bool
-    line:              bool
-    line3D:            bool
-    reverseCategories: bool
-    reverseValues:     bool
-    valueAxisTop:      bool
-    transparent:       bool
-    zoom:              f32 = 1     // The sheet's view scale, which spaces the margins, ticks and legend swatches.
-    background:        u32
-    frame:             u32 = 0xFFD9D9D9
-    frameWidth:        f32 = 1
-    gapWidth:          u32 = 150
-    overlap:           s32
-    valueBounds:       ChartValueBounds
-    secondaryBounds:   ChartValueBounds
-    hideValueLabels:   bool
+    title:                    String
+    categoryTitle:            String
+    valueTitle:               String
+    series:                   Array!{WorksheetChartSeries}
+    categories:               Array!{string}
+    groups:                   Array!{ChartCategoryGroup}
+    levels:                   u32
+    legend:                   bool
+    legendPosition:           u8  = 'r'
+    legendBox:                Math.Rectangle     // The box of a legend placed by hand (position `m`), in unzoomed pixels from the chart's corner.
+    subtitle:                 String
+    gridLines:                bool
+    columns:                  bool
+    horizontal:               bool
+    area:                     bool
+    line:                     bool
+    line3D:                   bool
+    reverseCategories:        bool
+    reverseValues:            bool
+    valueAxisTop:             bool
+    transparent:              bool
+    zoom:                     f32 = 1     // The sheet's view scale, which spaces the margins, ticks and legend swatches.
+    background:               u32
+    frame:                    u32 = 0xFFD9D9D9
+    frameWidth:               f32 = 1
+    gapWidth:                 u32 = 150
+    overlap:                  s32
+    valueBounds:              ChartValueBounds
+    secondaryBounds:          ChartValueBounds
+    hideValueLabels:          bool
     hideSecondaryValueLabels: bool
-    axisFormat:        NumberFormat
-    secondaryFormat:   NumberFormat
-    secondaryTitle:    String
-    secondaryAxis:     bool
-    secondaryHidden:   bool
-    stack:             ChartStack
-    calcScale:         bool           // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
-    callouts:          Array!{ChartCallout}     // Lines and text frames Calc floats over the chart.
-    shiftedCategories: bool           // Calc puts the points of a line chart at the centers of their category slots, as columns sit.
-    secondaryStack:    ChartStack     // Stacking of a column group on the secondary axes, which clusters on its own.
-    omittedKinds:      u32            // The ChartKind bits of the groups with series this chart cannot draw.
-    pivot:             bool
-    plotFill:          u32
-    pie:               PieKind
-    pieRotation:       u32
-    depthAngle:        f32 = 30
-    depthRotation:     u32
-    depthPercent:      f32 = 100
-    pieHole:           u32 = 50
-    pieVaryColors:     bool
-    pieColors:         [MaxChartSeries] u32 = ChartSeriesColors
-    pieLabels:         PieLabels
-    scatter:           ScatterStyle
-    xAxis:             ScatterAxis
-    yAxis:             ScatterAxis
-    private cachedText     = ConcatBuffer{granularity: 4096}
+    axisFormat:               NumberFormat
+    secondaryFormat:          NumberFormat
+    secondaryTitle:           String
+    secondaryAxis:            bool
+    secondaryHidden:          bool
+    stack:                    ChartStack
+    calcScale:                bool           // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
+    callouts:                 Array!{ChartCallout}     // Lines and text frames Calc floats over the chart.
+    shiftedCategories:        bool           // Calc puts the points of a line chart at the centers of their category slots, as columns sit.
+    secondaryStack:           ChartStack     // Stacking of a column group on the secondary axes, which clusters on its own.
+    omittedKinds:             u32            // The ChartKind bits of the groups with series this chart cannot draw.
+    pivot:                    bool
+    plotFill:                 u32
+    pie:                      PieKind
+    pieRotation:              u32
+    depthAngle:               f32 = 30
+    depthRotation:            u32
+    depthPercent:             f32 = 100
+    pieHole:                  u32 = 50
+    pieVaryColors:            bool
+    pieColors:                [MaxChartSeries] u32 = ChartSeriesColors
+    pieLabels:                PieLabels
+    scatter:                  ScatterStyle
+    xAxis:                    ScatterAxis
+    yAxis:                    ScatterAxis
+    private cachedText = ConcatBuffer{granularity: 4096}
 }
 
 private func chartRange(reference: string, sheets: [..] const Sheet, sheetIndex: u64)->WorksheetVector fail
@@ -1832,7 +1832,7 @@ impl WorksheetChart
         }
 
         // Series on the secondary value axis share the categories and keep a scale of their own.
-        let secondary = ChartValueScale.create(.secondaryBounds, secondaryMinimum, secondaryMaximum, .secondaryStack, .calcScale and .secondaryStack != .Percent)
+        let secondary     = ChartValueScale.create(.secondaryBounds, secondaryMinimum, secondaryMaximum, .secondaryStack, .calcScale and .secondaryStack != .Percent)
         let secondaryLow  = secondary.low
         let secondaryHigh = secondary.high
         if .horizontal
@@ -1847,8 +1847,8 @@ impl WorksheetChart
         let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 7 * z
         let labelWidth         = .hideValueLabels ? 0 : Math.max(Painter.measureStringSnapped(highText, labelFont),
                                                                  Painter.measureStringSnapped(lowText, labelFont))
-        let leftMargin         = labelWidth + 18 * z + valueTitleSpace
-        var topMargin = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
+        let leftMargin = labelWidth + 18 * z + valueTitleSpace
+        var topMargin  = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) * z : Math.min(bounds.height * 0.26, 73 * z)
         if not .subtitle.isEmpty()
         {
             // Calc moves the plot down under the subtitle, about 26 pixels below its text.

@@ -87,7 +87,8 @@ namespace
 #if defined(__linux__) && defined(__x86_64__)
     __attribute__((noinline))
 #endif
-    void invokeSwagScalar(void* invoker, uint64_t argument)
+    void
+    invokeSwagScalar(void* invoker, uint64_t argument)
     {
         reinterpret_cast<SwagScalarInvoker>(invoker)(argument);
     }

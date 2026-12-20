@@ -790,10 +790,10 @@ impl Rasterizer
     #[Swag.Inline]
     mtd const centerCoverage()->u32
     {
-        let t = ref .tri
-        let e0 = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[0])) + Math.Simd.splatWide(.quadEdge[0] - t.bias[0])
-        let e1 = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[1])) + Math.Simd.splatWide(.quadEdge[1] - t.bias[1])
-        let e2 = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[2])) + Math.Simd.splatWide(.quadEdge[2] - t.bias[2])
+        let t       = ref .tri
+        let e0      = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[0])) + Math.Simd.splatWide(.quadEdge[0] - t.bias[0])
+        let e1      = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[1])) + Math.Simd.splatWide(.quadEdge[1] - t.bias[1])
+        let e2      = Math.Simd.loadWide(cast([*] const s64, ref t.centerOff[2])) + Math.Simd.splatWide(.quadEdge[2] - t.bias[2])
         let outside = cast #bit(Math.Simd.U64x4, e0 | e1 | e2)
         return (~Math.Simd.bitmask(outside)) & 15
     }
@@ -838,10 +838,14 @@ impl Rasterizer
         // The single-sample position is the center. Clipped quads still need the
         // per-sample viewport and scissor checks below.
         if .samples == 1 and
-           qx >= .winMinX and qx + 1 <= .winMaxX and
-           qy >= .winMinY and qy + 1 <= .winMaxY and
-           x0 >= .vpMinX and x0 + 512 <= .vpMaxX and
-           y0 >= .vpMinY and y0 + 512 <= .vpMaxY
+           qx >= .winMinX and
+           qx + 1 <= .winMaxX and
+           qy >= .winMinY and
+           qy + 1 <= .winMaxY and
+           x0 >= .vpMinX and
+           x0 + 512 <= .vpMaxX and
+           y0 >= .vpMinY and
+           y0 + 512 <= .vpMaxY
         {
             let mask = .centerCoverage()
             coverage[0] = mask & 1

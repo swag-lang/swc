@@ -69,7 +69,7 @@ impl WorksheetPrintPaper
         let right  = read(token.attribute("right") orelse "", ref .margins.right)
         let top    = read(token.attribute("top") orelse "", ref .margins.top)
         let bottom = read(token.attribute("bottom") orelse "", ref .margins.bottom)
-        .authored  = .authored or left or right or top or bottom
+        .authored = .authored or left or right or top or bottom
     }
 }
 
@@ -123,9 +123,9 @@ private func printTitleEndpoint(source: string)->{row: bool, index: u32} fail
 // Print_Titles can carry one row range and one column range separated by a comma.
 private func readPrintTitleRows(source, sheet: string)->{first: u32, end: u32}
 {
-    var quoted = false
+    var quoted  = false
     var columns = false
-    var first  = 0_u64
+    var first   = 0_u64
     var result: #returntype
     for index in source.count + 1
     {
@@ -142,7 +142,7 @@ private func readPrintTitleRows(source, sheet: string)->{first: u32, end: u32}
         let clause = Latin1.trim(source[first until index])
         first = index + 1
         let reference = catch localPrintReference(clause, sheet) { return {0, 0}; }
-        let colon = Utf8.indexOf(reference, ':'_rune)
+        let colon     = Utf8.indexOf(reference, ':'_rune)
         if colon == Swag.U64.Max
         {
             return {0, 0}
@@ -182,7 +182,7 @@ impl WorksheetPrintSettings
 
             if Utf8.compare(name.name, "_xlnm.Print_Area", .UnicodeNoCase) == 0
             {
-                let local = catch localPrintReference(source, sheet) { continue; }
+                let local     = catch localPrintReference(source, sheet) { continue; }
                 var reference = String.from(local)
                 reference.replace("$", "")
                 .area = catch conditionalRange(reference) { continue; }

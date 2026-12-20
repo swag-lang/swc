@@ -109,15 +109,18 @@ internal impl Renderer
         }
 
         let streaming = .meshStreaming
-        let changed = ref virtual.fallbackCasters
+        let changed   = ref virtual.fallbackCasters
         defer changed.clear()
         virtual.geometry.resize(streaming.meshes.count)
         for mesh, index in streaming.meshes where mesh.primitive < .primitives.count
         {
-            let gpu  = ref .primitives[mesh.primitive]
-            let held = VirtualGeometry{gpu.levelResident, gpu.indexCount, mesh.clusters.residency}
-            let last = ref virtual.geometry[index]
-            let tracked = last.tracked and .settings.gpuCulling and .settings.gpuShadowCulling and .seedsClusterCut(mesh.primitive)
+            let gpu     = ref .primitives[mesh.primitive]
+            let held    = VirtualGeometry{gpu.levelResident, gpu.indexCount, mesh.clusters.residency}
+            let last    = ref virtual.geometry[index]
+            let tracked = last.tracked and
+                          .settings.gpuCulling and
+                          .settings.gpuShadowCulling and
+                          .seedsClusterCut(mesh.primitive)
             if changed.contains(mesh.primitive)
             {
                 last.dirty = Swag.U32.Max
@@ -125,13 +128,13 @@ internal impl Renderer
 
             if held.resident < last.resident or (held.resident == last.resident and held.indexCount != last.indexCount)
             {
-                last.dirty |= tracked ? last.classic : Swag.U32.Max
+                last.dirty   |= tracked ? last.classic : Swag.U32.Max
                 last.classic = 0
             }
 
             if held.clusters != last.clusters
             {
-                last.dirty |= tracked ? last.missing : Swag.U32.Max
+                last.dirty   |= tracked ? last.missing : Swag.U32.Max
                 last.missing = 0
             }
 
@@ -156,8 +159,8 @@ internal impl Renderer
             let first = virtual.streamedParts.count
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where changed.contains(primitive)
             {
-                let box = world.primitiveBoxes[primitive]
-                let index = streaming.byPrimitive[primitive]
+                let box    = world.primitiveBoxes[primitive]
+                let index  = streaming.byPrimitive[primitive]
                 let levels = index < virtual.geometry.count ? virtual.geometry[index].dirty : Swag.U32.Max
                 virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot], levels})
             }
@@ -270,7 +273,10 @@ internal impl Renderer
     // and its uploads. The software probes still supply the preview's indirect lighting.
     mtd const awaitsStreamedAcceleration()->bool
     {
-        return .deferredPipelines and .meshStreaming and .rayStructures.isBuilt() and not .rayScene.frame.hasTop()
+        return .deferredPipelines and
+               .meshStreaming and
+               .rayStructures.isBuilt() and
+               not .rayScene.frame.hasTop()
     }
 
     // Sends the constants of the probe volume of the frame seen through `frame`, and prepares the
@@ -307,7 +313,10 @@ internal impl Renderer
             .globalIllumination.limitSettledUpdates()
         }
 
-        if .meshStreaming and .probeRayQueries and not .globalIllumination.traceRayQuery and .rayStructures.isBuilt()
+        if .meshStreaming and
+           .probeRayQueries and
+           not .globalIllumination.traceRayQuery and
+           .rayStructures.isBuilt()
         {
             // While the hardware path starts, spread software probe updates over more frames.
             let probes = ref .globalIllumination
@@ -560,7 +569,10 @@ private impl Renderer
                 return
             }
 
-            if not cook.restored and .rayStructures.building.count and vulkan.accelerationWarmupStarted and not vulkan.accelerationWarmupBottoms
+            if not cook.restored and
+               .rayStructures.building.count and
+               vulkan.accelerationWarmupStarted and
+               not vulkan.accelerationWarmupBottoms
             {
                 catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
                 if not vulkan.accelerationReady()

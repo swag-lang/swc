@@ -54,7 +54,7 @@ impl ThumbnailWorker
         if not .device
         {
             let compiler = try modelShaderCompiler()
-            let device = try Prism.openDevice({shaderFallbacks: false, shaderCompiler: compiler})
+            let device   = try Prism.openDevice({shaderFallbacks: false, shaderCompiler: compiler})
             defer #fail Prism.closeDevice(device)
 
             let renderer = cast(*Prism.Renderer, Memory.alloc(#sizeof(Prism.Renderer), alignment: #alignof(Prism.Renderer)))

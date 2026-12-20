@@ -10,22 +10,22 @@ public struct VirtualShadowStats
 {
     public
     {
-        lights:      u32     // Directional lights shadowed through a virtual shadow map.
-        poolPages:   u32     // Physical pages of the pool.
-        resident:    u32     // Pages of the pool that hold a drawn page.
-        requested:   u32     // Pages the depth of the frame asked for.
-        cached:      u32     // Of them, those drawn by an earlier frame and still valid.
-        drawn:       u32     // Pages the frame drew.
-        waiting:     u32     // Pages asked for and not drawn: past the frame's page slots or without room in the pool.
-        stale:       u32     // Waiting pages that still supply a previous depth. Other waiting pages need a fallback.
-        unplaced:    u32     // Admitted new pages with no available physical tile.
-        resetLights: u32     // Lights whose grid or backing storage was reset.
-        redrawLights: u32    // Lights whose complete cache was marked for redraw.
-        changedCasters: u32  // Instances whose streamed geometry changed in this update.
-        invalidated: u32     // Drawn pages a moving, added or removed instance made stale.
-        evicted:     u32     // Drawn pages whose room went to a page asked for more recently.
-        primed:      u32     // Lights whose pages served the frame's opaque surfaces in place of their cascades.
-        slots:       u32     // Page slots the frame recorded: the most pages it could draw.
+        lights:         u32     // Directional lights shadowed through a virtual shadow map.
+        poolPages:      u32     // Physical pages of the pool.
+        resident:       u32     // Pages of the pool that hold a drawn page.
+        requested:      u32     // Pages the depth of the frame asked for.
+        cached:         u32     // Of them, those drawn by an earlier frame and still valid.
+        drawn:          u32     // Pages the frame drew.
+        waiting:        u32     // Pages asked for and not drawn: past the frame's page slots or without room in the pool.
+        stale:          u32     // Waiting pages that still supply a previous depth. Other waiting pages need a fallback.
+        unplaced:       u32     // Admitted new pages with no available physical tile.
+        resetLights:    u32     // Lights whose grid or backing storage was reset.
+        redrawLights:   u32     // Lights whose complete cache was marked for redraw.
+        changedCasters: u32     // Instances whose streamed geometry changed in this update.
+        invalidated:    u32     // Drawn pages a moving, added or removed instance made stale.
+        evicted:        u32     // Drawn pages whose room went to a page asked for more recently.
+        primed:         u32     // Lights whose pages served the frame's opaque surfaces in place of their cascades.
+        slots:          u32     // Page slots the frame recorded: the most pages it could draw.
 
         // What the page slots drew, each culled against the page it received.
         drawingSlots: u32     // Page slots that drew a page; the others drew nothing.
@@ -135,11 +135,11 @@ struct VirtualGeometry
 {
     resident:   u32     // Finest resident level of detail.
     indexCount: u32
-    clusters:   u64     // Residency count of its cluster hierarchy.
-    tracked:    bool    // Seeded page cuts report which levels lack detail.
-    missing:    u32     // Levels waiting for clusters.
-    classic:    u32     // Levels waiting for classic geometry.
-    dirty:      u32     // Levels whose missing geometry has arrived.
+    clusters:   u64      // Residency count of its cluster hierarchy.
+    tracked:    bool     // Seeded page cuts report which levels lack detail.
+    missing:    u32      // Levels waiting for clusters.
+    classic:    u32      // Levels waiting for classic geometry.
+    dirty:      u32      // Levels whose missing geometry has arrived.
 }
 
 // The pages of one level of one light that the world's changes made stale since the last frame.
@@ -280,18 +280,18 @@ struct VirtualShadowMaps
     eye:           Vector3                // Camera position of the last update.
 
     // The world as the last update saw it.
-    cursor:      ChangeCursor
-    boxes:       Array!{WorldBox}
-    moving:      Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
-    placed:      Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
-    deferred:    Array!{VirtualInvalidation}     // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
-    layered:     bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
-    movingCount: u32                             // Moving instances of the world at the last update.
-    changes:     Array!{u32}
-    fallbackCasters: HashSet!{u32}     // Primitives whose shadow cut overflowed since this view last drew.
-    geometry:    Array!{VirtualGeometry}     // Per streamed mesh, what its primitive held on the GPU at the last update.
-    streamedParts: Array!{VirtualPlacement}     // Only changed primitives within those instances.
-    streamed:    Array!{u32}     // Instances whose streamed geometry changed since then.
+    cursor:          ChangeCursor
+    boxes:           Array!{WorldBox}
+    moving:          Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
+    placed:          Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
+    deferred:        Array!{VirtualInvalidation}     // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
+    layered:         bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
+    movingCount:     u32                             // Moving instances of the world at the last update.
+    changes:         Array!{u32}
+    fallbackCasters: HashSet!{u32}                // Primitives whose shadow cut overflowed since this view last drew.
+    geometry:        Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
+    streamedParts:   Array!{VirtualPlacement}     // Only changed primitives within those instances.
+    streamed:        Array!{u32}                  // Instances whose streamed geometry changed since then.
 
     // The GPU side.
     state:         BufferHandle
@@ -1740,11 +1740,14 @@ private impl VirtualShadowMaps
                 let freed  = (light.events & ResetLight) != 0 or .clearState
                 let stale  = (light.events & StaleLight) != 0 or .staleAll or .redrawAll
                 let bit    = 1_u32 << cast(u32, slot * MaxLevels + level)
-                let widen  = (.outsideGroups & bit) != 0 and not freed and not stale and light.pending[level] != 0
-                let drawn  = widen ? windowRect(light.windows[level]) : region
-                let all    = drawn.count()
-                var sure   = 0_u32
-                var guess  = all
+                let widen  = (.outsideGroups & bit) != 0 and
+                             not freed and
+                             not stale and
+                             light.pending[level] != 0
+                let drawn = widen ? windowRect(light.windows[level]) : region
+                let all   = drawn.count()
+                var sure  = 0_u32
+                var guess = all
                 if not freed
                 {
                     sure = stale ? light.asked[level] : light.pending[level]

@@ -355,8 +355,8 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     let visits: [4] u32 = [0, 1, 2, 0]
     for index in visits
     {
-        let camera = cameraAt(index)
-        var frame = 0_u32
+        let camera  = cameraAt(index)
+        var frame   = 0_u32
         var settled = false
         var timer: Time.Stopwatch
         timer.start()

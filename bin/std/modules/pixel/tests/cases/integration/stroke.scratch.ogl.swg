@@ -55,8 +55,8 @@ func renderStrokeScratch(renderer: *RenderOgl, target: *RenderTarget, splitSubmi
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu:      IRenderer = ref renderer
-    var context = expect gpu.createContext(null, StrokeScratchWidth, StrokeScratchHeight)
+    let gpu: IRenderer = ref renderer
+    var context        = expect gpu.createContext(null, StrokeScratchWidth, StrokeScratchHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

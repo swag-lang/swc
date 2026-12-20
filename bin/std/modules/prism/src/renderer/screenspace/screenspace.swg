@@ -949,7 +949,7 @@ impl ScreenSpaceLighting
         }
 
         device.destroyBuffer(.worldGatherCache)
-        .worldGatherCache = {}
+        .worldGatherCache      = {}
         .worldGatherDescriptor = {}
 
         device.destroyBuffer(.surfaceCache)
@@ -968,7 +968,7 @@ impl ScreenSpaceLighting
         result.extraFormats[1] = ReflectanceFormat
         if visibility
         {
-            result.colorCount = 4
+            result.colorCount      = 4
             result.extraFormats[2] = VisibilityPass.Format
         }
 
@@ -1215,7 +1215,7 @@ impl ScreenSpaceLighting
 
         if gather
         {
-            let gathered       = .declareGather(graph, settings, width, height)
+            let gathered = .declareGather(graph, settings, width, height)
             result.diffuse     = gathered.radiance
             result.gatherState = gathered.state
         }
@@ -1744,19 +1744,19 @@ private impl ScreenSpaceLighting
 
         // Keep the gathered radiance separate from the history of the screen-space bounce.
         let radiance = .declareTemporal(graph,
-                                         settings,
-                                         "gather history",
-                                         "gather history length",
-                                         raw,
-                                         {},
-                                         size,
-                                         width,
-                                         height,
-                                         .Gather,
-                                         .previousDepth,
-                                         .previousDepthValid,
-                                         ref .dispatches,
-                                         state)
+                                        settings,
+                                        "gather history",
+                                        "gather history length",
+                                        raw,
+                                        {},
+                                        size,
+                                        width,
+                                        height,
+                                        .Gather,
+                                        .previousDepth,
+                                        .previousDepthValid,
+                                        ref .dispatches,
+                                        state)
         return {radiance, state.current}
     }
 

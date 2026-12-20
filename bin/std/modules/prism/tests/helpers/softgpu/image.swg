@@ -55,11 +55,11 @@ func sampleLod(texture: *const Texture, sampler: *const Sampler, u, v: f32, lod:
 // Loads a texture and its reference texels, then interleaves them for the block checks.
 func loadBlockFixture(name, extension: string, headerBytes, blockBytes, texelBytes, count: u64, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u8}
 {
-    let root = Path.combine(testSourceRoot(loc), "fixtures")
+    let root        = Path.combine(testSourceRoot(loc), "fixtures")
     let texturePath = Path.combine(Path.combine(root, extension), Format.toString("%.%", name, extension))
-    let answerPath = Path.combine(Path.combine(root, "bin"), Format.toString("%.bin", name))
-    let texture = expect File.readAllBytes(texturePath)
-    let answers = expect File.readAllBytes(answerPath)
+    let answerPath  = Path.combine(Path.combine(root, "bin"), Format.toString("%.bin", name))
+    let texture     = expect File.readAllBytes(texturePath)
+    let answers     = expect File.readAllBytes(answerPath)
     Swag.require(texture.count == headerBytes + count * blockBytes)
     Swag.require(answers.count == count * texelBytes)
     var result: Array!{u8}

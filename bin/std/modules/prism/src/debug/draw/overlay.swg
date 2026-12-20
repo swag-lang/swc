@@ -420,6 +420,7 @@ impl IRenderOverlay for Overlay
         {
             stored.add(graph.importBuffer("debug batch", batch.buffer))
         }
+
         let storedSlice = stored.toSlice()
 
         // The culling pass reads the bounds of every block and writes the arguments the draws read.

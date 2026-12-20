@@ -1334,7 +1334,9 @@ impl Machine
 
                     for i in code[pc + 4]
                     {
-                        mem[d + i] = (memf[a + i] != memf[b + i] or Math.isNaN(memf[a + i]) or Math.isNaN(memf[b + i])) ? 1 : 0
+                        mem[d + i] = (memf[a + i] != memf[b + i] or
+                                      Math.isNaN(memf[a + i]) or
+                                      Math.isNaN(memf[b + i])) ? 1 : 0
                     }
 
                     ln += 1
@@ -1354,7 +1356,9 @@ impl Machine
 
                     for i in code[pc + 4]
                     {
-                        mem[d + i] = (memf[a + i] < memf[b + i] or Math.isNaN(memf[a + i]) or Math.isNaN(memf[b + i])) ? 1 : 0
+                        mem[d + i] = (memf[a + i] < memf[b + i] or
+                                      Math.isNaN(memf[a + i]) or
+                                      Math.isNaN(memf[b + i])) ? 1 : 0
                     }
 
                     ln += 1
@@ -1374,7 +1378,9 @@ impl Machine
 
                     for i in code[pc + 4]
                     {
-                        mem[d + i] = (memf[a + i] > memf[b + i] or Math.isNaN(memf[a + i]) or Math.isNaN(memf[b + i])) ? 1 : 0
+                        mem[d + i] = (memf[a + i] > memf[b + i] or
+                                      Math.isNaN(memf[a + i]) or
+                                      Math.isNaN(memf[b + i])) ? 1 : 0
                     }
 
                     ln += 1
@@ -1394,7 +1400,9 @@ impl Machine
 
                     for i in code[pc + 4]
                     {
-                        mem[d + i] = (memf[a + i] <= memf[b + i] or Math.isNaN(memf[a + i]) or Math.isNaN(memf[b + i])) ? 1 : 0
+                        mem[d + i] = (memf[a + i] <= memf[b + i] or
+                                      Math.isNaN(memf[a + i]) or
+                                      Math.isNaN(memf[b + i])) ? 1 : 0
                     }
 
                     ln += 1
@@ -1414,7 +1422,9 @@ impl Machine
 
                     for i in code[pc + 4]
                     {
-                        mem[d + i] = (memf[a + i] >= memf[b + i] or Math.isNaN(memf[a + i]) or Math.isNaN(memf[b + i])) ? 1 : 0
+                        mem[d + i] = (memf[a + i] >= memf[b + i] or
+                                      Math.isNaN(memf[a + i]) or
+                                      Math.isNaN(memf[b + i])) ? 1 : 0
                     }
 
                     ln += 1

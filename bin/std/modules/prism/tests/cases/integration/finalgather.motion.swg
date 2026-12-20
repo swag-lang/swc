@@ -15,7 +15,9 @@ func arcadeWallLuminance(color: Color)->f32
     let device = expect VulkanDevice.open({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not Upscaler.supports(gpu.features())
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
+       not Upscaler.supports(gpu.features())
     {
         return
     }
@@ -44,7 +46,7 @@ func arcadeWallLuminance(color: Color)->f32
     let target = expect gpu.createTarget({width: Width, height: Height})
     defer gpu.destroyTarget(target)
 
-    var settling: Array!{Image}
+    var settling:  Array!{Image}
     var reference: Array!{f32}
     reference.resize(Width * WallRows)
     for frame in TotalFrames

@@ -7,43 +7,43 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let parts = [
-        {part: "xl/workbook.xml", source: """
+        {part: "xl/workbook.xml",                     source: """
             <workbook><bookViews><workbookView activeTab='0'/></bookViews><sheets>
               <sheet name='Home' id='h'/><sheet name='Inputs' id='i'/>
               <sheet name='Large' id='l'/><sheet name='Broken' id='b'/><sheet name='Report' id='r'/>
             </sheets><definedNames><definedName name='Result'>Large!$A$2</definedName></definedNames></workbook>"""},
-        {part: "xl/_rels/workbook.xml.rels", source: """
+        {part: "xl/_rels/workbook.xml.rels",          source: """
             <Relationships><Relationship Id='h' Type='local/worksheet' Target='worksheets/home.xml'/>
               <Relationship Id='i' Type='local/worksheet' Target='worksheets/inputs.xml'/>
               <Relationship Id='l' Type='local/worksheet' Target='worksheets/large.xml'/>
               <Relationship Id='b' Type='local/worksheet' Target='worksheets/broken.xml'/>
               <Relationship Id='r' Type='local/worksheet' Target='worksheets/report.xml'/></Relationships>"""},
-        {part: "xl/worksheets/home.xml", source: """
+        {part: "xl/worksheets/home.xml",              source: """
             <worksheet><sheetData><row r='1'><c r='A1' t='inlineStr'><is><t>Opening</t></is></c></row></sheetData>
               <dataValidations>
                 <dataValidation type='list' sqref='B1'><formula1>Inputs!$B$1:$B$3</formula1></dataValidation>
                 <dataValidation type='list' sqref='C1'><formula1>Inputs!$A$1:$A$1048576</formula1></dataValidation>
               </dataValidations>
               <drawing id='d'/></worksheet>"""},
-        {part: "xl/worksheets/report.xml", source: """
+        {part: "xl/worksheets/report.xml",            source: """
             <worksheet><sheetData/><dataValidations>
               <dataValidation type='list' sqref='B1'><formula1>ReportChoices[Title]</formula1></dataValidation>
             </dataValidations></worksheet>"""},
-        {part: "xl/worksheets/broken.xml", source: "<worksheet><sheetData>"},
+        {part: "xl/worksheets/broken.xml",            source: "<worksheet><sheetData>"},
         {part: "xl/worksheets/_rels/inputs.xml.rels", source: """
             <Relationships><Relationship Id='t' Type='local/table' Target='../tables/table1.xml'/></Relationships>"""},
-        {part: "xl/tables/table1.xml", source: """
+        {part: "xl/tables/table1.xml",                source: """
             <table name='ReportChoices' ref='B4900:B4902'><tableColumns>
               <tableColumn id='1' name='Title'/></tableColumns></table>"""},
-        {part: "xl/worksheets/_rels/home.xml.rels", source: """
+        {part: "xl/worksheets/_rels/home.xml.rels",   source: """
             <Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"""},
-        {part: "xl/drawings/drawing.xml", source: """
+        {part: "xl/drawings/drawing.xml",             source: """
             <wsDr><oneCellAnchor><from><col>0</col><row>2</row></from><ext cx='3810000' cy='1905000'/>
               <graphicFrame><graphic><graphicData><chart id='c'/></graphicData></graphic></graphicFrame>
             </oneCellAnchor></wsDr>"""},
-        {part: "xl/drawings/_rels/drawing.xml.rels", source: """
+        {part: "xl/drawings/_rels/drawing.xml.rels",  source: """
             <Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"""},
-        {part: "xl/charts/chart.xml", source: """
+        {part: "xl/charts/chart.xml",                 source: """
             <chartSpace><chart><plotArea><lineChart><ser>
               <tx><strRef><f>Inputs!$D$1</f></strRef></tx>
               <cat><strRef><f>Inputs!$C$1:$C$2</f></strRef></cat>
@@ -114,21 +114,31 @@ using Core, Gui, Gui.Testing, Viewers
     let cached = ref chart.series[1].values
     Swag.require(cached.count == 2 and cached[0] == 31 and cached[1] == 43)
     let mainChoices = unwrap panel.workbook.sheets[0].validationAt({0, 1})
-    Swag.require(mainChoices.savedRange and mainChoices.savedValues.count == 2 and
-                 mainChoices.savedValues[0] == "Draft" and mainChoices.savedValues[1] == "Final")
+    Swag.require(mainChoices.savedRange and
+                 mainChoices.savedValues.count == 2 and
+                 mainChoices.savedValues[0] == "Draft" and
+                 mainChoices.savedValues[1] == "Final")
     let tooLarge = unwrap panel.workbook.sheets[0].validationAt({0, 2})
     Swag.require(not tooLarge.savedRange and tooLarge.vector.sheet == Swag.U64.Max)
 
     panel.showSheet(4)
     completeViewerBackgroundLoad(ref host, ref panel.sheetLoad)
-    Swag.require(panel.sheet == 4 and panel.workbook.loads[1] == .Deferred and panel.workbook.sheets[1].rows.isEmpty())
+    Swag.require(panel.sheet == 4 and
+                 panel.workbook.loads[1] == .Deferred and
+                 panel.workbook.sheets[1].rows.isEmpty())
     let reportChoices = unwrap panel.workbook.sheets[4].validationAt({0, 1})
-    Swag.require(reportChoices.savedRange and reportChoices.savedValues.count == 2 and
-                 reportChoices.savedValues[0] == "North" and reportChoices.savedValues[1] == "South")
+    Swag.require(reportChoices.savedRange and
+                 reportChoices.savedValues.count == 2 and
+                 reportChoices.savedValues[0] == "North" and
+                 reportChoices.savedValues[1] == "South")
     panel.showSheet(0)
-    Swag.require(panel.sheet == 0 and mainChoices.savedValues[0] == "Draft" and mainChoices.savedValues[1] == "Final")
-    Swag.require(chart.series[0].name == "Linked total" and chart.categories.count == 2 and
-                 chart.categories[0] == "January" and chart.categories[1] == "February")
+    Swag.require(panel.sheet == 0 and
+                 mainChoices.savedValues[0] == "Draft" and
+                 mainChoices.savedValues[1] == "Final")
+    Swag.require(chart.series[0].name == "Linked total" and
+                 chart.categories.count == 2 and
+                 chart.categories[0] == "January" and
+                 chart.categories[1] == "February")
 
     // The named range resolves using workbook metadata and selects its cell after publication.
     let target = expect panel.definedCellDestination("Result")

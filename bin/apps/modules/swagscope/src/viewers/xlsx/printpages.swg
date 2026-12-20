@@ -33,8 +33,9 @@ private impl PrintGeometry
             return {}
         }
 
-        let size = paper.landscape ? Math.Point{paper.portrait.y, paper.portrait.x} : paper.portrait
+        let size   = paper.landscape ? Math.Point{paper.portrait.y, paper.portrait.x} : paper.portrait
         var margin = paper.margins
+
         // A margin pair must leave room for the headings and at least one complete cell.
         if size.x - margin.left - margin.right < PrintRowHeading + PrintColumnWidth + 1
         {
@@ -89,10 +90,10 @@ private impl PrintCapture
 {
     mtd readRows(first, end: u32, limit: u64)->Array!{PrintRow} fail
     {
-        let sheet = unwrap .grid.sheet
+        let sheet      = unwrap .grid.sheet
         var result: #returntype
         var nextStored = sheet.findRow(first)
-        let last = sheet.defaultRowHeight > 0 ? end : Math.min(end, sheet.rowCount)
+        let last       = sheet.defaultRowHeight > 0 ? end : Math.min(end, sheet.rowCount)
         for index in first until last
         {
             let start = nextStored
@@ -160,7 +161,7 @@ impl PrintPages
         var result: #returntype
         result.name = sheet.name
 
-        let settings  = ref sheet.printSettings
+        let settings = ref sheet.printSettings
         result.geometry = PrintGeometry.fromPaper(ref settings.paper)
         let hasArea   = settings.area.first.row != Swag.U32.Max
         let firstRow  = hasArea ? settings.area.first.row : 0
@@ -168,6 +169,7 @@ impl PrintPages
         let endRow    = hasArea ? settings.area.last.row + 1 : sheet.rowCount
         let endColumn = hasArea ? settings.area.last.column + 1 : sheet.columns.count
         var capture   = PrintCapture{grid: grid, firstColumn: firstCol}
+
         // The same offsets drive worksheet painting, including current hidden ranges and filters.
         for column in firstCol until endColumn
         {
@@ -230,7 +232,7 @@ impl PrintPages
             }
 
             let capacity = .geometry.rows - (repeatTitles ? .titles.count : 0)
-            let end = Math.min(first + capacity, .rows.count)
+            let end      = Math.min(first + capacity, .rows.count)
             .bands.add({first, end, repeatTitles})
             if end == .rows.count
             {

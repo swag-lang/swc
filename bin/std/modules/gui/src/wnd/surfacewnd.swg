@@ -29,15 +29,15 @@ public struct SurfaceWnd
 {
     public
     {
-        using base:    FrameWnd                // Frame hosting the surface view.
-        icon:          Icon                    // Glyph at the leading corner, drawn in the chrome's one ink; an invalid one shows the application glyph.
-        minimizeBtn:   maybe *IconButton       // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
-        maximizeBtn:   maybe *IconButton       // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
-        closeBtn:      maybe *IconButton       // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
-        movingSurface: bool                    // Whether a pointer drag is moving or resizing the surface.
-        groundHitTest: maybe GroundHitTest     // Answers, under the strip, whether a surface position is ground that drags the window.
-        sizingBorder:  SizingBorder = None     // Border under the pointer, or being dragged.
-        captionActionMinWidth: f32             // Minimum width of an application action in logical pixels; zero uses the theme width.
+        using base:            FrameWnd                // Frame hosting the surface view.
+        icon:                  Icon                    // Glyph at the leading corner, drawn in the chrome's one ink; an invalid one shows the application glyph.
+        minimizeBtn:           maybe *IconButton       // Caption minimize button, present with [[Gui.SurfaceFlags.MinimizeButton]].
+        maximizeBtn:           maybe *IconButton       // Caption maximize button, present with [[Gui.SurfaceFlags.MaximizeButton]].
+        closeBtn:              maybe *IconButton       // Caption close button, present with [[Gui.SurfaceFlags.CloseButton]].
+        movingSurface:         bool                    // Whether a pointer drag is moving or resizing the surface.
+        groundHitTest:         maybe GroundHitTest     // Answers, under the strip, whether a surface position is ground that drags the window.
+        sizingBorder:          SizingBorder = None     // Border under the pointer, or being dragged.
+        captionActionMinWidth: f32                     // Minimum width of an application action in logical pixels; zero uses the theme width.
 
         sigCaptionPressed: SigArray!{func||(*SurfaceWnd)}     // Emitted when the primary button presses the draggable title strip, before a possible window move.
 
@@ -273,8 +273,8 @@ impl IWnd for SurfaceWnd
         }
 
         let themeActionWidth = Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, buttonHeight * 0.75)
-        let actionWidth = Math.max(.captionActionMinWidth, themeActionWidth)
-        let buttonY     = Math.round((strip - buttonHeight) * 0.5)
+        let actionWidth      = Math.max(.captionActionMinWidth, themeActionWidth)
+        let buttonY          = Math.round((strip - buttonHeight) * 0.5)
 
         var leadingButtonX = clientRect.x + metrics.wnd_CaptionMarginTitle
         var icon = .icon

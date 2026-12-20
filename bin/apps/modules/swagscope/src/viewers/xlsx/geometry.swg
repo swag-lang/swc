@@ -29,6 +29,7 @@ func maximumDigitWidth(normal: *const CellFont)->f32
 func worksheetColumnWidth(value: string, digitWidth: f32)->f32 fail
 {
     let width = try dimension(value, 255)
+
     // OOXML stores the width with cell padding already included, in 1/256-character steps.
     return Math.floor((width + Math.floor(128 / digitWidth) / 256) * digitWidth)
 }

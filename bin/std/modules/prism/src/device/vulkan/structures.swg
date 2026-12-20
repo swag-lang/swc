@@ -99,7 +99,8 @@ impl VulkanDevice
             {
                 recording.error = Errors.message(error)
             }
-        }, executor: ref .proxyExecutor)
+        },
+                              executor: ref .proxyExecutor)
         return recording
     }
 
@@ -114,9 +115,9 @@ impl VulkanDevice
         let begin    = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
         try check(.vkd.vkBeginCommandBuffer(commands, ref begin), "vkBeginCommandBuffer")
         let before = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                     srcAccessMask: .VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                     dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                                     dstAccessMask: .VK_ACCESS_2_SHADER_READ_BIT}
+                                      srcAccessMask: .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                      dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                      dstAccessMask: .VK_ACCESS_2_SHADER_READ_BIT}
         var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref before}
         .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
 
@@ -129,9 +130,9 @@ impl VulkanDevice
 
         .vkd.vkCmdBuildAccelerationStructuresKHR!(commands, cast(u32, recording.builds.count), recording.builds.buffer, ranges.buffer)
         let after = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                                    srcAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                                    dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                    dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
+                                     srcAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                                     dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                     dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
         dependency.pMemoryBarriers = ref after
         .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
         try check(.vkd.vkEndCommandBuffer(commands), "vkEndCommandBuffer")
@@ -195,8 +196,9 @@ impl VulkanDevice
         while index < .retiredProxyRecordings.count
         {
             let recording = .retiredProxyRecordings[index]
-            if not all and (recording.work.isPending() or
-                            (recording.submitted and .proxyFenceStatus(recording.fence) != .VK_SUCCESS))
+            if not all and
+               (recording.work.isPending() or
+                (recording.submitted and .proxyFenceStatus(recording.fence) != .VK_SUCCESS))
             {
                 index += 1
                 continue
@@ -304,7 +306,7 @@ impl VulkanDevice
                                            dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                                            dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
             var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
-            let first = topOnly ? 1_u32 : 0_u32
+            let first      = topOnly ? 1_u32 : 0_u32
             for index in first until 2
             {
                 let ranges: [1] maybe *const VkAccelerationStructureBuildRangeInfoKHR = [warmup.inputs[index].ranges.buffer]

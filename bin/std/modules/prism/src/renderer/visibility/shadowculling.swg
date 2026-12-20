@@ -449,7 +449,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             push.forward.drawSlots     = 0
             push.clusters              = [cut.entry, bucket.arguments, bucket.capacity, bucket.count]
             push.cut                   = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
-            push.occlusion[0]          = counts.isValid() ? 1 : 0   // Enables packed cluster bounds testing against a virtual page.
+            push.occlusion[0]          = counts.isValid() ? 1 : 0     // Enables packed cluster bounds testing against a virtual page.
             if binBase and bucket.pageBin != NoLevel
             {
                 let bin = binBase + bucket.pageBin

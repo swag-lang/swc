@@ -505,9 +505,10 @@ impl ScreenSpaceLighting
         if nearest.count > 1
         {
             nearest.sort(func(a, b: FogVolumeCandidate)->s32 => a.distance < b.distance ? -1 :
-                                                                a.distance > b.distance ? 1 :
-                                                                a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0)
+                         a.distance > b.distance ? 1 :
+                         a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0)
         }
+
         let count = cast(u32, Math.min(nearest.count, cast(u64, MaxFogVolumes)))
         if not count
         {

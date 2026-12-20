@@ -41,7 +41,7 @@ private func requireIsolatedPage(image: *const Image)
     requireIsolatedPixel(region.pixelColor(62, 52), 158, 110, 96)
     requireIsolatedPixel(region.pixelColor(62, 28), 109, 86, 47)
     Swag.require(page.links.count == 1 and page.links[0].uri == "https://example.com/")
-    let indexed = TextIndex.build(ref page)
+    let indexed   = TextIndex.build(ref page)
     let extracted = expect reader.loadPageText(0)
     Swag.require(Utf8.contains(indexed.text.toString(), "Group text") and indexed.text == extracted)
 
@@ -89,7 +89,9 @@ private func viewSample(host: *Testing.HeadlessHost, view: *PdfView, x, y: f32)-
 #test
 {
     var extra: Array!{u8}
-    addStreamObject(ref extra, 5, "/Type /XObject /Subtype /Form /BBox [0 0 2600 4] /Group << /S /Transparency /I true /CS /DeviceRGB >>",
+    addStreamObject(ref extra,
+                    5,
+                    "/Type /XObject /Subtype /Form /BBox [0 0 2600 4] /Group << /S /Transparency /I true /CS /DeviceRGB >>",
                     cast([..] const u8, "0 0 1 rg 0 0 2600 4 re f"))
     addObject(ref extra, 6, "<< /Type /ExtGState /ca .75 >>")
     var content: String = "/Long Do q /Partial gs\n"
@@ -106,7 +108,9 @@ private func viewSample(host: *Testing.HeadlessHost, view: *PdfView, x, y: f32)-
 
     var reader = expect Reader.open(path)
     var page   = expect reader.loadPage(0, allowPartial: true)
-    Swag.require(page.omissions.count == 1 and page.omissions[0].kind == .Form and page.omissions[0].cause == .Unsupported)
+    Swag.require(page.omissions.count == 1 and
+                 page.omissions[0].kind == .Form and
+                 page.omissions[0].cause == .Unsupported)
     Swag.require(page.items[0].kind == .Path)
     let raster = unwrap page.items[1].imageValue()
     Swag.require(raster.width >= 2047 and raster.width <= 2048)

@@ -167,39 +167,39 @@ public:
         return Utf8{value};
     }
     // The build configuration's names, falling back to what the command line implies.
-    Utf8                            artifactName() const;
-    Utf8                            moduleNamespaceName() const;
-    const WarningPolicy&            warningPolicy() const { return warningPolicy_; }
-    const Utf8&                     lastArtifactLabel() const { return lastArtifactLabel_; }
-    void                            setLastArtifactLabel(Utf8 label) { lastArtifactLabel_ = std::move(label); }
-    void                            clearLastArtifactLabel() { lastArtifactLabel_.clear(); }
-    bool                            nativeArtifactBuilt() const { return nativeArtifactBuilt_; }
-    void                            setNativeArtifactBuilt(bool value) { nativeArtifactBuilt_ = value; }
-    const WorkspaceBuildLogState&   workspaceBuildLogState() const { return workspaceBuildLogState_; }
-    const WorkspaceModuleLogState*  workspaceModuleLogState() const { return workspaceModuleLogState_ ? &workspaceModuleLogState_.value() : nullptr; }
-    bool                            suppressBuildConfigurationLog() const { return suppressBuildConfigurationLog_; }
-    uint64_t                        commandWallTimeNs() const { return commandWallTimeNs_; }
-    Runtime::ICompiler&             runtimeCompiler() { return runtimeCompiler_; }
-    const Runtime::ICompiler&       runtimeCompiler() const { return runtimeCompiler_; }
-    const Runtime::IAllocator&      runtimeAllocator() const { return runtimeAllocator_; }
-    bool                            runtimeAllocatorSafety() const { return runtimeAllocatorSafety_; }
-    JITMemoryManager&               jitMemMgr();
-    const JITMemoryManager&         jitMemMgr() const;
-    JITExecManager&                 jitExecMgr();
-    const JITExecManager&           jitExecMgr() const;
-    ExternalModuleManager&          externalModuleMgr() { return *(externalModuleMgr_.get()); }
-    const ExternalModuleManager&    externalModuleMgr() const { return *(externalModuleMgr_.get()); }
-    void                            initPerThreadRuntimeContextForJit();
-    static uint64_t*                runtimeContextTlsIdStorage();
-    static Runtime::Context*        runtimeContextFromTls();
-    static void                     setRuntimeContextForCurrentThread(Runtime::Context* context);
-    uint32_t                        nativeRuntimeContextTlsIdOffset();
-    uint32_t                        nativeRuntimeContextThreadOffsetOffset();
-    uint32_t                        nativeProcessInfoOffset();
-    uint32_t                        valueBorrowExtentCacheOffset();
-    void                            ensureProcessInfoRunArgs();
-    const Runtime::ProcessInfo&     processInfo();
-    void                            markImportedNativeExecution() { importedNativeExecuted_.store(true, std::memory_order_release); }
+    Utf8                           artifactName() const;
+    Utf8                           moduleNamespaceName() const;
+    const WarningPolicy&           warningPolicy() const { return warningPolicy_; }
+    const Utf8&                    lastArtifactLabel() const { return lastArtifactLabel_; }
+    void                           setLastArtifactLabel(Utf8 label) { lastArtifactLabel_ = std::move(label); }
+    void                           clearLastArtifactLabel() { lastArtifactLabel_.clear(); }
+    bool                           nativeArtifactBuilt() const { return nativeArtifactBuilt_; }
+    void                           setNativeArtifactBuilt(bool value) { nativeArtifactBuilt_ = value; }
+    const WorkspaceBuildLogState&  workspaceBuildLogState() const { return workspaceBuildLogState_; }
+    const WorkspaceModuleLogState* workspaceModuleLogState() const { return workspaceModuleLogState_ ? &workspaceModuleLogState_.value() : nullptr; }
+    bool                           suppressBuildConfigurationLog() const { return suppressBuildConfigurationLog_; }
+    uint64_t                       commandWallTimeNs() const { return commandWallTimeNs_; }
+    Runtime::ICompiler&            runtimeCompiler() { return runtimeCompiler_; }
+    const Runtime::ICompiler&      runtimeCompiler() const { return runtimeCompiler_; }
+    const Runtime::IAllocator&     runtimeAllocator() const { return runtimeAllocator_; }
+    bool                           runtimeAllocatorSafety() const { return runtimeAllocatorSafety_; }
+    JITMemoryManager&              jitMemMgr();
+    const JITMemoryManager&        jitMemMgr() const;
+    JITExecManager&                jitExecMgr();
+    const JITExecManager&          jitExecMgr() const;
+    ExternalModuleManager&         externalModuleMgr() { return *(externalModuleMgr_.get()); }
+    const ExternalModuleManager&   externalModuleMgr() const { return *(externalModuleMgr_.get()); }
+    void                           initPerThreadRuntimeContextForJit();
+    static uint64_t*               runtimeContextTlsIdStorage();
+    static Runtime::Context*       runtimeContextFromTls();
+    static void                    setRuntimeContextForCurrentThread(Runtime::Context* context);
+    uint32_t                       nativeRuntimeContextTlsIdOffset();
+    uint32_t                       nativeRuntimeContextThreadOffsetOffset();
+    uint32_t                       nativeProcessInfoOffset();
+    uint32_t                       valueBorrowExtentCacheOffset();
+    void                           ensureProcessInfoRunArgs();
+    const Runtime::ProcessInfo&    processInfo();
+    void                           markImportedNativeExecution() { importedNativeExecuted_.store(true, std::memory_order_release); }
     // Set when the native backend starts, after the module's semantic analysis: whole-module
     // facts such as a global's address escaping are final from then on.
     void markNativeBackendStarted() { nativeBackendStarted_.store(true, std::memory_order_release); }
@@ -591,8 +591,8 @@ private:
     const SourceView* findFirstSourceViewByNormalizedPath(const Utf8& normalizedPath) const;
     const SourceView* findSourceViewByNormalizedPathAndRuntimeLine(const Utf8& normalizedPath, uint32_t runtimeLine) const;
 
-    static Runtime::BuildCfg*              runtimeCompilerGetBuildCfg(CompilerInstance* owner);
-    const SourceView*                      findSourceViewByLocation(const Runtime::SourceCodeLocation& location) const;
+    static Runtime::BuildCfg* runtimeCompilerGetBuildCfg(CompilerInstance* owner);
+    const SourceView*         findSourceViewByLocation(const Runtime::SourceCodeLocation& location) const;
 
     const CommandLine*                          cmdLine_ = nullptr;
     const Global*                               global_  = nullptr;
@@ -738,48 +738,48 @@ private:
     // The last few input signatures the frees propagation was run for. Its result is a function of
     // the edges, the release masks and the call graph it was given, so the same signature twice is
     // the same fixpoint twice.
-    std::vector<SemaEscapeFreesForwarding>                freesForwardings_;
-    size_t                                                freesForwardingsEdgeCursor_ = 0;
-    std::mutex                                            freesForwardingsMutex_;
-    mutable std::mutex                                    freesPropagationMutex_;
-    std::array<uint64_t, 8>                               freesPropagationSignatures_{};
-    uint32_t                                              freesPropagationSignatureCursor_ = 0;
-    std::once_flag                                        nativeRuntimeContextTlsIdOffsetOnce_;
-    std::once_flag                                        nativeRuntimeContextThreadOffsetOffsetOnce_;
-    std::once_flag                                        nativeProcessInfoOffsetOnce_;
-    std::once_flag                                        valueBorrowExtentCacheOffsetOnce_;
-    uint32_t                                              nativeRuntimeContextTlsIdOffset_        = UINT32_MAX;
-    uint32_t                                              nativeRuntimeContextThreadOffsetOffset_ = UINT32_MAX;
-    uint32_t                                              nativeProcessInfoOffset_                = UINT32_MAX;
-    uint32_t                                              valueBorrowExtentCacheOffset_           = UINT32_MAX;
-    bool                                                  processInfoRunArgsReady_                = false;
-    std::vector<SymbolFunction*>                          nativeCodeSegment_;
-    PointerSet<SymbolFunction>                            nativeCodeSegmentSet_;
-    PointerSet<const SymbolFunction>                      exportedSupportingLifecycle_;
-    std::vector<SymbolFunction*>                          nativeTestFunctions_;
-    PointerSet<SymbolFunction>                            nativeTestFunctionsSet_;
-    std::vector<SymbolFunction*>                          nativeInitFunctions_;
-    PointerSet<SymbolFunction>                            nativeInitFunctionsSet_;
-    std::vector<SymbolFunction*>                          nativePreMainFunctions_;
-    PointerSet<SymbolFunction>                            nativePreMainFunctionsSet_;
-    std::vector<SymbolFunction*>                          nativeDropFunctions_;
-    PointerSet<SymbolFunction>                            nativeDropFunctionsSet_;
-    std::vector<SymbolFunction*>                          nativeMainFunctions_;
-    PointerSet<SymbolFunction>                            nativeMainFunctionsSet_;
-    std::vector<SymbolFunction*>                          nativeGlobalFunctionInitTargets_;
-    PointerSet<SymbolFunction>                            nativeGlobalFunctionInitTargetsSet_;
-    std::vector<SymbolVariable*>                          nativeGlobalVariables_;
-    PointerSet<SymbolVariable>                            nativeGlobalVariablesSet_;
-    std::vector<SymbolVariable*>                          nativeGlobalFunctionVariables_;
-    std::vector<SymbolFunction*>                          jitPreparedFunctions_;
-    PointerSet<SymbolFunction>                            jitPreparedFunctionsSet_;
-    std::unordered_set<Utf8>                              resolvedFilePaths_;
+    std::vector<SemaEscapeFreesForwarding> freesForwardings_;
+    size_t                                 freesForwardingsEdgeCursor_ = 0;
+    std::mutex                             freesForwardingsMutex_;
+    mutable std::mutex                     freesPropagationMutex_;
+    std::array<uint64_t, 8>                freesPropagationSignatures_{};
+    uint32_t                               freesPropagationSignatureCursor_ = 0;
+    std::once_flag                         nativeRuntimeContextTlsIdOffsetOnce_;
+    std::once_flag                         nativeRuntimeContextThreadOffsetOffsetOnce_;
+    std::once_flag                         nativeProcessInfoOffsetOnce_;
+    std::once_flag                         valueBorrowExtentCacheOffsetOnce_;
+    uint32_t                               nativeRuntimeContextTlsIdOffset_        = UINT32_MAX;
+    uint32_t                               nativeRuntimeContextThreadOffsetOffset_ = UINT32_MAX;
+    uint32_t                               nativeProcessInfoOffset_                = UINT32_MAX;
+    uint32_t                               valueBorrowExtentCacheOffset_           = UINT32_MAX;
+    bool                                   processInfoRunArgsReady_                = false;
+    std::vector<SymbolFunction*>           nativeCodeSegment_;
+    PointerSet<SymbolFunction>             nativeCodeSegmentSet_;
+    PointerSet<const SymbolFunction>       exportedSupportingLifecycle_;
+    std::vector<SymbolFunction*>           nativeTestFunctions_;
+    PointerSet<SymbolFunction>             nativeTestFunctionsSet_;
+    std::vector<SymbolFunction*>           nativeInitFunctions_;
+    PointerSet<SymbolFunction>             nativeInitFunctionsSet_;
+    std::vector<SymbolFunction*>           nativePreMainFunctions_;
+    PointerSet<SymbolFunction>             nativePreMainFunctionsSet_;
+    std::vector<SymbolFunction*>           nativeDropFunctions_;
+    PointerSet<SymbolFunction>             nativeDropFunctionsSet_;
+    std::vector<SymbolFunction*>           nativeMainFunctions_;
+    PointerSet<SymbolFunction>             nativeMainFunctionsSet_;
+    std::vector<SymbolFunction*>           nativeGlobalFunctionInitTargets_;
+    PointerSet<SymbolFunction>             nativeGlobalFunctionInitTargetsSet_;
+    std::vector<SymbolVariable*>           nativeGlobalVariables_;
+    PointerSet<SymbolVariable>             nativeGlobalVariablesSet_;
+    std::vector<SymbolVariable*>           nativeGlobalFunctionVariables_;
+    std::vector<SymbolFunction*>           jitPreparedFunctions_;
+    PointerSet<SymbolFunction>             jitPreparedFunctionsSet_;
+    std::unordered_set<Utf8>               resolvedFilePaths_;
 
     SWC_RACE_CONDITION_INSTANCE(rcFiles_);
 
-    void   logBefore();
-    void   processCommand();
-    void   setupRuntimeCompiler();
+    void logBefore();
+    void processCommand();
+    void setupRuntimeCompiler();
 };
 
 SWC_END_NAMESPACE();

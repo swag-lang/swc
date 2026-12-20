@@ -240,8 +240,8 @@ internal impl ImageStreaming
     func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
     {
         let result = Memory.new!{ImageStreaming}()
-        result.cache          = cache
-        result.onDemand       = onDemand
+        result.cache    = cache
+        result.onDemand = onDemand
         if not scheduler
         {
             result.localFiles = Streaming.FileSource.create()

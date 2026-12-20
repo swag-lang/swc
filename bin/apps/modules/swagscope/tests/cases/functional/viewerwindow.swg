@@ -103,7 +103,7 @@ internal func loadViewerState(window: *ViewerWindow, bytes: [..] const u8)
     defer
     {
         g_RendererDefaults.options = previous
-        g_ModelMemory              = previousMemory
+        g_ModelMemory = previousMemory
     }
 
     g_ModelMemory = {}

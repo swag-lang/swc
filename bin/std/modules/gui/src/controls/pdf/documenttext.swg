@@ -11,7 +11,7 @@ struct DocumentTextWorker
     task:      Swag.Task
     source:    ReaderSource
     pages:     Array!{String}     // One entry per page, written once before publication.
-    ready:     u32                // Pages published so far, read and written atomically.
+    ready:     u32     // Pages published so far, read and written atomically.
     failed:    Array!{bool}       // Failed reads, written with `pages`.
 }
 
@@ -29,7 +29,7 @@ impl DocumentText
     {
         Swag.assert(not .worker)
         let allocator = Swag.getContext().allocator
-        let worker = Memory.new!{DocumentTextWorker}(allocator)
+        let worker    = Memory.new!{DocumentTextWorker}(allocator)
         worker.allocator = allocator
         worker.source    = source.source()
         let pageCount = source.pageCount()

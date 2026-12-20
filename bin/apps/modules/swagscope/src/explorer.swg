@@ -1843,7 +1843,7 @@ impl Explorer
 
                     var found: Guid128
                     for child in children where child.isFolder and
-                                               Utf8.compare(child.name.toSlice(), name.toSlice(), .Latin1NoCase) == 0
+                                                Utf8.compare(child.name.toSlice(), name.toSlice(), .Latin1NoCase) == 0
                     {
                         found = child.id
                         break
@@ -2631,7 +2631,7 @@ impl Explorer
     // Keeps folders navigable in file-kind filters, while the folder choice isolates them.
     private mtd matchesKind(index: u64)->bool
     {
-        let entry = ref .entries[index]
+        let entry       = ref .entries[index]
         let foldersOnly = .kindFilter == .Folders and .additionalKindFilters == 0
         if foldersOnly
         {
@@ -2705,14 +2705,14 @@ impl Explorer
         .grid.hovered = Swag.U64.Max
         .shown.clear()
         .list.clear()
-        let query     = .filter.text()
-        let criteria  = parseExplorerFilterCriteria(query)
-        let nameQuery = criteria.name.toString()
+        let query        = .filter.text()
+        let criteria     = parseExplorerFilterCriteria(query)
+        let nameQuery    = criteria.name.toString()
         let hasNameQuery = nameQuery.count != 0
         let kindFiltered = .hasKindFilter()
-        let options   = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
-                                             wholeWord: .window.searchWholeWordOption,
-                                             regularExpression: .window.searchRegexOption}
+        let options      = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
+                                                wholeWord: .window.searchWholeWordOption,
+                                                regularExpression: .window.searchRegexOption}
         var regex:   ViewerRegexSearch
         var literal: Text.NameMatcher
         if hasNameQuery

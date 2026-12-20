@@ -313,6 +313,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     defer playingMenu.destroy()
     Swag.require(playingMenu.items[1]!.disabled)
 }
+
 // Opening a video starts playback and transport actions remain icon-only as state changes.
 #test
 {
@@ -320,7 +321,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     defer catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false)
-    let view = assume cast(*Film.Panel, window.currentView)
+    let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     Swag.require(view.playing)
     for 2
@@ -342,11 +343,11 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let document = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
-    let video = scopeTestFixturePath("avi/sample.avi")
+    let video    = scopeTestFixturePath("avi/sample.avi")
     workspace.openScene([document, video], .SideBySide)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
-    let film = assume cast(*Film.Panel, scene.views[1].document!.currentView)
+    let film  = assume cast(*Film.Panel, scene.views[1].document!.currentView)
     waitForVideoFrame(film)
     Swag.require(film.playing)
 }

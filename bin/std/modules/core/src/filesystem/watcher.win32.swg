@@ -199,7 +199,7 @@ internal impl Watcher
             let nameUnits = cast(u64, info.FileNameLength) / #sizeof(u16)
             var name      = Utf8.fromUtf16(Swag.makeSlice(nameData, nameUnits))
             Path.normalize(ref name)
-            let relative  = name.toString()
+            let relative = name.toString()
 
             if info.Action != FILE_ACTION_RENAMED_NEW_NAME and
                info.Action != FILE_ACTION_RENAMED_OLD_NAME and

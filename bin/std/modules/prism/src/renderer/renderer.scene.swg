@@ -82,7 +82,7 @@ impl Renderer
                    (compressed.format != .Bc4 or not uses[index].nonRed)
                 {
                     let blocks = compressed.blocks.toSlice()
-                    var desc = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
+                    var desc   = TextureDesc{width: compressed.width, height: compressed.height, format: compressed.format, levels: compressed.levels}
                     if uses[index].color
                     {
                         desc.format = compressed.format.srgbVariant()
@@ -106,7 +106,7 @@ impl Renderer
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
             let pixelBytes = pixels.pixels.toSlice()
-            var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
+            var desc       = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
             if uses[index].color
             {
                 .colorTextures[index] = try .device.createTexture(desc, pixelBytes)

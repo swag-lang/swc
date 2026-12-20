@@ -16,7 +16,7 @@ impl IPageSource for SourcePaper
 
 #test
 {
-    var source = SourcePaper{size: {792, 612}}
+    var source   = SourcePaper{size: {792, 612}}
     var document = Document{kind: .Pages, pages: ref source}
     let standard = PrintDlg.initialPageSetup(ref document)
     Swag.require(standard.paper == .A4 and not standard.landscape and standard.margin == 36)
@@ -30,7 +30,9 @@ impl IPageSource for SourcePaper
 
     source.size = {800, 600}
     let fallback = PrintDlg.initialPageSetup(ref document)
-    Swag.require(fallback.paper == standard.paper and fallback.landscape == standard.landscape and fallback.margin == standard.margin)
+    Swag.require(fallback.paper == standard.paper and
+                 fallback.landscape == standard.landscape and
+                 fallback.margin == standard.margin)
 }
 
 #test

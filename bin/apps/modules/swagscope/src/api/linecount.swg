@@ -281,7 +281,7 @@ impl LineCounter
             }
 
             let source = buffer.toSlice()
-            var index = 0_u64
+            var index  = 0_u64
             while index < count and result.line < target
             {
                 let marker = encodedLineBreak(source, index, unit, feedIndex)

@@ -3,7 +3,7 @@
 
 using Core
 
-private const MaxRequestedCells = 16_384_u32
+private const MaxRequestedCells  = 16_384_u32
 private const MaxRequestedRanges = 512_u32
 
 // The active sheet's cross-sheet readers all share one request budget.
@@ -27,7 +27,11 @@ impl WorksheetRequests
 
     mtd add(range: WorksheetVector)
     {
-        if not range.rows or not range.cols or .ranges.count >= MaxRequestedRanges or range.count() > MaxRequestedCells - .cells or .has(range)
+        if not range.rows or
+           not range.cols or
+           .ranges.count >= MaxRequestedRanges or
+           range.count() > MaxRequestedCells - .cells or
+           .has(range)
         {
             return
         }
@@ -93,8 +97,8 @@ impl Sheet
     // used by sparklines and the merge coverage used by validation lists.
     mtd readReferenceGeometry(source: string, selection: *const RequestedWorksheetCells, digitWidth: f32) fail
     {
-        var scan  = Package.Scanner.create(source)
-        var token: Package.Token
+        var scan         = Package.Scanner.create(source)
+        var token:         Package.Token
         var defaultWidth = 64.0_f32
         var hiddenColumns: [WorksheetColumnCount] bool
         while scan.next(ref token)

@@ -62,7 +62,7 @@ struct ClaimConstants
         }
         """
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader, name: "test.gatherClaim"},
-                                                       pushConstantBytes: cast(u32, #sizeof(ClaimConstants))})
+                                                     pushConstantBytes: cast(u32, #sizeof(ClaimConstants))})
     defer gpu.destroyPipeline(pipeline)
 
     var constants: ClaimConstants

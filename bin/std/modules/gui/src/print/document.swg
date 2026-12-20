@@ -78,15 +78,15 @@ enum ContentKind
 
 struct Document
 {
-    kind:       ContentKind
-    name:       String
-    image:      Image
-    imageDpi:   f32 = 96
-    pages:      maybe IPageSource
+    kind:           ContentKind
+    name:           String
+    image:          Image
+    imageDpi:       f32 = 96
+    pages:          maybe IPageSource
     useSourcePaper: bool
-    text:       String
-    tabWidth:   u32 = 4
-    readerMode: bool
+    text:           String
+    tabWidth:       u32 = 4
+    readerMode:     bool
 }
 
 struct TextRow

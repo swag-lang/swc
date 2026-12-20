@@ -17,11 +17,11 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var source: FakeSource
     source.add("texture", "mips")
     var destination: [4] u8
-    var released: AtomicFlag
+    var released:    AtomicFlag
     var loader = Streaming.Loader.create({manual: true})
-    let done = ref released
-    let desc = Streaming.RequestDesc{source: ref source, resource: "texture", size: destination.count}
-    let first = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
+    let done   = ref released
+    let desc   = Streaming.RequestDesc{source: ref source, resource: "texture", size: destination.count}
+    let first  = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
     Swag.require(not loader.retainReady(first).isValid())
     discard pumped(ref loader)
     source.advance()
@@ -105,10 +105,10 @@ impl Streaming.ISource for ObservedReadSource
     var loader = Streaming.Loader.create({submitOnWorker: true})
     let caller = Core.Env.Process.currentThreadId()
     var destination: [4] u8
-    var read: Streaming.Request
-    let io = ref source
-    let loads = ref loader
-    let bytes = destination[until destination.count]
+    var read:        Streaming.Request
+    let io     = ref source
+    let loads  = ref loader
+    let bytes  = destination[until destination.count]
     loader.batch(func|io, loads, bytes, ref read|()
     {
         read = loads.requestInto({source: io, resource: "texture", size: bytes.count}, bytes, func||() {})
@@ -131,7 +131,7 @@ impl Streaming.ISource for ObservedReadSource
 
     var source: ObservedReadSource
     source.source.add("data", "ready")
-    var loader = Streaming.Loader.create({submitOnWorker: true})
+    var loader  = Streaming.Loader.create({submitOnWorker: true})
     var entered = Core.Sync.Event.create()
     var leave   = Core.Sync.Event.create()
     var worker: Swag.Work
@@ -159,7 +159,7 @@ impl Streaming.ISource for ObservedReadSource
     leave.signal()
     worker.wait()
 
-    let io = ref source
+    let io       = ref source
     var request: Streaming.Request
     let admitted = expect loader.tryBatch(func|loads, io, ref request|() fail
     {

@@ -3,8 +3,8 @@
 
 using Core, Gui
 
-const MaxFootnoteBodyBlocks   = 2048
-private const MaxMeasureBytes = 2 * 1024 * 1024
+const MaxFootnoteBodyBlocks     = 2048
+private const MaxMeasureBytes   = 2 * 1024 * 1024
 private const MeasureBlockStart = "<div style=\"padding-top:0.01px;padding-bottom:0.01px;\">"
 
 struct PageFootnote
@@ -15,9 +15,9 @@ struct PageFootnote
 
 struct FootnotePart
 {
-    note:  u64
-    start: u64
-    end:   u64
+    note:   u64
+    start:  u64
+    end:    u64
     reopen: String
     close:  String
 }
@@ -175,13 +175,13 @@ private impl FootnoteMarkupCursor
 }
 
 private func splitMeasuredNoteParts(parts: *Array!{FootnotePart},
-                                   limits: *Array!{u64},
-                                   notes: [..] const PageFootnote,
-                                   starts: [..] const u64,
-                                   lines: [..] const HtmlMeasuredLine,
-                                   heights: [..] const f32,
-                                   firstBlock: u64,
-                                   room: f32)->Array!{f32}
+                                    limits: *Array!{u64},
+                                    notes: [..] const PageFootnote,
+                                    starts: [..] const u64,
+                                    lines: [..] const HtmlMeasuredLine,
+                                    heights: [..] const f32,
+                                    firstBlock: u64,
+                                    room: f32)->Array!{f32}
 {
     var result: #returntype
     var split:  Array!{FootnotePart}
@@ -365,7 +365,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
     appendMeasuredBlock(ref source, separator)
     let firstNoteBlock = bodyEnds.count + 2
 
-    var noteLimits: Array!{u64}
+    var noteLimits:    Array!{u64}
     var measureStarts: Array!{u64}
     noteLimits.resize(bodyEnds.count)
     let references = footnoteReferenceOffsets(body)
@@ -428,12 +428,12 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
 
     result.rules = [measures[bodyEnds.count], measures[bodyEnds.count + 1]]
     let newHeights = splitMeasuredNoteParts(ref result.parts,
-                                                    ref noteLimits,
-                                                    notes,
-                                                    measureStarts.toSlice(),
-                                                    lines.toSlice(),
-                                                    measures[firstNoteBlock to],
-                                                    firstNoteBlock,
+                                            ref noteLimits,
+                                            notes,
+                                            measureStarts.toSlice(),
+                                            lines.toSlice(),
+                                            measures[firstNoteBlock to],
+                                            firstNoteBlock,
                                             height - Math.max(result.rules[0], result.rules[1]))
     let carriedCount = carried.parts.count
     if carriedCount + result.parts.count > MaxFootnoteBodyBlocks * 2
@@ -472,14 +472,14 @@ private func fillFootnotePages(plan: *FootnotePagePlan,
 {
     let noteHeights = plan.heights.toSlice()
     var bodyIndex   = 0_u64
-    var noteIndex = 0_u64
+    var noteIndex   = 0_u64
     var noteLimit   = carriedCount
     var bodyStart   = 0_u64
     while bodyIndex < bodyEnds.count or noteIndex < plan.parts.count
     {
-        let firstBody = bodyIndex
-        let firstNote = noteIndex
-        var used      = 0.0_f32
+        let firstBody       = bodyIndex
+        let firstNote       = noteIndex
+        var used            = 0.0_f32
         let continuation    = noteIndex < plan.parts.count and plan.parts[noteIndex].start != 0
         let separatorHeight = plan.rules[continuation ? 1 : 0]
 
@@ -548,16 +548,16 @@ private func fillFootnotePages(plan: *FootnotePagePlan,
             }
 
             plan.oversized = plan.oversized or next > height
-            used      = next
-            noteIndex += 1
+            used           = next
+            noteIndex      += 1
         }
 
         let bodyEnd = bodyIndex > firstBody ? bodyEnds[bodyIndex - 1] : bodyStart
         plan.pages.add({bodyStart, bodyEnd, firstNote, noteIndex})
-        bodyStart        = bodyEnd
+        bodyStart = bodyEnd
         if carryPastBreak and bodyIndex == bodyEnds.count
         {
             break
+        }
     }
-}
 }

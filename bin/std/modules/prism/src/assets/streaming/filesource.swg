@@ -51,7 +51,7 @@ struct FileSource
     options:   FileSourceOptions
     ring:      maybe *FileRing
     ringError: String     // Why a required ring is unavailable.
-    laneMutex: Mutex     // Protects lazy lane creation while another thread invalidates a file.
+    laneMutex: Mutex      // Protects lazy lane creation while another thread invalidates a file.
     lanes:     Array!{*FileLane}
     next:      AtomicValue!{u32}
 }

@@ -104,10 +104,10 @@ internal impl Renderer
             pointLightsOnly = pointLightsOnly and light.kind == .Point
         }
 
-        .multisample     = multisample
-        .punctualOnly    = punctualOnly
-        .pointLightsOnly = pointLightsOnly
-        .visibilityFrame = .supportsVisibilityBuffer()
+        .multisample         = multisample
+        .punctualOnly        = punctualOnly
+        .pointLightsOnly     = pointLightsOnly
+        .visibilityFrame     = .supportsVisibilityBuffer()
         .visibilityInGBuffer = screenSpace and .visibilityFrame and .device.features().maxColorImages >= 4
         let softwareRaster = .visibilityFrame and not .visibilityInGBuffer and .softwareRasterFor(ref .settings)
         .meshFrame = .meshClustersFor(ref .settings)

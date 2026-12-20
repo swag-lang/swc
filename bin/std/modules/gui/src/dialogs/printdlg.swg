@@ -47,9 +47,9 @@ public func printPdf(from: *Surface, fileName: string)
 public func printPages(from: *Surface, pages: Print.IPageSource, name: string, sourcePath: string = "", useSourcePaper = false)
 {
     var document: Print.Document
-    document.kind           = .Pages
-    document.name           = name
-    document.pages          = pages
+    document.kind  = .Pages
+    document.name  = name
+    document.pages = pages
     document.useSourcePaper = useSourcePaper
     show(from, ref document, sourcePath)
 }

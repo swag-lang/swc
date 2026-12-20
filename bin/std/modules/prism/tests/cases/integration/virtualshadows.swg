@@ -200,7 +200,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     expect unshadowed.render(ref world, camera, target, {0, 0, 0, 1})
     let open = expect gpu.readTarget(target)
 
-    var virtual      = virtualShadowRenderer(gpu, ref scene, true)
+    var virtual = virtualShadowRenderer(gpu, ref scene, true)
     virtual.settings.shadows.virtual.fullPagesPerFrame = 256
     let first        = renderVirtualFrame(ref virtual, ref world, camera, target)
     let firstImage   = expect gpu.readTarget(target)
@@ -656,11 +656,11 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
 
     var virtual = foggyShadowRenderer(gpu, ref scene, true)
     virtual.settings.shadows.virtual.fullPagesPerFrame = 256
-    let first   = renderVirtualFrame(ref virtual, ref world, camera, target)
-    let frames  = 1 + settleVirtualShadows(ref virtual, ref world, camera, target, 11)
-    let stats   = virtual.virtualShadowStats()
-    let image   = expect gpu.readTarget(target)
-    let views   = cascadeViewsOf(ref virtual)
+    let first  = renderVirtualFrame(ref virtual, ref world, camera, target)
+    let frames = 1 + settleVirtualShadows(ref virtual, ref world, camera, target, 11)
+    let stats  = virtual.virtualShadowStats()
+    let image  = expect gpu.readTarget(target)
+    let views  = cascadeViewsOf(ref virtual)
 
     // Without its shadows, the fog scatters the sun in front of the shadowed ground as well.
     virtual.settings.shadows.enabled = false

@@ -344,10 +344,10 @@ private func appendSheet(result: *Sheet,
                     break
                 }
 
-                nextRow = rowNumber + 1
-                row.index = cast(u32, rowNumber - 1)
-                keepRow   = not requested or requested.rows.contains(row.index)
-                inRow     = not token.empty
+                nextRow    = rowNumber + 1
+                row.index  = cast(u32, rowNumber - 1)
+                keepRow    = not requested or requested.rows.contains(row.index)
+                inRow      = not token.empty
                 nextColumn = 0
                 if not keepRow
                 {
@@ -448,7 +448,8 @@ private func appendSheet(result: *Sheet,
             {
                 inInlineText = not token.empty
             }
-            else if not thumbnail and not requested and
+            else if not thumbnail and
+                    not requested and
                     inCell and
                     kind == "inlineStr" and
                     token.isElement("r") and
@@ -617,8 +618,8 @@ func loadPreviewSheet(fileName: string)->Sheet fail
 }
 
 // Small packages can publish all sheets for less work than scheduling a second load.
-private const SmallWorkbookBytes = 256 * 1024_u64
-private const ReferencePartBytes = 64 * 1024 * 1024_u64
+private const SmallWorkbookBytes  = 256 * 1024_u64
+private const ReferencePartBytes  = 64 * 1024 * 1024_u64
 private const ReferenceInputBytes = 128 * 1024 * 1024_u64
 private const ReferenceModelBytes = 8 * 1024 * 1024_u64
 
@@ -638,20 +639,20 @@ private func worksheetPlaceholder(reference: *const SheetReference, referenceOnl
 
 private struct WorksheetReader
 {
-    parts:         Package.PartReader
-    theme:         Package.OfficeTheme
-    formats:       CellFormats
-    shared:        SharedStrings
-    styleSource:   string = ""
-    date1904:      bool
-    hasPivotCaches: bool
-    digitWidth:    f32
-    budget:        u64
-    colorsRead:    bool
-    colors:        CellColors
-    differential:  Array!{DifferentialStyle}
+    parts:           Package.PartReader
+    theme:           Package.OfficeTheme
+    formats:         CellFormats
+    shared:          SharedStrings
+    styleSource:     string = ""
+    date1904:        bool
+    hasPivotCaches:  bool
+    digitWidth:      f32
+    budget:          u64
+    colorsRead:      bool
+    colors:          CellColors
+    differential:    Array!{DifferentialStyle}
     tableStylesRead: bool
-    tableStyles:   TableStyleCatalog
+    tableStyles:     TableStyleCatalog
 }
 
 private impl WorksheetReader
@@ -682,6 +683,7 @@ private impl WorksheetReader
         {
             book.richText.resize(richBase)
         }
+
         reference.drawingId = try appendSheet(ref sheet, source, ref .shared, ref .formats, .budget, ref defaults, ref book.richText)
         if not sheet.chartSheet
         {
@@ -744,12 +746,12 @@ private impl WorksheetReader
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
-        .budget -= bytes
-        sheet.cacheBytes = sheet.readingBytes
-        book.cells += sheet.cells
+        .budget             -= bytes
+        sheet.cacheBytes    = sheet.readingBytes
+        book.cells          += sheet.cells
         book.omittedFormats += sheet.omittedFormats
-        book.sheets[index] = #move sheet
-        stored = true
+        book.sheets[index]  = #move sheet
+        stored              = true
     }
 
     mtd const readReference(book: *Workbook, reference: *const SheetReference, index: u64, selection: *const RequestedWorksheetCells, inputBudget, modelBudget: *u64) fail
@@ -760,7 +762,8 @@ private impl WorksheetReader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        if entry.uncompressedSize > ReferencePartBytes or entry.compressedSize > ReferencePartBytes or
+        if entry.uncompressedSize > ReferencePartBytes or
+           entry.compressedSize > ReferencePartBytes or
            entry.uncompressedSize + entry.compressedSize > deref inputBudget
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -783,15 +786,15 @@ private impl WorksheetReader
         }
 
         try sheet.readReferenceGeometry(source, selection, .digitWidth)
-        deref modelBudget -= sheet.readingBytes
+        deref modelBudget     -= sheet.readingBytes
         sheet.referenceRanges = selection.ranges
-        book.sheets[index] = #move sheet
+        book.sheets[index]    = #move sheet
     }
 
     mtd const dependencies(book: *Workbook, references: [..] const SheetReference, index: u64)->WorksheetRequests
     {
         var found: #returntype
-        let sheet = ref book.sheets[index]
+        let sheet     = ref book.sheets[index]
         let reference = ref references[index]
         for ref spark in sheet.sparklines
         {
@@ -802,7 +805,9 @@ private impl WorksheetReader
         {
             let unresolved = addWorksheetDependency(ref found, book, rule.source, index)
             let bracket    = Utf8.indexOf(unresolved, '['_rune)
-            if bracket > 0 and bracket < unresolved.count and unresolved[unresolved.count - 1] == ']'_u8
+            if bracket > 0 and
+               bracket < unresolved.count and
+               unresolved[unresolved.count - 1] == ']'_u8
             {
                 rule.vector = .tableDependency(references, unresolved[until bracket], unresolved[bracket + 1 until unresolved.count - 1])
                 if rule.vector.sheet < book.sheets.count and rule.vector.sheet != index
@@ -865,7 +870,7 @@ private impl WorksheetReader
 
 private func addChartDependencies(found: *WorksheetRequests, book: *const Workbook, source: string, index: u64)
 {
-    var scan = Package.Scanner.create(source)
+    var scan    = Package.Scanner.create(source)
     var token: Package.Token
     var reading = false
     while scan.next(ref token) and not Swag.isCancelled()
@@ -888,6 +893,7 @@ private func addChartDependencies(found: *WorksheetRequests, book: *const Workbo
 private func addWorksheetDependency(found: *WorksheetRequests, book: *const Workbook, source: string, index: u64)->string
 {
     var reference = source
+
     // Names may alias other names. Stop at the number of declarations, even on a cycle.
     for book.definedNames.count + 1
     {
@@ -961,7 +967,7 @@ impl Workbook
                 discard indices.add(cell.index, next)
                 sheet.viewerRichText.add(deref span)
                 sheet.cacheBytes += span.readingBytes()
-                cell.index = next
+                cell.index       = next
             }
         }
 
@@ -982,11 +988,11 @@ impl Workbook
     // Reads visible cell values without executing workbook macros, formulas, or links.
     func load(fileName: string, prioritizeActive = false, requested = Swag.U64.Max)->Workbook fail
     {
-        let archive        = try Archive.Zip.load(fileName)
-        let parts          = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
-        let source         = try parts.text("xl/workbook.xml")
-        let relations      = try parts.relationships("xl/workbook.xml")
-        var sheets         = try readSheets(source, relations.toSlice())
+        let archive   = try Archive.Zip.load(fileName)
+        let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
+        let source    = try parts.text("xl/workbook.xml")
+        let relations = try parts.relationships("xl/workbook.xml")
+        var sheets    = try readSheets(source, relations.toSlice())
         if requested != Swag.U64.Max and requested >= sheets.count
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -1030,7 +1036,7 @@ impl Workbook
         let modelBudget = memory.valid ? memory.bytes / 4 : 256 * 1024 * 1024_u64
         var result: #returntype
         var shared: SharedStrings
-        var sharedPath = Package.relationshipPath(relations.toSlice(), "/sharedStrings")
+        var sharedPath  = Package.relationshipPath(relations.toSlice(), "/sharedStrings")
         if sharedPath.isEmpty()
         {
             sharedPath = "xl/sharedStrings.xml"
@@ -1059,9 +1065,9 @@ impl Workbook
                                      shared: #move shared, styleSource: styleSource, date1904: date1904,
                                      hasPivotCaches: Utf8.contains(source, "pivotCache"),
                                      digitWidth: maximumDigitWidth(ref result.styles.normalFont), budget: worksheetBudget}
-        result.definedNames = readDefinedNames(source)
+        result.definedNames  = readDefinedNames(source)
         result.sourceVersion = archive.sourceVersion
-        result.cacheBudget = modelBudget
+        result.cacheBudget   = modelBudget
         result.sheets.resize(sheets.count)
         for ref reference, index in sheets
         {
@@ -1073,9 +1079,9 @@ impl Workbook
         }
 
         let deferred = requested < sheets.count or (prioritizeActive and archive.uncompressedSize > SmallWorkbookBytes)
-        var dependencies: WorksheetRequests
+        var dependencies:     WorksheetRequests
         var loadedReferences: Array!{u64}
-        var active = result.activeSheet
+        var active   = result.activeSheet
         if deferred
         {
             result.loads.resize(sheets.count)
@@ -1091,8 +1097,8 @@ impl Workbook
 
             try reader.read(ref result, ref sheets[target], target)
             result.loads[target] = .Ready
-            active = target
-            dependencies = reader.dependencies(ref result, sheets.toSlice(), target)
+            active               = target
+            dependencies         = reader.dependencies(ref result, sheets.toSlice(), target)
             var referenceInput = ReferenceInputBytes
             var referenceModel = Math.min(reader.budget, ReferenceModelBytes)
             for ref reference, index in sheets where index != target and not reference.chartSheet and not Swag.isCancelled()
@@ -1139,8 +1145,13 @@ impl Workbook
             if not reference.drawingId.isEmpty()
             {
                 let before = pictureBudget
-                sheet.pictures = catch readWorksheetPictures(ref parts, reference.path, reference.drawingId, stored,
-                                                             index, ref reader.theme, ref pictureBudget) orelse {}
+                sheet.pictures = catch readWorksheetPictures(ref parts,
+                                                             reference.path,
+                                                             reference.drawingId,
+                                                             stored,
+                                                             index,
+                                                             ref reader.theme,
+                                                             ref pictureBudget) orelse {}
                 sheet.cacheBytes += before - pictureBudget
             }
         }
@@ -1160,7 +1171,7 @@ impl Workbook
             fail WorksheetCancelledError{}
         }
 
-        result.formats = #move reader.formats
+        result.formats    = #move reader.formats
         result.properties = Package.DocumentProperties.read(fileName, ref archive)
         if deferred
         {

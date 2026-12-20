@@ -83,6 +83,7 @@ using Core, Gui, Viewers
     {
         extracting = extracting[0 until extracting.count - "...".count]
     }
+
     Swag.require(Utf8.startsWith(overlay.detail.text(), extracting))
 
     window.openFile(scopeTestFixturePath("md/sample.md"), remember: false)

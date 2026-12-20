@@ -667,8 +667,8 @@ impl RenderGraph
             .histories.add(GraphHistory{name: String.from(name), descs: [desc, desc]})
         }
 
-        let history = ref .histories[index]
-        let previous = 1 - history.current
+        let history        = ref .histories[index]
+        let previous       = 1 - history.current
         var previousLayout = history.descs[previous]
         if keepPreviousSize
         {
@@ -728,8 +728,8 @@ impl RenderGraph
     mtd splitPass(pass: GraphPass, itemCount: u32, maxItems: u32 = 0)
     {
         let entry = ref .passes[pass.id - 1]
-        entry.split = true
-        entry.items = itemCount
+        entry.split    = true
+        entry.items    = itemCount
         entry.maxItems = maxItems
     }
 

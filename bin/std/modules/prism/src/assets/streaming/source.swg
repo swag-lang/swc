@@ -75,9 +75,9 @@ struct Read
         chunks:       Array!{ReadChunk}         // Chunks the loader checks and decompresses into `destination`; empty when the source wrote it.
     }
 
-    owner: maybe *void     // The request the read belongs to.
-    borrowedDestination: bool    // The loader reads into memory supplied by its caller.
-    checkInPlace: bool     // Contiguous raw chunks are already in the destination and only need hash checks.
+    owner:               maybe *void     // The request the read belongs to.
+    borrowedDestination: bool            // The loader reads into memory supplied by its caller.
+    checkInPlace:        bool            // Contiguous raw chunks are already in the destination and only need hash checks.
 }
 
 impl Read
@@ -99,7 +99,7 @@ impl Read
     // codec is one only a platform storage stack decompresses.
     mtd unpackChunks() fail
     {
-        let stored: [..] const u8 = .checkInPlace ? .destination[0 until .size] : .stored.toSlice()
+        let stored:   [..] const u8 = .checkInPlace ? .destination[0 until .size] : .stored.toSlice()
         var written = 0_u64
         var inflated: Array!{u8}
         for chunk in .chunks

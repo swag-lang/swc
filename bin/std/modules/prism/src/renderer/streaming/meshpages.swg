@@ -882,10 +882,11 @@ private impl Renderer
             }
 
             let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
+
             // A cached shadow page issues no new cut. Keep its outstanding reads through
             // gaps in feedback so the next arrival can invalidate and refine the page.
             // Retained work ranks after fresh demand and still obeys the memory budget.
-            let live  = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
+            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
             if deferred or (live and streaming.plans - cluster.needed < streaming.retention)
             {
                 streaming.clusterDemand.add(load)

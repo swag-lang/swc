@@ -362,7 +362,7 @@ impl ViewerReadingLine
             let width  = wanted <= room ? wanted : 0.0
             if width > 0
             {
-                right -= gap
+                right    -= gap
                 neighbor = one
             }
 
@@ -396,11 +396,11 @@ impl ViewerReadingLine
 
         if .probe
         {
-            let probe = .probe
-            let width = probe.preferredSize.x
+            let probe     = .probe
+            let width     = probe.preferredSize.x
             let textWidth = Math.ceil(.details.itf.measureContent({}).x)
-            let gap = textWidth > 0 ? spacing : 0.0
-            let shown = width > 0 and textWidth + gap + width <= right - left
+            let gap       = textWidth > 0 ? spacing : 0.0
+            let shown     = width > 0 and textWidth + gap + width <= right - left
             probe.show(shown)
             if shown
             {

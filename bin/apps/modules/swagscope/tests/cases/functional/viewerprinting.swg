@@ -128,6 +128,7 @@ func requirePrintPreview(host: *Testing.HeadlessHost, multiplePages = true)
                         host.clickWnd(next)
                         Swag.require(count.text() != before)
                     }
+
                     Swag.require(host.clickModalButton(Dialog.BtnCancel))
                 }
 

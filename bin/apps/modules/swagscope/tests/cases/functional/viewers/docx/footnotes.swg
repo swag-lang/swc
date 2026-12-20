@@ -146,12 +146,12 @@ using Core, Viewers
     let path = Gui.Testing.tempFilePath("scope-word-page-footnotes-", ".docx")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
-    let document = expect Docx.Document.load(path)
-    let html     = document.html
-    let split    = Utf8.indexOf(html, "After break")
-    let first    = Utf8.indexOf(html, "Note one")
-    let second   = Utf8.indexOf(html, "Note two")
-    let third    = Utf8.indexOf(html, "Note three")
+    let document   = expect Docx.Document.load(path)
+    let html       = document.html
+    let split      = Utf8.indexOf(html, "After break")
+    let first      = Utf8.indexOf(html, "Note one")
+    let second     = Utf8.indexOf(html, "Note two")
+    let third      = Utf8.indexOf(html, "Note three")
     let splitAgain = Utf8.indexOf(html, "After second break")
     let fourth     = Utf8.indexOf(html, "Note four")
     Swag.require(first < split and
@@ -209,10 +209,10 @@ using Core, Viewers
 
     entries[0].plain.add("""<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>""")
     entries[0].packed = entries[0].plain
-    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
     entries[1].packed = entries[1].plain
-    entries[2].name = "word/footnotes.xml"
+    entries[2].name   = "word/footnotes.xml"
     entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote><w:footnote w:id="1">""")
     for line in 1 until 47
     {
@@ -224,14 +224,14 @@ using Core, Viewers
     let path = Gui.Testing.tempFilePath("scope-word-footnote-continuation-", ".docx")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
-    let document = expect Docx.Document.load(path)
-    let html = document.html
-    let firstBreak = Utf8.indexOf(html, "</aside></div><hr>")
-    let firstNote = Utf8.indexOf(html, "Long note paragraph 1.")
+    let document     = expect Docx.Document.load(path)
+    let html         = document.html
+    let firstBreak   = Utf8.indexOf(html, "</aside></div><hr>")
+    let firstNote    = Utf8.indexOf(html, "Long note paragraph 1.")
     let continuation = Utf8.indexOf(html, "class=\"docx-footnote-continuation\"")
-    let lastNote = Utf8.indexOf(html, "Long note paragraph 46.")
-    let shortNote = Utf8.indexOf(html, "Adjacent short note.")
-    let lastBody = Utf8.indexOf(html, "Body paragraph 35")
+    let lastNote     = Utf8.indexOf(html, "Long note paragraph 46.")
+    let shortNote    = Utf8.indexOf(html, "Adjacent short note.")
+    let lastBody     = Utf8.indexOf(html, "Body paragraph 35")
     Swag.require(firstNote < firstBreak and firstBreak < continuation and continuation < lastNote, html)
     Swag.require(lastNote < shortNote and
                  shortNote < html.count and
@@ -269,13 +269,13 @@ using Core, Viewers
     let path = Gui.Testing.tempFilePath("scope-word-footnote-line-continuation-", ".docx")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
-    let document     = expect Docx.Document.load(path)
-    let html         = document.html
-    let first        = Utf8.indexOf(html, "Token1&amp;visible")
-    let separator    = Utf8.indexOf(html, "Continued from previous page")
-    let continuation = Utf8.indexOf(html, "class=\"docx-footnote-continuation\"")
-    let last         = Utf8.indexOf(html, "Token220&amp;visible")
-    let short        = Utf8.indexOf(html, "Following short note")
+    let document      = expect Docx.Document.load(path)
+    let html          = document.html
+    let first         = Utf8.indexOf(html, "Token1&amp;visible")
+    let separator     = Utf8.indexOf(html, "Continued from previous page")
+    let continuation  = Utf8.indexOf(html, "class=\"docx-footnote-continuation\"")
+    let last          = Utf8.indexOf(html, "Token220&amp;visible")
+    let short         = Utf8.indexOf(html, "Following short note")
     let authored      = Utf8.indexOf(html, "After the run break")
     let nextAuthored  = Utf8.indexOf(html, "After the paragraph break")
     let pageEnd       = Utf8.indexOf(html, "<hr><div class=\"docx-section\"", authored)

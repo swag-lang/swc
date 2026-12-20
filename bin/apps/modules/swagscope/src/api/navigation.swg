@@ -106,10 +106,10 @@ struct PageSteps
         private selectPage: func||(u64)
     }
 
-    private commandTarget:   maybe *Wnd
-    private previousCommand: WndId = ""
-    private nextCommand:     WndId = ""
-    private pageCommandId:   WndId = ""
+    private commandTarget:     maybe *Wnd
+    private previousCommand:   WndId = ""
+    private nextCommand:       WndId = ""
+    private pageCommandId:     WndId = ""
     private extraReadingWidth: f32
 
     counter:             maybe *IconButton     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
@@ -212,6 +212,7 @@ impl PageSteps
             if .reading
             {
                 counter.setQuietText(text)
+
                 // The reading group starts with PageReadoutWidth. Long numbers and translations
                 // can need more space; let the line decide whether that whole reading fits.
                 let extra = Math.max(0, counter.preferredSize.x - PageReadoutWidth)

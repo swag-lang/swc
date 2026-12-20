@@ -516,7 +516,9 @@ private impl Renderer
 
         // A frame already recording keeps its published resources. When it finishes, the view
         // can service streaming independently without delaying the next frame's CPU preparation.
-        if not prepareScene and not .hasFrameInFlight() and (.hasStreamingDemand() or .hasTracedStreamingWork())
+        if not prepareScene and
+           not .hasFrameInFlight() and
+           (.hasStreamingDemand() or .hasTracedStreamingWork())
         {
             discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
         }

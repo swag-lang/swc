@@ -9,8 +9,10 @@ const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "E
 // or View's Vulkan-specific worker that owns and routes the backend device.
 func mayNameGraphicsApi(relative: string)->bool
 {
-    if relative == "device/selection.swg" or relative == "device\\selection.swg" or
-       relative == "view/view.swg" or relative == "view\\view.swg"
+    if relative == "device/selection.swg" or
+       relative == "device\\selection.swg" or
+       relative == "view/view.swg" or
+       relative == "view\\view.swg"
     {
         return true
     }

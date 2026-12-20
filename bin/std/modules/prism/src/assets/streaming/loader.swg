@@ -44,7 +44,7 @@ struct Loader
     options:         LoaderOptions
     mutex:           Mutex
     batchOwner:      AtomicValue!{u64}     // Thread that acquired a nonblocking batch.
-    batchAdvance:    bool                 // The batch changed requests the submission worker can advance.
+    batchAdvance:    bool     // The batch changed requests the submission worker can advance.
     completions:     CompletionQueue
     dispatcher:      maybe *ReadDispatcher
     batchesSent:     AtomicValue!{u64}
@@ -85,11 +85,11 @@ struct LoaderOptions
 {
     public
     {
-        maxReadsInFlight:   u32 = 16     // Reads given to sources and not yet harvested.
-        maxDecodesInFlight: u32          // Decodes running at once; zero for one per processor.
-        stagingBudget:      u64 = 256 * 1024 * 1024     // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
-        submitOnWorker:     bool         // Whether to submit selected reads to sources on a dedicated thread. Manual loaders submit inside `pump`.
-        manual:             bool         // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
+        maxReadsInFlight:   u32 = 16                            // Reads given to sources and not yet harvested.
+        maxDecodesInFlight: u32                                 // Decodes running at once; zero for one per processor.
+        stagingBudget:      u64 = 256 * 1024 * 1024             // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
+        submitOnWorker:     bool                                // Whether to submit selected reads to sources on a dedicated thread. Manual loaders submit inside `pump`.
+        manual:             bool                                // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
         decodePriority:     Swag.TaskPriority = .Background     // Priority of the decodes on the runtime pool: `Normal` for loads a frame waits to show, which must not queue behind other background work.
     }
 }
@@ -206,29 +206,29 @@ struct LoaderStats
 #[Swag.NoCopy]
 struct LoadEntry
 {
-    read:         Read
-    work:         Work
-    source:       maybe ISource
-    decode:       maybe func||(*DecodeContext) fail
-    key:          u64
-    generation:   u32
-    state:        RequestState
-    priority:     f32     // Highest priority of its tickets.
-    sequence:     u64
-    heapIndex:    u64
-    cancelled:    AtomicFlag     // Raised once no holder remains.
-    live:         bool
-    failOnRead:   bool             // A dependency failed while the read was with the source.
-    staged:       StagingBlock     // Staging memory the read lands in.
-    resultStaged: bool             // The data delivered stays in staging or in the caller's destination.
-    releaseDestination: maybe func||()    // Gives a borrowed destination back to its owner.
-    output:       Array!{u8}       // Data delivered by a decode.
-    parameters:   Array!{u8}       // Parameters of the decode, kept until the entry is freed.
-    charged:      u64              // Staging bytes charged to the budget.
-    error:        String
-    tickets:      Array!{u32}     // Tickets that hold this entry.
-    dependencies: Array!{u32}     // Internal tickets on the entries this one depends on.
-    dependents:   Array!{*LoadEntry}
+    read:               Read
+    work:               Work
+    source:             maybe ISource
+    decode:             maybe func||(*DecodeContext) fail
+    key:                u64
+    generation:         u32
+    state:              RequestState
+    priority:           f32     // Highest priority of its tickets.
+    sequence:           u64
+    heapIndex:          u64
+    cancelled:          AtomicFlag     // Raised once no holder remains.
+    live:               bool
+    failOnRead:         bool               // A dependency failed while the read was with the source.
+    staged:             StagingBlock       // Staging memory the read lands in.
+    resultStaged:       bool               // The data delivered stays in staging or in the caller's destination.
+    releaseDestination: maybe func||()     // Gives a borrowed destination back to its owner.
+    output:             Array!{u8}         // Data delivered by a decode.
+    parameters:         Array!{u8}         // Parameters of the decode, kept until the entry is freed.
+    charged:            u64                // Staging bytes charged to the budget.
+    error:              String
+    tickets:            Array!{u32}     // Tickets that hold this entry.
+    dependencies:       Array!{u32}     // Internal tickets on the entries this one depends on.
+    dependents:         Array!{*LoadEntry}
 }
 
 // One holder's claim on an entry.
@@ -343,8 +343,12 @@ impl Loader
     // The callback must neither block nor call the loader.
     mtd requestInto(desc: RequestDesc, destination: [..] u8, released: func||())->Request
     {
-        Swag.assert(desc.size != 0 and desc.size <= destination.count and
-                    desc.codec == .None and not desc.key and not desc.decode, "a read into caller memory needs an unshared byte range")
+        Swag.assert(desc.size != 0 and
+                    desc.size <= destination.count and
+                    desc.codec == .None and
+                    not desc.key and
+                    not desc.decode,
+                    "a read into caller memory needs an unshared byte range")
         return .startRequest(desc, destination, released)
     }
 
@@ -418,7 +422,7 @@ impl Loader
 
         .batchOwner.store(Env.Process.currentThreadId())
         .batchAdvance = false
-        .readBatches += 1
+        .readBatches  += 1
         defer
         {
             .readBatches -= 1
@@ -538,7 +542,7 @@ impl Loader
         defer .unlock()
         var result = .statistics
         result.stagingCapacity = .staging.heldBytes
-        result.batches = .batchesSent.load()
+        result.batches         = .batchesSent.load()
         return result
     }
 
@@ -702,20 +706,20 @@ private impl Loader
         }
 
         let entry = .newEntry()
-        entry.source          = desc.source
-        entry.decode          = desc.decode
-        entry.key             = desc.key
-        entry.state           = .Queued
-        entry.priority        = desc.priority
-        entry.sequence        = .sequence
-        entry.read.resource   = String.from(desc.resource)
-        entry.read.offset     = desc.offset
-        entry.read.size       = desc.size
-        entry.read.codec      = desc.codec
-        entry.read.outputSize = desc.codec == .None ? desc.size : desc.outputSize
-        entry.read.destination = destination
+        entry.source                   = desc.source
+        entry.decode                   = desc.decode
+        entry.key                      = desc.key
+        entry.state                    = .Queued
+        entry.priority                 = desc.priority
+        entry.sequence                 = .sequence
+        entry.read.resource            = String.from(desc.resource)
+        entry.read.offset              = desc.offset
+        entry.read.size                = desc.size
+        entry.read.codec               = desc.codec
+        entry.read.outputSize          = desc.codec == .None ? desc.size : desc.outputSize
+        entry.read.destination         = destination
         entry.read.borrowedDestination = destination.count != 0
-        entry.releaseDestination = released
+        entry.releaseDestination       = released
         entry.parameters.add(desc.parameters)
         .sequence += 1
         if desc.key
@@ -954,7 +958,7 @@ private impl Loader
         entry.output.free()
         entry.parameters.free()
         entry.read.resource.clear()
-        entry.read.destination  = []
+        entry.read.destination         = []
         entry.read.borrowedDestination = false
         if let released = entry.releaseDestination
         {
@@ -962,9 +966,9 @@ private impl Loader
         }
 
         entry.releaseDestination = null
-        entry.read.decompressed = false
-        entry.read.checkInPlace = false
-        entry.read.failed       = false
+        entry.read.decompressed  = false
+        entry.read.checkInPlace  = false
+        entry.read.failed        = false
         entry.read.error.clear()
         entry.read.stored.free()
         entry.read.chunks.free()
@@ -1210,6 +1214,7 @@ private impl Loader
             entry.staged = .staging.take(Math.max(received, 1))
             entry.read.destination = entry.staged.bytes(entry.staged.capacity)
         }
+
         .chargeStaging(entry, received)
         entry.state         = .Reading
         .statistics.queued  -= 1

@@ -7,12 +7,12 @@ using Core
 #[Swag.NoCopy]
 struct StreamingScheduler
 {
-    executor:   Swag.Executor
-    files:      Streaming.FileSource
-    memoryWork: Swag.Work
-    heaps:      DeviceMemory
-    nextSample: u64
-    nextService: u64
+    executor:        Swag.Executor
+    files:           Streaming.FileSource
+    memoryWork:      Swag.Work
+    heaps:           DeviceMemory
+    nextSample:      u64
+    nextService:     u64
     imageDeliveries: u64
     meshDeliveries:  u64
 }

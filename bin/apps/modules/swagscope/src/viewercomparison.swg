@@ -153,7 +153,7 @@ impl SceneComparison
         }
 
         let metrics = .themeMetrics()
-        var area = .workspace.paneContentRect(.workspace.gridBody())
+        var area    = .workspace.paneContentRect(.workspace.gridBody())
         if .kind == .Media
         {
             // Leave the players' own mini-bars below the comparison and its readings.

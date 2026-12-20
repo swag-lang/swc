@@ -753,9 +753,9 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let reference = expect gpu.readTarget(target)
     Swag.require(reference.pixelColor(32, 32).r > reference.pixelColor(32, 32).b)
     let baseBytes = renderer.meshStreamingStats().residentBytes
-    var region  = expect HlodRegion.open(path.toString(), 128)
-    let budget  = HlodMountBudget{1, 1, 0}
-    let pending = expect cells.mountHlodStep(ref region, budget)
+    var region    = expect HlodRegion.open(path.toString(), 128)
+    let budget    = HlodMountBudget{1, 1, 0}
+    let pending   = expect cells.mountHlodStep(ref region, budget)
     Swag.require(pending.isEmpty() and region.remainingMeshes() == 1)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let midway = expect gpu.readTarget(target)
@@ -782,8 +782,6 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         Swag.require(coarse.pixels.toSlice() == reference.pixels.toSlice())
         Swag.require(cells.trySetDetail(0, [1], true))
         cells.remove(0)
-        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max,
-                      func(renderer: *Renderer)->bool => renderer.meshStreamingStats().active == 0,
-                      expectedMeshBytes: ref baseBytes, waitForLoader: false)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().active == 0, expectedMeshBytes: ref baseBytes, waitForLoader: false)
     }
 }

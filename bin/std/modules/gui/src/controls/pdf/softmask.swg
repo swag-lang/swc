@@ -231,8 +231,8 @@ internal func softMaskCoverage(group: *SoftMaskGroup, region: Math.Rectangle)->I
         return {}
     }
 
-    let options = softMaskRasterOptions(region, group.backdrop)
-    let bounds = try checkRasterBounds(group.page.width, group.page.height, options)
+    let options  = softMaskRasterOptions(region, group.backdrop)
+    let bounds   = try checkRasterBounds(group.page.width, group.page.height, options)
     let rendered = #move try renderPageRaster(ref group.page, options, bounds, isolatedLayer: group.kind == .Alpha)
     if not rendered.isValid()
     {

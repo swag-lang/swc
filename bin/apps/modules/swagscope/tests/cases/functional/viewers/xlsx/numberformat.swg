@@ -19,8 +19,8 @@ using Core, Viewers
     let euro = Xlsx.NumberFormat{String.from("[$€-407]* #,##0.00")}.format("12")
     Swag.require(euro.text == "€12.00" and euro.accounting.split == "€".count)
     let noCurrency = Xlsx.NumberFormat{String.from("_-* #,##0.00_-;_-* -#,##0.00_-;_-* \"-\"??_-")}
-    let amount = noCurrency.format("-12.5")
-    let dash   = noCurrency.format("0")
+    let amount     = noCurrency.format("-12.5")
+    let dash       = noCurrency.format("0")
     Swag.require(amount.text == "-12.50" and amount.accounting == Xlsx.AccountingSpacing{0, '-'_u8, '-'_u8, 0, true})
     Swag.require(dash.text == "-" and dash.accounting == Xlsx.AccountingSpacing{0, '-'_u8, '-'_u8, 2, true})
     let unsupported = Xlsx.NumberFormat{String.from("\"$\"*x0.00")}.format("12")

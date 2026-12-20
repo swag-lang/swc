@@ -44,8 +44,8 @@ using Core, Core.Errors
 #test
 {
     const Dictionary = "AAEAAAABAAAAAefL8ABwiIj4iIiIAEA="
-    let bytes = expect Base64.decode(Dictionary)
-    var budget = 35_u64
+    let bytes   = expect Base64.decode(Dictionary)
+    var budget  = 35_u64
     let symbols = expect Jbig2.decodeSymbolDictionary(bytes.toSlice(), ref budget)
     Swag.require(symbols.count == 1 and budget == 0)
     Swag.require(symbols[0].width == 5 and symbols[0].height == 7)

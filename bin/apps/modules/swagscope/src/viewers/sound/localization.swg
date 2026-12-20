@@ -45,7 +45,7 @@ struct Texts
     word_Track:            string = "Track %"                          // Default label for an unnamed CUE track.
     word_Marker:           string = "Marker %"                         // Label for a temporary session marker.
     ui_NoEngine:           string = "Playback unavailable"             // Tooltip when no audio engine could be acquired.
-    ui_PictureUnavailable: string = "Picture unavailable (%)"         // Sound remains playable with the named picture codec unavailable.
+    ui_PictureUnavailable: string = "Picture unavailable (%)"          // Sound remains playable with the named picture codec unavailable.
     cmd_SeparateWaveforms: string = "Show Separate Waveforms"
     cmd_CombineWaveform:   string = "Show Combined Waveform"
     ui_LeftChannel:        string = "Left"

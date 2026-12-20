@@ -693,7 +693,7 @@ impl VulkanDevice
     // A failed timeline query leaves its output undefined. Never recycle storage from it.
     mtd sampleTimeline(index: u32)->u64
     {
-        let queue = ref .queues[index]
+        let queue  = ref .queues[index]
         var value: u64
         let status = .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
         if status != .VK_SUCCESS
@@ -755,7 +755,7 @@ impl VulkanDevice
         for ref queue, index in .queues
         {
             let value = .sampleTimeline(cast(u32, index))
-            var busy = 0_u64
+            var busy  = 0_u64
             while busy < queue.busy.count
             {
                 if queue.busy[busy].value > value
@@ -1024,8 +1024,7 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0),
-                       lists: [..] *const CommandList = [], operation: string = "transfer")->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0), lists: [..] *const CommandList = [], operation: string = "transfer")->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}

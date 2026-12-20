@@ -387,9 +387,9 @@ private impl FootnoteReader
         .currentHtml.clear()
         .currentId.clear()
         .currentType.clear()
-        .limited      = false
-        .skipFootnote = false
-        .inFootnote   = false
+        .limited             = false
+        .skipFootnote        = false
+        .inFootnote          = false
         .hasSeparatorText    = false
         .hasContinuationLine = false
     }

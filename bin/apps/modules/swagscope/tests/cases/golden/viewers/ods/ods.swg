@@ -75,7 +75,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/frozen-panes.ods"), false, 900, 560)
     isolateScopeFileSequence(window)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
     panel.showSheet(2)
     host.finishAnimations()
     var image = host.renderSettled(window)
@@ -103,7 +103,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/mixed-splits.ods"), false, 900, 560)
     isolateScopeFileSequence(window)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
     panel.showSheet(1)
     host.finishAnimations()
     var image = host.renderSettled(window)

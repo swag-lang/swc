@@ -194,12 +194,13 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
 
     var pageStarts: Array!{SectionPageStart}
     var nextPageNumber = 1_u64
-    var physicalPages = 0_u64
-    var blankCount = 0_u64
+    var physicalPages  = 0_u64
+    var blankCount     = 0_u64
     for section, index in sections
     {
         let count = sectionPageCounts[index]
         var start: SectionPageStart
+
         // The break type on sectPr describes how this section begins, even when its
         // properties follow all of its paragraphs. Page-number restarts are independent.
         if count
@@ -209,8 +210,8 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
                                 (section.references.pageParity == .Even and not nextIsEven)
             if start.blankBefore
             {
-                blankCount += 1
-                physicalPages += 1
+                blankCount     += 1
+                physicalPages  += 1
                 nextPageNumber += 1
             }
         }
@@ -224,11 +225,11 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         start.physicalShift = blankCount
         pageStarts.add(start)
         nextPageNumber += count
-        physicalPages += count
+        physicalPages  += count
     }
 
     total += blankCount
-    var offset = 0_u64
+    var offset   = 0_u64
     let isHeader = kind == "header"
     while offset < source.count
     {
@@ -279,7 +280,7 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
                 result += region
             }
 
-            var variant  = isHeader ? PageElementSlot.HeaderDefault : PageElementSlot.FooterDefault
+            var variant = isHeader ? PageElementSlot.HeaderDefault : PageElementSlot.FooterDefault
             if section.references.titlePage and sectionPage == 1
             {
                 variant = isHeader ? .HeaderFirst : .FooterFirst

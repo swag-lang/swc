@@ -52,12 +52,12 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
 
     let heightRanges = heightTable ? cast([..] const HuffmanRange, HuffmanB5) : cast([..] const HuffmanRange, HuffmanB4)
     let widthRanges  = widthTable ? cast([..] const HuffmanRange, HuffmanB3) : cast([..] const HuffmanRange, HuffmanB2)
-    let heights = #move try HuffmanTable.compile(heightRanges)
-    let widths  = #move try HuffmanTable.compile(widthRanges)
-    let sizes   = #move try HuffmanTable.compile(HuffmanB1)
-    var bits    = HuffmanBits{input.remainingBytes()}
-    let limit   = Math.min(deref pixelBudget, DecodeOptions{}.maxPixels)
-    var remaining = limit
+    let heights      = #move try HuffmanTable.compile(heightRanges)
+    let widths       = #move try HuffmanTable.compile(widthRanges)
+    let sizes        = #move try HuffmanTable.compile(HuffmanB1)
+    var bits         = HuffmanBits{input.remainingBytes()}
+    let limit        = Math.min(deref pixelBudget, DecodeOptions{}.maxPixels)
+    var remaining    = limit
     var bitmaps: Array!{SymbolBitmap}
     bitmaps.reserve(count)
     var height: s64
@@ -80,7 +80,10 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
             }
 
             width += delta
-            if bitmaps.count >= count or width <= 0 or width > Swag.S32.Max or totalWidth + width > Swag.S32.Max
+            if bitmaps.count >= count or
+               width <= 0 or
+               width > Swag.S32.Max or
+               totalWidth + width > Swag.S32.Max
             {
                 fail InvalidFormatError{"JBIG2 dictionary symbol width or class count is invalid"}
             }
@@ -104,7 +107,7 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
         let compressedSize = cast(u64, try requiredHuffman(ref sizes, ref bits))
         let packedSize     = ((cast(u64, totalWidth) + 7) / 8) * cast(u64, height)
         bits.align()
-        let bytes = try bits.takeBytes(compressedSize ? compressedSize : packedSize)
+        let bytes  = try bits.takeBytes(compressedSize ? compressedSize : packedSize)
         var decoded: Array!{u8}
         var packed = bytes
         if compressedSize
@@ -129,7 +132,7 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
     var result: #returntype
     result.reserve(exported)
     var index, runs: u64
-    var exporting: bool
+    var exporting:   bool
     while index < bitmaps.count
     {
         let length = cast(u64, try requiredHuffman(ref sizes, ref bits))
@@ -153,7 +156,7 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
 
         index     += length
         runs      += 1
-        exporting  = not exporting
+        exporting = not exporting
     }
 
     if result.count != exported
@@ -180,7 +183,7 @@ private func readSymbolIdTable(bits: *HuffmanBits, count: u64)->HuffmanTable fai
     ids.reserve(count)
     while ids.count < count
     {
-        let code = try requiredHuffman(ref runs, bits)
+        let code   = try requiredHuffman(ref runs, bits)
         var length = cast(u8, code)
         var repeat = 1_u32
         if code >= 32
@@ -225,16 +228,16 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
 
     let limits = DecodeOptions{}
     try limits.checkImage(cast(s32, width), cast(s32, height), .Gray8)
-    var input = ByteStream.openRead(segment)
-    let flags = try input.readBigEndian!{u16}()
+    var input     = ByteStream.openRead(segment)
+    let flags     = try input.readBigEndian!{u16}()
     let codeFlags = try input.readBigEndian!{u16}()
-    let count = try input.readBigEndian!{u32}()
+    let count     = try input.readBigEndian!{u32}()
     if not (flags & 1) or flags & 0x0062
     {
         fail UnsupportedFormatError{"JBIG2 Huffman text needs direct horizontal symbols with a left reference corner"}
     }
 
-    let firstCode = codeFlags & 3
+    let firstCode  = codeFlags & 3
     let columnCode = (codeFlags >> 2) & 3
     let stripCode  = (codeFlags >> 4) & 3
     if firstCode > 1 or columnCode > 2 or stripCode > 2 or codeFlags & 0x8000
@@ -265,28 +268,28 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
         return #move result
     }
 
-    let firstRanges = firstCode ? cast([..] const HuffmanRange, HuffmanB7) : cast([..] const HuffmanRange, HuffmanB6)
+    let firstRanges                               = firstCode ? cast([..] const HuffmanRange, HuffmanB7) : cast([..] const HuffmanRange, HuffmanB6)
     let columnRanges: [3] [..] const HuffmanRange = [HuffmanB8, HuffmanB9, HuffmanB10]
     let stripRanges:  [3] [..] const HuffmanRange = [HuffmanB11, HuffmanB12, HuffmanB13]
-    let firstColumns = #move try HuffmanTable.compile(firstRanges)
-    let columns      = #move try HuffmanTable.compile(columnRanges[columnCode])
-    let strips       = #move try HuffmanTable.compile(stripRanges[stripCode])
-    var bits         = HuffmanBits{input.remainingBytes()}
-    let ids          = #move try readSymbolIdTable(ref bits, symbols.count)
-    let rowBits      = cast(u32, (flags >> 2) & 3)
-    let stripSize    = 1_s64 << rowBits
-    let bottomLeft   = (flags & 0x0010) == 0
-    let op           = cast(u8, (flags >> 7) & 3)
-    var deltaS       = cast(s64, (flags >> 10) & 31)
+    let firstColumns                              = #move try HuffmanTable.compile(firstRanges)
+    let columns                                   = #move try HuffmanTable.compile(columnRanges[columnCode])
+    let strips                                    = #move try HuffmanTable.compile(stripRanges[stripCode])
+    var bits                                      = HuffmanBits{input.remainingBytes()}
+    let ids                                       = #move try readSymbolIdTable(ref bits, symbols.count)
+    let rowBits                                   = cast(u32, (flags >> 2) & 3)
+    let stripSize                                 = 1_s64 << rowBits
+    let bottomLeft                                = (flags & 0x0010) == 0
+    let op                                        = cast(u8, (flags >> 7) & 3)
+    var deltaS                                    = cast(s64, (flags >> 10) & 31)
     if deltaS >= 16
     {
         deltaS -= 32
     }
 
-    let limit = Math.min(deref pixelBudget, limits.maxPixels)
+    let limit     = Math.min(deref pixelBudget, limits.maxPixels)
     var remaining = limit
-    var strip = -(try requiredHuffman(ref strips, ref bits))
-    var firstX: s64
+    var strip     = -(try requiredHuffman(ref strips, ref bits))
+    var firstX:    s64
     var instances: u32
     while instances < count
     {
@@ -314,7 +317,7 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
             let top     = bottomLeft ? anchorY - cast(s64, symbol.height) + 1 : anchorY
             stampSymbol(result.storage(), stride, width, height, symbol, x, top, op)
             instances += 1
-            let delta  = try columns.read(ref bits)
+            let delta = try columns.read(ref bits)
             if delta == OutOfBand
             {
                 break

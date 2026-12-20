@@ -369,9 +369,12 @@ internal impl Renderer
     mtd const hasTracedStreamingWork()->bool
     {
         return not .rayScene.materialsDirty.isClean() or
-               .rayScene.pendingUpload or not .rayScene.staged.isEmpty() or
-               not .rayScene.leaving.isEmpty() or not .rayScene.retired.isEmpty() or
-               .rayStructures.pendingProxies or not .rayStructures.proxyBuilds.isEmpty() or
+               .rayScene.pendingUpload or
+               not .rayScene.staged.isEmpty() or
+               not .rayScene.leaving.isEmpty() or
+               not .rayScene.retired.isEmpty() or
+               .rayStructures.pendingProxies or
+               not .rayStructures.proxyBuilds.isEmpty() or
                .rayStructures.proxyRecording != null
     }
 
@@ -385,7 +388,8 @@ internal impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if not vulkan.streamBatches.isEmpty() or not vulkan.imagePreparations.isEmpty() or
+            if not vulkan.streamBatches.isEmpty() or
+               not vulkan.imagePreparations.isEmpty() or
                not vulkan.retiredProxyRecordings.isEmpty()
             {
                 return true
@@ -401,14 +405,17 @@ internal impl Renderer
         if let images = .imageStreaming
         {
             let loads = images.loader.stats()
-            if loads.queued or loads.reading or loads.waiting or loads.decoding or
+            if loads.queued or
+               loads.reading or
+               loads.waiting or
+               loads.decoding or
                loads.completed + loads.failed != scheduler.imageDeliveries
             {
                 return true
             }
 
             if let plan = images.planner where plan.work.isPending() or
-                                            (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
+                                               (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
             {
                 return true
             }
@@ -417,15 +424,20 @@ internal impl Renderer
         if let meshes = .meshStreaming
         {
             let loads = meshes.loader.stats()
-            if loads.queued or loads.reading or loads.waiting or loads.decoding or
-               loads.completed + loads.failed != scheduler.meshDeliveries or not meshes.ready.isEmpty()
+            if loads.queued or
+               loads.reading or
+               loads.waiting or
+               loads.decoding or
+               loads.completed + loads.failed != scheduler.meshDeliveries or
+               not meshes.ready.isEmpty()
             {
                 return true
             }
 
             if let plan = meshes.planner where plan.nextDelivery < meshes.delivered.count or
-                                             plan.headers.work.isPending() or
-                                             not plan.headers.waiting.isEmpty() or plan.headers.next < plan.headers.batch.count
+                                               plan.headers.work.isPending() or
+                                               not plan.headers.waiting.isEmpty() or
+                                               plan.headers.next < plan.headers.batch.count
             {
                 return true
             }

@@ -116,48 +116,48 @@ struct GpuMemoryBudgetError
 #[Swag.ReflectPublic]
 struct VulkanDevice
 {
-    loader:                    *const Loader     // The loader of the process.
-    instance:                  VkInstance
-    vki:                       InstanceTable
-    messenger:                 VkDebugUtilsMessengerEXT
-    debugNames:                bool     // Whether the instance has VK_EXT_debug_utils, which labels GPU objects and graph passes.
-    physical:                  VkPhysicalDevice
-    device:                    VkDevice
-    vkd:                       DeviceTable
-    fragmentInt64Atomics:      bool
-    indirectCount:             bool     // Indirect draws with a count, of several records, from any first instance.
-    primitiveIds:              bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
-    limits:                    VkPhysicalDeviceLimits
-    memory:                    VulkanMemory
-    lastStreamingDenials:      u64
-    queues:                    Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
-    kindQueue:                 [3] u32     // Queue index of each queue kind.
-    caps:                      DeviceFeatures
-    name:                      String
-    identity:                  String
-    counters:                  VulkanDeviceStats
-    options:                   VulkanDeviceOptions
-    cacheDirectory:            String
-    sampleCounts:              u32     // Sample counts both color and depth targets support, one bit each.
-    maxAnisotropy:             f32
-    timestampPeriod:           f64
-    timestampDomain:           VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
+    loader:                     *const Loader     // The loader of the process.
+    instance:                   VkInstance
+    vki:                        InstanceTable
+    messenger:                  VkDebugUtilsMessengerEXT
+    debugNames:                 bool     // Whether the instance has VK_EXT_debug_utils, which labels GPU objects and graph passes.
+    physical:                   VkPhysicalDevice
+    device:                     VkDevice
+    vkd:                        DeviceTable
+    fragmentInt64Atomics:       bool
+    indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
+    primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
+    limits:                     VkPhysicalDeviceLimits
+    memory:                     VulkanMemory
+    lastStreamingDenials:       u64
+    queues:                     Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
+    kindQueue:                  [3] u32     // Queue index of each queue kind.
+    caps:                       DeviceFeatures
+    name:                       String
+    identity:                   String
+    counters:                   VulkanDeviceStats
+    options:                    VulkanDeviceOptions
+    cacheDirectory:             String
+    sampleCounts:               u32     // Sample counts both color and depth targets support, one bit each.
+    maxAnisotropy:              f32
+    timestampPeriod:            f64
+    timestampDomain:            VkTimeDomainKHR     // CPU monotonic domain, or the device domain if unavailable.
     sampleCalibratedTimestamps: maybe PFN_vkGetCalibratedTimestampsKHR
-    deviceAddress:             bool
-    storageImages:             bool     // Storage images in the tables: `storageTextures`.
-    externalImages:            bool     // Platform memory and semaphore exports are available.
-    memoryBudgets:             bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
-    rayQuery:                  bool     // Acceleration structures and ray queries: `rayQuery`.
-    warmAcceleration:          bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
-    accelerationWarmupStarted: bool
-    accelerationWarmupBottoms: bool
-    accelerationWarmup:        maybe *VulkanAccelerationWarmup
-    meshShaders:               bool         // Task and mesh stages: `meshShaders`.
-    meshLimits:                VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
-    blockFormats:              [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
-    scratchAlignment:          u64          // Alignment of the scratch memory of acceleration structure builds.
-    prelude:                   String       // Version line and prelude inserted in every stage, for the features of the device.
-    meshPrelude:               String       // The prelude of the task and mesh stages, which enables their extension.
+    deviceAddress:              bool
+    storageImages:              bool     // Storage images in the tables: `storageTextures`.
+    externalImages:             bool     // Platform memory and semaphore exports are available.
+    memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
+    rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
+    warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
+    accelerationWarmupStarted:  bool
+    accelerationWarmupBottoms:  bool
+    accelerationWarmup:         maybe *VulkanAccelerationWarmup
+    meshShaders:                bool         // Task and mesh stages: `meshShaders`.
+    meshLimits:                 VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
+    blockFormats:               [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
+    scratchAlignment:           u64          // Alignment of the scratch memory of acceleration structure builds.
+    prelude:                    String       // Version line and prelude inserted in every stage, for the features of the device.
+    meshPrelude:                String       // The prelude of the task and mesh stages, which enables their extension.
 
     buffers:    Array!{VulkanBuffer}
     textures:   Array!{VulkanTexture}
@@ -196,25 +196,25 @@ struct VulkanDevice
     repeatSampler:  VkSampler
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
-    uploads:               VkCommandBuffer
-    captureTransfers:      bool
-    streamSequence:        u64
-    streamCompleted:       u64
-    streamTimeline:        VkSemaphore
-    streamSubmitted:       u64
-    streamFailure:         String
-    flightLog:             VulkanFlightLog
-    submitLock:            Swag.Mutex     // Orders native graphics, compute and streaming submissions.
-    streamDraft:           maybe *VulkanStreamBatch
-    streamExecutor:        Swag.Executor
-    proxyExecutor:         Swag.Executor
+    uploads:                VkCommandBuffer
+    captureTransfers:       bool
+    streamSequence:         u64
+    streamCompleted:        u64
+    streamTimeline:         VkSemaphore
+    streamSubmitted:        u64
+    streamFailure:          String
+    flightLog:              VulkanFlightLog
+    submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
+    streamDraft:            maybe *VulkanStreamBatch
+    streamExecutor:         Swag.Executor
+    proxyExecutor:          Swag.Executor
     retiredProxyRecordings: Array!{*VulkanProxyRecording}
-    streamBatches:         Array!{maybe *VulkanStreamBatch}
-    streamReleased:        Array!{maybe *VulkanStreamBatch}
-    streamChunks:          Array!{VulkanStreamChunk}
-    chunks:                Array!{VulkanChunk}
-    garbage:               Array!{VulkanGarbage}
-    readback:              VulkanChunk     // Host buffer of readTarget and readTexture.
+    streamBatches:          Array!{maybe *VulkanStreamBatch}
+    streamReleased:         Array!{maybe *VulkanStreamBatch}
+    streamChunks:           Array!{VulkanStreamChunk}
+    chunks:                 Array!{VulkanChunk}
+    garbage:                Array!{VulkanGarbage}
+    readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
 
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
@@ -724,8 +724,8 @@ internal impl VulkanDevice
         var enabled: Array!{maybe [*] const u8}
         enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
         let khrCalibration = hasExtension(extensions, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
-        let calibration = khrCalibration ? VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME :
-                                           VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
+        let calibration    = khrCalibration ? VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME :
+                             VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
         if hasExtension(extensions, calibration)
         {
             .timestampDomain = .findTimestampDomain(khrCalibration)
@@ -777,7 +777,7 @@ internal impl VulkanDevice
         .vkd = try .loader.loadDevice(.instance, .device)
         if .timestampDomain != .VK_TIME_DOMAIN_DEVICE_KHR
         {
-            let name = khrCalibration ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT"
+            let name    = khrCalibration ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT"
             let resolve = cast(DeviceResolver, unwrap .loader.resolveInstance(.instance, "vkGetDeviceProcAddr".buffer))
             .sampleCalibratedTimestamps = cast(maybe PFN_vkGetCalibratedTimestampsKHR, resolve(.device, name.buffer))
             if not .sampleCalibratedTimestamps
@@ -828,7 +828,7 @@ internal impl VulkanDevice
         // The instance loader can resolve an entry point offered by another GPU.
         // Query the spelling advertised by this physical device.
         let name = khr ? "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" :
-                         "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"
+                   "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"
         let enumerate = cast(maybe PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, .loader.resolveInstance(.instance, name.buffer))
         if not enumerate
         {

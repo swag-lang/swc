@@ -941,11 +941,12 @@ using Core, Gui, Audio
     Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
     Swag.require(home.exploreButton.position.bottom() <= home.clientRect().bottom())
 }
+
 // The empty pane beside an Explorer accepts a file drop.
 #test
 {
-    let other = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
-    let folder = unwrap Path.directoryName(other)
+    let other     = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
+    let folder    = unwrap Path.directoryName(other)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()

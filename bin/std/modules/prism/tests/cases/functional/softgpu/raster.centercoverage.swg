@@ -22,7 +22,7 @@ using Swag, Core
                     for lane in 4
                     {
                         let inside = (masks[edge] & (1_u32 << lane)) != 0
-                        let delta = inside ? (lane % 2 == 0 ? 0_s64 : scale) : (lane % 2 == 0 ? -1_s64 : -scale)
+                        let delta  = inside ? (lane % 2 == 0 ? 0_s64 : scale) : (lane % 2 == 0 ? -1_s64 : -scale)
                         raster.tri.centerOff[edge][lane] = -scale + raster.tri.bias[edge] + delta
                     }
                 }

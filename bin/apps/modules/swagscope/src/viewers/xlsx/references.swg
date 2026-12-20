@@ -63,7 +63,10 @@ impl WorksheetVector
 
     mtd const matches(other: WorksheetVector)->bool
     {
-        return .sheet == other.sheet and .first == other.first and .rows == other.rows and .cols == other.cols
+        return .sheet == other.sheet and
+               .first == other.first and
+               .rows == other.rows and
+               .cols == other.cols
     }
 
     mtd const address(index: u32)->Address

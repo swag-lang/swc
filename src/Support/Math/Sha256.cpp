@@ -48,7 +48,8 @@ namespace
     // Keep SHA instructions inside the dispatched function; x86-64-v3 does not require them.
     __attribute__((target("sha,ssse3,sse4.1")))
 #endif
-    void shaExtensionBlocks(uint32_t state[8], const uint8_t* data, size_t count)
+    void
+    shaExtensionBlocks(uint32_t state[8], const uint8_t* data, size_t count)
     {
         const __m128i byteSwap = _mm_set_epi64x(0x0c0d0e0f08090a0bull, 0x0405060700010203ull);
         __m128i       lower    = _mm_shuffle_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(&state[0])), 0xB1);

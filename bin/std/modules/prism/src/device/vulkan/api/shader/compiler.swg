@@ -26,9 +26,9 @@ struct CompileError
 // Selects the shaderc optimization applied before the driver compiles the SPIR-V.
 enum OptimizationLevel
 {
-    None          // Do not optimize the SPIR-V.
-    Size          // Optimize the SPIR-V for size.
-    Performance   // Optimize the SPIR-V for performance.
+    None            // Do not optimize the SPIR-V.
+    Size            // Optimize the SPIR-V for size.
+    Performance     // Optimize the SPIR-V for performance.
 }
 
 // Options that affect the SPIR-V produced for a shader source.
@@ -39,10 +39,10 @@ struct CompileOptions
 {
     public
     {
-        optimization:       OptimizationLevel = .Performance    // Optimization applied by shaderc.
-        debugInfo:          bool               = false          // Generate source debug information; Implicit forces it to preserve names.
-        autoBindUniforms:   bool               = false          // Assign bindings to resources without them.
-        autoMapLocations:   bool               = false          // Assign locations to stage inputs and outputs without them.
+        optimization:     OptimizationLevel = .Performance     // Optimization applied by shaderc.
+        debugInfo:        bool = false     // Generate source debug information; Implicit forces it to preserve names.
+        autoBindUniforms: bool = false     // Assign bindings to resources without them.
+        autoMapLocations: bool = false     // Assign locations to stage inputs and outputs without them.
     }
 }
 

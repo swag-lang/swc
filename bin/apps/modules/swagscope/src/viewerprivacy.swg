@@ -605,16 +605,16 @@ impl ViewerPrivacy
                 }
             }
 
-            window.fileDlgState                     = #move dialog
-            window.recent                           = #move recent
-            window.recentOpened                     = #move opened
-            window.folderHistory                    = #move history
-            window.resumePoints                     = #move resume
-            window.textBookmarkFiles                = #move textBookmarkFiles
-            window.exploredFolders                  = #move folders
-            window.pinnedFolders                    = #move pinned
-            window.folderViews                      = #move views
-            window.musicChoices                     = #move music
+            window.fileDlgState      = #move dialog
+            window.recent            = #move recent
+            window.recentOpened      = #move opened
+            window.folderHistory     = #move history
+            window.resumePoints      = #move resume
+            window.textBookmarkFiles = #move textBookmarkFiles
+            window.exploredFolders   = #move folders
+            window.pinnedFolders     = #move pinned
+            window.folderViews       = #move views
+            window.musicChoices      = #move music
             Viewers.Model.g_ModelMemory.recentSkies = #move skies
         }
     }

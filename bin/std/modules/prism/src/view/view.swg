@@ -820,6 +820,7 @@ internal impl View
                     view.failure = Errors.message(error)
                     view.ready.signal()
                 }
+
                 continue
             }
 
@@ -1095,9 +1096,10 @@ internal impl View
                                               ref output)
                         try vulkan.transferSharedTarget(slot, true)
                         defer #fail vulkan.destroySharedTarget(slot)
+
                         // Keep the presenter's command stream free to draw the previous image
                         // until the Vulkan ownership transfer finishes on the view's thread.
-                        var pending = renderer.streamScheduler != null
+                        var pending    = renderer.streamScheduler != null
                         let intervalNs = StreamingScheduler.PollIntervalMs * 1_000_000
                         while pending and not try vulkan.waitQueueFor(0, slot.ticket.value, intervalNs)
                         {
@@ -1179,7 +1181,7 @@ internal impl View
             // The world job of the frame has run: it applied what the hand-off carried.
             frame.worldHandoffs = worlds.received
             frame.sharedFrame   = sharedFrame
-            servicing = renderer.streamScheduler != null
+            servicing           = renderer.streamScheduler != null
             if not overlapped
             {
                 // The frames before complete first, in order.

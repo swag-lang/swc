@@ -172,6 +172,7 @@ func submittedDraws(device: *const RecordingDevice)->{draws: Array!{u32}, perLis
         var pass  = UnevenPass{shown, Items / 2}
         let drawn = graph.addPass("uneven")
         graph.write(drawn, shown)
+
         // After measuring the skew, impose a hard limit on the same pass.
         // The previous density must never make a light part exceed the limit.
         let limit = frame >= 7 ? 97_u32 : 0_u32

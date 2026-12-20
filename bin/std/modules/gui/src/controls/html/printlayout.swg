@@ -359,7 +359,7 @@ public impl HtmlView
             fail Errors.BadParameterError{}
         }
 
-        var plan: HtmlPrintLayout
+        var plan:    HtmlPrintLayout
         let body = try plan.prepareLayout(source, viewport, false)
         var heights: #returntype
         if body != HtmlNoNode

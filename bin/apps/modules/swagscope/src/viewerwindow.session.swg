@@ -1387,7 +1387,7 @@ impl ViewerWindow
             return .readingState.viewer
         }
 
-        let chosen = .fileViewer(file)
+        let chosen   = .fileViewer(file)
         let observed = .openingRequest ? .openingFile.observed : .fileWatch.current
         if not chosen.count and
            .reloading and

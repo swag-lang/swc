@@ -32,9 +32,9 @@ using Core, Core.Math
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let settings = RenderSettings{neutralLighting: true, samples: 1}
-    let firstInputs: [2] ViewTexture = [{material: 0, target: first}, {material: 0, slot: .Emissive, target: first}]
+    let firstInputs:  [2] ViewTexture = [{material: 0, target: first}, {material: 0, slot: .Emissive, target: first}]
     let secondInputs: [2] ViewTexture = [{material: 0, target: second}, {material: 0, slot: .Emissive, target: second}]
-    var views: [2] RenderView = [
+    var views:        [2] RenderView  = [
         {view: renderer.createView(), camera: camera, target: output[0], settings: settings, textures: firstInputs},
         {view: renderer.createView(), camera: camera, target: output[1], settings: settings, textures: firstInputs}]
     expect renderer.renderViews(ref world, views)
@@ -44,6 +44,7 @@ using Core, Core.Math
     {
         imported += 1
     }
+
     Swag.require(imported == 1)
 
     views[0].textures = secondInputs
@@ -54,6 +55,7 @@ using Core, Core.Math
     {
         imported += 1
     }
+
     Swag.require(imported == 1)
 }
 

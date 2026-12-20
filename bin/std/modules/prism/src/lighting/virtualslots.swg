@@ -155,7 +155,7 @@ impl Renderer
         var counts:    Array!{u32}
         var jobs:      Array!{u32}
         const MaxWords = 4_u32 * 1024 * 1024
-        var room = cast(u64, MaxWords)     // At most 16 MiB of compact lists a frame.
+        var room     = cast(u64, MaxWords)     // At most 16 MiB of compact lists a frame.
         var lastView = NoLevel
         var position = 0_u32
         for ref bucket in .gpuCulling.shadowBuckets
@@ -168,16 +168,16 @@ impl Renderer
 
             bucket.pageBin = NoLevel
             let indexed = bucket.meshPipeline == PipelineCache.Missing
-            let canBin = not indexed or (bucket.capacity > 1 and .drawTable().cullRecords.count == d.world.slotCount())
+            let canBin  = not indexed or (bucket.capacity > 1 and .drawTable().cullRecords.count == d.world.slotCount())
             if canBin and bucket.capacity <= 8192 and position + bucket.capacity * 5 + 4 <= MaxWords
             {
                 bucket.pageBin = position
-                position += bucket.capacity * (indexed ? 5_u32 : 1_u32) + 4
+                position       += bucket.capacity * (indexed ? 5_u32 : 1_u32) + 4
             }
         }
 
         var output = 0_u32
-        var result:    {culled: u32, boxes: u32, cut: u32}
+        var result: {culled: u32, boxes: u32, cut: u32}
         virtual.slotGates.resize(cast(u64, virtual.slots))
         for group in virtual.groups
         {

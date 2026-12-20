@@ -556,8 +556,8 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
 // upload was already published. A camera cut never marks a shadow level.
 #test
 {
-    var device: RecordingDevice
-    let gpu: IDevice = ref device
+    var device:    RecordingDevice
+    let gpu:       IDevice = ref device
     var streaming: MeshStreaming
     var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
     streaming.byPrimitive.add(0)
@@ -572,7 +572,10 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(not renderer.shadows.virtual.geometry[0].tracked and not renderer.shadows.virtual.geometry[0].dirty)
     frame.casters[0].camera = false
     renderer.readSeedFeedback(ref frame, header, report)
-    Swag.require(renderer.shadows.virtual.geometry[0].tracked and renderer.shadows.virtual.geometry[0].missing == 4 and renderer.shadows.virtual.geometry[0].classic == 16 and not renderer.shadows.virtual.geometry[0].dirty)
+    Swag.require(renderer.shadows.virtual.geometry[0].tracked and
+                 renderer.shadows.virtual.geometry[0].missing == 4 and
+                 renderer.shadows.virtual.geometry[0].classic == 16 and
+                 not renderer.shadows.virtual.geometry[0].dirty)
     renderer.shadows.virtual.geometry[0].clusters += 1
     renderer.readSeedFeedback(ref frame, header, report)
     Swag.require(renderer.shadows.virtual.geometry[0].dirty == 4)
@@ -587,10 +590,10 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
-    var frame = ClusterCutFrame{gatedSeeds: 8, seedsFull: 32, gatedPool: 8, poolFull: 32,
-                                casterPoolWords: 8, casterPoolFull: 32}
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var frame           = ClusterCutFrame{gatedSeeds: 8, seedsFull: 32, gatedPool: 8, poolFull: 32,
+                                          casterPoolWords: 8, casterPoolFull: 32}
     frame.casters.add({primitive: 0, room: 2, camera: true})
     var camera: [GpuClusterCut.HeaderWords] u32
     camera[GpuClusterCut.UnseededWord]   = 2
@@ -613,9 +616,9 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
         Swag.require(.overflowSeeds == 1 and .overflows == 2 and renderer.shadows.virtual.redrawAll)
     }
 
-    renderer.shadows.virtual.redrawAll = false
-    shadow[GpuClusterCut.UnseededWord] = 0
-    shadow[GpuClusterCut.CasterPoolWord]    = 12
+    renderer.shadows.virtual.redrawAll   = false
+    shadow[GpuClusterCut.UnseededWord]   = 0
+    shadow[GpuClusterCut.CasterPoolWord] = 12
     renderer.readSeedFeedback(ref frame, shadow, [])
     with ref renderer.viewState.gpuCulling
     {
@@ -630,7 +633,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
 
     frame.casters.clear()
     frame.casters.add({primitive: 4, room: 2, camera: false})
-    shadow[GpuClusterCut.UnseededWord] = GpuClusterCut.ShadowFallback | 1
+    shadow[GpuClusterCut.UnseededWord]   = GpuClusterCut.ShadowFallback | 1
     shadow[GpuClusterCut.CasterPoolWord] = 0
     let unseeded: [ClusterSeedPrimitive.FeedbackWords] u32 = [0, 1, 0, 0, 0, 0, 0]
     renderer.readSeedFeedback(ref frame, shadow, unseeded)

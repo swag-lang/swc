@@ -79,7 +79,7 @@ impl PdfParser
             return true
         }
 
-        var anyOn: bool
+        var anyOn:  bool
         var anyOff: bool
         if .nodes[groups].kind == .Array
         {

@@ -530,27 +530,27 @@ private impl Track
 // Matroska metadata retained while the mapped stream is indexed.
 internal struct Layout
 {
-    timestampScale:       u64  = DefaultTimestampScale
-    durationTicks:        f64
-    tracks:               Array!{Track}
-    clusters:             Array!{Element}
-    clusterOffsets:       Array!{u64}
-    clusterScanPosition:  u64     // End of the verified Segment-level element walk.
-    audioTracks:          Array!{u64}
-    subtitleTracks:       Array!{u64}
-    selectedVideo:        u64  = NoTrack
-    laceSizes:            Array!{u64}
-    segment:              Element
-    scanPosition:         u64
-    indexComplete:        bool
-    indexPictures:        bool = true
-    lastClusterTimestamp: s64
-    hasClusterTimestamp:  bool
-    videoChunkEnds:       Array!{u64}
-    cues:                 Array!{CueEntry}
-    releasedThrough:      u64      // File offset below which the walk has handed its pages back.
-    stopAtSync:           bool     // Whether a cluster is read only up to its first clean picture, for a key picture read alone.
-    audioOnly:            bool     // The segment has playable sound and no playable picture; `selectedVideo` is an empty stand-in.
+    timestampScale:          u64  = DefaultTimestampScale
+    durationTicks:           f64
+    tracks:                  Array!{Track}
+    clusters:                Array!{Element}
+    clusterOffsets:          Array!{u64}
+    clusterScanPosition:     u64     // End of the verified Segment-level element walk.
+    audioTracks:             Array!{u64}
+    subtitleTracks:          Array!{u64}
+    selectedVideo:           u64  = NoTrack
+    laceSizes:               Array!{u64}
+    segment:                 Element
+    scanPosition:            u64
+    indexComplete:           bool
+    indexPictures:           bool = true
+    lastClusterTimestamp:    s64
+    hasClusterTimestamp:     bool
+    videoChunkEnds:          Array!{u64}
+    cues:                    Array!{CueEntry}
+    releasedThrough:         u64      // File offset below which the walk has handed its pages back.
+    stopAtSync:              bool     // Whether a cluster is read only up to its first clean picture, for a key picture read alone.
+    audioOnly:               bool     // The segment has playable sound and no playable picture; `selectedVideo` is an empty stand-in.
     unavailablePictureCodec: String
 }
 
@@ -3242,10 +3242,10 @@ private impl Decoder
 // Describes the media available from an identified Matroska or WebM track table.
 public enum TrackSupport
 {
-    Unknown     // The prefix did not contain a complete recognizable track table.
-    Picture     // A playable picture track is available.
-    Sound       // Playable sound is available and no picture can be decoded.
-    Unsupported // The track table contains neither playable pictures nor sound.
+    Unknown         // The prefix did not contain a complete recognizable track table.
+    Picture         // A playable picture track is available.
+    Sound           // Playable sound is available and no picture can be decoded.
+    Unsupported     // The track table contains neither playable pictures nor sound.
 }
 
 // Identifies supported tracks from a complete Tracks element in the first 4096 bytes of `bytes`.
@@ -3260,7 +3260,7 @@ public func probeTrackSupport(bytes: [..] const u8)->TrackSupport
 // File access or invalid container metadata report `fail`.
 public func readTrackSupport(fileName: string)->TrackSupport fail
 {
-    var file = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
+    var file   = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
     let region = try file.mapFile()
     var layout: Layout
     try layout.parseMetadata(region.bytes(), readCues: false)

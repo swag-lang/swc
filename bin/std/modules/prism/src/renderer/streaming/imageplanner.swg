@@ -51,11 +51,14 @@ impl ImageStreaming
 {
     mtd const imageStatus(image: *const StreamedImage)->PublishedImageStatus
     {
-        let settled = .isSettled(image)
-        let visible = image.demand != UnseenDemand
+        let settled  = .isSettled(image)
+        let visible  = image.demand != UnseenDemand
         let drawable = image.stage == .Complete or (image.levels.levelCount and image.resident < image.levels.levelCount)
-        let coarse = visible and drawable and image.resident > 0 and image.resident < image.levels.levelCount and
-                     .levelPriority(image, image.resident - 1, 1) >= -1
+        let coarse   = visible and
+                       drawable and
+                       image.resident > 0 and
+                       image.resident < image.levels.levelCount and
+                       .levelPriority(image, image.resident - 1, 1) >= -1
         return {drawable: drawable, coarse: coarse,
                 complete: image.stage == .Complete, failed: image.stage == .Failed, settled: settled, visible: visible,
                 visibleSettled: visible and settled, format: image.residentBytes ? image.format : .Rgba8}
@@ -151,7 +154,7 @@ impl ImageStreaming
             planner.sampleFrame = planner.demandFrame
         }
 
-        .viewDemandOnly     = viewDemandOnly
+        .viewDemandOnly = viewDemandOnly
         .frame += 1
         let images    = me
         let budget    = trim ? 0_u64 : memoryBudget

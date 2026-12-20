@@ -33,7 +33,7 @@ struct Texts
     ui_KeyboardNavigation:         string = "WASD or arrows to move · Shift + arrows to look around"
     cmd_ResetCamera:               string = "Recenter Camera"
     cmd_SelectCamera:              string = "Select Camera"
-    cmd_ReadCameras:                string = "List Cameras"
+    cmd_ReadCameras:               string = "List Cameras"
     ui_Camera:                     string = "Camera"
     ui_FreeCamera:                 string = "Free Camera"
     ui_CameraNumber:               string = "Camera %"     // Perspective camera without a name.

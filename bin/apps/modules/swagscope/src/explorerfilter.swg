@@ -251,7 +251,7 @@ private func explorerFilterSize(value: string)->{valid: bool, value: u64}
 func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
 {
     var result: ExplorerFilterCriteria
-    let tokens = Tokenize.split(query, ' '_u8)
+    let tokens       = Tokenize.split(query, ' '_u8)
     var hasDirective = false
     for token in tokens where
         Utf8.startsWith(token, "ext:", .Latin1NoCase) or

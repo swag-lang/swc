@@ -38,7 +38,7 @@ using Core, Gui, Audio, Viewers
 // the bounded probe prefix, and keeps the reason for the audio-only presentation visible.
 #test
 {
-    let path = scopeTestFixturePath("webm/vp9-opus-late-tracks.webm")
+    let path     = scopeTestFixturePath("webm/vp9-opus-late-tracks.webm")
     let registry = createViewerPluginRegistry()
     Swag.require(registry.choices(scopeTestFixturePath("mkv/ffmpeg-h264-two-aac.mkv"))[0].key == "video")
     Swag.require(registry.choices(path)[0].key == "video")

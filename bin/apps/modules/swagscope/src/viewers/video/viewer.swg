@@ -1915,9 +1915,9 @@ private func openViewerReader(view: *Panel)->bool
 
     if not video.width() or not video.height()
     {
-        let codec = video.streamInfo().unavailablePictureCodec
+        let codec  = video.streamInfo().unavailablePictureCodec
         let reason = codec.isEmpty() ? "The file holds no playable picture track." :
-                                       Errors.mkString(Format.toString("The reader cannot decode picture codec '%'.", codec))
+                     Errors.mkString(Format.toString("The reader cannot decode picture codec '%'.", codec))
         view.openFailure = Viewer.FailureDiagnostic.fromError(UnsupportedFormatError{reason})
         Atomic.exchange(ref view.openState, OpenFailed)
         return false

@@ -373,14 +373,14 @@ alias ConstF64 = Const!{f64}
     func asinh(x: f32)->f32
     {
         let magnitude = abs(x)
-        let result = magnitude > 1e19_f32 ? log(magnitude) + log(2_f32) : log(magnitude + sqrt(magnitude * magnitude + 1))
+        let result    = magnitude > 1e19_f32 ? log(magnitude) + log(2_f32) : log(magnitude + sqrt(magnitude * magnitude + 1))
         return x < 0 ? -result : result
     }
 
     func asinh(x: f64)->f64
     {
         let magnitude = abs(x)
-        let result = magnitude > 1e154_f64 ? log(magnitude) + log(2_f64) : log(magnitude + sqrt(magnitude * magnitude + 1))
+        let result    = magnitude > 1e154_f64 ? log(magnitude) + log(2_f64) : log(magnitude + sqrt(magnitude * magnitude + 1))
         return x < 0 ? -result : result
     }
 
@@ -545,9 +545,9 @@ alias ConstF64 = Const!{f64}
             return cast(f32, product + addend)
         }
 
-        let sum = product + addend
-        let v   = sum - product
-        let err = (product - (sum - v)) + (addend - v)
+        let sum  = product + addend
+        let v    = sum - product
+        let err  = (product - (sum - v)) + (addend - v)
         var bits = cast #bit (u64, sum)
         if err != 0 and (bits & 1) == 0
         {

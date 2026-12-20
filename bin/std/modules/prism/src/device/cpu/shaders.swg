@@ -363,8 +363,8 @@ impl CpuDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
         }
 
-        let text  = try .stageText(desc.shaders.glslCompute)
-        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
+        let text       = try .stageText(desc.shaders.glslCompute)
+        let words      = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
         let stageWords = words.toSlice()
         let stage      = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]

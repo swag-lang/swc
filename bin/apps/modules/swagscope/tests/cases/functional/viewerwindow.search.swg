@@ -291,8 +291,10 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         window.searchBox.setText("alpha[0-9]+")
         completeFind(ref host, window)
         let deadline = Time.monotonicMilliseconds() + 10_000
-        while (window.searchMatches.count != 2 or window.searchCountLabel.text() != "1/2" or
-               not window.searchOverlay.isLocallyVisible()) and Time.monotonicMilliseconds() < deadline
+        while (window.searchMatches.count != 2 or
+               window.searchCountLabel.text() != "1/2" or
+               not window.searchOverlay.isLocallyVisible()) and
+              Time.monotonicMilliseconds() < deadline
         {
             host.fireTimers()
             discard host.render(window)
@@ -332,7 +334,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     var host: HeadlessHost
     host.setup(900, 600)
-    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     var fileName = scopeTestFixturePath("epub/navigation.epub")
     window.openFile(fileName)
     completeQueuedViewerFile(ref host, window)
@@ -735,7 +737,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     window.resize(960, 680)
     window.openFile(fileName)
     completeQueuedViewerFile(ref host, window)
-    let view     = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
+    let view = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
     view.pdfView.extractText()
     expect File.delete(fileName)
     var attempts = 0

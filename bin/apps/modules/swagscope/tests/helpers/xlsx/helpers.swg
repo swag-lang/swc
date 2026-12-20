@@ -57,7 +57,7 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
 func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String
 {
-    const Workbook = """
+    const Workbook  = """
         <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
           <sheet name='Other' id='a'/><sheet name="Team, O'Brien" id='b'/>
         </sheets><definedNames>
@@ -71,9 +71,9 @@ func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String
           <Relationship Id='a' Type='local/worksheet' Target='worksheets/other.xml'/>
           <Relationship Id='b' Type='local/worksheet' Target='worksheets/print.xml'/>
         </Relationships>"""
-    const Other = """
+    const Other     = """
         <worksheet><sheetData><row r='7'><c r='H7' t='inlineStr'><is><t>Other sheet</t></is></c></row></sheetData>"""
-    const Sheet = """
+    const Sheet     = """
         <worksheet><cols><col min='3' max='3' hidden='1'/></cols><sheetData>
           <row r='1'><c r='B1' t='inlineStr'><is><t>Team title</t></is></c></row>
           <row r='2' hidden='1'><c r='B2' t='inlineStr'><is><t>Hidden title</t></is></c></row>
@@ -92,10 +92,10 @@ func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String
     other += otherPageLayout
     other += "</worksheet>"
     let bytes = storedZipBytes([
-        {name: "xl/workbook.xml", bytes: cast([..] const u8, Workbook)},
+        {name: "xl/workbook.xml",            bytes: cast([..] const u8, Workbook)},
         {name: "xl/_rels/workbook.xml.rels", bytes: cast([..] const u8, Relations)},
-        {name: "xl/worksheets/other.xml", bytes: other.toSlice()},
-        {name: "xl/worksheets/print.xml", bytes: active.toSlice()}])
+        {name: "xl/worksheets/other.xml",    bytes: other.toSlice()},
+        {name: "xl/worksheets/print.xml",    bytes: active.toSlice()}])
     let path = Gui.Testing.tempFilePath("scope-xlsx-print-area-", ".xlsx")
     discard expect File.writeAllBytes(path, bytes.toSlice())
     return path
@@ -103,7 +103,7 @@ func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String
 
 func worksheetPrintLayoutTestPackage()->String
 {
-    const Saved = """
+    const Saved   = """
         <pageMargins left='0.5' right='1' top='0.75' bottom='1.25' header='0.25' footer='0.25'/>
         <pageSetup paperSize='1' orientation='landscape'/>"""
     const Invalid = """

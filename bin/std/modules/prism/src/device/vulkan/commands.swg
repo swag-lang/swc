@@ -1312,6 +1312,7 @@ impl VulkanEncoder
             if variant != .bound
             {
                 device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
+
                 // Pipelines without vertex bindings omit dynamic binding stride.
                 // Binding one invalidates the strides set by vkCmdBindVertexBuffers2,
                 // even if the next indexed draw reuses the same buffers.

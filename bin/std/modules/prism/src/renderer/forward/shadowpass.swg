@@ -54,10 +54,10 @@ impl ShadowPass
 
     mtd const recordCasters(commands: *CommandList, record: u32, items: GraphItems)
     {
-        let keys   = .keys.count
-        let first  = Math.min(cast(u64, items.first), keys)
-        let end    = cast(u64, items.first) + items.count
-        let gate   = ref .slotGate
+        let keys  = .keys.count
+        let first = Math.min(cast(u64, items.first), keys)
+        let end   = cast(u64, items.first) + items.count
+        let gate  = ref .slotGate
         if gate.isValid()
         {
             recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: gate.keys(first))
@@ -108,13 +108,13 @@ impl IRenderPass for ShadowRowPass
         let tile = head.tile
         commands.beginDepthPass({graph.texture(head.atlas)}, {tile.x, tile.y, tile.size * cast(u32, .pages.count), tile.size})
         let stride = head.itemCount()
-        var start = items.first
-        let end = start + items.count
+        var start  = items.first
+        let end    = start + items.count
         while start < end
         {
-            let page = ref .pages[start / stride]
+            let page   = ref .pages[start / stride]
             let offset = start % stride
-            let count = Math.min(end - start, stride - offset)
+            let count  = Math.min(end - start, stride - offset)
             commands.setRegion({page.tile.x, page.tile.y, tile.size, tile.size})
             page.recordCasters(commands, page.pageRecord, {offset, count})
             start += count

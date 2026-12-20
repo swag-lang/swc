@@ -47,7 +47,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">260</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">271</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Win32_Gdi32_BITMAP">Gdi32.BITMAP</a></li>
@@ -113,6 +113,7 @@
 <li><a href="#Win32_DXGI_OUTDUPL_POINTER_POSITION">Win32.DXGI_OUTDUPL_POINTER_POSITION</a></li>
 <li><a href="#Win32_DXGI_OUTPUT_DESC">Win32.DXGI_OUTPUT_DESC</a></li>
 <li><a href="#Win32_DXGI_SAMPLE_DESC">Win32.DXGI_SAMPLE_DESC</a></li>
+<li><a href="#Win32_DXGI_SWAP_CHAIN_DESC1">Win32.DXGI_SWAP_CHAIN_DESC1</a></li>
 <li><a href="#Win32_FILE_BASIC_INFO">Win32.FILE_BASIC_INFO</a></li>
 <li><a href="#Win32_FILE_ID_128">Win32.FILE_ID_128</a></li>
 <li><a href="#Win32_FILE_ID_INFO">Win32.FILE_ID_INFO</a></li>
@@ -157,6 +158,12 @@
 <li><a href="#Win32_ID3D11Texture2D">Win32.ID3D11Texture2D</a></li>
 <li><a href="#Win32_IDataObject">Win32.IDataObject</a></li>
 <li><a href="#Win32_IDataObjectVtbl">Win32.IDataObjectVtbl</a></li>
+<li><a href="#Win32_IDCompositionDevice">Win32.IDCompositionDevice</a></li>
+<li><a href="#Win32_IDCompositionDeviceVtbl">Win32.IDCompositionDeviceVtbl</a></li>
+<li><a href="#Win32_IDCompositionTarget">Win32.IDCompositionTarget</a></li>
+<li><a href="#Win32_IDCompositionTargetVtbl">Win32.IDCompositionTargetVtbl</a></li>
+<li><a href="#Win32_IDCompositionVisual">Win32.IDCompositionVisual</a></li>
+<li><a href="#Win32_IDCompositionVisualVtbl">Win32.IDCompositionVisualVtbl</a></li>
 <li><a href="#Win32_IDragSourceHelper">Win32.IDragSourceHelper</a></li>
 <li><a href="#Win32_IDragSourceHelperVtbl">Win32.IDragSourceHelperVtbl</a></li>
 <li><a href="#Win32_IDropSource">Win32.IDropSource</a></li>
@@ -169,6 +176,8 @@
 <li><a href="#Win32_IDXGIAdapterVtbl">Win32.IDXGIAdapterVtbl</a></li>
 <li><a href="#Win32_IDXGIDevice">Win32.IDXGIDevice</a></li>
 <li><a href="#Win32_IDXGIDeviceVtbl">Win32.IDXGIDeviceVtbl</a></li>
+<li><a href="#Win32_IDXGIFactory2">Win32.IDXGIFactory2</a></li>
+<li><a href="#Win32_IDXGIFactory2Vtbl">Win32.IDXGIFactory2Vtbl</a></li>
 <li><a href="#Win32_IDXGIOutput">Win32.IDXGIOutput</a></li>
 <li><a href="#Win32_IDXGIOutput1">Win32.IDXGIOutput1</a></li>
 <li><a href="#Win32_IDXGIOutput1Vtbl">Win32.IDXGIOutput1Vtbl</a></li>
@@ -176,6 +185,8 @@
 <li><a href="#Win32_IDXGIOutputDuplicationVtbl">Win32.IDXGIOutputDuplicationVtbl</a></li>
 <li><a href="#Win32_IDXGIOutputVtbl">Win32.IDXGIOutputVtbl</a></li>
 <li><a href="#Win32_IDXGIResource">Win32.IDXGIResource</a></li>
+<li><a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a></li>
+<li><a href="#Win32_IDXGISwapChain1Vtbl">Win32.IDXGISwapChain1Vtbl</a></li>
 <li><a href="#Win32_IEnumFORMATETC">Win32.IEnumFORMATETC</a></li>
 <li><a href="#Win32_IEnumFORMATETCVtbl">Win32.IEnumFORMATETCVtbl</a></li>
 <li><a href="#Win32_IFileOperation">Win32.IFileOperation</a></li>
@@ -326,7 +337,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">1520</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">1527</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Win32_Gdi32_ANSI_CHARSET">Gdi32.ANSI_CHARSET</a></li>
@@ -702,11 +713,15 @@
 <li><a href="#Win32_DWMWA_WINDOW_CORNER_PREFERENCE">Win32.DWMWA_WINDOW_CORNER_PREFERENCE</a></li>
 <li><a href="#Win32_DWMWCP_DONOTROUND">Win32.DWMWCP_DONOTROUND</a></li>
 <li><a href="#Win32_DWMWCP_ROUND">Win32.DWMWCP_ROUND</a></li>
+<li><a href="#Win32_DXGI_ALPHA_MODE_PREMULTIPLIED">Win32.DXGI_ALPHA_MODE_PREMULTIPLIED</a></li>
 <li><a href="#Win32_DXGI_ERROR_ACCESS_LOST">Win32.DXGI_ERROR_ACCESS_LOST</a></li>
 <li><a href="#Win32_DXGI_ERROR_NOT_FOUND">Win32.DXGI_ERROR_NOT_FOUND</a></li>
 <li><a href="#Win32_DXGI_ERROR_WAIT_TIMEOUT">Win32.DXGI_ERROR_WAIT_TIMEOUT</a></li>
 <li><a href="#Win32_DXGI_ERROR_WAS_STILL_DRAWING">Win32.DXGI_ERROR_WAS_STILL_DRAWING</a></li>
 <li><a href="#Win32_DXGI_FORMAT_B8G8R8A8_UNORM">Win32.DXGI_FORMAT_B8G8R8A8_UNORM</a></li>
+<li><a href="#Win32_DXGI_SCALING_STRETCH">Win32.DXGI_SCALING_STRETCH</a></li>
+<li><a href="#Win32_DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL">Win32.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL</a></li>
+<li><a href="#Win32_DXGI_USAGE_RENDER_TARGET_OUTPUT">Win32.DXGI_USAGE_RENDER_TARGET_OUTPUT</a></li>
 <li><a href="#Win32_E_FAIL">Win32.E_FAIL</a></li>
 <li><a href="#Win32_E_INVALIDARG">Win32.E_INVALIDARG</a></li>
 <li><a href="#Win32_E_NOINTERFACE">Win32.E_NOINTERFACE</a></li>
@@ -729,6 +744,7 @@
 <li><a href="#Win32_ERROR_NO_DATA">Win32.ERROR_NO_DATA</a></li>
 <li><a href="#Win32_ERROR_NO_MORE_FILES">Win32.ERROR_NO_MORE_FILES</a></li>
 <li><a href="#Win32_ERROR_NOT_FOUND">Win32.ERROR_NOT_FOUND</a></li>
+<li><a href="#Win32_ERROR_NOT_SUPPORTED">Win32.ERROR_NOT_SUPPORTED</a></li>
 <li><a href="#Win32_ERROR_OPERATION_ABORTED">Win32.ERROR_OPERATION_ABORTED</a></li>
 <li><a href="#Win32_ERROR_PATH_NOT_FOUND">Win32.ERROR_PATH_NOT_FOUND</a></li>
 <li><a href="#Win32_ERROR_SUCCESS">Win32.ERROR_SUCCESS</a></li>
@@ -896,11 +912,13 @@
 <li><a href="#Win32_IID_IAudioClient">Win32.IID_IAudioClient</a></li>
 <li><a href="#Win32_IID_ID3D11Texture2D">Win32.IID_ID3D11Texture2D</a></li>
 <li><a href="#Win32_IID_IDataObject">Win32.IID_IDataObject</a></li>
+<li><a href="#Win32_IID_IDCompositionDevice">Win32.IID_IDCompositionDevice</a></li>
 <li><a href="#Win32_IID_IDragSourceHelper">Win32.IID_IDragSourceHelper</a></li>
 <li><a href="#Win32_IID_IDropSource">Win32.IID_IDropSource</a></li>
 <li><a href="#Win32_IID_IDropTarget">Win32.IID_IDropTarget</a></li>
 <li><a href="#Win32_IID_IDropTargetHelper">Win32.IID_IDropTargetHelper</a></li>
 <li><a href="#Win32_IID_IDXGIDevice">Win32.IID_IDXGIDevice</a></li>
+<li><a href="#Win32_IID_IDXGIFactory2">Win32.IID_IDXGIFactory2</a></li>
 <li><a href="#Win32_IID_IDXGIOutput1">Win32.IID_IDXGIOutput1</a></li>
 <li><a href="#Win32_IID_IEnumFORMATETC">Win32.IID_IEnumFORMATETC</a></li>
 <li><a href="#Win32_IID_IMMDevice">Win32.IID_IMMDevice</a></li>
@@ -1852,7 +1870,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">491</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">493</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Win32_Gdi32_AbortDoc">Gdi32.AbortDoc</a></li>
@@ -1986,6 +2004,7 @@
 <li><a href="#Win32_CreateWindowExA">Win32.CreateWindowExA</a></li>
 <li><a href="#Win32_CreateWindowExW">Win32.CreateWindowExW</a></li>
 <li><a href="#Win32_D3D11CreateDevice">Win32.D3D11CreateDevice</a></li>
+<li><a href="#Win32_DCompositionCreateDevice">Win32.DCompositionCreateDevice</a></li>
 <li><a href="#Win32_DebugActiveProcess">Win32.DebugActiveProcess</a></li>
 <li><a href="#Win32_DebugBreak">Win32.DebugBreak</a></li>
 <li><a href="#Win32_DeferWindowPos">Win32.DeferWindowPos</a></li>
@@ -2055,6 +2074,7 @@
 <li><a href="#Win32_getaddrinfo">Win32.getaddrinfo</a></li>
 <li><a href="#Win32_GetAncestor">Win32.GetAncestor</a></li>
 <li><a href="#Win32_GetAsyncKeyState">Win32.GetAsyncKeyState</a></li>
+<li><a href="#Win32_GetCapture">Win32.GetCapture</a></li>
 <li><a href="#Win32_GetClassNameA">Win32.GetClassNameA</a></li>
 <li><a href="#Win32_GetClassNameW">Win32.GetClassNameW</a></li>
 <li><a href="#Win32_GetClientRect">Win32.GetClientRect</a></li>
@@ -2435,6 +2455,7 @@
 <tr><td class="code-type"><a href="#Win32_DXGI_OUTDUPL_POINTER_POSITION">Win32.DXGI_OUTDUPL_POINTER_POSITION</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_OUTPUT_DESC">Win32.DXGI_OUTPUT_DESC</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_SAMPLE_DESC">Win32.DXGI_SAMPLE_DESC</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_SWAP_CHAIN_DESC1">Win32.DXGI_SWAP_CHAIN_DESC1</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_FILE_BASIC_INFO">Win32.FILE_BASIC_INFO</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_FILE_ID_128">Win32.FILE_ID_128</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_FILE_ID_INFO">Win32.FILE_ID_INFO</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -2481,6 +2502,12 @@
 <tr><td class="code-type"><a href="#Win32_ID3D11Texture2D">Win32.ID3D11Texture2D</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDataObject">Win32.IDataObject</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDataObjectVtbl">Win32.IDataObjectVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionDevice">Win32.IDCompositionDevice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionDeviceVtbl">Win32.IDCompositionDeviceVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionTarget">Win32.IDCompositionTarget</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionTargetVtbl">Win32.IDCompositionTargetVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionVisual">Win32.IDCompositionVisual</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionVisualVtbl">Win32.IDCompositionVisualVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDragSourceHelper">Win32.IDragSourceHelper</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDragSourceHelperVtbl">Win32.IDragSourceHelperVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDropSource">Win32.IDropSource</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -2493,6 +2520,8 @@
 <tr><td class="code-type"><a href="#Win32_IDXGIAdapterVtbl">Win32.IDXGIAdapterVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIDevice">Win32.IDXGIDevice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIDeviceVtbl">Win32.IDXGIDeviceVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGIFactory2">Win32.IDXGIFactory2</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGIFactory2Vtbl">Win32.IDXGIFactory2Vtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutput">Win32.IDXGIOutput</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutput1">Win32.IDXGIOutput1</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutput1Vtbl">Win32.IDXGIOutput1Vtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -2500,6 +2529,8 @@
 <tr><td class="code-type"><a href="#Win32_IDXGIOutputDuplicationVtbl">Win32.IDXGIOutputDuplicationVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutputVtbl">Win32.IDXGIOutputVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIResource">Win32.IDXGIResource</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGISwapChain1Vtbl">Win32.IDXGISwapChain1Vtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IEnumFORMATETC">Win32.IEnumFORMATETC</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IEnumFORMATETCVtbl">Win32.IEnumFORMATETCVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IFileOperation">Win32.IFileOperation</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Shell file-operation interface. Unused slots preserve their ABI positions.</p>
@@ -3120,12 +3151,16 @@
 <tr><td class="code-type"><a href="#Win32_DWMWA_WINDOW_CORNER_PREFERENCE">Win32.DWMWA_WINDOW_CORNER_PREFERENCE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DWMWCP_DONOTROUND">Win32.DWMWCP_DONOTROUND</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DWMWCP_ROUND">Win32.DWMWCP_ROUND</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_ALPHA_MODE_PREMULTIPLIED">Win32.DXGI_ALPHA_MODE_PREMULTIPLIED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_ACCESS_LOST">Win32.DXGI_ERROR_ACCESS_LOST</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_NOT_FOUND">Win32.DXGI_ERROR_NOT_FOUND</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_WAIT_TIMEOUT">Win32.DXGI_ERROR_WAIT_TIMEOUT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_WAS_STILL_DRAWING">Win32.DXGI_ERROR_WAS_STILL_DRAWING</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_FORMAT_B8G8R8A8_UNORM">Win32.DXGI_FORMAT_B8G8R8A8_UNORM</a></td><td><p>DXGI 1.2 declarations from dxgi.h and dxgi1_2.h.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_SCALING_STRETCH">Win32.DXGI_SCALING_STRETCH</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL">Win32.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_USAGE_RENDER_TARGET_OUTPUT">Win32.DXGI_USAGE_RENDER_TARGET_OUTPUT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_E_FAIL">Win32.E_FAIL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_E_INVALIDARG">Win32.E_INVALIDARG</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_E_NOINTERFACE">Win32.E_NOINTERFACE</a></td><td></td></tr>
@@ -3148,6 +3183,7 @@
 <tr><td class="code-type"><a href="#Win32_ERROR_NO_DATA">Win32.ERROR_NO_DATA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_NO_MORE_FILES">Win32.ERROR_NO_MORE_FILES</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_NOT_FOUND">Win32.ERROR_NOT_FOUND</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_ERROR_NOT_SUPPORTED">Win32.ERROR_NOT_SUPPORTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_OPERATION_ABORTED">Win32.ERROR_OPERATION_ABORTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_PATH_NOT_FOUND">Win32.ERROR_PATH_NOT_FOUND</a></td><td><p>The system cannot find the path specified.</p>
 </td></tr>
@@ -3318,11 +3354,14 @@
 <tr><td class="code-type"><a href="#Win32_IID_IAudioClient">Win32.IID_IAudioClient</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_ID3D11Texture2D">Win32.IID_ID3D11Texture2D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDataObject">Win32.IID_IDataObject</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IID_IDCompositionDevice">Win32.IID_IDCompositionDevice</a></td><td><p>DirectComposition declarations from dcomp.h, in SDK vtable order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDragSourceHelper">Win32.IID_IDragSourceHelper</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDropSource">Win32.IID_IDropSource</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDropTarget">Win32.IID_IDropTarget</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDropTargetHelper">Win32.IID_IDropTargetHelper</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDXGIDevice">Win32.IID_IDXGIDevice</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IID_IDXGIFactory2">Win32.IID_IDXGIFactory2</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDXGIOutput1">Win32.IID_IDXGIOutput1</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IEnumFORMATETC">Win32.IID_IEnumFORMATETC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IMMDevice">Win32.IID_IMMDevice</a></td><td></td></tr>
@@ -4451,6 +4490,7 @@
 <tr><td class="code-type"><a href="#Win32_CreateWindowExA">Win32.CreateWindowExA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_CreateWindowExW">Win32.CreateWindowExW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_D3D11CreateDevice">Win32.D3D11CreateDevice</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DCompositionCreateDevice">Win32.DCompositionCreateDevice</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DebugActiveProcess">Win32.DebugActiveProcess</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DebugBreak">Win32.DebugBreak</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DeferWindowPos">Win32.DeferWindowPos</a></td><td></td></tr>
@@ -4523,6 +4563,7 @@
 <tr><td class="code-type"><a href="#Win32_getaddrinfo">Win32.getaddrinfo</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetAncestor">Win32.GetAncestor</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetAsyncKeyState">Win32.GetAsyncKeyState</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_GetCapture">Win32.GetCapture</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetClassNameA">Win32.GetClassNameA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetClassNameW">Win32.GetClassNameW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetClientRect">Win32.GetClientRect</a></td><td></td></tr>
@@ -4889,6 +4930,7 @@
 <tr><td class="code-type"><a href="#Win32_DXGI_OUTDUPL_POINTER_POSITION">Win32.DXGI_OUTDUPL_POINTER_POSITION</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_OUTPUT_DESC">Win32.DXGI_OUTPUT_DESC</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_SAMPLE_DESC">Win32.DXGI_SAMPLE_DESC</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_SWAP_CHAIN_DESC1">Win32.DXGI_SWAP_CHAIN_DESC1</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_FILE_BASIC_INFO">Win32.FILE_BASIC_INFO</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_FILE_ID_128">Win32.FILE_ID_128</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_FILE_ID_INFO">Win32.FILE_ID_INFO</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -4935,6 +4977,12 @@
 <tr><td class="code-type"><a href="#Win32_ID3D11Texture2D">Win32.ID3D11Texture2D</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDataObject">Win32.IDataObject</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDataObjectVtbl">Win32.IDataObjectVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionDevice">Win32.IDCompositionDevice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionDeviceVtbl">Win32.IDCompositionDeviceVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionTarget">Win32.IDCompositionTarget</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionTargetVtbl">Win32.IDCompositionTargetVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionVisual">Win32.IDCompositionVisual</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDCompositionVisualVtbl">Win32.IDCompositionVisualVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDragSourceHelper">Win32.IDragSourceHelper</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDragSourceHelperVtbl">Win32.IDragSourceHelperVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDropSource">Win32.IDropSource</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -4947,6 +4995,8 @@
 <tr><td class="code-type"><a href="#Win32_IDXGIAdapterVtbl">Win32.IDXGIAdapterVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIDevice">Win32.IDXGIDevice</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIDeviceVtbl">Win32.IDXGIDeviceVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGIFactory2">Win32.IDXGIFactory2</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGIFactory2Vtbl">Win32.IDXGIFactory2Vtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutput">Win32.IDXGIOutput</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutput1">Win32.IDXGIOutput1</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutput1Vtbl">Win32.IDXGIOutput1Vtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
@@ -4954,6 +5004,8 @@
 <tr><td class="code-type"><a href="#Win32_IDXGIOutputDuplicationVtbl">Win32.IDXGIOutputDuplicationVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIOutputVtbl">Win32.IDXGIOutputVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IDXGIResource">Win32.IDXGIResource</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IDXGISwapChain1Vtbl">Win32.IDXGISwapChain1Vtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IEnumFORMATETC">Win32.IEnumFORMATETC</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IEnumFORMATETCVtbl">Win32.IEnumFORMATETCVtbl</a></td><td><span class="kind-chip kind-struct">struct</span></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IFileOperation">Win32.IFileOperation</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Shell file-operation interface. Unused slots preserve their ABI positions.</p>
@@ -5381,12 +5433,16 @@
 <tr><td class="code-type"><a href="#Win32_DWMWA_WINDOW_CORNER_PREFERENCE">Win32.DWMWA_WINDOW_CORNER_PREFERENCE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DWMWCP_DONOTROUND">Win32.DWMWCP_DONOTROUND</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DWMWCP_ROUND">Win32.DWMWCP_ROUND</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_ALPHA_MODE_PREMULTIPLIED">Win32.DXGI_ALPHA_MODE_PREMULTIPLIED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_ACCESS_LOST">Win32.DXGI_ERROR_ACCESS_LOST</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_NOT_FOUND">Win32.DXGI_ERROR_NOT_FOUND</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_WAIT_TIMEOUT">Win32.DXGI_ERROR_WAIT_TIMEOUT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_ERROR_WAS_STILL_DRAWING">Win32.DXGI_ERROR_WAS_STILL_DRAWING</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DXGI_FORMAT_B8G8R8A8_UNORM">Win32.DXGI_FORMAT_B8G8R8A8_UNORM</a></td><td><p>DXGI 1.2 declarations from dxgi.h and dxgi1_2.h.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_SCALING_STRETCH">Win32.DXGI_SCALING_STRETCH</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL">Win32.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DXGI_USAGE_RENDER_TARGET_OUTPUT">Win32.DXGI_USAGE_RENDER_TARGET_OUTPUT</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_E_FAIL">Win32.E_FAIL</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_E_INVALIDARG">Win32.E_INVALIDARG</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_E_NOINTERFACE">Win32.E_NOINTERFACE</a></td><td></td></tr>
@@ -5409,6 +5465,7 @@
 <tr><td class="code-type"><a href="#Win32_ERROR_NO_DATA">Win32.ERROR_NO_DATA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_NO_MORE_FILES">Win32.ERROR_NO_MORE_FILES</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_NOT_FOUND">Win32.ERROR_NOT_FOUND</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_ERROR_NOT_SUPPORTED">Win32.ERROR_NOT_SUPPORTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_OPERATION_ABORTED">Win32.ERROR_OPERATION_ABORTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_ERROR_PATH_NOT_FOUND">Win32.ERROR_PATH_NOT_FOUND</a></td><td><p>The system cannot find the path specified.</p>
 </td></tr>
@@ -5579,11 +5636,14 @@
 <tr><td class="code-type"><a href="#Win32_IID_IAudioClient">Win32.IID_IAudioClient</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_ID3D11Texture2D">Win32.IID_ID3D11Texture2D</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDataObject">Win32.IID_IDataObject</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IID_IDCompositionDevice">Win32.IID_IDCompositionDevice</a></td><td><p>DirectComposition declarations from dcomp.h, in SDK vtable order.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDragSourceHelper">Win32.IID_IDragSourceHelper</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDropSource">Win32.IID_IDropSource</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDropTarget">Win32.IID_IDropTarget</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDropTargetHelper">Win32.IID_IDropTargetHelper</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDXGIDevice">Win32.IID_IDXGIDevice</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_IID_IDXGIFactory2">Win32.IID_IDXGIFactory2</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IDXGIOutput1">Win32.IID_IDXGIOutput1</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IEnumFORMATETC">Win32.IID_IEnumFORMATETC</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_IID_IMMDevice">Win32.IID_IMMDevice</a></td><td></td></tr>
@@ -6615,6 +6675,7 @@
 <tr><td class="code-type"><a href="#Win32_CreateWindowExA">Win32.CreateWindowExA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_CreateWindowExW">Win32.CreateWindowExW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_D3D11CreateDevice">Win32.D3D11CreateDevice</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_DCompositionCreateDevice">Win32.DCompositionCreateDevice</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DebugActiveProcess">Win32.DebugActiveProcess</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DebugBreak">Win32.DebugBreak</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_DeferWindowPos">Win32.DeferWindowPos</a></td><td></td></tr>
@@ -6687,6 +6748,7 @@
 <tr><td class="code-type"><a href="#Win32_getaddrinfo">Win32.getaddrinfo</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetAncestor">Win32.GetAncestor</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetAsyncKeyState">Win32.GetAsyncKeyState</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_GetCapture">Win32.GetCapture</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetClassNameA">Win32.GetClassNameA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetClassNameW">Win32.GetClassNameW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_GetClientRect">Win32.GetClientRect</a></td><td></td></tr>
@@ -8099,7 +8161,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">DWORD_PTR</span>      = <span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTDUPL_FRAME_INFO" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTDUPL_FRAME_INFO</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTDUPL_FRAME_INFO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L38">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTDUPL_FRAME_INFO" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTDUPL_FRAME_INFO</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTDUPL_FRAME_INFO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L62">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DXGI_OUTDUPL_FRAME_INFO</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8117,7 +8179,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTDUPL_MOVE_RECT" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTDUPL_MOVE_RECT</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTDUPL_MOVE_RECT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L53">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTDUPL_MOVE_RECT" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTDUPL_MOVE_RECT</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTDUPL_MOVE_RECT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L77">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DXGI_OUTDUPL_MOVE_RECT</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8129,7 +8191,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTDUPL_POINTER_POSITION" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTDUPL_POINTER_POSITION</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTDUPL_POINTER_POSITION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L29">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTDUPL_POINTER_POSITION" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTDUPL_POINTER_POSITION</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTDUPL_POINTER_POSITION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L53">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DXGI_OUTDUPL_POINTER_POSITION</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8141,7 +8203,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTPUT_DESC" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTPUT_DESC</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTPUT_DESC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L17">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_DXGI_OUTPUT_DESC" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_OUTPUT_DESC</span> <a class="api-item-permalink" href="#Win32_DXGI_OUTPUT_DESC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L41">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DXGI_OUTPUT_DESC</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8165,6 +8227,27 @@
 <tbody>
 <tr><td id="Win32_DXGI_SAMPLE_DESC_Count" class="code-type">Count</td><td class="code-type">u32</td><td></td></tr>
 <tr><td id="Win32_DXGI_SAMPLE_DESC_Quality" class="code-type">Quality</td><td class="code-type">u32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_DXGI_SWAP_CHAIN_DESC1" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.DXGI_SWAP_CHAIN_DESC1</span> <a class="api-item-permalink" href="#Win32_DXGI_SWAP_CHAIN_DESC1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L23">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DXGI_SWAP_CHAIN_DESC1</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_AlphaMode" class="code-type">AlphaMode</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_BufferCount" class="code-type">BufferCount</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_BufferUsage" class="code-type">BufferUsage</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_Flags" class="code-type">Flags</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_Format" class="code-type">Format</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_Height" class="code-type">Height</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_SampleDesc" class="code-type">SampleDesc</td><td class="code-type"><a href="#Win32_DXGI_SAMPLE_DESC">Win32.DXGI_SAMPLE_DESC</a></td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_Scaling" class="code-type">Scaling</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_Stereo" class="code-type">Stereo</td><td class="code-type">s32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_SwapEffect" class="code-type">SwapEffect</td><td class="code-type">u32</td><td></td></tr>
+<tr><td id="Win32_DXGI_SWAP_CHAIN_DESC1_Width" class="code-type">Width</td><td class="code-type">u32</td><td></td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -8599,6 +8682,81 @@
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDCompositionDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDCompositionDevice</span> <a class="api-item-permalink" href="#Win32_IDCompositionDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDCompositionDevice</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDCompositionDevice_lpVtbl" class="code-type">lpVtbl</td><td class="code-type">*<a href="#Win32_IDCompositionDeviceVtbl">Win32.IDCompositionDeviceVtbl</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDCompositionDeviceVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDCompositionDeviceVtbl</span> <a class="api-item-permalink" href="#Win32_IDCompositionDeviceVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L14">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
+<span class="SKwd">struct</span> <span class="SCst">IDCompositionDeviceVtbl</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDCompositionDeviceVtbl_beforeTarget" class="code-type">beforeTarget</td><td class="code-type">[2] *void</td><td></td></tr>
+<tr><td id="Win32_IDCompositionDeviceVtbl_Commit" class="code-type">Commit</td><td class="code-type">func(*<a href="#Win32_IDCompositionDevice">Win32.IDCompositionDevice</a>)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDCompositionDeviceVtbl_CreateTargetForHwnd" class="code-type">CreateTargetForHwnd</td><td class="code-type">func(*<a href="#Win32_IDCompositionDevice">Win32.IDCompositionDevice</a>, <a href="#Win32_HWND">Win32.HWND</a>, s32, maybe **<a href="#Win32_IDCompositionTarget">Win32.IDCompositionTarget</a>)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDCompositionDeviceVtbl_CreateVisual" class="code-type">CreateVisual</td><td class="code-type">func(*<a href="#Win32_IDCompositionDevice">Win32.IDCompositionDevice</a>, maybe **<a href="#Win32_IDCompositionVisual">Win32.IDCompositionVisual</a>)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDCompositionDeviceVtbl_inherited" class="code-type">inherited</td><td class="code-type">[3] *void</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDCompositionTarget" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDCompositionTarget</span> <a class="api-item-permalink" href="#Win32_IDCompositionTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDCompositionTarget</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDCompositionTarget_lpVtbl" class="code-type">lpVtbl</td><td class="code-type">*<a href="#Win32_IDCompositionTargetVtbl">Win32.IDCompositionTargetVtbl</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDCompositionTargetVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDCompositionTargetVtbl</span> <a class="api-item-permalink" href="#Win32_IDCompositionTargetVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L27">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
+<span class="SKwd">struct</span> <span class="SCst">IDCompositionTargetVtbl</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDCompositionTargetVtbl_inherited" class="code-type">inherited</td><td class="code-type">[3] *void</td><td></td></tr>
+<tr><td id="Win32_IDCompositionTargetVtbl_SetRoot" class="code-type">SetRoot</td><td class="code-type">func(*<a href="#Win32_IDCompositionTarget">Win32.IDCompositionTarget</a>, maybe *<a href="#Win32_IDCompositionVisual">Win32.IDCompositionVisual</a>)-&gt;s32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDCompositionVisual" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDCompositionVisual</span> <a class="api-item-permalink" href="#Win32_IDCompositionVisual" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L11">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDCompositionVisual</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDCompositionVisual_lpVtbl" class="code-type">lpVtbl</td><td class="code-type">*<a href="#Win32_IDCompositionVisualVtbl">Win32.IDCompositionVisualVtbl</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDCompositionVisualVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDCompositionVisualVtbl</span> <a class="api-item-permalink" href="#Win32_IDCompositionVisualVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L37">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
+<span class="SKwd">struct</span> <span class="SCst">IDCompositionVisualVtbl</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDCompositionVisualVtbl_beforeContent" class="code-type">beforeContent</td><td class="code-type">[15] *void</td><td></td></tr>
+<tr><td id="Win32_IDCompositionVisualVtbl_SetContent" class="code-type">SetContent</td><td class="code-type">func(*<a href="#Win32_IDCompositionVisual">Win32.IDCompositionVisual</a>, maybe *<a href="#Win32_IUnknown">Win32.IUnknown</a>)-&gt;s32</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Win32_IDragSourceHelper" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDragSourceHelper</span> <a class="api-item-permalink" href="#Win32_IDragSourceHelper" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L379">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDragSourceHelper</span></span></div>
 </section>
@@ -8711,7 +8869,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIAdapter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIAdapter</span> <a class="api-item-permalink" href="#Win32_IDXGIAdapter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L63">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIAdapter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIAdapter</span> <a class="api-item-permalink" href="#Win32_IDXGIAdapter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L87">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIAdapter</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8722,7 +8880,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIAdapterVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIAdapterVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIAdapterVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L80">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIAdapterVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIAdapterVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIAdapterVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L106">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
 <span class="SKwd">struct</span> <span class="SCst">IDXGIAdapterVtbl</span></span></div>
 </section>
@@ -8731,11 +8889,12 @@
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td id="Win32_IDXGIAdapterVtbl_EnumOutputs" class="code-type">EnumOutputs</td><td class="code-type">func(*<a href="#Win32_IDXGIAdapter">Win32.IDXGIAdapter</a>, u32, maybe **<a href="#Win32_IDXGIOutput">Win32.IDXGIOutput</a>)-&gt;s32</td><td></td></tr>
-<tr><td id="Win32_IDXGIAdapterVtbl_inherited" class="code-type">inherited</td><td class="code-type">[7] *void</td><td></td></tr>
+<tr><td id="Win32_IDXGIAdapterVtbl_GetParent" class="code-type">GetParent</td><td class="code-type">func(*<a href="#Win32_IDXGIAdapter">Win32.IDXGIAdapter</a>, *const <a href="#Win32_GUID">Win32.GUID</a>, *maybe *void)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDXGIAdapterVtbl_inherited" class="code-type">inherited</td><td class="code-type">[6] *void</td><td></td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIDevice</span> <a class="api-item-permalink" href="#Win32_IDXGIDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L62">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIDevice</span> <a class="api-item-permalink" href="#Win32_IDXGIDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L86">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIDevice</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8746,7 +8905,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIDeviceVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIDeviceVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIDeviceVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L70">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIDeviceVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIDeviceVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIDeviceVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L96">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
 <span class="SKwd">struct</span> <span class="SCst">IDXGIDeviceVtbl</span></span></div>
 </section>
@@ -8759,7 +8918,31 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIOutput" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutput</span> <a class="api-item-permalink" href="#Win32_IDXGIOutput" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L64">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIFactory2" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIFactory2</span> <a class="api-item-permalink" href="#Win32_IDXGIFactory2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L92">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIFactory2</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDXGIFactory2_lpVtbl" class="code-type">lpVtbl</td><td class="code-type">*<a href="#Win32_IDXGIFactory2Vtbl">Win32.IDXGIFactory2Vtbl</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDXGIFactory2Vtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIFactory2Vtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIFactory2Vtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L117">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
+<span class="SKwd">struct</span> <span class="SCst">IDXGIFactory2Vtbl</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDXGIFactory2Vtbl_CreateSwapChainForComposition" class="code-type">CreateSwapChainForComposition</td><td class="code-type">func(*<a href="#Win32_IDXGIFactory2">Win32.IDXGIFactory2</a>, *<a href="#Win32_IUnknown">Win32.IUnknown</a>, *const <a href="#Win32_DXGI_SWAP_CHAIN_DESC1">Win32.DXGI_SWAP_CHAIN_DESC1</a>, maybe *<a href="#Win32_IDXGIOutput">Win32.IDXGIOutput</a>, maybe **<a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a>)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDXGIFactory2Vtbl_inherited" class="code-type">inherited</td><td class="code-type">[24] *void</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDXGIOutput" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutput</span> <a class="api-item-permalink" href="#Win32_IDXGIOutput" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L88">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIOutput</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8770,7 +8953,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIOutput1" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutput1</span> <a class="api-item-permalink" href="#Win32_IDXGIOutput1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L65">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIOutput1" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutput1</span> <a class="api-item-permalink" href="#Win32_IDXGIOutput1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L89">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIOutput1</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8781,7 +8964,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIOutput1Vtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutput1Vtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIOutput1Vtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L100">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIOutput1Vtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutput1Vtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIOutput1Vtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L151">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
 <span class="SKwd">struct</span> <span class="SCst">IDXGIOutput1Vtbl</span></span></div>
 </section>
@@ -8794,7 +8977,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIOutputDuplication" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutputDuplication</span> <a class="api-item-permalink" href="#Win32_IDXGIOutputDuplication" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L66">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIOutputDuplication" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutputDuplication</span> <a class="api-item-permalink" href="#Win32_IDXGIOutputDuplication" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L90">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIOutputDuplication</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8805,7 +8988,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIOutputDuplicationVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutputDuplicationVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIOutputDuplicationVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L110">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIOutputDuplicationVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutputDuplicationVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIOutputDuplicationVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L161">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
 <span class="SKwd">struct</span> <span class="SCst">IDXGIOutputDuplicationVtbl</span></span></div>
 </section>
@@ -8822,7 +9005,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIOutputVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutputVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIOutputVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L90">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIOutputVtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIOutputVtbl</span> <a class="api-item-permalink" href="#Win32_IDXGIOutputVtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L141">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
 <span class="SKwd">struct</span> <span class="SCst">IDXGIOutputVtbl</span></span></div>
 </section>
@@ -8835,7 +9018,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Win32_IDXGIResource" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIResource</span> <a class="api-item-permalink" href="#Win32_IDXGIResource" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L67">src</a></div>
+<div class="api-item api-item-struct"><span id="Win32_IDXGIResource" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGIResource</span> <a class="api-item-permalink" href="#Win32_IDXGIResource" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L91">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGIResource</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -8843,6 +9026,33 @@
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td id="Win32_IDXGIResource_lpVtbl" class="code-type">lpVtbl</td><td class="code-type">*<a href="#Win32_IUnknownVtbl">Win32.IUnknownVtbl</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDXGISwapChain1" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGISwapChain1</span> <a class="api-item-permalink" href="#Win32_IDXGISwapChain1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L93">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IDXGISwapChain1</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDXGISwapChain1_lpVtbl" class="code-type">lpVtbl</td><td class="code-type">*<a href="#Win32_IDXGISwapChain1Vtbl">Win32.IDXGISwapChain1Vtbl</a></td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Win32_IDXGISwapChain1Vtbl" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Win32.IDXGISwapChain1Vtbl</span> <a class="api-item-permalink" href="#Win32_IDXGISwapChain1Vtbl" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L128">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallingConvention">CallingConvention</a>(.C)]</span>
+<span class="SKwd">struct</span> <span class="SCst">IDXGISwapChain1Vtbl</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Win32_IDXGISwapChain1Vtbl_beforeCount" class="code-type">beforeCount</td><td class="code-type">[7] *void</td><td></td></tr>
+<tr><td id="Win32_IDXGISwapChain1Vtbl_GetBuffer" class="code-type">GetBuffer</td><td class="code-type">func(*<a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a>, u32, *const <a href="#Win32_GUID">Win32.GUID</a>, *maybe *void)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDXGISwapChain1Vtbl_GetLastPresentCount" class="code-type">GetLastPresentCount</td><td class="code-type">func(*<a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a>, *u32)-&gt;s32</td><td></td></tr>
+<tr><td id="Win32_IDXGISwapChain1Vtbl_inherited" class="code-type">inherited</td><td class="code-type">[8] *void</td><td></td></tr>
+<tr><td id="Win32_IDXGISwapChain1Vtbl_Present" class="code-type">Present</td><td class="code-type">func(*<a href="#Win32_IDXGISwapChain1">Win32.IDXGISwapChain1</a>, u32, u32)-&gt;s32</td><td></td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -12233,25 +12443,41 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DWMWCP_ROUND</span>                    = <span class="SNum">2_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_ACCESS_LOST" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_ACCESS_LOST</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_ACCESS_LOST" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L9">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_ACCESS_LOST</span>       = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_0026</span>)</span></div>
+<div class="api-item api-item-const"><span id="Win32_DXGI_ALPHA_MODE_PREMULTIPLIED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ALPHA_MODE_PREMULTIPLIED</span> <a class="api-item-permalink" href="#Win32_DXGI_ALPHA_MODE_PREMULTIPLIED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L10">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ALPHA_MODE_PREMULTIPLIED</span>    = <span class="SNum">1_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_NOT_FOUND" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_NOT_FOUND</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_NOT_FOUND" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L7">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_NOT_FOUND</span>         = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_0002</span>)</span></div>
+<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_ACCESS_LOST" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_ACCESS_LOST</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_ACCESS_LOST" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L13">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_ACCESS_LOST</span>           = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_0026</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_WAIT_TIMEOUT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_WAIT_TIMEOUT</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_WAIT_TIMEOUT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L10">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_WAIT_TIMEOUT</span>      = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_0027</span>)</span></div>
+<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_NOT_FOUND" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_NOT_FOUND</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_NOT_FOUND" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L11">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_NOT_FOUND</span>             = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_0002</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_WAS_STILL_DRAWING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_WAS_STILL_DRAWING</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_WAS_STILL_DRAWING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L8">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_WAS_STILL_DRAWING</span> = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_000A</span>)</span></div>
+<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_WAIT_TIMEOUT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_WAIT_TIMEOUT</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_WAIT_TIMEOUT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L14">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_WAIT_TIMEOUT</span>          = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_0027</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_DXGI_ERROR_WAS_STILL_DRAWING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_ERROR_WAS_STILL_DRAWING</span> <a class="api-item-permalink" href="#Win32_DXGI_ERROR_WAS_STILL_DRAWING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L12">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_ERROR_WAS_STILL_DRAWING</span>     = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span>, <span class="SNum">0x887A_000A</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_DXGI_FORMAT_B8G8R8A8_UNORM" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_FORMAT_B8G8R8A8_UNORM</span> <a class="api-item-permalink" href="#Win32_DXGI_FORMAT_B8G8R8A8_UNORM" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L6">src</a></div>
 <p>DXGI 1.2 declarations from dxgi.h and dxgi1_2.h.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_FORMAT_B8G8R8A8_UNORM</span>   = <span class="SNum">87_</span><span class="STpe">u32</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_FORMAT_B8G8R8A8_UNORM</span>       = <span class="SNum">87_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_DXGI_SCALING_STRETCH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_SCALING_STRETCH</span> <a class="api-item-permalink" href="#Win32_DXGI_SCALING_STRETCH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L8">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_SCALING_STRETCH</span>             = <span class="SNum">0_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL</span> <a class="api-item-permalink" href="#Win32_DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L9">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL</span> = <span class="SNum">3_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_DXGI_USAGE_RENDER_TARGET_OUTPUT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.DXGI_USAGE_RENDER_TARGET_OUTPUT</span> <a class="api-item-permalink" href="#Win32_DXGI_USAGE_RENDER_TARGET_OUTPUT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L7">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">DXGI_USAGE_RENDER_TARGET_OUTPUT</span>  = <span class="SNum">0x20_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_E_FAIL" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.E_FAIL</span> <a class="api-item-permalink" href="#Win32_E_FAIL" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/ole32.swg#L11">src</a></div>
@@ -12298,15 +12524,15 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">EROLE_MULTIMEDIA</span>     = <span class="SNum">1_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_ALREADY_EXISTS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_ALREADY_EXISTS</span> <a class="api-item-permalink" href="#Win32_ERROR_ALREADY_EXISTS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L8">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_ALREADY_EXISTS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_ALREADY_EXISTS</span> <a class="api-item-permalink" href="#Win32_ERROR_ALREADY_EXISTS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L9">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_ALREADY_EXISTS</span>       = <span class="SNum">183</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_BROKEN_PIPE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_BROKEN_PIPE</span> <a class="api-item-permalink" href="#Win32_ERROR_BROKEN_PIPE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L6">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_BROKEN_PIPE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_BROKEN_PIPE</span> <a class="api-item-permalink" href="#Win32_ERROR_BROKEN_PIPE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L7">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_BROKEN_PIPE</span>          = <span class="SNum">109</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_DEVICE_NOT_CONNECTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_DEVICE_NOT_CONNECTED</span> <a class="api-item-permalink" href="#Win32_ERROR_DEVICE_NOT_CONNECTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_DEVICE_NOT_CONNECTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_DEVICE_NOT_CONNECTED</span> <a class="api-item-permalink" href="#Win32_ERROR_DEVICE_NOT_CONNECTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L15">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_DEVICE_NOT_CONNECTED</span> = <span class="SNum">1167</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12314,23 +12540,23 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_FILE_NOT_FOUND</span>       = <span class="SNum">2</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_INSUFFICIENT_BUFFER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INSUFFICIENT_BUFFER</span> <a class="api-item-permalink" href="#Win32_ERROR_INSUFFICIENT_BUFFER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L7">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_INSUFFICIENT_BUFFER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INSUFFICIENT_BUFFER</span> <a class="api-item-permalink" href="#Win32_ERROR_INSUFFICIENT_BUFFER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L8">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_INSUFFICIENT_BUFFER</span>  = <span class="SNum">122</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_INVALID_NAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INVALID_NAME</span> <a class="api-item-permalink" href="#Win32_ERROR_INVALID_NAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L9">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_INVALID_NAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_INVALID_NAME</span> <a class="api-item-permalink" href="#Win32_ERROR_INVALID_NAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L10">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_INVALID_NAME</span>         = <span class="SNum">123</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_IO_PENDING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_IO_PENDING</span> <a class="api-item-permalink" href="#Win32_ERROR_IO_PENDING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_IO_PENDING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_IO_PENDING</span> <a class="api-item-permalink" href="#Win32_ERROR_IO_PENDING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L14">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_IO_PENDING</span>           = <span class="SNum">997</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_MORE_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_MORE_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_MORE_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_MORE_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_MORE_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_MORE_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L12">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_MORE_DATA</span>            = <span class="SNum">234</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_NO_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NO_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_NO_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L10">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_NO_DATA" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NO_DATA</span> <a class="api-item-permalink" href="#Win32_ERROR_NO_DATA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L11">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NO_DATA</span>              = <span class="SNum">232</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12338,11 +12564,15 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NO_MORE_FILES</span>        = <span class="SNum">18</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_NOT_FOUND" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NOT_FOUND</span> <a class="api-item-permalink" href="#Win32_ERROR_NOT_FOUND" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L15">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_NOT_FOUND" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NOT_FOUND</span> <a class="api-item-permalink" href="#Win32_ERROR_NOT_FOUND" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NOT_FOUND</span>            = <span class="SNum">1168</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_OPERATION_ABORTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_OPERATION_ABORTED</span> <a class="api-item-permalink" href="#Win32_ERROR_OPERATION_ABORTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L12">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_NOT_SUPPORTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_NOT_SUPPORTED</span> <a class="api-item-permalink" href="#Win32_ERROR_NOT_SUPPORTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_NOT_SUPPORTED</span>        = <span class="SNum">50</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_ERROR_OPERATION_ABORTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_OPERATION_ABORTED</span> <a class="api-item-permalink" href="#Win32_ERROR_OPERATION_ABORTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L13">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_OPERATION_ABORTED</span>    = <span class="SNum">995</span></span></div>
 </section>
 <section class="api-symbol">
@@ -12351,7 +12581,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_PATH_NOT_FOUND</span>       = <span class="SNum">3</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_ERROR_SUCCESS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_SUCCESS</span> <a class="api-item-permalink" href="#Win32_ERROR_SUCCESS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L17">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_ERROR_SUCCESS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.ERROR_SUCCESS</span> <a class="api-item-permalink" href="#Win32_ERROR_SUCCESS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/errors.swg#L18">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ERROR_SUCCESS</span> = <span class="SNum">0</span></span></div>
 </section>
 <section class="api-symbol">
@@ -13016,6 +13246,12 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDataObject</span>    = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0x0000010E</span>, <span class="SNum">0x0000</span>, <span class="SNum">0x0000</span>, [<span class="SNum">0xC0</span>, <span class="SNum">0x00</span>, <span class="SNum">0x00</span>, <span class="SNum">0x00</span>, <span class="SNum">0x00</span>, <span class="SNum">0x00</span>, <span class="SNum">0x00</span>, <span class="SNum">0x46</span>]}</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_IID_IDCompositionDevice" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDCompositionDevice</span> <a class="api-item-permalink" href="#Win32_IID_IDCompositionDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L6">src</a></div>
+<p>DirectComposition declarations from dcomp.h, in SDK vtable order.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDCompositionDevice</span> = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0xC37EA93A</span>, <span class="SNum">0xE7AA</span>, <span class="SNum">0x450D</span>,
+                                     [<span class="SNum">0xB1</span>, <span class="SNum">0x6F</span>, <span class="SNum">0x97</span>, <span class="SNum">0x46</span>, <span class="SNum">0xCB</span>, <span class="SNum">0x04</span>, <span class="SNum">0x07</span>, <span class="SNum">0xF3</span>]}</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_IID_IDragSourceHelper" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDragSourceHelper</span> <a class="api-item-permalink" href="#Win32_IID_IDragSourceHelper" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L335">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDragSourceHelper</span> = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0xDE5BF786</span>, <span class="SNum">0x477A</span>, <span class="SNum">0x11D2</span>, [<span class="SNum">0x83</span>, <span class="SNum">0x9D</span>, <span class="SNum">0x00</span>, <span class="SNum">0xC0</span>, <span class="SNum">0x4F</span>, <span class="SNum">0xD9</span>, <span class="SNum">0x18</span>, <span class="SNum">0xD0</span>]}</span></div>
 </section>
@@ -13032,12 +13268,17 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDropTargetHelper</span> = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0x4657278B</span>, <span class="SNum">0x411B</span>, <span class="SNum">0x11D2</span>, [<span class="SNum">0x83</span>, <span class="SNum">0x9A</span>, <span class="SNum">0x00</span>, <span class="SNum">0xC0</span>, <span class="SNum">0x4F</span>, <span class="SNum">0xD9</span>, <span class="SNum">0x18</span>, <span class="SNum">0xD0</span>]}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_IID_IDXGIDevice" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDXGIDevice</span> <a class="api-item-permalink" href="#Win32_IID_IDXGIDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L12">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_IID_IDXGIDevice" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDXGIDevice</span> <a class="api-item-permalink" href="#Win32_IID_IDXGIDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDXGIDevice</span> = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0x54EC77FA</span>, <span class="SNum">0x1377</span>, <span class="SNum">0x44E6</span>,
                              [<span class="SNum">0x8C</span>, <span class="SNum">0x32</span>, <span class="SNum">0x88</span>, <span class="SNum">0xFD</span>, <span class="SNum">0x5F</span>, <span class="SNum">0x44</span>, <span class="SNum">0xC8</span>, <span class="SNum">0x4C</span>]}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Win32_IID_IDXGIOutput1" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDXGIOutput1</span> <a class="api-item-permalink" href="#Win32_IID_IDXGIOutput1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Win32_IID_IDXGIFactory2" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDXGIFactory2</span> <a class="api-item-permalink" href="#Win32_IID_IDXGIFactory2" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L20">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDXGIFactory2</span> = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0x50C83A1C</span>, <span class="SNum">0xE072</span>, <span class="SNum">0x4C48</span>,
+                               [<span class="SNum">0x87</span>, <span class="SNum">0xB0</span>, <span class="SNum">0x36</span>, <span class="SNum">0x30</span>, <span class="SNum">0xFA</span>, <span class="SNum">0x36</span>, <span class="SNum">0xA6</span>, <span class="SNum">0xD0</span>]}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Win32_IID_IDXGIOutput1" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.IID_IDXGIOutput1</span> <a class="api-item-permalink" href="#Win32_IID_IDXGIOutput1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dxgi.swg#L18">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">IID_IDXGIOutput1</span> = <span class="SCst"><a href="#Win32_GUID">GUID</a></span>{<span class="SNum">0x00CDDEA8</span>, <span class="SNum">0x939B</span>, <span class="SNum">0x4B83</span>,
                               [<span class="SNum">0xA3</span>, <span class="SNum">0x40</span>, <span class="SNum">0xA6</span>, <span class="SNum">0x85</span>, <span class="SNum">0x22</span>, <span class="SNum">0x66</span>, <span class="SNum">0x66</span>, <span class="SNum">0xCC</span>]}</span></div>
 </section>
@@ -17231,7 +17472,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">BeginDeferWindowPos</span>(nNumWindows: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Win32_HDWP">HDWP</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_BeginPaint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.BeginPaint</span> <a class="api-item-permalink" href="#Win32_BeginPaint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1303">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_BeginPaint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.BeginPaint</span> <a class="api-item-permalink" href="#Win32_BeginPaint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1304">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">BeginPaint</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, lpPaint: *<span class="SCst"><a href="#Win32_PAINTSTRUCT">PAINTSTRUCT</a></span>)-&gt;<span class="SCst"><a href="#Win32_HDC">HDC</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -17239,7 +17480,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bind</span>(handle: <span class="SCst"><a href="#Win32_SOCKET">SOCKET</a></span>, address: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_SOCKADDR">SOCKADDR</a></span>, length: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_BringWindowToTop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.BringWindowToTop</span> <a class="api-item-permalink" href="#Win32_BringWindowToTop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1310">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_BringWindowToTop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.BringWindowToTop</span> <a class="api-item-permalink" href="#Win32_BringWindowToTop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1311">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">BringWindowToTop</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -17259,7 +17500,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ChildWindowFromPointEx</span>(hwnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, pt: <span class="SCst"><a href="#Win32_POINT">POINT</a></span>, flags: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>)-&gt;<span class="SCst"><a href="#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_ClientToScreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ClientToScreen</span> <a class="api-item-permalink" href="#Win32_ClientToScreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1309">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_ClientToScreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ClientToScreen</span> <a class="api-item-permalink" href="#Win32_ClientToScreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1310">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ClientToScreen</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, lpPoint: *<span class="SCst"><a href="#Win32_POINT">POINT</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -17345,7 +17586,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">CreateFileW</span>(lpFileName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, dwDesiredAccess: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, dwShareMode: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpSecurityAttributes: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_SECURITY_ATTRIBUTES">SECURITY_ATTRIBUTES</a></span>, dwCreationDisposition: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, dwFlagsAndAttributes: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, hTemplateFile: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>)-&gt;<span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_CreateIconIndirect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.CreateIconIndirect</span> <a class="api-item-permalink" href="#Win32_CreateIconIndirect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1543">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_CreateIconIndirect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.CreateIconIndirect</span> <a class="api-item-permalink" href="#Win32_CreateIconIndirect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1544">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">CreateIconIndirect</span>(piconinfo: *<span class="SCst"><a href="#Win32_ICONINFO">ICONINFO</a></span>)-&gt;<span class="SCst"><a href="#Win32_HICON">HICON</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -17409,6 +17650,10 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">D3D11CreateDevice</span>(pAdapter: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, <span class="SCst">DriverType</span>: <span class="STpe">u32</span>, <span class="SCst">Software</span>: <span class="SCst"><a href="#Win32_HMODULE">HMODULE</a></span>, <span class="SCst">Flags</span>: <span class="STpe">u32</span>, pFeatureLevels: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u32</span>, <span class="SCst">FeatureLevels</span>: <span class="STpe">u32</span>, <span class="SCst">SDKVersion</span>: <span class="STpe">u32</span>, ppDevice: <span class="SKwd">maybe</span> **<span class="SCst"><a href="#Win32_ID3D11Device">ID3D11Device</a></span>, pFeatureLevel: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>, ppImmediateContext: <span class="SKwd">maybe</span> **<span class="SCst"><a href="#Win32_ID3D11DeviceContext">ID3D11DeviceContext</a></span>)-&gt;<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Win32_DCompositionCreateDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DCompositionCreateDevice</span> <a class="api-item-permalink" href="#Win32_DCompositionCreateDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/dcomp.swg#L51">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DCompositionCreateDevice</span>(dxgiDevice: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_IDXGIDevice">IDXGIDevice</a></span>, iid: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_GUID">GUID</a></span>, dcompositionDevice: *<span class="SKwd">maybe</span> *<span class="STpe">void</span>)-&gt;<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Win32_DebugActiveProcess" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DebugActiveProcess</span> <a class="api-item-permalink" href="#Win32_DebugActiveProcess" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/kernel32.swg#L687">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DebugActiveProcess</span>(procId: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)</span></div>
 </section>
@@ -17447,11 +17692,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DeleteTimerQueueTimer</span>(timerQueue: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, timer: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, completionEvent: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_DestroyIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DestroyIcon</span> <a class="api-item-permalink" href="#Win32_DestroyIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1527">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_DestroyIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DestroyIcon</span> <a class="api-item-permalink" href="#Win32_DestroyIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1528">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DestroyIcon</span>(hIcon: <span class="SCst"><a href="#Win32_HICON">HICON</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_DestroyWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DestroyWindow</span> <a class="api-item-permalink" href="#Win32_DestroyWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1445">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_DestroyWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DestroyWindow</span> <a class="api-item-permalink" href="#Win32_DestroyWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1446">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DestroyWindow</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -17459,11 +17704,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DeviceIoControl</span>(hDevice: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, dwIoControlCode: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpInBuffer: <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>, nInBufferSize: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpOutBuffer: <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>, nOutBufferSize: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpBytesReturned: <span class="SCst"><a href="#Win32_LPDWORD">LPDWORD</a></span>, lpOverlapped: <span class="SCst"><a href="#Win32_LPOVERLAPPED">LPOVERLAPPED</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_DispatchMessageA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DispatchMessageA</span> <a class="api-item-permalink" href="#Win32_DispatchMessageA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1313">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_DispatchMessageA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DispatchMessageA</span> <a class="api-item-permalink" href="#Win32_DispatchMessageA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1314">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DispatchMessageA</span>(lpMsg: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_MSG">MSG</a></span>)-&gt;<span class="SCst"><a href="#Win32_LRESULT">LRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_DispatchMessageW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DispatchMessageW</span> <a class="api-item-permalink" href="#Win32_DispatchMessageW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1314">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_DispatchMessageW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.DispatchMessageW</span> <a class="api-item-permalink" href="#Win32_DispatchMessageW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1315">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">DispatchMessageW</span>(lpMsg: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_MSG">MSG</a></span>)-&gt;<span class="SCst"><a href="#Win32_LRESULT">LRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -17523,11 +17768,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">EndDeferWindowPos</span>(hWinPosInfo: <span class="SCst"><a href="#Win32_HDWP">HDWP</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_EndPaint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.EndPaint</span> <a class="api-item-permalink" href="#Win32_EndPaint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1304">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_EndPaint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.EndPaint</span> <a class="api-item-permalink" href="#Win32_EndPaint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1305">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">EndPaint</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, lpPaint: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_PAINTSTRUCT">PAINTSTRUCT</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_EnumDisplayMonitors" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.EnumDisplayMonitors</span> <a class="api-item-permalink" href="#Win32_EnumDisplayMonitors" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1319">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_EnumDisplayMonitors" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.EnumDisplayMonitors</span> <a class="api-item-permalink" href="#Win32_EnumDisplayMonitors" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1320">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">EnumDisplayMonitors</span>(hdc: <span class="SCst"><a href="#Win32_HDC">HDC</a></span>, lprcClip: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_RECT">RECT</a></span>, lpfnEnum: <span class="SCst"><a href="#Win32_MONITORENUMPROC">MONITORENUMPROC</a></span>, dwData: <span class="SCst"><a href="#Win32_LPARAM">LPARAM</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -17535,7 +17780,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">EnumPrintersW</span>(flags: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, name: <span class="SCst"><a href="#Win32_LPWSTR">LPWSTR</a></span>, level: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, printers: <span class="SKwd">maybe</span> [*] <span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, size: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, needed, returned: *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_EnumWindows" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.EnumWindows</span> <a class="api-item-permalink" href="#Win32_EnumWindows" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1320">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_EnumWindows" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.EnumWindows</span> <a class="api-item-permalink" href="#Win32_EnumWindows" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1321">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">EnumWindows</span>(lpEnumFunc: <span class="SCst"><a href="#Win32_WNDENUMPROC">WNDENUMPROC</a></span>, lParam: <span class="SCst"><a href="#Win32_LPARAM">LPARAM</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -17691,6 +17936,10 @@
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Win32_GetAsyncKeyState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetAsyncKeyState</span> <a class="api-item-permalink" href="#Win32_GetAsyncKeyState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1209">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetAsyncKeyState</span>(vKey: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Win32_SHORT">SHORT</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Win32_GetCapture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetCapture</span> <a class="api-item-permalink" href="#Win32_GetCapture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1298">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetCapture</span>()-&gt;<span class="SCst"><a href="#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Win32_GetClassNameA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetClassNameA</span> <a class="api-item-permalink" href="#Win32_GetClassNameA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1286">src</a></div>
@@ -17849,7 +18098,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetHGlobalFromStream</span>(pstm: *<span class="SCst"><a href="#Win32_IStream">IStream</a></span>, phglobal: *<span class="SCst"><a href="#Win32_HGLOBAL">HGLOBAL</a></span>)-&gt;<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_GetIconInfo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetIconInfo</span> <a class="api-item-permalink" href="#Win32_GetIconInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1535">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_GetIconInfo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetIconInfo</span> <a class="api-item-permalink" href="#Win32_GetIconInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1536">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetIconInfo</span>(hIcon: <span class="SCst"><a href="#Win32_HICON">HICON</a></span>, piconinfo: *<span class="SCst"><a href="#Win32_ICONINFO">ICONINFO</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -17902,11 +18151,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetModuleHandleW</span>(lpModuleName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_HMODULE">HMODULE</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_GetMonitorInfoA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetMonitorInfoA</span> <a class="api-item-permalink" href="#Win32_GetMonitorInfoA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1487">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_GetMonitorInfoA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetMonitorInfoA</span> <a class="api-item-permalink" href="#Win32_GetMonitorInfoA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1488">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetMonitorInfoA</span>(hMonitor: <span class="SCst"><a href="#Win32_HMONITOR">HMONITOR</a></span>, lpmi: *<span class="SCst"><a href="#Win32_MONITORINFO">MONITORINFO</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_GetMonitorInfoW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetMonitorInfoW</span> <a class="api-item-permalink" href="#Win32_GetMonitorInfoW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1496">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_GetMonitorInfoW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.GetMonitorInfoW</span> <a class="api-item-permalink" href="#Win32_GetMonitorInfoW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1497">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">GetMonitorInfoW</span>(hMonitor: <span class="SCst"><a href="#Win32_HMONITOR">HMONITOR</a></span>, lpmi: *<span class="SCst"><a href="#Win32_MONITORINFO">MONITORINFO</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18066,7 +18315,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">InitializeSRWLock</span>(<span class="SCst">SRWLock</span>: *<span class="SCst"><a href="#Win32_SRWLOCK">SRWLOCK</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_InvalidateRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.InvalidateRect</span> <a class="api-item-permalink" href="#Win32_InvalidateRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1306">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_InvalidateRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.InvalidateRect</span> <a class="api-item-permalink" href="#Win32_InvalidateRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1307">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">InvalidateRect</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, lpRect: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_RECT">RECT</a></span>, bErase: <span class="SCst"><a href="#Win32_BOOL">BOOL</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18171,11 +18420,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">MoveFileExW</span>(lpExistingFileName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, lpNewFileName: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, dwFlags: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_MoveWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.MoveWindow</span> <a class="api-item-permalink" href="#Win32_MoveWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1453">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_MoveWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.MoveWindow</span> <a class="api-item-permalink" href="#Win32_MoveWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1454">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">MoveWindow</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, x, y, nWidth, nHeight: <span class="STpe">s32</span>, bRepaint: <span class="SCst"><a href="#Win32_BOOL">BOOL</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_MsgWaitForMultipleObjectsEx" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.MsgWaitForMultipleObjectsEx</span> <a class="api-item-permalink" href="#Win32_MsgWaitForMultipleObjectsEx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1370">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_MsgWaitForMultipleObjectsEx" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.MsgWaitForMultipleObjectsEx</span> <a class="api-item-permalink" href="#Win32_MsgWaitForMultipleObjectsEx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1371">src</a></div>
 <p>Returns the native wait status; reports WAIT_FAILED as <a href="swag.runtime.html#Swag_SystemError">Swag.SystemError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">MsgWaitForMultipleObjectsEx</span>(nCount: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, pHandles: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, dwMilliseconds, dwWakeMask, dwFlags: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span> <span class="SKwd">fail</span></span></div>
@@ -18235,11 +18484,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">PeekNamedPipe</span>(hNamedPipe: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, lpBuffer: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>, nBufferSize: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpBytesRead: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPDWORD">LPDWORD</a></span>, lpTotalBytesAvail: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPDWORD">LPDWORD</a></span>, lpBytesLeftThisMessage: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPDWORD">LPDWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_PostMessageA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.PostMessageA</span> <a class="api-item-permalink" href="#Win32_PostMessageA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1397">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_PostMessageA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.PostMessageA</span> <a class="api-item-permalink" href="#Win32_PostMessageA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1398">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">PostMessageA</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, msg: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>, wParam: <span class="SCst"><a href="#Win32_WPARAM">WPARAM</a></span>, lParam: <span class="SCst"><a href="#Win32_LPARAM">LPARAM</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_PostMessageW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.PostMessageW</span> <a class="api-item-permalink" href="#Win32_PostMessageW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1405">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_PostMessageW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.PostMessageW</span> <a class="api-item-permalink" href="#Win32_PostMessageW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1406">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">PostMessageW</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, msg: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>, wParam: <span class="SCst"><a href="#Win32_WPARAM">WPARAM</a></span>, lParam: <span class="SCst"><a href="#Win32_LPARAM">LPARAM</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18297,21 +18546,21 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegDeleteValueW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpValueName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegisterClassA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClassA</span> <a class="api-item-permalink" href="#Win32_RegisterClassA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1414">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegisterClassA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClassA</span> <a class="api-item-permalink" href="#Win32_RegisterClassA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1415">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">RegisterClassA</span>(lpWndClass: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_WNDCLASSA">WNDCLASSA</a></span>)-&gt;<span class="SCst"><a href="#Win32_ATOM">ATOM</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegisterClassW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClassW</span> <a class="api-item-permalink" href="#Win32_RegisterClassW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1426">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegisterClassW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClassW</span> <a class="api-item-permalink" href="#Win32_RegisterClassW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1427">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">RegisterClassW</span>(lpWndClass: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_WNDCLASSW">WNDCLASSW</a></span>)-&gt;<span class="SCst"><a href="#Win32_ATOM">ATOM</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegisterClipboardFormatA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClipboardFormatA</span> <a class="api-item-permalink" href="#Win32_RegisterClipboardFormatA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1505">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegisterClipboardFormatA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClipboardFormatA</span> <a class="api-item-permalink" href="#Win32_RegisterClipboardFormatA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1506">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegisterClipboardFormatA</span>(name: <span class="SCst"><a href="#Win32_LPCSTR">LPCSTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_UINT">UINT</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegisterClipboardFormatW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClipboardFormatW</span> <a class="api-item-permalink" href="#Win32_RegisterClipboardFormatW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1516">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegisterClipboardFormatW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClipboardFormatW</span> <a class="api-item-permalink" href="#Win32_RegisterClipboardFormatW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1517">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegisterClipboardFormatW</span>(name: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_UINT">UINT</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18319,7 +18568,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegisterDragDrop</span>(hwnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, pDropTarget: *<span class="SCst"><a href="#Win32_IDropTarget">IDropTarget</a></span>)-&gt;<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegisterHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterHotKey</span> <a class="api-item-permalink" href="#Win32_RegisterHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1381">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegisterHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterHotKey</span> <a class="api-item-permalink" href="#Win32_RegisterHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1382">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegisterHotKey</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, id: <span class="STpe">s32</span>, fsModifiers: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>, vk: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18347,11 +18596,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegSetValueExW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpValueName: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, reserved: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, dwType: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpData: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, cbData: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_ReleaseCapture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ReleaseCapture</span> <a class="api-item-permalink" href="#Win32_ReleaseCapture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1298">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_ReleaseCapture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ReleaseCapture</span> <a class="api-item-permalink" href="#Win32_ReleaseCapture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1299">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ReleaseCapture</span>()-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_ReleaseDC" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ReleaseDC</span> <a class="api-item-permalink" href="#Win32_ReleaseDC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1305">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_ReleaseDC" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ReleaseDC</span> <a class="api-item-permalink" href="#Win32_ReleaseDC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1306">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ReleaseDC</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, hDC: <span class="SCst"><a href="#Win32_HDC">HDC</a></span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18417,7 +18666,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RtlZeroMemory</span>(destination: <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>, length: <span class="SCst"><a href="#Win32_SIZE_T">SIZE_T</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_ScreenToClient" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ScreenToClient</span> <a class="api-item-permalink" href="#Win32_ScreenToClient" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1308">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_ScreenToClient" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.ScreenToClient</span> <a class="api-item-permalink" href="#Win32_ScreenToClient" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1309">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ScreenToClient</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, lpPoint: *<span class="SCst"><a href="#Win32_POINT">POINT</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18441,7 +18690,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sendto</span>(handle: <span class="SCst"><a href="#Win32_SOCKET">SOCKET</a></span>, buffer: [*] <span class="SKwd">const</span> <span class="STpe">u8</span>, length, flags: <span class="STpe">s32</span>, address: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_SOCKADDR">SOCKADDR</a></span>, addressLength: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetActiveWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetActiveWindow</span> <a class="api-item-permalink" href="#Win32_SetActiveWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1301">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetActiveWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetActiveWindow</span> <a class="api-item-permalink" href="#Win32_SetActiveWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1302">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetActiveWindow</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>)-&gt;<span class="SCst"><a href="#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18473,7 +18722,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetCurrentDirectoryW</span>(lpPathName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetCursor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetCursor</span> <a class="api-item-permalink" href="#Win32_SetCursor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1299">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetCursor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetCursor</span> <a class="api-item-permalink" href="#Win32_SetCursor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1300">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetCursor</span>(hCursor: <span class="SCst"><a href="#Win32_HCURSOR">HCURSOR</a></span>)-&gt;<span class="SCst"><a href="#Win32_HCURSOR">HCURSOR</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18522,7 +18771,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetFileTime</span>(hFile: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, lpCreationTime: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_FILETIME">FILETIME</a></span>, lpLastAccessTime: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_FILETIME">FILETIME</a></span>, lpLastWriteTime: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_FILETIME">FILETIME</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetFocus" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetFocus</span> <a class="api-item-permalink" href="#Win32_SetFocus" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1300">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetFocus" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetFocus</span> <a class="api-item-permalink" href="#Win32_SetFocus" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1301">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetFocus</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>)-&gt;<span class="SCst"><a href="#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18539,7 +18788,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetLastError</span>(dwErrCode: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetLayeredWindowAttributes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetLayeredWindowAttributes</span> <a class="api-item-permalink" href="#Win32_SetLayeredWindowAttributes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1479">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetLayeredWindowAttributes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetLayeredWindowAttributes</span> <a class="api-item-permalink" href="#Win32_SetLayeredWindowAttributes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1480">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetLayeredWindowAttributes</span>(hwnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, crKey: <span class="SCst"><a href="#Win32_COLORREF">COLORREF</a></span>, bAlpha: <span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, dwFlags: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18575,20 +18824,20 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetWaitableTimer</span>(hTimer: <span class="SCst"><a href="#Win32_HANDLE">HANDLE</a></span>, lpDueTime: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_LARGE_INTEGER">LARGE_INTEGER</a></span>, lPeriod: <span class="SCst"><a href="#Win32_LONG">LONG</a></span>, pfnCompletionRoutine: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, lpArgToCompletionRoutine: <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>, fResume: <span class="SCst"><a href="#Win32_BOOL">BOOL</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetWindowLongPtrA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowLongPtrA</span> <a class="api-item-permalink" href="#Win32_SetWindowLongPtrA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1316">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetWindowLongPtrA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowLongPtrA</span> <a class="api-item-permalink" href="#Win32_SetWindowLongPtrA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1317">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetWindowLongPtrA</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, nIndex: <span class="STpe">s32</span>, dwNewLong: <span class="SCst"><a href="#Win32_LONG_PTR">LONG_PTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_LONG_PTR">LONG_PTR</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetWindowLongPtrW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowLongPtrW</span> <a class="api-item-permalink" href="#Win32_SetWindowLongPtrW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1317">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetWindowLongPtrW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowLongPtrW</span> <a class="api-item-permalink" href="#Win32_SetWindowLongPtrW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1318">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetWindowLongPtrW</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, nIndex: <span class="STpe">s32</span>, dwNewLong: <span class="SCst"><a href="#Win32_LONG_PTR">LONG_PTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_LONG_PTR">LONG_PTR</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetWindowPlacement" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowPlacement</span> <a class="api-item-permalink" href="#Win32_SetWindowPlacement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1470">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetWindowPlacement" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowPlacement</span> <a class="api-item-permalink" href="#Win32_SetWindowPlacement" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1471">src</a></div>
 <p><span class="code-inline">lpwndpl.length</span> is filled here, so a caller only states the placement it wants.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetWindowPlacement</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, lpwndpl: *<span class="SCst"><a href="#Win32_WINDOWPLACEMENT">WINDOWPLACEMENT</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SetWindowPos" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowPos</span> <a class="api-item-permalink" href="#Win32_SetWindowPos" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1461">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SetWindowPos" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SetWindowPos</span> <a class="api-item-permalink" href="#Win32_SetWindowPos" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1462">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SetWindowPos</span>(hWnd, hWndInsertAfter: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, x, y, cx, cy: <span class="STpe">s32</span>, uFlags: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18685,7 +18934,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SwitchToThread</span>()-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_SystemParametersInfoW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SystemParametersInfoW</span> <a class="api-item-permalink" href="#Win32_SystemParametersInfoW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1360">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_SystemParametersInfoW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.SystemParametersInfoW</span> <a class="api-item-permalink" href="#Win32_SystemParametersInfoW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1361">src</a></div>
 <p>Reports a native failure as <a href="swag.runtime.html#Swag_SystemError">Swag.SystemError</a> instead of returning FALSE.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">SystemParametersInfoW</span>(uiAction, uiParam: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>, pvParam: <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>, fWinIni: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
@@ -18726,7 +18975,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">ToUnicode</span>(wVirtKey, wScanCode: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>, lpKeyState: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, pwszBuff: <span class="SCst"><a href="#Win32_LPWSTR">LPWSTR</a></span>, cchBuff: <span class="STpe">s32</span>, wFlags: <span class="SCst"><a href="#Win32_UINT">UINT</a></span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_TranslateMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.TranslateMessage</span> <a class="api-item-permalink" href="#Win32_TranslateMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1312">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_TranslateMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.TranslateMessage</span> <a class="api-item-permalink" href="#Win32_TranslateMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1313">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">TranslateMessage</span>(lpMsg: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_MSG">MSG</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18742,7 +18991,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">UnmapViewOfFile</span>(lpBaseAddress: <span class="SCst"><a href="#Win32_LPCVOID">LPCVOID</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_UnregisterHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.UnregisterHotKey</span> <a class="api-item-permalink" href="#Win32_UnregisterHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1389">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_UnregisterHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.UnregisterHotKey</span> <a class="api-item-permalink" href="#Win32_UnregisterHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1390">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">UnregisterHotKey</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, id: <span class="STpe">s32</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18755,7 +19004,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">UpdateLayeredWindowIndirect</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, pULWInfo: *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_UPDATELAYEREDWINDOWINFO">UPDATELAYEREDWINDOWINFO</a></span>)-&gt;<span class="SCst"><a href="#Win32_BOOL">BOOL</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_UpdateWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.UpdateWindow</span> <a class="api-item-permalink" href="#Win32_UpdateWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1437">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_UpdateWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.UpdateWindow</span> <a class="api-item-permalink" href="#Win32_UpdateWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1438">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">UpdateWindow</span>(hWnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -18899,7 +19148,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1196</div>
 </footer>
 </section>
 </main>
@@ -19305,6 +19554,18 @@
 "s|Win32.DXGI_SAMPLE_DESC|Win32_DXGI_SAMPLE_DESC|",
 "v|Win32.DXGI_SAMPLE_DESC.Count|Win32_DXGI_SAMPLE_DESC_Count|",
 "v|Win32.DXGI_SAMPLE_DESC.Quality|Win32_DXGI_SAMPLE_DESC_Quality|",
+"s|Win32.DXGI_SWAP_CHAIN_DESC1|Win32_DXGI_SWAP_CHAIN_DESC1|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.AlphaMode|Win32_DXGI_SWAP_CHAIN_DESC1_AlphaMode|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.BufferCount|Win32_DXGI_SWAP_CHAIN_DESC1_BufferCount|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.BufferUsage|Win32_DXGI_SWAP_CHAIN_DESC1_BufferUsage|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.Flags|Win32_DXGI_SWAP_CHAIN_DESC1_Flags|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.Format|Win32_DXGI_SWAP_CHAIN_DESC1_Format|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.Height|Win32_DXGI_SWAP_CHAIN_DESC1_Height|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.SampleDesc|Win32_DXGI_SWAP_CHAIN_DESC1_SampleDesc|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.Scaling|Win32_DXGI_SWAP_CHAIN_DESC1_Scaling|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.Stereo|Win32_DXGI_SWAP_CHAIN_DESC1_Stereo|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.SwapEffect|Win32_DXGI_SWAP_CHAIN_DESC1_SwapEffect|",
+"v|Win32.DXGI_SWAP_CHAIN_DESC1.Width|Win32_DXGI_SWAP_CHAIN_DESC1_Width|",
 "s|Win32.FILE_BASIC_INFO|Win32_FILE_BASIC_INFO|",
 "v|Win32.FILE_BASIC_INFO.ChangeTime|Win32_FILE_BASIC_INFO_ChangeTime|",
 "v|Win32.FILE_BASIC_INFO.CreationTime|Win32_FILE_BASIC_INFO_CreationTime|",
@@ -19432,6 +19693,24 @@
 "v|Win32.IDataObjectVtbl.QueryInterface|Win32_IDataObjectVtbl_QueryInterface|",
 "v|Win32.IDataObjectVtbl.Release|Win32_IDataObjectVtbl_Release|",
 "v|Win32.IDataObjectVtbl.SetData|Win32_IDataObjectVtbl_SetData|",
+"s|Win32.IDCompositionDevice|Win32_IDCompositionDevice|",
+"v|Win32.IDCompositionDevice.lpVtbl|Win32_IDCompositionDevice_lpVtbl|",
+"s|Win32.IDCompositionDeviceVtbl|Win32_IDCompositionDeviceVtbl|",
+"v|Win32.IDCompositionDeviceVtbl.beforeTarget|Win32_IDCompositionDeviceVtbl_beforeTarget|",
+"v|Win32.IDCompositionDeviceVtbl.Commit|Win32_IDCompositionDeviceVtbl_Commit|",
+"v|Win32.IDCompositionDeviceVtbl.CreateTargetForHwnd|Win32_IDCompositionDeviceVtbl_CreateTargetForHwnd|",
+"v|Win32.IDCompositionDeviceVtbl.CreateVisual|Win32_IDCompositionDeviceVtbl_CreateVisual|",
+"v|Win32.IDCompositionDeviceVtbl.inherited|Win32_IDCompositionDeviceVtbl_inherited|",
+"s|Win32.IDCompositionTarget|Win32_IDCompositionTarget|",
+"v|Win32.IDCompositionTarget.lpVtbl|Win32_IDCompositionTarget_lpVtbl|",
+"s|Win32.IDCompositionTargetVtbl|Win32_IDCompositionTargetVtbl|",
+"v|Win32.IDCompositionTargetVtbl.inherited|Win32_IDCompositionTargetVtbl_inherited|",
+"v|Win32.IDCompositionTargetVtbl.SetRoot|Win32_IDCompositionTargetVtbl_SetRoot|",
+"s|Win32.IDCompositionVisual|Win32_IDCompositionVisual|",
+"v|Win32.IDCompositionVisual.lpVtbl|Win32_IDCompositionVisual_lpVtbl|",
+"s|Win32.IDCompositionVisualVtbl|Win32_IDCompositionVisualVtbl|",
+"v|Win32.IDCompositionVisualVtbl.beforeContent|Win32_IDCompositionVisualVtbl_beforeContent|",
+"v|Win32.IDCompositionVisualVtbl.SetContent|Win32_IDCompositionVisualVtbl_SetContent|",
 "s|Win32.IDragSourceHelper|Win32_IDragSourceHelper|",
 "v|Win32.IDragSourceHelper.lpVtbl|Win32_IDragSourceHelper_lpVtbl|",
 "s|Win32.IDragSourceHelperVtbl|Win32_IDragSourceHelperVtbl|",
@@ -19472,12 +19751,18 @@
 "v|Win32.IDXGIAdapter.lpVtbl|Win32_IDXGIAdapter_lpVtbl|",
 "s|Win32.IDXGIAdapterVtbl|Win32_IDXGIAdapterVtbl|",
 "v|Win32.IDXGIAdapterVtbl.EnumOutputs|Win32_IDXGIAdapterVtbl_EnumOutputs|",
+"v|Win32.IDXGIAdapterVtbl.GetParent|Win32_IDXGIAdapterVtbl_GetParent|",
 "v|Win32.IDXGIAdapterVtbl.inherited|Win32_IDXGIAdapterVtbl_inherited|",
 "s|Win32.IDXGIDevice|Win32_IDXGIDevice|",
 "v|Win32.IDXGIDevice.lpVtbl|Win32_IDXGIDevice_lpVtbl|",
 "s|Win32.IDXGIDeviceVtbl|Win32_IDXGIDeviceVtbl|",
 "v|Win32.IDXGIDeviceVtbl.GetAdapter|Win32_IDXGIDeviceVtbl_GetAdapter|",
 "v|Win32.IDXGIDeviceVtbl.inherited|Win32_IDXGIDeviceVtbl_inherited|",
+"s|Win32.IDXGIFactory2|Win32_IDXGIFactory2|",
+"v|Win32.IDXGIFactory2.lpVtbl|Win32_IDXGIFactory2_lpVtbl|",
+"s|Win32.IDXGIFactory2Vtbl|Win32_IDXGIFactory2Vtbl|",
+"v|Win32.IDXGIFactory2Vtbl.CreateSwapChainForComposition|Win32_IDXGIFactory2Vtbl_CreateSwapChainForComposition|",
+"v|Win32.IDXGIFactory2Vtbl.inherited|Win32_IDXGIFactory2Vtbl_inherited|",
 "s|Win32.IDXGIOutput|Win32_IDXGIOutput|",
 "v|Win32.IDXGIOutput.lpVtbl|Win32_IDXGIOutput_lpVtbl|",
 "s|Win32.IDXGIOutput1|Win32_IDXGIOutput1|",
@@ -19499,6 +19784,14 @@
 "v|Win32.IDXGIOutputVtbl.inherited|Win32_IDXGIOutputVtbl_inherited|",
 "s|Win32.IDXGIResource|Win32_IDXGIResource|",
 "v|Win32.IDXGIResource.lpVtbl|Win32_IDXGIResource_lpVtbl|",
+"s|Win32.IDXGISwapChain1|Win32_IDXGISwapChain1|",
+"v|Win32.IDXGISwapChain1.lpVtbl|Win32_IDXGISwapChain1_lpVtbl|",
+"s|Win32.IDXGISwapChain1Vtbl|Win32_IDXGISwapChain1Vtbl|",
+"v|Win32.IDXGISwapChain1Vtbl.beforeCount|Win32_IDXGISwapChain1Vtbl_beforeCount|",
+"v|Win32.IDXGISwapChain1Vtbl.GetBuffer|Win32_IDXGISwapChain1Vtbl_GetBuffer|",
+"v|Win32.IDXGISwapChain1Vtbl.GetLastPresentCount|Win32_IDXGISwapChain1Vtbl_GetLastPresentCount|",
+"v|Win32.IDXGISwapChain1Vtbl.inherited|Win32_IDXGISwapChain1Vtbl_inherited|",
+"v|Win32.IDXGISwapChain1Vtbl.Present|Win32_IDXGISwapChain1Vtbl_Present|",
 "s|Win32.IEnumFORMATETC|Win32_IEnumFORMATETC|",
 "v|Win32.IEnumFORMATETC.lpVtbl|Win32_IEnumFORMATETC_lpVtbl|",
 "s|Win32.IEnumFORMATETCVtbl|Win32_IEnumFORMATETCVtbl|",
@@ -20558,11 +20851,15 @@
 "c|Win32.DWMWA_WINDOW_CORNER_PREFERENCE|Win32_DWMWA_WINDOW_CORNER_PREFERENCE|",
 "c|Win32.DWMWCP_DONOTROUND|Win32_DWMWCP_DONOTROUND|",
 "c|Win32.DWMWCP_ROUND|Win32_DWMWCP_ROUND|",
+"c|Win32.DXGI_ALPHA_MODE_PREMULTIPLIED|Win32_DXGI_ALPHA_MODE_PREMULTIPLIED|",
 "c|Win32.DXGI_ERROR_ACCESS_LOST|Win32_DXGI_ERROR_ACCESS_LOST|",
 "c|Win32.DXGI_ERROR_NOT_FOUND|Win32_DXGI_ERROR_NOT_FOUND|",
 "c|Win32.DXGI_ERROR_WAIT_TIMEOUT|Win32_DXGI_ERROR_WAIT_TIMEOUT|",
 "c|Win32.DXGI_ERROR_WAS_STILL_DRAWING|Win32_DXGI_ERROR_WAS_STILL_DRAWING|",
 "c|Win32.DXGI_FORMAT_B8G8R8A8_UNORM|Win32_DXGI_FORMAT_B8G8R8A8_UNORM|DXGI 1.2 declarations from dxgi.h and dxgi1_2.h.",
+"c|Win32.DXGI_SCALING_STRETCH|Win32_DXGI_SCALING_STRETCH|",
+"c|Win32.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL|Win32_DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL|",
+"c|Win32.DXGI_USAGE_RENDER_TARGET_OUTPUT|Win32_DXGI_USAGE_RENDER_TARGET_OUTPUT|",
 "c|Win32.E_FAIL|Win32_E_FAIL|",
 "c|Win32.E_INVALIDARG|Win32_E_INVALIDARG|",
 "c|Win32.E_NOINTERFACE|Win32_E_NOINTERFACE|",
@@ -20585,6 +20882,7 @@
 "c|Win32.ERROR_NO_DATA|Win32_ERROR_NO_DATA|",
 "c|Win32.ERROR_NO_MORE_FILES|Win32_ERROR_NO_MORE_FILES|",
 "c|Win32.ERROR_NOT_FOUND|Win32_ERROR_NOT_FOUND|",
+"c|Win32.ERROR_NOT_SUPPORTED|Win32_ERROR_NOT_SUPPORTED|",
 "c|Win32.ERROR_OPERATION_ABORTED|Win32_ERROR_OPERATION_ABORTED|",
 "c|Win32.ERROR_PATH_NOT_FOUND|Win32_ERROR_PATH_NOT_FOUND|The system cannot find the path specified.",
 "c|Win32.ERROR_SUCCESS|Win32_ERROR_SUCCESS|",
@@ -20752,11 +21050,13 @@
 "c|Win32.IID_IAudioClient|Win32_IID_IAudioClient|",
 "c|Win32.IID_ID3D11Texture2D|Win32_IID_ID3D11Texture2D|",
 "c|Win32.IID_IDataObject|Win32_IID_IDataObject|",
+"c|Win32.IID_IDCompositionDevice|Win32_IID_IDCompositionDevice|DirectComposition declarations from dcomp.h, in SDK vtable order.",
 "c|Win32.IID_IDragSourceHelper|Win32_IID_IDragSourceHelper|",
 "c|Win32.IID_IDropSource|Win32_IID_IDropSource|",
 "c|Win32.IID_IDropTarget|Win32_IID_IDropTarget|",
 "c|Win32.IID_IDropTargetHelper|Win32_IID_IDropTargetHelper|",
 "c|Win32.IID_IDXGIDevice|Win32_IID_IDXGIDevice|",
+"c|Win32.IID_IDXGIFactory2|Win32_IID_IDXGIFactory2|",
 "c|Win32.IID_IDXGIOutput1|Win32_IID_IDXGIOutput1|",
 "c|Win32.IID_IEnumFORMATETC|Win32_IID_IEnumFORMATETC|",
 "c|Win32.IID_IMMDevice|Win32_IID_IMMDevice|",
@@ -22028,6 +22328,7 @@
 "f|Win32.CreateWindowExA|Win32_CreateWindowExA|",
 "f|Win32.CreateWindowExW|Win32_CreateWindowExW|",
 "f|Win32.D3D11CreateDevice|Win32_D3D11CreateDevice|",
+"f|Win32.DCompositionCreateDevice|Win32_DCompositionCreateDevice|",
 "f|Win32.DebugActiveProcess|Win32_DebugActiveProcess|",
 "f|Win32.DebugBreak|Win32_DebugBreak|",
 "f|Win32.DeferWindowPos|Win32_DeferWindowPos|",
@@ -22097,6 +22398,7 @@
 "f|Win32.getaddrinfo|Win32_getaddrinfo|",
 "f|Win32.GetAncestor|Win32_GetAncestor|",
 "f|Win32.GetAsyncKeyState|Win32_GetAsyncKeyState|",
+"f|Win32.GetCapture|Win32_GetCapture|",
 "f|Win32.GetClassNameA|Win32_GetClassNameA|",
 "f|Win32.GetClassNameW|Win32_GetClassNameW|",
 "f|Win32.GetClientRect|Win32_GetClientRect|",

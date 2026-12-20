@@ -26,8 +26,8 @@ internal impl HuffmanBits
             let take   = Math.min(left, 8 - offset)
             let byte   = cast(u32, .data[.pos / 8])
             value = (value << take) | ((byte >> (8 - offset - take)) & ((1_u32 << take) - 1))
-            .pos += take
-            left -= take
+            .pos  += take
+            left  -= take
         }
 
         return value
@@ -55,9 +55,9 @@ internal impl HuffmanBits
 internal struct HuffmanRange
 {
     prefix, extra: u8
-    base: s64
-    subtract: bool
-    outOfBand: bool
+    base:          s64
+    subtract:      bool
+    outOfBand:     bool
 }
 
 private struct CodeRange
@@ -90,7 +90,7 @@ internal impl HuffmanTable
         var first, index: u32
         for length in 1 to result.longest
         {
-            let codes   = ref result.codes[length]
+            let codes = ref result.codes[length]
             codes.first = first
             codes.index = index
             if first + codes.count > 1_u32 << length

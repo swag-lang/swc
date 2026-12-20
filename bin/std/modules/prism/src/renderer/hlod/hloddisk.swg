@@ -422,10 +422,10 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         spool.reset()
     }
 
-    blocks        = {}
-    bytes         = {}
-    let nodeSlice  = nodes.toSlice()
-    let partSlice  = parts.toSlice()
+    blocks = {}
+    bytes  = {}
+    let nodeSlice = nodes.toSlice()
+    let partSlice = parts.toSlice()
     header.digest = hlodDigest(header, nodeSlice, partSlice)
     try stream.writeAllAt(0, Swag.makeSlice(cast([*] const u8, ref header), #sizeof(HlodHeader)))
     try stream.writeAll(hlodBytes(nodeSlice))

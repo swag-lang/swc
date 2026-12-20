@@ -182,51 +182,51 @@ func columnName(column: u32)->String
 // Sparse authored rows retain their addresses; empty gaps do not become allocated cell arrays.
 struct Sheet
 {
-    name:                  String
-    rows:                  Array!{Row}
-    columns:               Array!{Column}
-    merges:                Array!{MergedCells}
-    mergeLastRows:         Array!{u32}
-    pictures:              Array!{WorksheetPicture}
-    notes:                 Array!{WorksheetNote}
-    hyperlinks:            Array!{WorksheetHyperlink}
-    dataBars:              Array!{DataBar}
-    sparklines:            Array!{Sparkline}
-    sparklineGroups:       Array!{SparklineGroup}
-    visualRules:           Array!{VisualRule}
-    hasDifferentialStyles: bool
-    hasNamedStyles:        bool
-    pivots:                Array!{SavedPivot}
-    pivotBaseRows:         u32
-    pivotExtraRows:        Array!{u32}
-    autoFilter:            WorksheetFilter
-    tableFilters:          Array!{WorksheetFilter}
-    structuredTables:      Array!{StructuredTable}
-    validationLists:       Array!{ValidationList}
-    printSettings:         WorksheetPrintSettings
-    richCells:             Array!{RichCellReference}
-    viewerRichText:        Array!{CellRichText}
-    referenceOnly:        bool
-    referenceRanges:      Array!{WorksheetVector}
+    name:                   String
+    rows:                   Array!{Row}
+    columns:                Array!{Column}
+    merges:                 Array!{MergedCells}
+    mergeLastRows:          Array!{u32}
+    pictures:               Array!{WorksheetPicture}
+    notes:                  Array!{WorksheetNote}
+    hyperlinks:             Array!{WorksheetHyperlink}
+    dataBars:               Array!{DataBar}
+    sparklines:             Array!{Sparkline}
+    sparklineGroups:        Array!{SparklineGroup}
+    visualRules:            Array!{VisualRule}
+    hasDifferentialStyles:  bool
+    hasNamedStyles:         bool
+    pivots:                 Array!{SavedPivot}
+    pivotBaseRows:          u32
+    pivotExtraRows:         Array!{u32}
+    autoFilter:             WorksheetFilter
+    tableFilters:           Array!{WorksheetFilter}
+    structuredTables:       Array!{StructuredTable}
+    validationLists:        Array!{ValidationList}
+    printSettings:          WorksheetPrintSettings
+    richCells:              Array!{RichCellReference}
+    viewerRichText:         Array!{CellRichText}
+    referenceOnly:          bool
+    referenceRanges:        Array!{WorksheetVector}
     referenceHiddenColumns: HashSet!{u32}
-    cacheBytes:            u64
-    cacheAccess:           u64
-    defaultRowHeight:      f32  = 20
-    rowCount:              u32
-    cells:                 u64
-    readingBytes:          u64
-    simplifiedStyles:      bool
-    showGridLines:         bool = true
-    savedView:             SavedWorksheetView
-    zoom:                  u32  = 100     // Saved view scale in percent; the grid scales its geometry by it.
-    omittedFormats:        u64
-    hidden:                bool
-    chartSheet:            bool
-    hiddenRanges:          bool
-    frozenRows:            u32
-    frozenColumns:         u32
-    freeSplit:             FreeSplit
-    private cellStrings         = ConcatBuffer{granularity: 64 * 1024}
+    cacheBytes:             u64
+    cacheAccess:            u64
+    defaultRowHeight:       f32  = 20
+    rowCount:               u32
+    cells:                  u64
+    readingBytes:           u64
+    simplifiedStyles:       bool
+    showGridLines:          bool = true
+    savedView:              SavedWorksheetView
+    zoom:                   u32  = 100     // Saved view scale in percent; the grid scales its geometry by it.
+    omittedFormats:         u64
+    hidden:                 bool
+    chartSheet:             bool
+    hiddenRanges:           bool
+    frozenRows:             u32
+    frozenColumns:          u32
+    freeSplit:              FreeSplit
+    private cellStrings          = ConcatBuffer{granularity: 64 * 1024}
 }
 
 impl Sheet

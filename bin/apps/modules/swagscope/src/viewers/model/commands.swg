@@ -7,14 +7,14 @@ struct ModelCommands {}
 
 impl ModelCommands
 {
-    const Options     = "scope.model.options"
-    const RenderModes = "scope.model.renderModes"       // Opens the menu of the render modes.
-    const RenderMode  = "scope.model.setRenderMode"     // Shows the quality level or the picture `--mode` names.
-    const Reset       = "scope.model.resetOptions"
-    const Recenter    = "scope.model.resetCamera"
-    const Grid        = "scope.model.grid"
-    const SelectCamera = "scope.model.camera.select"
-    const ReadCameras = "scope.model.camera.get"
+    const Options         = "scope.model.options"
+    const RenderModes     = "scope.model.renderModes"       // Opens the menu of the render modes.
+    const RenderMode      = "scope.model.setRenderMode"     // Shows the quality level or the picture `--mode` names.
+    const Reset           = "scope.model.resetOptions"
+    const Recenter        = "scope.model.resetCamera"
+    const Grid            = "scope.model.grid"
+    const SelectCamera    = "scope.model.camera.select"
+    const ReadCameras     = "scope.model.camera.get"
     const ReplayAnimation = "scope.model.animation.replay"
 
     const MoveCamera   = Prism.ViewCommands.MoveCamera.name
@@ -65,8 +65,8 @@ impl IActionUI for ModelCommands
         {
             let binding = cxt.id == ModelCommands.SelectCamera ? view.selectCameraBinding() : view.replayAnimationBinding()
             Gui.describeCommand(evt, binding.spec)
-            evt.disabled = binding.disabled
-            evt.icon = view.theme().icon(cxt.id == ModelCommands.SelectCamera ? .FitView : .RepeatOne, themeRowIconSize(view.themeMetrics()))
+            evt.disabled      = binding.disabled
+            evt.icon          = view.theme().icon(cxt.id == ModelCommands.SelectCamera ? .FitView : .RepeatOne, themeRowIconSize(view.themeMetrics()))
             evt.updatedFields |= .Disabled | .Icon
             return true
         }

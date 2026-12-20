@@ -195,7 +195,7 @@ private struct AnchoredShape
     insetRight:      s32 = 91440
     insetBottom:     s32 = 45720
     textAnchor:      String
-    boxDepth:        u64      // Nesting of `w:txbxContent`, whose markup is not read as part of the drawing.
+    boxDepth:        u64     // Nesting of `w:txbxContent`, whose markup is not read as part of the drawing.
     boxStart:        u64
     html:            String
     limited:         bool
@@ -211,154 +211,154 @@ private func emuPixels(emu: s64)->String
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
 internal struct Reader
 {
-    document:                  Document
-    images:                    Package.ImageCatalog
-    numbering:                 NumberingCatalog
-    footnotes:                 FootnoteCatalog
-    endnotes:                  EndnoteCatalog
-    comments:                  CommentCatalog
-    externalRelationships:     Array!{Package.ExternalRelationship}
-    sectionLayout:             PageLayout
-    sectionHtml:               String
-    bodyBlockEnds:             Array!{u64}
+    document:                 Document
+    images:                   Package.ImageCatalog
+    numbering:                NumberingCatalog
+    footnotes:                FootnoteCatalog
+    endnotes:                 EndnoteCatalog
+    comments:                 CommentCatalog
+    externalRelationships:    Array!{Package.ExternalRelationship}
+    sectionLayout:            PageLayout
+    sectionHtml:              String
+    bodyBlockEnds:            Array!{u64}
     footnoteContinuation:     FootnoteContinuation
-    sectionBreak:              String
-    paragraph:                 String
-    run:                       String
-    styles:                    StyleCatalog
-    theme:                     Package.OfficeTheme
-    paragraphId:               String
-    characterId:               String
-    directParagraph:           ParagraphFormat
-    paragraphFormat:           ParagraphFormat
-    baseRun:                   RunFormat
-    directRun:                 RunFormat
-    paragraphReady:            bool
-    textPreview:               bool
-    inBody:                    bool
-    inParagraph:               bool
-    inParagraphProperties:     bool
-    inRun:                     bool
-    inRunProperties:           bool
-    inText:                    bool
-    inImage:                   bool
-    inSectionProperties:       bool
-    inCellProperties:          bool
-    cellTagOpen:               bool
-    cellWidthSet:              bool
-    cellWidthTwips:            u32
-    cellWidthPct:              u32
-    cellAlignmentSet:          bool
-    cellColumn:                u8
-    cellIndex:                 u64
-    cellColumnSpan:            u8
-    cellTagOffset:             u64
-    cellVerticalMerge:         u8
-    tableDepth:                u8
-    pendingTablePageBreak:     bool
+    sectionBreak:             String
+    paragraph:                String
+    run:                      String
+    styles:                   StyleCatalog
+    theme:                    Package.OfficeTheme
+    paragraphId:              String
+    characterId:              String
+    directParagraph:          ParagraphFormat
+    paragraphFormat:          ParagraphFormat
+    baseRun:                  RunFormat
+    directRun:                RunFormat
+    paragraphReady:           bool
+    textPreview:              bool
+    inBody:                   bool
+    inParagraph:              bool
+    inParagraphProperties:    bool
+    inRun:                    bool
+    inRunProperties:          bool
+    inText:                   bool
+    inImage:                  bool
+    inSectionProperties:      bool
+    inCellProperties:         bool
+    cellTagOpen:              bool
+    cellWidthSet:             bool
+    cellWidthTwips:           u32
+    cellWidthPct:             u32
+    cellAlignmentSet:         bool
+    cellColumn:               u8
+    cellIndex:                u64
+    cellColumnSpan:           u8
+    cellTagOffset:            u64
+    cellVerticalMerge:        u8
+    tableDepth:               u8
+    pendingTablePageBreak:    bool
     rowLeadingParagraph:      bool
-    paragraphFootnoteStart:    u64
-    tableRowColumns:           [8]u8
-    tablePaint:                [8] TablePaintState
-    tableShapes:               Array!{TableShape}
-    defaultTabStop:            s32 = 709
-    tablesSeen:                u64
-    cellPaint:                 TablePaintReader
-    cellRuns:                  [8] RunFormat
-    skipMergedCell:            bool
-    activeMergeRows:           [63]u64
-    nextMergeRows:             [63]u64
-    activeMergeSpans:          [63]u8
-    nextMergeSpans:            [63]u8
-    cellStyle:                 String
-    imageId:                   String
-    imageDescription:          String
-    imageWidth:                u32
-    imageHeight:               u32
-    shape:                     AnchoredShape
-    sourceText:                String     // The document part being read, for the markup of a text box.
-    headerId:                  String
-    footerId:                  String
-    currentSectionRefs:        SectionReferences
-    sectionReferences:         Array!{SectionReferences}
-    sectionIndex:              u32
-    sectionPageIndex:          u32
-    pageIndex:                 u32
-    paragraphNumId:            String
-    paragraphNumLevel:         u8
-    paragraphHasNumId:         bool
-    paragraphHasNumLevel:      bool
-    paragraphHasText:          bool
-    paragraphHeadingSize:      u32
-    sectionHasVisibleContent:  bool
-    inNumberProperties:        bool
-    paragraphEndsSection:      bool
-    sectionEndPending:         bool
-    openListIds:               Array!{String}
-    openListLevels:            Array!{u8}
-    openListTags:              Array!{String}
-    openListTypes:             Array!{String}
-    openListMarkerPrefixes:    Array!{String}
-    openListMarkerSuffixes:    Array!{String}
-    openListMarkerStatics:     Array!{String}
-    openListItemNumbers:       Array!{s32}
-    closedListIds:             Array!{String}
-    closedListLevels:          Array!{u8}
-    closedListItemNumbers:     Array!{s32}
-    resumeListIds:             Array!{String}
-    resumeListLevels:          Array!{u8}
-    resumeListTags:            Array!{String}
-    resumeListItemNumbers:     Array!{s32}
-    numberingLimited:          bool
-    paragraphHasNumPr:         bool
-    footnoteReferences:        Array!{String}
-    footnoteReferenceTargets:  Array!{String}
-    footnoteReferenceAnchors:  Array!{String}
-    pageFootnoteIds:           Array!{String}
-    pageFootnoteCursor:        u64
-    renderedFootnoteIds:       Array!{String}
-    pageBreakFootnoteCounts:   Array!{u64}
-    footnoteReferenceSerial:   u64
-    footnotesLimited:          bool
-    endnoteReferences:         Array!{String}
-    endnoteReferenceTargets:   Array!{String}
-    endnoteReferenceAnchors:   Array!{String}
-    endnoteReferenceSerial:    u64
-    endnotesLimited:           bool
-    commentReferences:         Array!{String}
-    commentRangeStarts:        Array!{s32}
-    commentRangeEnds:          Array!{s32}
-    commentsLimited:           bool
-    bookmarkNames:             Array!{String}
-    bookmarkReferences:        Array!{String}
-    hyperlinkOpen:             bool
-    fieldDepth:                u32
-    fieldInstruction:          [8] String
-    fieldResult:               [8] bool     // The field has passed its separator, so the runs are its saved result.
-    fieldLink:                 [8] bool     // The saved result is a link to the field's bookmark.
-    inInstruction:             bool
-    sdtDepth:                  u32
-    sdtPlaceholder:            [8] bool     // The content control shows its placeholder text.
-    placeholderText:           u32          // Content-control placeholders that are open, whose text Word draws gray.
-    showMarkup:                bool         // Draws the tracked changes; otherwise the text reads as if every change were accepted.
-    authors:                   Array!{String}
-    changeStack:               [8] u64     // The revisions whose containers are open: 1 + the change, or 0 for a mark.
-    changeDepth:               u32
-    changeSkip:                u32        // Elements left of the deleted content that an accepted reading leaves out.
-    propertySkip:              u32        // Elements left of the record of old properties, which are not the current ones.
-    runChange:                 u64        // 1 + the change that altered the properties of the run being read.
-    paragraphChange:           u64        // 1 + the change recorded on the paragraph mark.
-    rowChange:                 u64        // 1 + the change recorded on the table row being read.
-    rowStart:                  u64        // Where the markup of the row being read starts.
-    pendingMarks:              String     // Markers of the changes that the next paragraph end draws.
-    runMarks:                  String     // Markers of the changes that the next run end draws.
-    joinHold:                  String     // The text of a paragraph whose mark was deleted, joined to the next paragraph.
-    joinHoldText:              bool
-    plainSince:                bool     // Text outside any change came since the last change closed.
-    alternateDepth:            u32
-    alternateSkip:             u32
-    alternateTaken:            [8] bool
-    alternateImage:            [8] bool
+    paragraphFootnoteStart:   u64
+    tableRowColumns:          [8]u8
+    tablePaint:               [8] TablePaintState
+    tableShapes:              Array!{TableShape}
+    defaultTabStop:           s32 = 709
+    tablesSeen:               u64
+    cellPaint:                TablePaintReader
+    cellRuns:                 [8] RunFormat
+    skipMergedCell:           bool
+    activeMergeRows:          [63]u64
+    nextMergeRows:            [63]u64
+    activeMergeSpans:         [63]u8
+    nextMergeSpans:           [63]u8
+    cellStyle:                String
+    imageId:                  String
+    imageDescription:         String
+    imageWidth:               u32
+    imageHeight:              u32
+    shape:                    AnchoredShape
+    sourceText:               String     // The document part being read, for the markup of a text box.
+    headerId:                 String
+    footerId:                 String
+    currentSectionRefs:       SectionReferences
+    sectionReferences:        Array!{SectionReferences}
+    sectionIndex:             u32
+    sectionPageIndex:         u32
+    pageIndex:                u32
+    paragraphNumId:           String
+    paragraphNumLevel:        u8
+    paragraphHasNumId:        bool
+    paragraphHasNumLevel:     bool
+    paragraphHasText:         bool
+    paragraphHeadingSize:     u32
+    sectionHasVisibleContent: bool
+    inNumberProperties:       bool
+    paragraphEndsSection:     bool
+    sectionEndPending:        bool
+    openListIds:              Array!{String}
+    openListLevels:           Array!{u8}
+    openListTags:             Array!{String}
+    openListTypes:            Array!{String}
+    openListMarkerPrefixes:   Array!{String}
+    openListMarkerSuffixes:   Array!{String}
+    openListMarkerStatics:    Array!{String}
+    openListItemNumbers:      Array!{s32}
+    closedListIds:            Array!{String}
+    closedListLevels:         Array!{u8}
+    closedListItemNumbers:    Array!{s32}
+    resumeListIds:            Array!{String}
+    resumeListLevels:         Array!{u8}
+    resumeListTags:           Array!{String}
+    resumeListItemNumbers:    Array!{s32}
+    numberingLimited:         bool
+    paragraphHasNumPr:        bool
+    footnoteReferences:       Array!{String}
+    footnoteReferenceTargets: Array!{String}
+    footnoteReferenceAnchors: Array!{String}
+    pageFootnoteIds:          Array!{String}
+    pageFootnoteCursor:       u64
+    renderedFootnoteIds:      Array!{String}
+    pageBreakFootnoteCounts:  Array!{u64}
+    footnoteReferenceSerial:  u64
+    footnotesLimited:         bool
+    endnoteReferences:        Array!{String}
+    endnoteReferenceTargets:  Array!{String}
+    endnoteReferenceAnchors:  Array!{String}
+    endnoteReferenceSerial:   u64
+    endnotesLimited:          bool
+    commentReferences:        Array!{String}
+    commentRangeStarts:       Array!{s32}
+    commentRangeEnds:         Array!{s32}
+    commentsLimited:          bool
+    bookmarkNames:            Array!{String}
+    bookmarkReferences:       Array!{String}
+    hyperlinkOpen:            bool
+    fieldDepth:               u32
+    fieldInstruction:         [8] String
+    fieldResult:              [8] bool     // The field has passed its separator, so the runs are its saved result.
+    fieldLink:                [8] bool     // The saved result is a link to the field's bookmark.
+    inInstruction:            bool
+    sdtDepth:                 u32
+    sdtPlaceholder:           [8] bool     // The content control shows its placeholder text.
+    placeholderText:          u32          // Content-control placeholders that are open, whose text Word draws gray.
+    showMarkup:               bool         // Draws the tracked changes; otherwise the text reads as if every change were accepted.
+    authors:                  Array!{String}
+    changeStack:              [8] u64     // The revisions whose containers are open: 1 + the change, or 0 for a mark.
+    changeDepth:              u32
+    changeSkip:               u32        // Elements left of the deleted content that an accepted reading leaves out.
+    propertySkip:             u32        // Elements left of the record of old properties, which are not the current ones.
+    runChange:                u64        // 1 + the change that altered the properties of the run being read.
+    paragraphChange:          u64        // 1 + the change recorded on the paragraph mark.
+    rowChange:                u64        // 1 + the change recorded on the table row being read.
+    rowStart:                 u64        // Where the markup of the row being read starts.
+    pendingMarks:             String     // Markers of the changes that the next paragraph end draws.
+    runMarks:                 String     // Markers of the changes that the next run end draws.
+    joinHold:                 String     // The text of a paragraph whose mark was deleted, joined to the next paragraph.
+    joinHoldText:             bool
+    plainSince:               bool     // Text outside any change came since the last change closed.
+    alternateDepth:           u32
+    alternateSkip:            u32
+    alternateTaken:           [8] bool
+    alternateImage:           [8] bool
 }
 
 // Markup Compatibility extension namespaces whose content this reader treats as the plain content it enhances.
@@ -995,6 +995,7 @@ private impl Reader
             .document.sectionLayoutSimplified = true
             .sectionBreak = "nextPage"
         }
+
         .currentSectionRefs.pageParity = .sectionBreak == "oddPage" ? .Odd :
                                          .sectionBreak == "evenPage" ? .Even : .Any
     }
@@ -1087,8 +1088,8 @@ private impl Reader
     mtd reopenStyledTable()
     {
         let table = ref .tablePaint[0]
-        .sectionHtml       += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
-        .sectionHtml       += table.headerRows
+        .sectionHtml        += table.widthCss.count ? Format.toString("<table style=\"%\">", table.widthCss) : String.from("<table>")
+        .sectionHtml        += table.headerRows
         table.rows          = 0
         table.mirrorFrom    = 0
         table.resumeNextRow = false
@@ -1594,13 +1595,13 @@ private impl Reader
         {
             .drainFootnoteContinuation()
             if .sectionHtml.count or freshNotes.count
-                    {
-                        .document.html += "<hr>"
-                    }
-                }
+            {
+                .document.html += "<hr>"
+            }
+        }
 
         if .sectionHtml.count or freshNotes.count or not .footnoteContinuation.parts.isEmpty()
-            {
+        {
             .recordBodyBlock()
             .writeFootnoteRegion(freshNotes.toSlice(), keepSectionEnd)
         }
@@ -1743,7 +1744,7 @@ private impl Reader
         {
             var positioned = String.from(body)
             let numbers: Globalization.NumberFormatInfo
-            let top = .sectionLayout.marginMask & 1 ? .sectionLayout.marginTop : 1440
+            let top        = .sectionLayout.marginMask & 1 ? .sectionLayout.marginTop : 1440
             positioned.replace("{{SWAGSCOPE_MARGIN_TOP}}", Format.toString("%px", numbers.format(cast(f64, top) / 15, 2)))
             .document.html += positioned
         }
@@ -3062,7 +3063,9 @@ private impl Reader
                     .openListContinuation()
                 }
             }
-            else if pageBefore and .paragraphFootnoteStart == .pageFootnoteCursor and .footnoteContinuation.parts.isEmpty()
+            else if pageBefore and
+                    .paragraphFootnoteStart == .pageFootnoteCursor and
+                    .footnoteContinuation.parts.isEmpty()
             {
                 .closeLists()
                 .sectionHtml += "<hr>"
@@ -3070,8 +3073,8 @@ private impl Reader
 
             if leadingBreak
             {
-            .paragraph.remove(0, PageBreakMarker.count)
-            .pageBreakFootnoteCounts.clear()
+                .paragraph.remove(0, PageBreakMarker.count)
+                .pageBreakFootnoteCounts.clear()
             }
         }
 
@@ -4250,7 +4253,7 @@ private impl Reader
 
     mtd finishSectionProperties()
     {
-        .inSectionProperties = false
+        .inSectionProperties       = false
         .currentSectionRefs.layout = .sectionLayout
         .sectionReferences.add(.currentSectionRefs)
         .currentSectionRefs = {}
@@ -4271,9 +4274,9 @@ private impl Reader
             if token.isElement("tc")
             {
                 .rowLeadingParagraph = false
-                .skipMergedCell   = false
-                .inCellProperties = false
-                .cellTagOpen      = false
+                .skipMergedCell      = false
+                .inCellProperties    = false
+                .cellTagOpen         = false
             }
 
             return
@@ -4433,7 +4436,7 @@ private impl Reader
 
                 .closeTablePage(.pageFootnoteIds.count)
                 .tablePaint[0].resumeNextRow = true
-                .pendingTablePageBreak     = false
+                .pendingTablePageBreak       = false
             }
         }
         else if token.isElement("tbl")

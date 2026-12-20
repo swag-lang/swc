@@ -82,8 +82,8 @@ impl ViewerFileSteps
         {
             // The figures use a fixed font. Reserve the width of the last position so reaching
             // another digit never moves the previous-file chevron.
-            let font = unwrap .ordinal.font().regular
-            let text = Format.toString("%/%", .sequenceCount, .sequenceCount)
+            let font  = unwrap .ordinal.font().regular
+            let text  = Format.toString("%/%", .sequenceCount, .sequenceCount)
             let width = buttons + Math.ceil(Painter.measureStringSnapped(text, font, deviceScale: .deviceScale()))
             if room >= width
             {

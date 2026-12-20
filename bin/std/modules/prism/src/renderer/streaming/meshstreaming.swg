@@ -338,9 +338,9 @@ internal struct MeshStreaming
     planScratch:     MeshPlanScratch
     evicted:         u32                           // Levels dropped for the memory budget since the upload.
     released:        u32                           // Levels dropped as finer than the screen needs since the upload.
-    visible:         u32     // Camera demand at the previous sample.
-    missing:         u32     // No drawable geometry.
-    coarse:          u32     // Classic resident level exceeds the camera error.
+    visible:         u32                           // Camera demand at the previous sample.
+    missing:         u32                           // No drawable geometry.
+    coarse:          u32                           // Classic resident level exceeds the camera error.
     residentRegions: u32                           // Clusters currently on the GPU.
     loadedRegions:   u32                           // Clusters written since the upload.
     releasedRegions: u32                           // Clusters dropped since the upload.
@@ -955,7 +955,8 @@ internal impl MeshStreaming
                 {
                     .missing += 1
                 }
-                else if streamed.resident and streamed.resident < streamed.levels.count and
+                else if streamed.resident and
+                        streamed.resident < streamed.levels.count and
                         streamed.levels[streamed.resident].error * streamed.scale > .levelError
                 {
                     .coarse += 1

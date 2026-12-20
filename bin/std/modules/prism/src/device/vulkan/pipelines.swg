@@ -213,12 +213,15 @@ impl VulkanDevice
         {
         case .Missing:
             fail shaderStageError(name, source.stage, cooked.error)
+
         case .Cooked:
             if blocking
             {
                 .counters.blockingCompiles += 1
             }
-        default:       break
+
+        default:
+            break
         }
 
         return #move cooked.words

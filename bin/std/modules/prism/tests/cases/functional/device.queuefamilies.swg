@@ -134,6 +134,7 @@ func lostCounter(device: VkDevice, semaphore: VkSemaphore, value: maybe *u64)->V
     device.cacheDirectory = directory
     device.queues.add(VulkanQueue{family: 2, graphics: true, submitted: 8, completed: 5})
     device.flightLog.record(0, 8, [], "image readback")
+
     // An invalid counter can be observed before the next Vulkan call reports device loss.
     device.vkd = expect DeviceTable.load(ref resolveQueueCommand, cast(VkDevice, 1))
     Swag.require(not device.isRetired(device.retirement()))

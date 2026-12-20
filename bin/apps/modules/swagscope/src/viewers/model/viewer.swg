@@ -693,7 +693,7 @@ impl ModelView
     func create(host: Viewer.Host)->*ModelView fail
     {
         let compiler = try modelShaderCompiler()
-        let view = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow(), shaderCompiler: compiler)
+        let view     = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow(), shaderCompiler: compiler)
         defer #fail Prism.View.close(view)
         var sky = try builtInSky()
         view.setEnvironment(#move sky)
@@ -1579,6 +1579,7 @@ impl ModelView
 
         case .Animation:
             return .clipLabel(.player.clip)
+
         case .Camera:
             return .cameraLabel(.selectedCamera)
 
@@ -1981,8 +1982,13 @@ impl ModelView
             {
                 let id    = cast(u32, index)
                 let title = Format.toString("% · %", strings.ui_Camera, .cameraLabel(id))
-                entries.addOptionInvocation(ModelCommands.SelectCamera, "camera", Format.toString("%", id), title,
-                                            .FitView, checked: .selectedCamera == id, disabled: .paintedFrames == 0)
+                entries.addOptionInvocation(ModelCommands.SelectCamera,
+                                            "camera",
+                                            Format.toString("%", id),
+                                            title,
+                                            .FitView,
+                                            checked: .selectedCamera == id,
+                                            disabled: .paintedFrames == 0)
             }
         }
 
@@ -2312,8 +2318,7 @@ impl ModelView
         for index in .summary.cameras.items.count + 1
         {
             let id = cast(u32, index)
-            page.addChoice(.cameraLabel(id), id == .selectedCamera,
-                           func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectCamera, [Format.toString("--camera=%", id).toString()]) })
+            page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectCamera, [Format.toString("--camera=%", id).toString()]) })
         }
     }
 
@@ -2353,10 +2358,10 @@ impl ModelView
         }
 
         .cameraPose.evaluateNodes()
-        .camera = .summary.cameras.frame(.selectedCamera - 1, ref .cameraPose)
-        .orbitPivot = .camera.target
+        .camera         = .summary.cameras.frame(.selectedCamera - 1, ref .cameraPose)
+        .orbitPivot     = .camera.target
         .cameraRevision += 1
-        .stale = true
+        .stale          = true
     }
 
     // Remembers the prepared clips and starts playing the first one, if any.
@@ -2438,7 +2443,8 @@ impl ModelView
         .animationClock.restart()
         let duration = .clipDurations[.player.clip]
         .player.advance(elapsed, duration)
-        if .selectedCamera != 0 and not .player.looping and
+        if .selectedCamera != 0 and
+           not .player.looping and
            ((.player.speed > 0 and .player.time >= duration) or (.player.speed < 0 and .player.time <= 0))
         {
             .player.paused = true

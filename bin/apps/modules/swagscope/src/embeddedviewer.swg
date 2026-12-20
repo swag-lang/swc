@@ -453,6 +453,7 @@ private impl EmbeddedViewer
         }
 
         let metrics = result.themeMetrics()
+
         // The mini-bar the commands float on comes first: every resize places it again.
         with let commandBar = FloatingPanel.create(result, {0, 0, 0, ViewerWindow.BarHeight}, "scope.embedded.commands")
         {

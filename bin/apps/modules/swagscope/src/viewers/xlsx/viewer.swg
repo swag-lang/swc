@@ -342,26 +342,29 @@ private impl Panel
         {
             try checkWorkbookVersion(fileName, deref version)
             return try Workbook.load(fileName, requested: index)
-        }, me)
+        },
+                         me)
     }
 
     mtd finishSheetLoad()
     {
-        let index = .sheetLoadIndex
+        let index     = .sheetLoadIndex
         let cancelled = .sheetLoad.task.isCancelled()
         var result: Workbook
-        let failure = .sheetLoad.finishDiagnostic(ref result)
-        if not cancelled and failure.kind == .None and .workbook.sourceVersion.sameVersion(result.sourceVersion)
+        let failure   = .sheetLoad.finishDiagnostic(ref result)
+        if not cancelled and
+           failure.kind == .None and
+           .workbook.sourceVersion.sameVersion(result.sourceVersion)
         {
             for state, position in result.loads where state == .Ready
             {
                 let previous = ref .workbook.sheets[position]
-                .workbook.cells -= previous.cells
-                .workbook.omittedFormats -= previous.omittedFormats
-                deref previous = #move result.sheets[position]
+                .workbook.cells           -= previous.cells
+                .workbook.omittedFormats  -= previous.omittedFormats
+                deref previous            = #move result.sheets[position]
                 .workbook.loads[position] = state
-                .workbook.cells += previous.cells
-                .workbook.omittedFormats += previous.omittedFormats
+                .workbook.cells           += previous.cells
+                .workbook.omittedFormats  += previous.omittedFormats
                 .touchSheet(position)
             }
         }
@@ -403,8 +406,10 @@ private impl Panel
         {
             var oldest = Swag.U64.Max
             for ref sheet, index in .workbook.sheets where sheet.cacheBytes and
-                    index != .sheet and index != recent and index != .pendingSheet and
-                    (not .pivotLoad.started or index != .pivotLoadSheet)
+                                                           index != .sheet and
+                                                           index != recent and
+                                                           index != .pendingSheet and
+                                                           (not .pivotLoad.started or index != .pivotLoadSheet)
             {
                 if oldest == Swag.U64.Max or sheet.cacheAccess < .workbook.sheets[oldest].cacheAccess
                 {
@@ -418,11 +423,11 @@ private impl Panel
             }
 
             let sheet = ref .workbook.sheets[oldest]
-            retained -= sheet.cacheBytes
-            .workbook.cells -= sheet.cells
+            retained                 -= sheet.cacheBytes
+            .workbook.cells          -= sheet.cells
             .workbook.omittedFormats -= sheet.omittedFormats
-            deref sheet = Sheet{name: sheet.name, hidden: sheet.hidden, chartSheet: sheet.chartSheet}
-            .workbook.loads[oldest] = .Deferred
+            deref sheet              = Sheet{name: sheet.name, hidden: sheet.hidden, chartSheet: sheet.chartSheet}
+            .workbook.loads[oldest]  = .Deferred
         }
     }
 
@@ -853,7 +858,9 @@ private impl Panel
         let first = try .parseAbsoluteCellAddress(target.address[until Math.min(colon, target.address.count)])
         let last  = colon == Swag.U64.Max ? first : try .parseAbsoluteCellAddress(target.address[colon + 1 to])
         let sheet = ref .workbook.sheets[target.sheet]
-        if sheet.chartSheet or last.row < first.row or last.column < first.column or
+        if sheet.chartSheet or
+           last.row < first.row or
+           last.column < first.column or
            (.workbook.sheetReady(target.sheet) and not .namedRangeVisible(sheet, first, last))
         {
             fail Errors.InvalidFormatError{}
@@ -864,8 +871,10 @@ private impl Panel
 
     mtd const namedRangeVisible(sheet: *const Sheet, first, last: Address)->bool
     {
-        return last.row < sheet.rowCount and last.column < sheet.columns.count and
-               .namedEndpointVisible(sheet, first) and .namedEndpointVisible(sheet, last)
+        return last.row < sheet.rowCount and
+               last.column < sheet.columns.count and
+               .namedEndpointVisible(sheet, first) and
+               .namedEndpointVisible(sheet, last)
     }
 
     internal mtd setPivotGroup(sheetIndex, pivotIndex: u64, group: u32)

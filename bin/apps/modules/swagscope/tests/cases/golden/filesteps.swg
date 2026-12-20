@@ -21,6 +21,7 @@ using Core, Gui, Pixel
                                  window.siblings.count))
     let steps = window.readingLine.fileSteps
     Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
+
     // Both commands publish names during a state refresh. The captured arrows must still be glyphs.
     for button in [steps.previous, steps.next]
     {
@@ -28,12 +29,13 @@ using Core, Gui, Pixel
         button.itf.onApplyStateEvent(ref state)
         Swag.require(not button.name.isEmpty())
     }
+
     Swag.require(steps.previous.position.x == 0 and
                  steps.previous.position.width == Viewer.ReadingCellSize and
                  steps.ordinal.position.x == Viewer.ReadingCellSize and
                  steps.ordinal.position.right() <= steps.next.position.x and
                  steps.next.position.right() == steps.position.width)
-    var image = host.renderSettled(window)
+    var image   = host.renderSettled(window)
     let options = unwrap Viewer.outerChild(unwrap window.currentActions, trailing: true)
     let zoom    = unwrap Viewer.outerChild(unwrap window.currentInfo, trailing: true)
     let caption = unwrap window.readingLine.caption

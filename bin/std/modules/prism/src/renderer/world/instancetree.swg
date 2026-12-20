@@ -239,7 +239,7 @@ impl InstanceTree
                 }
 
                 values[write] = value
-                write += 1
+                write         += 1
             }
 
             values.resize(write)
@@ -251,6 +251,7 @@ impl InstanceTree
         {
             nodes.add(.leafOf[slot])
         }
+
         sortUnique(ref nodes)
 
         // Each pass takes the boxes of one level and gathers the parents of those that changed.

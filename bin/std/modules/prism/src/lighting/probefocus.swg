@@ -111,8 +111,7 @@ impl ProbeFocus
     }
 }
 
-private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const BvhNode,
-                           inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
+private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
 {
     let origin    = inverse.transformPoint({x, y, -1})
     let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
@@ -132,8 +131,7 @@ private impl FocusRay
 {
     // Both hierarchies have bounded depth. Keep the ray parameter in view
     // units even in scaled instances, and cap work for coincident geometry.
-    mtd trace(scene: *const RayScene, nodes, blas: [..] const BvhNode, index: u32,
-              origin, direction: Vector3, top: bool)
+    mtd trace(scene: *const RayScene, nodes, blas: [..] const BvhNode, index: u32, origin, direction: Vector3, top: bool)
     {
         if not .budget
         {

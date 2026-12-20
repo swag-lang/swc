@@ -55,33 +55,33 @@ struct Renderer
 {
     public settings: RenderSettings     // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
-    using viewState:     RenderViewState
-    frameJobs:           Threading.TaskGraph      // The frame of several views drawn in turn.
-    enteredView:         EnteredView              // The view of that frame whose state the renderer holds.
-    frameSlots:          [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.
-    frameSlot:           u32                      // Slot of the last frame.
-    lastMeasure:         FrameMeasure             // The frame the profiler published last, once the last frame joined.
-    dropRetainedShadows: bool                     // Whether the next frame draws the shadows it would retain again.
-    deviceThread:        maybe *Swag.Executor     // Runs the device jobs of a frame; null for the thread that renders.
-    viewPreparation:     ViewPreparation          // What the preparation of the view being drawn hands to its passes.
-    viewPasses:          maybe *ViewPasses        // The passes of the view being drawn, once a view was.
-    recordedDraws:       FrameDraws               // The draws the passes of that view record, until the next view declares its own.
-    cameraFrames:        Array!{CameraFrame}
-    graph:               RenderGraph     // Shared transient resources and pass recording.
-    views:               Array!{RenderViewSlot}
-    activeView:          RenderViewHandle
-    sharedViewFrame:     bool     // A batch without overlays takes one slot in the frame ring.
-    compositionPipeline: PipelineHandle
-    targetTextures:      [..] const ViewTexture = []     // Material overrides of the current view.
-    viewOutputs:         HashTable!{u32, u64}
-    viewHandles:         HashSet!{u32}
-    viewSlots:           HashSet!{u64}
-    viewInputTargets:    HashSet!{u32}
-    viewDescriptors:     HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
-    viewCompositionSources:  HashTable!{u32, Descriptor}
-    viewCompositionEntries:  Array!{u32}
+    using viewState:        RenderViewState
+    frameJobs:              Threading.TaskGraph      // The frame of several views drawn in turn.
+    enteredView:            EnteredView              // The view of that frame whose state the renderer holds.
+    frameSlots:             [2] FrameSlot            // The frames of the renderer's own view: the last one and the one before.
+    frameSlot:              u32                      // Slot of the last frame.
+    lastMeasure:            FrameMeasure             // The frame the profiler published last, once the last frame joined.
+    dropRetainedShadows:    bool                     // Whether the next frame draws the shadows it would retain again.
+    deviceThread:           maybe *Swag.Executor     // Runs the device jobs of a frame; null for the thread that renders.
+    viewPreparation:        ViewPreparation          // What the preparation of the view being drawn hands to its passes.
+    viewPasses:             maybe *ViewPasses        // The passes of the view being drawn, once a view was.
+    recordedDraws:          FrameDraws               // The draws the passes of that view record, until the next view declares its own.
+    cameraFrames:           Array!{CameraFrame}
+    graph:                  RenderGraph     // Shared transient resources and pass recording.
+    views:                  Array!{RenderViewSlot}
+    activeView:             RenderViewHandle
+    sharedViewFrame:        bool     // A batch without overlays takes one slot in the frame ring.
+    compositionPipeline:    PipelineHandle
+    targetTextures:         [..] const ViewTexture = []     // Material overrides of the current view.
+    viewOutputs:            HashTable!{u32, u64}
+    viewHandles:            HashSet!{u32}
+    viewSlots:              HashSet!{u64}
+    viewInputTargets:       HashSet!{u32}
+    viewDescriptors:        HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
+    viewCompositionSources: HashTable!{u32, Descriptor}
+    viewCompositionEntries: Array!{u32}
     alphaCaptures:          Array!{u32}
-    batchOverlays:       Array!{IRenderOverlay}
+    batchOverlays:          Array!{IRenderOverlay}
 
     device:                              IDevice
     pipelines:                           PipelineCache

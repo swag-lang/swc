@@ -456,15 +456,17 @@ impl GlobalIllumination
     mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware: bool) fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
-        let diffuse = diffuseTrace(scene)
+        let diffuse  = diffuseTrace(scene)
         let hardware = diffuse ? ProbeTraceVariant.DiffuseHardware : .Hardware
-        if device is VulkanDevice as vulkan where rayQueries and deferHardware and
-                                                 (.traceRayQuery or .volume.frame > 1) and Swag.workerCount() and
-                                                 not .tracePipelines[cast(u32, hardware)].isValid()
+        if device is VulkanDevice as vulkan where rayQueries and
+                                                  deferHardware and
+                                                  (.traceRayQuery or .volume.frame > 1) and
+                                                  Swag.workerCount() and
+                                                  not .tracePipelines[cast(u32, hardware)].isValid()
         {
-            let defines    = traceDefines(true, diffuse)
-            let source     = stageSource(defines, cast(string, TraceSource), true)
-            let ready      = vulkan.preparedComputeReady({shaders: {glslCompute: source, name: "probetrace.comp"}})
+            let defines = traceDefines(true, diffuse)
+            let source  = stageSource(defines, cast(string, TraceSource), true)
+            let ready   = vulkan.preparedComputeReady({shaders: {glslCompute: source, name: "probetrace.comp"}})
             .traceRayQuery = .traceRayQuery and ready
         }
 

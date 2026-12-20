@@ -56,7 +56,7 @@ func hasMatroskaSound(fileName: string, head: [..] const u8, readLateTracks: boo
 private struct MovieSound
 {
     unavailablePictureCodec: String
-    tracks:                  Array!{SoundFile}
+    tracks: Array!{SoundFile}
 }
 
 // Opens the recording with the audio module or its container demuxer. The interactive movie
@@ -68,7 +68,7 @@ private func openSound(fileName: string, movie: maybe *MovieSound = null)->Sound
         // A native sound file may have reached this viewer through signature detection.
         var source = try File.openReadLive(fileName)
         var head: [4] u8
-        let count = try source.read(head)
+        let count  = try source.read(head)
         if not hasEbmlHeader(head[until count])
         {
             return try SoundFile.load(fileName, preloadData: false)
@@ -1612,13 +1612,13 @@ impl Panel
     // Keep the old track until the replacement's device setup and seek have succeeded.
     private mtd applyAudioTrack(index: u32) fail
     {
-        let track       = ref .movie.tracks[index]
-        let duration    = track.durationInSeconds()
-        let position    = Math.clamp(.playbackPosition(), 0, duration)
-        let shouldPlay  = .playing and not .sceneSilent and position < duration
-        let oldVoice    = .voice
+        let track      = ref .movie.tracks[index]
+        let duration   = track.durationInSeconds()
+        let position   = Math.clamp(.playbackPosition(), 0, duration)
+        let shouldPlay = .playing and not .sceneSilent and position < duration
+        let oldVoice   = .voice
         var nextVoice: maybe *Voice
-        var paused: bool
+        var paused:    bool
         defer #fail
         {
             nextVoice?.destroy()

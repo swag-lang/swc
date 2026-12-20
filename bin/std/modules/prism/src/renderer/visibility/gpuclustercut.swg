@@ -320,9 +320,9 @@ impl ClusterCutTables
                 return total
             }
 
-            let points = Math.min(distinct, BoundPoints)
+            let points     = Math.min(distinct, BoundPoints)
             let belowSlice = below.toSlice()
-            let words  = result.toSlice()[top * BoundWords until (top + 1) * BoundWords]
+            let words      = result.toSlice()[top * BoundWords until (top + 1) * BoundWords]
             words[0] = cast(u32, points)
             words[1] = cast(u32, Math.min(indicesAt(dag, belowSlice, group, 0, true), Swag.U32.Max))
             for point in points
@@ -2740,8 +2740,8 @@ impl Renderer
                     let head = ref shadowCasters[found.value]
                     if cast(u64, head.drawRoom) + caster.room <= 8192
                     {
-                        head.drawRoom += caster.room
-                        caster.run     = head.run
+                        head.drawRoom   += caster.room
+                        caster.run      = head.run
                         caster.drawRoom = 0
                         continue
                     }
@@ -3004,7 +3004,9 @@ impl Renderer
             // commands for levels that the GPU cannot select. A large instance
             // population keeps the entirely GPU-driven path.
             var scales: Array!{Vector2}
-            let bounded = table.cullRecords.count == world.slotCount() and world.slotCount() * shadowViews.count <= 65536 and .meshFirst.count <= 65536
+            let bounded = table.cullRecords.count == world.slotCount() and
+                          world.slotCount() * shadowViews.count <= 65536 and
+                          .meshFirst.count <= 65536
             if bounded
             {
                 scales.resize(.meshFirst.count)
@@ -3052,13 +3054,14 @@ impl Renderer
 
                 for caster in shadowCasters
                 {
-                    let gpu = ref .primitives[caster.primitive]
+                    let gpu   = ref .primitives[caster.primitive]
                     let scale = narrow ? scales[caster.mesh] : Vector2{}
                     var first = gpu.levelResident
-                    var last = gpu.levelCount - 1
+                    var last  = gpu.levelCount - 1
                     if narrow and scale.y >= 0 and not world.primitiveBoxes[caster.primitive].isEmpty()
                     {
                         let levels = streaming.meshes[streaming.byPrimitive[caster.primitive]].levels.toSlice()
+
                         // The shader searches from the coarsest level down. Include
                         // both sides of any floating-point threshold. A seed
                         // shortage uses the same tolerance in instancecull.
@@ -3138,7 +3141,7 @@ impl Renderer
         culling.classicCameras  = 0
         culling.overflowCameras = 0
         let unseeded = header[GpuClusterCut.UnseededWord]
-        culling.overflowSeeds   = unseeded & ~GpuClusterCut.ShadowFallback
+        culling.overflowSeeds = unseeded & ~GpuClusterCut.ShadowFallback
         if last.casters.count * ClusterSeedPrimitive.FeedbackWords != words.count
         {
             return
@@ -3213,6 +3216,7 @@ impl Renderer
                 {
                     discard .shadows.virtual.fallbackCasters.add(caster.primitive)
                 }
+
                 shortShadow = culling.casterRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or shortShadow
             }
 
@@ -3240,7 +3244,12 @@ impl Renderer
             }
         }
 
-        if shortSeeds or shortCamera or shortShadow or culling.overflowCasters or culling.overflowCameras or culling.overflowSeeds
+        if shortSeeds or
+           shortCamera or
+           shortShadow or
+           culling.overflowCasters or
+           culling.overflowCameras or
+           culling.overflowSeeds
         {
             culling.overflows += 1
         }

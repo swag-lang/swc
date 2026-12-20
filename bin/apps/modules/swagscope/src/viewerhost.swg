@@ -363,6 +363,7 @@ impl Viewer.Host for ViewerPluginHost
             {
                 return probe
             }
+
             with let result = Label.create(line, "", {0, 0, 0, ViewerReadingLine.Height}, id, .SecondaryText)
             {
                 .style.setFont(line.theme().createDefaultFontFs(12), .Regular)

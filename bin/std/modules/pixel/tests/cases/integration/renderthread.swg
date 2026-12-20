@@ -7,7 +7,7 @@ using Core, Core.Math
 {
     var backend: RenderOgl
     backend.setOffscreen()
-    var worker:  RenderThread
+    var worker: RenderThread
     worker.start(ref backend)
     defer worker.close()
     let renderer: IRenderer = ref worker

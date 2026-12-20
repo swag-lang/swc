@@ -413,7 +413,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         result.seeded = Math.max(result.seeded, seededShadowViews(renderer).pages)
-        result.bins = Math.max(result.bins, renderer.shadows.virtual.binJobs)
+        result.bins   = Math.max(result.bins, renderer.shadows.virtual.binJobs)
         discard expect gpu.readTarget(target)
         let stats = renderer.virtualShadowStats()
         if stats.primed != 0 and stats.drawn == 0
@@ -493,7 +493,7 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
     Swag.require(seeded.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the casters seeded in the pages shadow other pixels than those the CPU cuts")
     if gpu.features().meshShaders and gpu.features().storageBuffers
     {
-        var mesh = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, meshShaders: true, virtual: true)
+        var mesh   = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, meshShaders: true, virtual: true)
         let binned = settlePages(gpu, ref mesh, ref waves.world, waves.camera, target)
         Swag.require(binned.bins > 0, "no level distributed its clusters to pages")
         Swag.require(binned.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the compact mesh task lists change the shadowed pixels")

@@ -245,8 +245,8 @@ impl RayTracingScene
         var positions, indices: Array!{u8}
         positions.resize(cast(u64, span.vertexCount) * 3 * #sizeof(f32))
         indices.resize(cast(u64, record.triangleCount) * 3 * #sizeof(u32))
-        let xyz     = cast([*] f32, unwrap positions.buffer)
-        let corners = cast([*] u32, unwrap indices.buffer)
+        let xyz       = cast([*] f32, unwrap positions.buffer)
+        let corners   = cast([*] u32, unwrap indices.buffer)
         let vertices  = scene.vertices.toSlice()
         let triangles = scene.triangles.toSlice()
         for vertex, index in vertices[span.firstVertex until span.firstVertex + span.vertexCount]
@@ -458,10 +458,10 @@ impl RayTracingScene
         var handles: Array!{AccelerationStructureHandle}
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()
-        let count    = Math.min(.proxyBuilds.count, 8)
+        let count = Math.min(.proxyBuilds.count, 8)
         handles.reserve(count)
         var consumed = 0_u64
-        let builds = .proxyBuilds.toSlice()
+        let builds   = .proxyBuilds.toSlice()
         for build in builds[0 until count]
         {
             let inputs = ref .proxyInputs[build.primitive]

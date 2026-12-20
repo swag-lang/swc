@@ -173,10 +173,10 @@ namespace
 
     bool runNativeLink(LinkJob& job)
     {
-        const bool windows = job.targetOs == Runtime::TargetOs::Windows;
+        const bool                  windows  = job.targetOs == Runtime::TargetOs::Windows;
         static std::atomic_uint64_t sequence = 0;
-        std::error_code ec;
-        const auto outputDir = fs::absolute(job.outputPath, ec).parent_path();
+        std::error_code             ec;
+        const auto                  outputDir = fs::absolute(job.outputPath, ec).parent_path();
         if (ec)
             return nativeLinkError(job, FileSystem::normalizeSystemMessage(ec));
 
@@ -186,8 +186,8 @@ namespace
             return nativeLinkError(job, ec ? FileSystem::normalizeSystemMessage(ec) : Utf8("the native link staging directory already exists"));
         const NativeLinkDirectory staging{dir};
 
-        const auto executable = dir / job.outputPath.filename();
-        const auto pdb = dir / job.pdbPath.filename();
+        const auto        executable = dir / job.outputPath.filename();
+        const auto        pdb        = dir / job.pdbPath.filename();
         std::vector<Utf8> args;
         if (windows)
         {
@@ -253,10 +253,10 @@ namespace
         if (!windows)
             args.emplace_back("-Wl,--end-group");
 
-        uint32_t exitCode = 0;
-        std::string output;
+        uint32_t                    exitCode = 0;
+        std::string                 output;
         const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
-        const auto result = Os::runProcess(exitCode, job.nativeLinker, args, dir, &options);
+        const auto                  result = Os::runProcess(exitCode, job.nativeLinker, args, dir, &options);
         if (result == Os::ProcessRunResult::StartFailed)
             return nativeLinkError(job, std::format("cannot start linker '{}'", Utf8(job.nativeLinker)));
         if (result != Os::ProcessRunResult::Ok)
@@ -319,15 +319,15 @@ Linker::Linker(NativeBackendBuilder& builder) :
 
 Result Linker::prepareNativeLinker(LinkJob& job) const
 {
-    const auto& compiler = builder_->compiler();
-    const auto* linker = compiler.findCompilerTag("Swag.NativeLinker");
-    const auto* response = compiler.findCompilerTag("Swag.NativeLinkResponse");
-    const auto& constants = builder_->ctx().cstMgr();
+    const auto& compiler   = builder_->compiler();
+    const auto* linker     = compiler.findCompilerTag("Swag.NativeLinker");
+    const auto* response   = compiler.findCompilerTag("Swag.NativeLinkResponse");
+    const auto& constants  = builder_->ctx().cstMgr();
     const auto& executable = constants.get(linker->cstRef);
     if (!executable.isString() || executable.getString().empty() || compiler.cmdLine().targetOs != hostTargetOs())
         return builder_->reportError(DiagnosticId::cmd_err_link_external_failed, Diagnostic::ARG_PATH, Utf8(job.outputPath), Diagnostic::ARG_BECAUSE, "Swag.NativeLinker needs a linker path for the host target");
 
-    job.nativeLinker = fs::absolute(fs::path(Utf8(executable.getString()).c_str()));
+    job.nativeLinker         = fs::absolute(fs::path(Utf8(executable.getString()).c_str()));
     job.nativeDynamicRuntime = compiler.findCompilerTag("Swag.NativeDynamicRuntime") != nullptr;
     if (response)
     {

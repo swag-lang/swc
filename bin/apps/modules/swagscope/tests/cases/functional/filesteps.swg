@@ -28,7 +28,7 @@ func selectedPath(explorer: *Explorer)->string
         discard fileStepText(folder, Format.toString("10-%.txt", index), "Notes")
     }
 
-    let last = fileStepText(folder, "20-Table.csv", "Item,Count\nPaper,2\n")
+    let last   = fileStepText(folder, "20-Table.csv", "Item,Count\nPaper,2\n")
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, first, false)
     defer host.shutdown()

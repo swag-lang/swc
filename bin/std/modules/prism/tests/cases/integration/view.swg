@@ -87,7 +87,7 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(second == first + 1)
 
     // The first request may already be drawn: wait for the frame of the second.
-    var frame: Pixel.Image
+    var frame:     Pixel.Image
     var frameWait: Time.Stopwatch
     frameWait.start()
     while frameWait.elapsedMilliseconds() < 60_000

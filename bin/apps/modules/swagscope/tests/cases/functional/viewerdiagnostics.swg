@@ -34,9 +34,9 @@ using Core, Gui, Viewers
     host.setup(900, 600)
     defer host.shutdown()
 
-    let reason = "vkQueueSubmit2 returned VkResult.VK_ERROR_DEVICE_LOST"
+    let reason  = "vkQueueSubmit2 returned VkResult.VK_ERROR_DEVICE_LOST"
     let failure = Viewer.FailureDiagnostic.fromRenderFailure(reason)
-    let view = ViewerErrorView.fromDiagnostic(ref host.surfaceWnd, failure.text(), ref failure)
+    let view    = ViewerErrorView.fromDiagnostic(ref host.surfaceWnd, failure.text(), ref failure)
     Swag.require(failure.kind == .Rendering)
     Swag.require(view.summaryLabel.text() == appStrings().ui_ViewerRenderError)
     Swag.require(view.reasonLabel.text() == reason)

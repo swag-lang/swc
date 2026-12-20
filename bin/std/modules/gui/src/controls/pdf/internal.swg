@@ -175,7 +175,7 @@ struct PdfParser
     // A drop shadow is one mask group per shadowed object, and a template repeating a shadowed
     // element can reuse the decoded group. The key includes the transform that remains after
     // extracting any integral translation, along with the coverage mode and backdrop.
-    softMaskCache: HashTable!{SoftMaskKey, SoftMaskGroup}
+    softMaskCache:       HashTable!{SoftMaskKey, SoftMaskGroup}
     maskedShadingPixels: u64
     maskedShadingCount:  u32
 

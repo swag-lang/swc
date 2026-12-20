@@ -156,6 +156,7 @@ internal impl Renderer
     {
         // A joint capture has a single pipeline and readiness state for both consumers.
         let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
+
         // A paged primitive is never deformed: its paged pipelines take the deformed slots.
         let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed or paged ? 1 : 0)
         let textures = .materials[gpu.material].viewTextures
@@ -170,7 +171,7 @@ internal impl Renderer
             bits &= ~ShaderKey.SharedTransmissionColorBit
         }
 
-        var key    = ShaderKey.forPass(bits, pass, mirrored, .multisample)
+        var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
         if pass == .GBuffer and .visibilityInGBuffer
         {
             key.bits |= ShaderKey.VisibilityBit
@@ -494,9 +495,9 @@ private impl Renderer
                       pass == .Transparent or
                       pass == .AlphaCapture or
                       pass == .VisibilityResolve)
-        let header  = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
+        let header    = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
         let depthOnly = pass == .Shadow and key.alphaMode() == .Opaque
-        var defines = String.from(depthOnly ? "#define PRISM_DEPTH_ONLY\n" : "")
+        var defines   = String.from(depthOnly ? "#define PRISM_DEPTH_ONLY\n" : "")
         defines += cast(string, PreludeSource)
         if lights
         {

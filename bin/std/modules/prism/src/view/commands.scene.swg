@@ -145,6 +145,7 @@ impl SceneSummary
         {
             result.authored.fit(result.bounds)
         }
+
         return result
     }
 }

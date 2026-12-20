@@ -601,7 +601,7 @@ func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
 func picturedViewer(fileName: string, light: bool, golden: string, width = 960, height = 600)
 {
     var host: Testing.HeadlessHost
-    let window = openFramedViewerWindow(ref host, fileName, light, width, height)
+    let window  = openFramedViewerWindow(ref host, fileName, light, width, height)
     let viewKey = window.choices[window.activeChoiceIndex].key
     if viewKey == "image"
     {

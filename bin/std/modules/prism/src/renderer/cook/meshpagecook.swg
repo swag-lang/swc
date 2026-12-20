@@ -126,6 +126,7 @@ namespace MeshPageCook
         {
             parts.add(part.toSlice())
         }
+
         let partSlice = parts.toSlice()
 
         var clusters: Array!{Streaming.Pack.ResourceInput}
@@ -456,10 +457,10 @@ namespace MeshPageCook
             box.add(positions[index])
         }
 
-        let triangles = reduced.count / 3
-        let order     = mortonOrder(positions.toSlice(), reduced, box)
+        let triangles  = reduced.count / 3
+        let order      = mortonOrder(positions.toSlice(), reduced, box)
         let orderSlice = order.toSlice()
-        let count     = (triangles + ClusterTriangles - 1) / ClusterTriangles
+        let count      = (triangles + ClusterTriangles - 1) / ClusterTriangles
         result.clusters.reserve(count)
         for part in count
         {

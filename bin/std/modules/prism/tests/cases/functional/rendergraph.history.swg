@@ -54,14 +54,14 @@ func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, des
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 8, height: 8})
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(display)
     var graph: RenderGraph
     defer graph.release(gpu)
     let small = TextureDesc{width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}
     var large = small
-    large.width = 8
+    large.width  = 8
     large.height = 8
 
     let first  = temporalFrame(ref graph, gpu, display, small, false, reproject: true)

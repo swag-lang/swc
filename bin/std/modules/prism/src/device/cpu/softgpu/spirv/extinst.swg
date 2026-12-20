@@ -304,8 +304,8 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         let tmp = m.tmp.storage()
         for i in n
         {
-            let value = f[a + i]
-            var exponent = 0_s32
+            let value       = f[a + i]
+            var exponent    = 0_s32
             var significand = value
             if value != 0 and Math.isFinite(value)
             {
@@ -340,8 +340,8 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.FrexpStruct:
         for i in n / 2
         {
-            let value = f[a + i]
-            var exponent = 0_s32
+            let value       = f[a + i]
+            var exponent    = 0_s32
             var significand = value
             if value != 0 and Math.isFinite(value)
             {

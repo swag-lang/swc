@@ -8,9 +8,9 @@ using Core, Prism.Vulkan
 private const Adapter = #gettag("Scope.ShadercAdapter", string, "")
 
 #[Swag.Foreign("scope_shaderc", link: Adapter, callconv: .C)]
-private func scope_shaderc_symbol(name: [*] const u8, size: u64)->maybe *const void;
+private func scope_shaderc_symbol(name: [*] const u8, size: u64)->maybe *const void
 
-private var g_ShaderCompiler: Shader.Compiler
+private var g_ShaderCompiler:     Shader.Compiler
 private var g_ShaderCompilerLock: Swag.Mutex
 
 func modelShaderCompiler()->maybe Shader.ICompiler fail

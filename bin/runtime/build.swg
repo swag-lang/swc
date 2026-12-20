@@ -38,7 +38,7 @@ namespace Swag
     // The intrinsic 'Swag.compiler()' will return that interface at compile-time, and 'null' at runtime.
     interface ICompiler
     {
-        mtd getBuildCfg()->maybe *Build.Config             // Returns the build configuration of the current module
+        mtd getBuildCfg()->maybe *Build.Config     // Returns the build configuration of the current module
     }
 }
 

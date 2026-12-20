@@ -566,12 +566,13 @@ private impl SlideTableStyle
 
 // The line that two touching cells share. An authored line wins over the style, a thicker one over
 // a thinner one, and the later cell on a tie.
-private func resolveEdge(
-    cells: *const Array!{SlideTableCell},
-    grid: *const Array!{u32},
-    style: *const SlideTableStyle,
-    rows, columns, index, side: u64
-)->SlideTableBorder
+private func resolveEdge(cells: *const Array!{SlideTableCell},
+                         grid: *const Array!{u32},
+                         style: *const SlideTableStyle,
+                         rows,
+                         columns,
+                         index,
+                         side: u64)->SlideTableBorder
 {
     let cell  = ref cells[index]
     var other = Swag.U32.Max
@@ -677,15 +678,13 @@ private func appendBorder(output: *String, name: string, edge: *const SlideTable
 }
 
 // Writes each row's cells, giving a shared line to the cell on its right or below it.
-private func renderCells(
-    result: *String,
-    rowOpen: *const Array!{String},
-    rowHeights: *const Array!{u64},
-    cells: *const Array!{SlideTableCell},
-    style: *const SlideTableStyle,
-    columnCount: u64,
-    pageWidth: f32
-)
+private func renderCells(result: *String,
+                         rowOpen: *const Array!{String},
+                         rowHeights: *const Array!{u64},
+                         cells: *const Array!{SlideTableCell},
+                         style: *const SlideTableStyle,
+                         columnCount: u64,
+                         pageWidth: f32)
 {
     let rows    = rowOpen.count
     var columns = columnCount

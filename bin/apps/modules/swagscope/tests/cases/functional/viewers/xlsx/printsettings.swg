@@ -24,16 +24,20 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let pages: Gui.Print.IPageSource = ref source
     Swag.require(pages.pageCount() == 3 and source.rows.count == 82)
     Swag.require(source.columns.count == 2 and source.columns[0] == 1 and source.columns[1] == 3)
-    Swag.require(source.titles.count == 1 and source.titles[0].index == 0 and source.titles[0].cells[0].text == "Team title")
-    Swag.require(source.rows[0].index == 2 and source.rows[0].cells.count == 1 and source.rows[0].cells[0].text == "First body entry")
+    Swag.require(source.titles.count == 1 and
+                 source.titles[0].index == 0 and
+                 source.titles[0].cells[0].text == "Team title")
+    Swag.require(source.rows[0].index == 2 and
+                 source.rows[0].cells.count == 1 and
+                 source.rows[0].cells[0].text == "First body entry")
     Swag.require(source.rows[39].index == 41 and source.rows[39].cells[0].text == "Second page body")
     Swag.require(source.rows[81].index == 83 and source.rows[81].cells[0].text == "Last body entry")
 
-    let size = expect pages.pageSize(1)
+    let size  = expect pages.pageSize(1)
     let first = expect pages.renderPage(0, 1, {0, 0, size.x, size.y})
     let next  = expect pages.renderPage(1, 1, {0, 0, size.x, size.y})
     let last  = expect pages.renderPage(2, 1, {0, 0, size.x, size.y})
-    var ink = false
+    var ink   = false
     for y in 42 until 55
     {
         for x in 40 until 117
@@ -48,7 +52,10 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     panel.showSheet(0)
     let other = expect Xlsx.PrintPages.capture(panel.grid)
-    Swag.require(panel.sheet == 0 and other.columns.count == 8 and other.rows.count == 7 and other.titles.isEmpty())
+    Swag.require(panel.sheet == 0 and
+                 other.columns.count == 8 and
+                 other.rows.count == 7 and
+                 other.titles.isEmpty())
     Swag.require(other.rows[6].cells.count == 1 and other.rows[6].cells[0].text == "Other sheet")
 }
 
@@ -61,16 +68,16 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var host: HeadlessHost
     let window = openFramedViewerWindow(ref host, path, false, width: 640, height: 480)
     defer host.shutdown()
-    let panel = expect cast(*Xlsx.Panel, window.currentView)
+    let panel  = expect cast(*Xlsx.Panel, window.currentView)
     var source = expect Xlsx.PrintPages.capture(unwrap panel.grid)
     let pages: Gui.Print.IPageSource = ref source
-    let size = expect pages.pageSize(0)
+    let size   = expect pages.pageSize(0)
     Swag.require(source.hasAuthoredPageSetup() and size == Math.Point{792, 612})
     Swag.require(pages.pageCount() == 4 and source.rows.count == 82 and source.titles.count == 1)
     Swag.require(source.bands[0].end == 25 and source.bands[3].first == 75)
     Swag.require(source.rows[81].cells[0].text == "Last body entry")
 
-    let gray = Color.fromRgb(196, 196, 196)
+    let gray  = Color.fromRgb(196, 196, 196)
     let white = Color.fromArgb(Argb.White)
     for index in [0_u64, 3_u64]
     {
@@ -97,10 +104,10 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var host: HeadlessHost
     let window = openFramedViewerWindow(ref host, path, false, width: 640, height: 480)
     defer host.shutdown()
-    let panel = expect cast(*Xlsx.Panel, window.currentView)
+    let panel  = expect cast(*Xlsx.Panel, window.currentView)
     var source = expect Xlsx.PrintPages.capture(unwrap panel.grid)
     let pages: Gui.Print.IPageSource = ref source
-    let size = expect pages.pageSize(0)
+    let size   = expect pages.pageSize(0)
     Swag.require(Math.isEqualEpsilon(size.x, 595.276, 0.01) and Math.isEqualEpsilon(size.y, 841.89, 0.01))
     Swag.require(pages.pageCount() == 2 and source.titles.count == 1 and source.rows.count == 82)
     let tile = expect pages.renderPage(0, 1, {35, 59, 4, 4})

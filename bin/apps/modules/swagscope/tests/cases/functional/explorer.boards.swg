@@ -243,10 +243,14 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
                  code.lines == 9 and
                  Utf8.startsWith(code.excerpt, "#include <cstdint>\n\n// Generic C++ lexer verification fixture.\n"))
     var upperCode = ExplorerEntry{name: "sample.CPP", path: code.path}
-    Swag.require(probeEntry(ref upperCode) and upperCode.lines == code.lines and upperCode.excerpt == code.excerpt)
+    Swag.require(probeEntry(ref upperCode) and
+                 upperCode.lines == code.lines and
+                 upperCode.excerpt == code.excerpt)
     Swag.require(probeEntry(ref notes) and notes.sections == 7)
     var upperNotes = ExplorerEntry{name: "comprehensive.MD", path: notes.path}
-    Swag.require(probeEntry(ref upperNotes) and upperNotes.sections == notes.sections and upperNotes.excerpt == notes.excerpt)
+    Swag.require(probeEntry(ref upperNotes) and
+                 upperNotes.sections == notes.sections and
+                 upperNotes.excerpt == notes.excerpt)
     Swag.require(probeEntry(ref font) and font.face == "Swag Scope Arabic Fixture · Regular")
     Swag.require(not probeEntry(ref other))
 }
@@ -331,6 +335,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 
     discard expect File.writeAllBytes(archivePath, buildZipEntries(archiveEntries).toSlice())
     var manyFolders = ExplorerEntry{name: "folders.zip", path: archivePath}
-    Swag.require(probeEntry(ref manyFolders) and manyFolders.members == 6 and
+    Swag.require(probeEntry(ref manyFolders) and
+                 manyFolders.members == 6 and
                  manyFolders.excerpt == "a/\nb/\nc/\nd/\ne/\n")
 }

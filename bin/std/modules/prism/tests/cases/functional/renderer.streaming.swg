@@ -817,8 +817,11 @@ const LevelBytes = 262_144_u64
     }
 
     streaming.prepareReads(Swag.U64.Max)
-    Swag.require(planner.mapped.count == 4 and planner.mapped[0] == 3 and planner.mapped[1] == 2 and
-                 planner.mapped[2] == 1 and planner.mapped[3] == 0)
+    Swag.require(planner.mapped.count == 4 and
+                 planner.mapped[0] == 3 and
+                 planner.mapped[1] == 2 and
+                 planner.mapped[2] == 1 and
+                 planner.mapped[3] == 0)
 
     let stats = streaming.readStats()
     Swag.require(stats.visible == 3 and stats.visibleMissing == 1 and stats.visibleCoarse == 2)

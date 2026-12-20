@@ -59,17 +59,17 @@ struct RenderCpu
         stencilMode:    ClippingMode = Set
         stackStencilOn: Array!{bool}     // Regions suspended by the render targets bound inside them.
 
-        font:           maybe *Font
-        fontAtlasIndex: s32 = -1
-        fontEffect:     FontEffectParams
-        overlapMode:    bool
-        overlapPass:    u8
-        overlapAlpha:   Array!{u8}
-        overlapWritten: Array!{u8}
-        overlapRows:    Array!{OverlapRow}
-        alphaResolve:   bool
+        font:                 maybe *Font
+        fontAtlasIndex:       s32 = -1
+        fontEffect:           FontEffectParams
+        overlapMode:          bool
+        overlapPass:          u8
+        overlapAlpha:         Array!{u8}
+        overlapWritten:       Array!{u8}
+        overlapRows:          Array!{OverlapRow}
+        alphaResolve:         bool
         compositeTargetAlpha: bool
-        whiteMatte:     maybe [*] u8
+        whiteMatte:           maybe [*] u8
 
         blurAxis:      s32
         blurRadius:    f32 = 4
@@ -7568,7 +7568,7 @@ private impl RenderCpu
         }
 
         clearScratchRows(.overlapAlpha.storage(), image.width, bounds)
-        var solid = .solidOverlapColor(ref batch)
+        var solid         = .solidOverlapColor(ref batch)
         let preserveAlpha = .compositeTargetAlpha and .colorMask.a
         if preserveAlpha
         {

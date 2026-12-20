@@ -87,6 +87,7 @@ func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Pr
         Swag.require(livePasses(renderer, "visibility") == 1)
         Swag.require(accessOf(renderer, "forward", "visibility buffer", .Sampled) != null)
     }
+
     Swag.require(livePasses(renderer, "depth prepass") == 0)
     Swag.require(livePasses(renderer, "instance culling") == (result.gpuCulled ? 1 : 0))
     Swag.require(livePasses(renderer, "depth copy") == 1)

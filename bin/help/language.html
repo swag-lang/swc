@@ -166,7 +166,6 @@
 <li><a href="#_014_001_constexpr_swg">Constexpr</a></li>
 <li><a href="#_014_002_run_swg">Run</a></li>
 <li><a href="#_014_003_compiler_instructions_swg">Compiler Instructions</a></li>
-<li><a href="#_014_004_code_inspection_swg">Code Inspection</a></li>
 </ul>
 </li>
 <li><a href="#_015_000_metaprogramming_swg">Metaprogramming</a>
@@ -818,7 +817,7 @@ indent-style = spaces</span></div>
 <p>Directives introduce compiler-executed blocks, conditional compilation, module configuration, source inclusion, diagnostics, and code injection.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#ast</span>  <span class="SCmp">#assert</span>  <span class="SItr">#code</span>  <span class="SCmp">#error</span>
 <span class="SCmp">#foreignlib</span>  <span class="SCmp">#global</span>  <span class="SCmp">#import</span>  <span class="SItr">#include</span>  <span class="SCmp">#inject</span>
-<span class="SCmp">#load</span>  <span class="SFct">#main</span>  <span class="SFct">#message</span>  <span class="SFct">#premain</span>  <span class="SCmp">#print</span>  <span class="SFct">#run</span>
+<span class="SCmp">#load</span>  <span class="SFct">#main</span>  <span class="SFct">#premain</span>  <span class="SCmp">#print</span>  <span class="SFct">#run</span>
 <span class="SCmp">#static</span>  <span class="SFct">#test</span>  <span class="SItr">#type</span>  <span class="SCmp">#warning</span>  <span class="SFct">#init</span>  <span class="SFct">#drop</span></span></div>
 <h3 id="_002_007_keywords_swg_Compile-Time_Introspection">Compile-Time Introspection</h3>
 <div class="code-block"><span class="SCde"><span class="SItr">#alignof</span>  <span class="SItr">#defined</span>  <span class="SItr">#decltype</span>  <span class="SItr">#fullnameof</span>  <span class="SItr">#gettag</span>  <span class="SItr">#hastag</span>
@@ -9283,7 +9282,6 @@ swc test -w path/to/workspace -m messages</span></div>
 <tr><td>'PrintMicro(stages: string...)'</td><td>Print generated Micro IR at selected pipeline stages</td></tr>
 <tr><td><span class="code-inline">Inline()</span></td><td>Require inlining</td></tr>
 <tr><td><span class="code-inline">NoInline()</span></td><td>Ask the backend not to inline</td></tr>
-<tr><td><span class="code-inline">PlaceHolder()</span></td><td>Generate an empty function body</td></tr>
 <tr><td>'Optimize(level: bool)'</td><td>Enable or disable optimized code generation</td></tr>
 </tbody>
 </table>
@@ -11085,7 +11083,7 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
 <p>That module reports every warning as an error, except unreachable code, which it does not report at all.</p>
 <h2 id="_014_000_compile-time_evaluation_swg">Compile-time Evaluation</h2>
 <h3 id="_014_000_compile-time_evaluation_swg_Compile-Time_Execution">Compile-Time Execution</h3>
-<p>Swag reuses the language for compile-time work. Constant expressions evaluate pure computations needed by types and declarations; <span class="code-inline">#run</span> executes arbitrary compile-time code; directives select or validate source; <span class="code-inline">#message</span> observes compiler events.</p>
+<p>Swag reuses the language for compile-time work. Constant expressions evaluate pure computations needed by types and declarations; <span class="code-inline">#run</span> executes arbitrary compile-time code; directives select or validate source.</p>
 <p>Compile-time execution can generate runtime declarations, but it is still part of the build. Keep it deterministic, report errors at the source that caused them, and avoid unnecessary filesystem or environment dependencies.</p>
 <h3 id="_014_001_constexpr_swg">Constexpr</h3>
 <h3 id="_014_001_constexpr_swg_Constant-Evaluable_Functions">Constant-Evaluable Functions</h3>
@@ -11429,41 +11427,10 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 <p>Example:</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#foreignlib</span>(<span class="SStr">"kernel32"</span>)</span></div>
 <p>This directive only supplies the native link dependency. Declare imported symbols separately with <span class="code-inline">#[Swag.Foreign]</span>.</p>
-<h3 id="_014_004_code_inspection_swg">Code Inspection</h3>
-<h3 id="_014_004_code_inspection_swg_Code_Inspection">Code Inspection</h3>
-<p><span class="code-inline">#message</span> registers a compile-time handler for compiler events. Inside the handler, <span class="code-inline">Swag.compiler().getMessage()</span> describes the event and <span class="code-inline">Swag.compiler().compileString()</span> adds generated Swag source to the current module.</p>
-<p>Use the narrowest message mask possible. Per-symbol masks such as <span class="code-inline">SemFunctions</span> may run many times; pass masks such as <span class="code-inline">PassAfterSemantic</span> run once for the module.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">var</span> <span class="SCst">CodeInspectionHookRan</span> = <span class="SKwd">false</span>
-
-<span class="SFct">#message</span>(<span class="SNsp">Swag</span>.<span class="SCst">CompilerMsgMask</span>.<span class="SCst">PassAfterSemantic</span>)
-{
-    <span class="SKwd">let</span> itf = <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>()
-    <span class="SKwd">let</span> msg = <span class="SKwd">unwrap</span> itf.<span class="SFct">getMessage</span>()
-
-    <span class="SLgc">if</span> msg.kind != <span class="SNsp">Swag</span>.<span class="SCst">CompilerMsgKind</span>.<span class="SCst">PassAfterSemantic</span>
-    {
-        <span class="SLgc">return</span>
-    }
-
-    itf.<span class="SFct">compileString</span>(<span class="SStr">"#init { CodeInspectionHookRan = true }\n"</span>)
-}
-
-<span class="SFct">#test</span>
-{
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SCst">CodeInspectionHookRan</span>)
-}</span></div>
-<p>The message payload depends on its <span class="code-inline">kind</span>:</p>
-<ul>
-<li><span class="code-inline">SemFunctions</span> provides the function name and a <span class="code-inline">TypeInfoFunc</span>.</li>
-<li><span class="code-inline">SemTypes</span> provides a reflected type.</li>
-<li><span class="code-inline">SemGlobals</span> provides a global name and type.</li>
-<li>pass events identify a compilation phase rather than one declaration.</li>
-</ul>
-<p>Always check nullable payload fields before dereferencing them in a handler that subscribes to more than one event kind.</p>
 <h2 id="_015_000_metaprogramming_swg">Metaprogramming</h2>
 <h3 id="_015_000_metaprogramming_swg_Metaprogramming">Metaprogramming</h3>
-<p>Swag can transform code at the call site with mixins and macros, inject source from <span class="code-inline">#ast</span>, or add module-wide declarations through the compiler interface.</p>
-<p>Prefer the narrowest mechanism that fits the job: a generic for type-safe reuse, a macro for caller-context expressions, a mixin for injected statements or declarations, <span class="code-inline">#ast</span> for local generated syntax, and <span class="code-inline">compileString</span> for event-driven module generation.</p>
+<p>Swag can transform code at the call site with mixins and macros, or inject source from <span class="code-inline">#ast</span>.</p>
+<p>Prefer the narrowest mechanism that fits the job: a generic for type-safe reuse, a macro for caller-context expressions, a mixin for injected statements or declarations, and <span class="code-inline">#ast</span> for local generated syntax.</p>
 <h3 id="_015_001_mixins_swg">Mixins</h3>
 <h3 id="_015_001_mixins_swg_Mixins">Mixins</h3>
 <p>A mixin in Swag is declared similarly to a function but with the attribute <span class="code-inline">#[Swag.Mixin]</span>. Mixins inject code into the caller's scope, manipulate variables, or execute as if written in that scope. This file provides a clear set of examples and tests.</p>
@@ -11985,16 +11952,14 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 <span class="SCmp">#assert</span>(myGeneratedConst == <span class="SNum">666</span>)</span></div>
 <h3 id="_015_004_compiler_interface_swg">Compiler Interface</h3>
 <h3 id="_015_004_compiler_interface_swg_The_Compiler_Interface">The Compiler Interface</h3>
-<p><span class="code-inline">Swag.compiler()</span> exposes <span class="code-inline">Swag.ICompiler</span> while code is executing at compile time. At runtime the intrinsic is <span class="code-inline">null</span>, so keep it inside <span class="code-inline">#run</span>, <span class="code-inline">#message</span>, macros, mixins, or other compile-time-only code.</p>
-<p>The current interface has three methods:</p>
+<p><span class="code-inline">Swag.compiler()</span> exposes <span class="code-inline">Swag.ICompiler</span> while code is executing at compile time. At runtime the intrinsic is <span class="code-inline">null</span>, so keep it inside <span class="code-inline">#run</span>, macros, mixins, or other compile-time-only code.</p>
+<p>The interface has one method:</p>
 <table class="table-markdown">
 <thead>
 <tr><th>Method</th><th>Valid context</th><th>Result</th></tr>
 </thead>
 <tbody>
 <tr><td><span class="code-inline">getBuildCfg()</span></td><td>Compile-time code</td><td>Mutable configuration for the current module</td></tr>
-<tr><td><span class="code-inline">getMessage()</span></td><td>A <span class="code-inline">#message</span> handler</td><td>Payload for the event being handled</td></tr>
-<tr><td><span class="code-inline">compileString(source)</span></td><td>Compile-time code</td><td>Parse and add generated source to the module</td></tr>
 </tbody>
 </table>
 <h3 id="_015_004_compiler_interface_swg_Reading_the_Build_Configuration">Reading the Build Configuration</h3>
@@ -12007,29 +11972,6 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
     cfg.backendKind    = .<span class="SCst">Executable</span>
 }</span></div>
 <p>Command-line options are resolved before this setup executes. The effective configuration is also available for inspection, but changing target paths or backend settings after compilation has started is not a supported way to override CLI options.</p>
-<h3 id="_015_004_compiler_interface_swg_Receiving_Compiler_Messages">Receiving Compiler Messages</h3>
-<p>Subscribe with a mask from <span class="code-inline">Swag.CompilerMsgMask</span>:</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#message</span>(<span class="SNsp">Swag</span>.<span class="SCst">CompilerMsgMask</span>.<span class="SCst">SemFunctions</span>)
-{
-    <span class="SKwd">let</span> message = <span class="SKwd">unwrap</span> <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>().<span class="SFct">getMessage</span>()
-    <span class="SLgc">if</span> message.type == <span class="SKwd">null</span> <span class="SLgc">or</span> message.name == <span class="SKwd">null</span>
-    {
-        <span class="SLgc">return</span>
-    }
-
-    <span class="SKwd">let</span> functionType = <span class="SKwd">assume</span> <span class="SKwd">cast</span>(*<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst">TypeInfoFunc</span>, message.type)
-    <span class="SCmt">// Inspect functionType.parameters, functionType.returnType, and attributes.</span>
-}</span></div>
-<p>The payload fields are nullable because their meaning depends on the event. Check <span class="code-inline">message.kind</span> and the fields you need before casting.</p>
-<h3 id="_015_004_compiler_interface_swg_Compiling_Generated_Source">Compiling Generated Source</h3>
-<p><span class="code-inline">compileString</span> adds source to the same module. Generated code follows normal visibility rules; an injected file cannot name a symbol declared <span class="code-inline">private</span> in a different source file.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#message</span>(<span class="SNsp">Swag</span>.<span class="SCst">CompilerMsgMask</span>.<span class="SCst">PassAfterSemantic</span>)
-{
-    <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>().<span class="SFct">compileString</span>(
-        <span class="SStr">"internal func generatedAnswer()-&gt;s32 { return 42 }\n"</span>)
-}</span></div>
-<p>Prefer <span class="code-inline">#ast</span> when an expression or a small declaration can be generated locally. Use <span class="code-inline">compileString</span> for module-wide generation driven by compiler events. Keep generated names deterministic and include a final newline so diagnostic locations remain readable.</p>
-<p>The runnable code-inspection section demonstrates a complete handler whose generated <span class="code-inline">#init</span> block is exercised by a test.</p>
 <h2 id="_016_000_interoperability_swg">Interoperability</h2>
 <p>Swag interoperates with native libraries through the target C ABI. Keep the boundary explicit: match the external declaration exactly, use fixed-width types, model nullability, and keep ownership rules in a small wrapper that presents ordinary Swag types to the rest of the program.</p>
 <p>The current native toolchain targets Windows x86-64. The examples in this chapter therefore use Windows system libraries while keeping the ABI guidance portable.</p>
@@ -12115,7 +12057,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1195</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1196</div>
 </footer>
 </section>
 </main>
@@ -13085,8 +13027,6 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|The #error and #warning Directives|_014_003_compiler_instructions_swg_The___error__and___warning__Directives|",
 "h|The #global Directive|_014_003_compiler_instructions_swg_The___global__Directive|",
 "h|The #foreignlib Directive|_014_003_compiler_instructions_swg_The___foreignlib__Directive|",
-"h|Code Inspection|_014_004_code_inspection_swg|",
-"h|Code Inspection|_014_004_code_inspection_swg_Code_Inspection|",
 "h|Metaprogramming|_015_000_metaprogramming_swg|",
 "h|Metaprogramming|_015_000_metaprogramming_swg_Metaprogramming|",
 "h|Mixins|_015_001_mixins_swg|",
@@ -13121,8 +13061,6 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Compiler Interface|_015_004_compiler_interface_swg|",
 "h|The Compiler Interface|_015_004_compiler_interface_swg_The_Compiler_Interface|",
 "h|Reading the Build Configuration|_015_004_compiler_interface_swg_Reading_the_Build_Configuration|",
-"h|Receiving Compiler Messages|_015_004_compiler_interface_swg_Receiving_Compiler_Messages|",
-"h|Compiling Generated Source|_015_004_compiler_interface_swg_Compiling_Generated_Source|",
 "h|Interoperability|_016_000_interoperability_swg|",
 "h|Foreign Functions|_016_001_foreign_functions_swg|",
 "h|Foreign Functions|_016_001_foreign_functions_swg_Foreign_Functions|",

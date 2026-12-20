@@ -126,9 +126,9 @@ struct PdfPageCache
 {
     // Resident pages, in no particular order. A page borrowed for a frame stays where it is
     // while another is adopted or evicted.
-    pages: ArrayPtr!{PdfResidentPage}
+    pages:  ArrayPtr!{PdfResidentPage}
     loader: maybe *PdfPageLoader
-    clock: u64     // Stamps `PdfResidentPage.used`, so the oldest page outside the band goes first.
+    clock:  u64     // Stamps `PdfResidentPage.used`, so the oldest page outside the band goes first.
 }
 
 impl PdfPageCache
@@ -138,7 +138,7 @@ impl PdfPageCache
     {
         .close(app)
         let allocator = Swag.getContext().allocator
-        let loader = Memory.new!{PdfPageLoader}(allocator)
+        let loader    = Memory.new!{PdfPageLoader}(allocator)
         loader.allocator = allocator
         loader.source    = reader.source()
         .loader          = loader
@@ -343,7 +343,6 @@ impl PdfPageCache
             .pages.deleteAt(victim)
         }
     }
-
 }
 
 impl PdfPageLoader

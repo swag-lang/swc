@@ -716,7 +716,7 @@ internal impl Renderer
             {
                 // Both occlusion phases have already written the winning IDs alongside depth.
                 d.visibility = d.gbuffer
-                d.tiles = try me.declareVisibilityTiles(graph, recorders, ref passes.visibilityClassify, d.visibility, d.raster, d.culled, d.width, d.height)
+                d.tiles      = try me.declareVisibilityTiles(graph, recorders, ref passes.visibilityClassify, d.visibility, d.raster, d.culled, d.width, d.height)
             }
             else if me.visibilityFrame and d.sceneColorDesc.samples == 1
             {
@@ -902,6 +902,7 @@ internal impl Renderer
             if frame.stats.slots
             {
                 let staging = .importTexture("virtual shadow staging", virtual.staging, .ShaderRead)
+
                 // Capture all gates before recording. The following frame may resize
                 // the planner's arrays while these command lists are still being built.
                 passes.shadowRows.reserve(virtual.slots)
@@ -913,7 +914,7 @@ internal impl Renderer
 
                 for ref pass, index in passes.shadowPasses where pass.group != VirtualShadowMaps.NoGroup
                 {
-                    let group = virtual.groups[pass.group]
+                    let group  = virtual.groups[pass.group]
                     let column = pass.pageSlot % VirtualShadowMaps.StagingColumns
                     if pass.pageSlot != group.first and column != 0
                     {
@@ -933,6 +934,7 @@ internal impl Renderer
 
                     .read(shadow, records)
                     .use(shadow, staging, .DepthTarget)
+
                     // Bound indirect commands even when the previous row was empty.
                     .splitPass(shadow, pass.itemCount() * span, maxItems: 512)
                     recorders.add(passes.shadowRows.backPtr())
@@ -1281,15 +1283,18 @@ internal impl Renderer
             if d.screenSpace
             {
                 var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                let preview = me.awaitsStreamedAcceleration()
+                let preview        = me.awaitsStreamedAcceleration()
                 if preview and screenSettings.diffuse.finalGather == .Adaptive
                 {
                     screenSettings.diffuse.finalGather = .Off
                 }
+
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.lightingAge()} : ScreenProbes{}
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.
-                let tracesOcclusion = not preview and screenSettings.occlusion.traced and (d.emissive or d.reflects or d.traces)
+                let tracesOcclusion = not preview and
+                                      screenSettings.occlusion.traced and
+                                      (d.emissive or d.reflects or d.traces)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
                 let gather = d.traces and
                              screenSettings.diffuse.enabled and
@@ -1597,7 +1602,7 @@ internal impl Renderer
                               me.device.features().sampledDepth and
                               me.partitionTransmission(transparentPass.keys, paneKeys, blendKeys)
             let paneKeySlice = paneKeys.toSlice()
-            let splitsAlpha = partitioned and not blendKeys.isEmpty()
+            let splitsAlpha  = partitioned and not blendKeys.isEmpty()
             if partitioned and (not splitsAlpha or orderedAlpha)
             {
                 d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height)

@@ -7,9 +7,9 @@ struct SceneCameraView
 {
     public
     {
-        name: String           // The name of the node or camera, which can be empty.
-        node: u32              // Index in [[Prism.Scene.nodes]].
-        rest: OrbitCamera      // The camera framed from the rest pose, with world +Y as up.
+        name:  String          // The name of the node or camera, which can be empty.
+        node:  u32             // Index in [[Prism.Scene.nodes]].
+        rest:  OrbitCamera     // The camera framed from the rest pose, with world +Y as up.
         clips: Array!{u32}     // Indices in [[Prism.Scene.animations]] that move the camera or an ancestor.
     }
 
@@ -37,8 +37,8 @@ impl SceneCameras
     // `index` is in [[Prism.SceneCameras.items]] and `pose` must come from [[Prism.SceneCameras.createPose]].
     mtd const frame(index: u32, pose: *const AnimationInstance)->OrbitCamera
     {
-        let entry = ref .items[index]
-        let world = pose.nodeWorld(entry.poseNode)
+        let entry  = ref .items[index]
+        let world  = pose.nodeWorld(entry.poseNode)
         var result = entry.rest
         discard result.applyAuthoredPose(ref world, result.verticalFov)
         return result
@@ -55,7 +55,7 @@ impl SceneCameras
         let reached = scene.reachedNodes()
         let worlds  = scene.worldTransforms()
         var parents, slots: Array!{u32}
-        var included: Array!{bool}
+        var included:       Array!{bool}
         parents.resize(scene.nodes.count)
         slots.resize(scene.nodes.count)
         included.resize(scene.nodes.count)

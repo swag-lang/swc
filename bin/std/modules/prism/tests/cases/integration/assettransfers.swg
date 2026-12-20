@@ -8,8 +8,8 @@ using Core
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    let data: [4] u8 = [2, 4, 6, 8]
+    let gpu:  IDevice = device
+    let data: [4] u8  = [2, 4, 6, 8]
     device.captureTransfers = true
     let buffer = expect gpu.createBuffer({size: data.count, usage: .Storage}, data)
     defer gpu.destroyBuffer(buffer)

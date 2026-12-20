@@ -344,6 +344,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
     }
 
     let extension = Path.lowercaseExtension(name)
+
     // An archive holds files; its directory says how many without unpacking any.
     if extension == ".zip"
     {

@@ -60,8 +60,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(sheet.sparklines[0].address == Xlsx.Address{3, 2} and sheet.sparklines[1].address == Xlsx.Address{4, 3})
 
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, path, true, width: 680, height: 360)
-    let view    = assume cast(*Xlsx.Panel, window.currentView)
+    let window = framedViewerWindow(ref host, path, true, width: 680, height: 360)
+    let view   = assume cast(*Xlsx.Panel, window.currentView)
     Swag.require(view.workbook.loads[1] == .Deferred and view.workbook.sheets[1].rows.isEmpty())
     let grid    = unwrap view.grid
     let columns = grid.cellRect({3, 2}, {3, 2})

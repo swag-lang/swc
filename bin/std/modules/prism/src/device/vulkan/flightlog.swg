@@ -32,7 +32,7 @@ impl VulkanFlightLog
         }
 
         let entry = ref .entries[.next % Capacity]
-        .next += 1
+        .next            += 1
         entry.queueIndex = queueIndex
         entry.value      = value
         entry.lists      = lists.count
@@ -76,8 +76,12 @@ impl VulkanFlightLog
         for i in count
         {
             let entry = ref .entries[(.next - count + i) % Capacity]
-            report.appendFormat("queue % value % lists % commands % passes %\n", entry.queueIndex, entry.value,
-                                entry.lists, entry.commands, entry.passes)
+            report.appendFormat("queue % value % lists % commands % passes %\n",
+                                entry.queueIndex,
+                                entry.value,
+                                entry.lists,
+                                entry.commands,
+                                entry.passes)
         }
     }
 }
@@ -97,7 +101,10 @@ impl VulkanDevice
         var report = Format.toString("% returned VK_ERROR_DEVICE_LOST on %\nqueue % value %\n", operation, .identity, queueIndex, value)
         for ref queue, index in .queues
         {
-            report.appendFormat("queue % family % submitted % last known complete %\n", index, queue.family, queue.submitted,
+            report.appendFormat("queue % family % submitted % last known complete %\n",
+                                index,
+                                queue.family,
+                                queue.submitted,
                                 Swag.atomicLoad(ref queue.completed))
         }
 

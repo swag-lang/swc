@@ -8,8 +8,8 @@ using Core, Ogl
 {
     var renderer: RenderOgl
     renderer.setOffscreen()
-    let gpu:      IRenderer = ref renderer
-    var context = expect gpu.createContext(null, 64, 48)
+    let gpu: IRenderer = ref renderer
+    var context        = expect gpu.createContext(null, 64, 48)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

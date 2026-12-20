@@ -9,7 +9,7 @@ using Core, Pixel, Pdf
     let layers = reader.loadInventory().layers
     Swag.require(layers.count == 2 and layers[0].visible and not layers[1].visible)
 
-    var page = expect reader.loadPage(0)
+    var page        = expect reader.loadPage(0)
     let visibleText = TextIndex.build(ref page, includeRuns: false).text
     let searchText  = expect reader.loadPageText(0)
     Swag.require(searchText == visibleText)

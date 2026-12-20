@@ -171,7 +171,7 @@ impl ISource for Source
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.inPlace = read.borrowedDestination and .storesContiguously(read, first, last)
+            job.inPlace     = read.borrowedDestination and .storesContiguously(read, first, last)
             if not job.inPlace
             {
                 job.block = .takeStaging(end - start)
@@ -214,7 +214,9 @@ private impl Source
         for index in first to last
         {
             let chunk = .index.chunks[index]
-            if Index.codecOf(chunk.codec) != .None or chunk.storedSize != chunk.outputSize or chunk.fileOffset != offset
+            if Index.codecOf(chunk.codec) != .None or
+               chunk.storedSize != chunk.outputSize or
+               chunk.fileOffset != offset
             {
                 return false
             }
@@ -271,6 +273,7 @@ private impl Source
             {
                 .giveStaging(job.block)
             }
+
             Memory.delete(job)
             discard .inFlight.sub(1)
             completions.push(outers)

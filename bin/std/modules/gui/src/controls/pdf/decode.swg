@@ -215,6 +215,7 @@ private func prepareFormSyntax(bytes: [..] const u8)->FormSyntax
         }
 
         let token = readContentOperator(ref content)
+
         // Unexpected delimiters must go through the interpreter's error recovery.
         if not token.count
         {
@@ -2312,9 +2313,13 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
     }
 
     // Type 3 glyph programs supply their own paint. Only mode 3 suppresses them (ISO 32000-1, 9.3.6).
-    let type3        = font and font.type3CharProcs != InvalidNode
-    let renderMode   = type3 and state.renderMode != 3 ? 0 : state.renderMode
-    if parser.keepPartial and decode == .Complete and bytes.count and renderMode != 3 and renderMode != 7
+    let type3      = font and font.type3CharProcs != InvalidNode
+    let renderMode = type3 and state.renderMode != 3 ? 0 : state.renderMode
+    if parser.keepPartial and
+       decode == .Complete and
+       bytes.count and
+       renderMode != 3 and
+       renderMode != 7
     {
         let name = state.fontName.toString()
         if name.count and (not font or (not type3 and not font.hasStandard and font.program == .None))
@@ -2510,8 +2515,12 @@ private func formBounds(parser: *PdfParser, page: *const Page, formId: u32, stat
     }
 
     let box    = parser.nodes[boxId].values
-    let bounds = transformedBounds(state, page, nodeNumber(parser, box[0]), nodeNumber(parser, box[1]),
-                                   nodeNumber(parser, box[2]), nodeNumber(parser, box[3]))
+    let bounds = transformedBounds(state,
+                                   page,
+                                   nodeNumber(parser, box[0]),
+                                   nodeNumber(parser, box[1]),
+                                   nodeNumber(parser, box[2]),
+                                   nodeNumber(parser, box[3]))
     return {bounds, true}
 }
 
@@ -2665,7 +2674,7 @@ private func compositeIsolatedForm(parser: *PdfParser, page: *Page, first: u64, 
         {
             let left = Math.min(painted.x, box.x)
             let top  = Math.min(painted.y, box.y)
-            painted  = {left, top, Math.max(painted.right(), box.right()) - left, Math.max(painted.bottom(), box.bottom()) - top}
+            painted = {left, top, Math.max(painted.right(), box.right()) - left, Math.max(painted.bottom(), box.bottom()) - top}
         }
     }
 
@@ -2695,7 +2704,8 @@ private func compositeIsolatedForm(parser: *PdfParser, page: *Page, first: u64, 
         let bounds = try checkRasterBounds(page.width, page.height, options)
         let pixels = cast(u64, bounds.width) * cast(u64, bounds.height)
         let marks  = page.items.count - first
-        if parser.isolatedGroupCount >= MaxPageGroups or pixels > MaxPagePixels - parser.isolatedGroupPixels or
+        if parser.isolatedGroupCount >= MaxPageGroups or
+           pixels > MaxPagePixels - parser.isolatedGroupPixels or
            marks > MaxPageMarks - parser.isolatedGroupMarks
         {
             fail UnsupportedFormatError{"PDF isolated group raster budget exceeded"}
@@ -2726,9 +2736,9 @@ private func compositeIsolatedForm(parser: *PdfParser, page: *Page, first: u64, 
 
     // Stable compaction keeps the original text paint order and placement, and keeps any links
     // the page carries independently of its drawing marks.
-    var kept = first
+    var kept     = first
     let hasImage = alpha > 0 and not region.isEmpty()
-    let last = page.items.count - cast(u64, hasImage)
+    let last     = page.items.count - cast(u64, hasImage)
     for index in first until last
     {
         let item = page.itemAt(index)
@@ -3330,7 +3340,10 @@ private func applyExtGState(parser: *PdfParser, page: *Page, resourcesId: u32, s
                 state.softMask = readSoftMask(parser, entry, state.ctm)
             }
 
-            if parser.keepPartial and decode == .Complete and visible and (id == InvalidNode or (not state.softMask.isActive() and parser.name(id) != "None"))
+            if parser.keepPartial and
+               decode == .Complete and
+               visible and
+               (id == InvalidNode or (not state.softMask.isActive() and parser.name(id) != "None"))
             {
                 page.addOmission(.SoftMask, name, .Damaged, "PDF soft mask group is missing or invalid")
             }
@@ -3411,6 +3424,7 @@ private func softMaskGroup(parser: *PdfParser, page: *const Page, mask: *const S
 
     var groupState: GraphicsState
     groupState.ctm = transform
+
     // An alpha mask's root is isolated by definition. It can paint directly into the mask
     // surface since that surface starts transparent and is used only for coverage.
     try appendForm(parser, ref group.page, InvalidNode, ref groupState, mask.groupId, depth + 1, .Complete, alphaMaskRoot: mask.kind == .Alpha)
@@ -3604,7 +3618,7 @@ private func maskShading(parser: *PdfParser, page: *Page, group: *SoftMaskGroup,
         return
     }
 
-    const MaxPagePixels = 16 * 1024 * 1024_u64
+    const MaxPagePixels   = 16 * 1024 * 1024_u64
     const MaxPageShadings = 256_u32
     let options = softMaskRasterOptions(region, Color.fromArgb(Argb.Zero))
     let raster  = try checkRasterBounds(page.width, page.height, options)
@@ -3630,9 +3644,9 @@ private func maskShading(parser: *PdfParser, page: *Page, group: *SoftMaskGroup,
     var shadingPage = #move Page.create(page.width, page.height)
     shadingPage.axialShadings.add(page.axialShadings[item.paintResourceIndex])
     var gradient = deref item
-    gradient.fillColor          = Color.fromArgb(Argb.White)
-    gradient.blend              = .Alpha
-    gradient.clipPath           = InvalidClipPath
+    gradient.fillColor = Color.fromArgb(Argb.White)
+    gradient.blend     = .Alpha
+    gradient.clipPath  = InvalidClipPath
     gradient.paintResourceIndex = 0
     shadingPage.appendItem(#move gradient)
     var pixelsImage = #move try renderPageRaster(ref shadingPage, options, raster, isolatedLayer: true)
@@ -3643,7 +3657,7 @@ private func maskShading(parser: *PdfParser, page: *Page, group: *SoftMaskGroup,
 
     // The last raster pixel can extend just beyond the logical rectangle. The original
     // rectangle and shape still clip it, while the two raster sources share pixel centers.
-    let extent = Math.Rectangle{region.x, region.y, raster.width / options.scale, raster.height / options.scale}
+    let extent    = Math.Rectangle{region.x, region.y, raster.width / options.scale, raster.height / options.scale}
     var composite = #move Item.createImage()
     composite.image     = #move ImageReference.create(#move pixelsImage)
     composite.transform = {extent.width, 0, 0, extent.height, extent.x, extent.y}
@@ -3822,8 +3836,8 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
 
     // Marked-content scopes follow BMC/BDC/EMC, independently of saved graphics states.
     // The first invisible ancestor suffices even when marked-content scopes are nested.
-    var markedDepth:  u64
-    var hiddenDepth:  u64
+    var markedDepth: u64
+    var hiddenDepth: u64
 
     #static if Replay
     {
@@ -3911,7 +3925,10 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         {
         case "BMC", "BDC":
             markedDepth += 1
-            if op == "BDC" and parser.hasOptionalContent and visible and ops.count >= 2 and
+            if op == "BDC" and
+               parser.hasOptionalContent and
+               visible and
+               ops.count >= 2 and
                content.name(ops[ops.count - 2].node) == "OC"
             {
                 let name     = content.name(ops[ops.count - 1].node)
@@ -3961,6 +3978,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             }
 
         case "w", "J", "j", "M", "d":
+
             // These operators have already consumed their operands and only change state
             // after validation, so a partial read can retain the preceding stroke setting.
             var outcome: Swag.Error
@@ -4879,9 +4897,9 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
 
     parser.type3StencilIndex.clear()
     parser.type3Stencils.clear()
-    parser.type3StencilBytes = 0
-    parser.type3PlacedBytes  = 0
-    parser.type3Bytes        = 0
+    parser.type3StencilBytes   = 0
+    parser.type3PlacedBytes    = 0
+    parser.type3Bytes          = 0
     parser.maskedShadingPixels = 0
     parser.maskedShadingCount  = 0
     parser.isolatedGroupPixels = 0
@@ -4913,13 +4931,14 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
                 {
                     for value in parser.nodes[contents].values
                     {
-                        var decoded: Array!{u8}
-                        var stream:  [..] const u8 = []
+                        var decoded:       Array!{u8}
+                        var stream:        [..] const u8 = []
                         var streamOutcome: Swag.Error
                         catch { stream = try parser.decodeStreamView(value, ref decoded) } into streamOutcome
                         if not streamOutcome.isEmpty()
                         {
                             try omitOrRaise(parser, ref result, .Content, "", ref streamOutcome)
+
                             // A missing stream can change any state carried into the next
                             // one. Interpret the readable prefix, then stop at this gap.
                             break

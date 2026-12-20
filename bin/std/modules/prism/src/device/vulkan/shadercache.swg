@@ -1,4 +1,5 @@
 #global public
+
 using Core, Vulkan, Vulkan.Shader
 
 // The cooker of compiled shaders: one SPIR-V module per pack, resource `spirv`.
@@ -17,9 +18,9 @@ struct ShaderCacheOptions
 {
     public
     {
-        cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
-        compile: bool = true           // Whether to cook what no tier holds. Discovers shaderc when no compiler is supplied.
-        compiler: maybe Shader.ICompiler      // Application compiler used when `compile` is true. It must outlive the cache.
+        cook:     Cook.CacheOptions          // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
+        compile:  bool = true                // Whether to cook what no tier holds. Discovers shaderc when no compiler is supplied.
+        compiler: maybe Shader.ICompiler     // Application compiler used when `compile` is true. It must outlive the cache.
         includeDirectories: [..] const string = []     // Directories `#include "name"` searches after the directory of the including file.
     }
 }
@@ -112,17 +113,17 @@ struct ShaderCache
 #[Swag.NoDoc]
 struct ShaderAsset
 {
-    text:       String
-    stage:      Stage
-    entryPoint: String
-    fileName:   String
-    dialect:    Dialect
+    text:           String
+    stage:          Stage
+    entryPoint:     String
+    fileName:       String
+    dialect:        Dialect
     compileOptions: CompileOptions
-    names:      Array!{String}
-    values:     Array!{String}
-    parameters: Array!{u8}     // The recipe parameters, which hold everything the key hashes.
-    name:       String         // Name of the asset.
-    users:      u32            // Lookups holding it.
+    names:          Array!{String}
+    values:         Array!{String}
+    parameters:     Array!{u8}     // The recipe parameters, which hold everything the key hashes.
+    name:           String         // Name of the asset.
+    users:          u32            // Lookups holding it.
 }
 
 #[Swag.NoDoc]
@@ -167,7 +168,7 @@ impl ShaderCache
                     .compiler = try Shader.Compiler.load()
                     .provider = ref .compiler
                 }
-                as error
+                    as error
                 {
                     .loadFailure = Errors.message(error)
                 }
@@ -330,10 +331,10 @@ internal impl ShaderCache
         var asset: ShaderAsset
         asset.text = source.text
         asset.text.replace("\r\n", "\n")
-        asset.stage      = source.stage
-        asset.entryPoint = source.entryPoint
-        asset.fileName   = source.fileName
-        asset.dialect    = source.dialect
+        asset.stage          = source.stage
+        asset.entryPoint     = source.entryPoint
+        asset.fileName       = source.fileName
+        asset.dialect        = source.dialect
         asset.compileOptions = source.compileOptions
 
         var sorted: Array!{Define}
@@ -486,8 +487,8 @@ internal impl ShaderCache
     // Lists the compiler of the cache in the writable local tier `directory`.
     mtd recordToolchain(directory: string)
     {
-        let path = Path.combine(directory, ShaderToolchainFileName)
-        var text = catch File.readAllText(path) orelse String{}
+        let path     = Path.combine(directory, ShaderToolchainFileName)
+        var text     = catch File.readAllText(path) orelse String{}
         let identity = .toolchains[0].toString()
         for line in Tokenize.splitLines(text) where Latin1.trim(line) == identity
         {
@@ -643,8 +644,8 @@ impl Cook.ICooker for ShaderAssetCooker
         let source = Source{text: text, stage: asset.stage, entryPoint: asset.entryPoint,
                             fileName: asset.fileName, defines: defines.toSlice(),
                             dialect: asset.dialect, compileOptions: asset.compileOptions}
-        let words  = try cache.compile(source)
-        let bytes  = Swag.makeSlice(cast([*] const u8, cast([*] const void, words.storage())), words.count * #sizeof(u32))
+        let words = try cache.compile(source)
+        let bytes = Swag.makeSlice(cast([*] const u8, cast([*] const void, words.storage())), words.count * #sizeof(u32))
         let parts: [1] [..] const u8 = [bytes]
         context.pack.add(1, "spirv", parts)
         cache.count(ref cache.counters.compiled)

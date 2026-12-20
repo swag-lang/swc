@@ -17,10 +17,10 @@ private func parityDocument(start: SectionStart, fileName: string) fail
     const WordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     const RelNs  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     var entries: [12] ZipFixtureEntry
-    entries[0].name  = "word/document.xml"
-    entries[1].name  = "word/_rels/document.xml.rels"
-    entries[2].name  = "word/settings.xml"
-    entries[3].name  = "word/footnotes.xml"
+    entries[0].name = "word/document.xml"
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[2].name = "word/settings.xml"
+    entries[3].name = "word/footnotes.xml"
     entries[2].plain.add(Format.toString("""<w:settings xmlns:w="%"><w:evenAndOddHeaders/></w:settings>""", WordNs))
     entries[3].plain.add(Format.toString("""<w:footnotes xmlns:w="%"><w:footnote w:id="1"><w:p><w:r><w:t>Note attached to later body</w:t></w:r></w:p></w:footnote></w:footnotes>""", WordNs))
     entries[10].name = "_rels/.rels"
@@ -39,7 +39,7 @@ private func parityDocument(start: SectionStart, fileName: string) fail
     for kind in ["settings", "footnotes"]
     {
         relationships += Format.toString("""<Relationship Id="%" Type="%/%" Target="%.xml"/>""", kind, RelNs, kind, kind)
-        contentTypes += Format.toString("""<Override PartName="/word/%.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.%+xml"/>""", kind, kind)
+        contentTypes  += Format.toString("""<Override PartName="/word/%.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.%+xml"/>""", kind, kind)
     }
 
     var references: String
@@ -53,8 +53,8 @@ private func parityDocument(start: SectionStart, fileName: string) fail
             entries[slot].name = Format.toString("word/%.xml", name)
             entries[slot].plain.add(Format.toString("""<w:% xmlns:w="%"><w:p><w:r><w:t>% </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>99</w:t></w:r></w:fldSimple><w:r><w:t> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p></w:%>""", tag, WordNs, name, tag))
             relationships += Format.toString("""<Relationship Id="%" Type="%/%" Target="%.xml"/>""", name, RelNs, kind, name)
-            contentTypes += Format.toString("""<Override PartName="/word/%.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.%+xml"/>""", name, kind)
-            references += Format.toString("""<w:%Reference w:type="%" r:id="%"/>""", kind, variant, name)
+            contentTypes  += Format.toString("""<Override PartName="/word/%.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.%+xml"/>""", name, kind)
+            references    += Format.toString("""<w:%Reference w:type="%" r:id="%"/>""", kind, variant, name)
         }
     }
 
@@ -65,7 +65,7 @@ private func parityDocument(start: SectionStart, fileName: string) fail
 
     const EarlierLayout = """<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="720" w:bottom="1440" w:left="720"/>"""
     let restart = start.restart ? Format.toString("""<w:pgNumType w:start="%"/>""", start.restart) : String{}
-    var source = Format.toString("""<w:document xmlns:w="%" xmlns:r="%"><w:body>""", WordNs, RelNs)
+    var source  = Format.toString("""<w:document xmlns:w="%" xmlns:r="%"><w:body>""", WordNs, RelNs)
     if start.earlierPages
     {
         source += "<w:p><w:r><w:t>Earlier body one</w:t></w:r></w:p>"
@@ -106,8 +106,7 @@ private func parityDocument(start: SectionStart, fileName: string) fail
         {1, "oddPage", 10, 3, 10},
         {2, "evenPage", 11, 4, 11, true},
         {0, "oddPage", 0, 1, 1},
-        {0, "evenPage", 0, 2, 2},
-    ]
+        {0, "evenPage", 0, 2, 2}]
 
     for start in cases
     {
@@ -151,7 +150,10 @@ private func parityDocument(start: SectionStart, fileName: string) fail
             if isBlank
             {
                 Swag.require(Utf8.contains(page, "max-width:960.00px;min-height:1152.00px;"), page)
-                Swag.require(Utf8.endsWith(page, "\"></div><hr>") and not Utf8.contains(page, "<header>") and not Utf8.contains(page, "<footer>"), page)
+                Swag.require(Utf8.endsWith(page, "\"></div><hr>") and
+                             not Utf8.contains(page, "<header>") and
+                             not Utf8.contains(page, "<footer>"),
+                             page)
                 continue
             }
 

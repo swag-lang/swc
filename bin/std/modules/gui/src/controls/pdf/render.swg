@@ -1308,14 +1308,19 @@ private func viewerImageSize(item: *const Item, placed: Transform2, density: f32
 
     let width  = Math.round(Math.abs(upright ? placed.m11 : placed.m12) * density)
     let height = Math.round(Math.abs(upright ? placed.m22 : placed.m21) * density)
-    if not Math.isFinite(width) or not Math.isFinite(height) or
-       width < 1 or height < 1 or width * height > MaxPixels
+    if not Math.isFinite(width) or
+       not Math.isFinite(height) or
+       width < 1 or
+       height < 1 or
+       width * height > MaxPixels
     {
         return {}
     }
 
     if (width < image.width and height < image.height) or
-       (width > image.width and height > image.height and not permitsPointMagnification(item, placed, density))
+       (width > image.width and
+        height > image.height and
+        not permitsPointMagnification(item, placed, density))
     {
         return {cast(s32, width), cast(s32, height)}
     }
@@ -1342,12 +1347,12 @@ internal func pageTexture(renderer: IRenderer, item: *const Item, texture: *Text
     }
     else if width < image.width
     {
-        let reduced   = image.resized(width, height, .Area)
+        let reduced = image.resized(width, height, .Area)
         deref texture = renderer.addImage(reduced)
     }
     else
     {
-        let enlarged  = smoothedImage(image, width, height)
+        let enlarged = smoothedImage(image, width, height)
         deref texture = renderer.addImage(enlarged)
     }
 
@@ -1849,9 +1854,9 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
 // alpha replay for callers that request a transparent background.
 internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: RasterBounds, isolatedLayer = false, firstItem = 0_u64)->Image fail
 {
-    let region  = bounds.region
-    let width   = bounds.width
-    let height  = bounds.height
+    let region = bounds.region
+    let width  = bounds.width
+    let height = bounds.height
     var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu
     cpu.setRenderTargetAlphaCompositing(isolatedLayer)
@@ -1890,7 +1895,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     {
         // A soft mask coverage is already stated over a page-space rectangle; an image states
         // the unit square its transform maps onto the page.
-        let item   = page.itemAt(index)
+        let item       = page.itemAt(index)
         var markBounds = item.maskRect
         if item.kind == .Image
         {

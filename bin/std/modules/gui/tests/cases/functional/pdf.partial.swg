@@ -76,7 +76,6 @@ using Core, Pixel, Pdf
     Swag.require((expect reader.loadPageText(1)) == "Second page")
 }
 
-
 // Diagnoses visual fallbacks while keeping readable marks around a damaged delimiter.
 #test
 {
@@ -85,9 +84,9 @@ using Core, Pixel, Pdf
     addObject(ref extra, 6, "<< /Type /Font /Subtype /Type1 /BaseFont /MissingTypeface >>")
     addStreamObject(ref extra, 7, "/Type /XObject /Subtype /Form /BBox [0 0 200 100] /Filter /Unsupported", cast([..] const u8, "0 0 10 10 re f"))
     let resources = "/Font << /F 5 0 R /Sub 6 0 R >> /Shading << /Mesh << /ShadingType 6 /ColorSpace /DeviceRGB >> >> /Pattern << /Invalid << /PatternType 9 >> >> /ExtGState << /Mask << /SMask << /S /Alpha /G 7 0 R >> >> >>"
-    let content = "BT /F 10 Tf 5 88 Td (Before) Tj ET 1 1 5 5 re f q 0 0 100 50 re W n /Mesh sh Q q /Pattern cs /Invalid scn 10 20 30 40 re f Q q /Mask gs 50 20 15 10 re f Q BT /Sub 10 Tf 5 68 Td (Substitute) Tj ET BT /Unknown 10 Tf 7 Tr 5 48 Td (Clip text) Tj ET 0 0 10 10 ] re f 75 20 15 10 re f BT /F 10 Tf 5 28 Td (After) Tj ET"
-    let bytes   = singlePagePdf(resources, cast([..] const u8, content), extra.toSlice())
-    let path    = Testing.tempFilePath("pdf-diagnosed-marks-", ".pdf")
+    let content   = "BT /F 10 Tf 5 88 Td (Before) Tj ET 1 1 5 5 re f q 0 0 100 50 re W n /Mesh sh Q q /Pattern cs /Invalid scn 10 20 30 40 re f Q q /Mask gs 50 20 15 10 re f Q BT /Sub 10 Tf 5 68 Td (Substitute) Tj ET BT /Unknown 10 Tf 7 Tr 5 48 Td (Clip text) Tj ET 0 0 10 10 ] re f 75 20 15 10 re f BT /F 10 Tf 5 28 Td (After) Tj ET"
+    let bytes     = singlePagePdf(resources, cast([..] const u8, content), extra.toSlice())
+    let path      = Testing.tempFilePath("pdf-diagnosed-marks-", ".pdf")
     discard expect File.writeAllBytes(path, bytes.toSlice())
     defer discard catch File.delete(path)
 
@@ -113,7 +112,9 @@ using Core, Pixel, Pdf
     Swag.require(paths == 3)
     let text = expect reader.loadPageText(0, allowPartial: true)
     Swag.require(TextIndex.build(ref page, includeRuns: false).text == text)
-    Swag.require(Utf8.contains(text.toString(), "Before") and Utf8.contains(text.toString(), "Substitute") and Utf8.contains(text.toString(), "After"))
+    Swag.require(Utf8.contains(text.toString(), "Before") and
+                 Utf8.contains(text.toString(), "Substitute") and
+                 Utf8.contains(text.toString(), "After"))
 }
 
 // A cancelled partial decode stays distinguishable from damage and leaves the reader usable.
@@ -129,7 +130,7 @@ using Core, Pixel, Pdf
     ready.init()
     var reader = expect Reader.open(guiTestFixturePath("partial-decode.pdf"))
     var visual, text: Swag.Error
-    var task: Swag.Task
+    var task:         Swag.Task
     task.submit(func|ref entered, ref ready, ref reader, ref visual, ref text|()
     {
         entered.signal()

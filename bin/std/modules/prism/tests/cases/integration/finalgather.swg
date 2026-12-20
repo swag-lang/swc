@@ -20,6 +20,7 @@
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
     Swag.require(renderer.settings.screenSpace.diffuse.finalGather == .Adaptive)
+    renderer.settings.resolution.dynamic   = false
     renderer.settings.autoExposure.enabled = false
     renderer.settings.solarSky.enabled     = false
     expect renderer.setEnvironment(giSky(), GiSkyOptions)

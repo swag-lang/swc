@@ -44,6 +44,59 @@ func expectDesktopColor(app: *Application, view: *CompositionView, point: Math.P
     Swag.require(false, "DirectComposition did not publish the expected desktop pixel")
 }
 
+func desktopFrameEdges(surface: *Surface)->[4] COLORREF
+{
+    var bounds: RECT
+    Swag.require(GetWindowRect(surface.win32Handle(), ref bounds))
+    let midX = (bounds.left + bounds.right) / 2
+    let midY = (bounds.top + bounds.bottom) / 2
+
+    discard DwmFlush()
+    let dc = GetDC(null)
+    defer discard ReleaseDC(null, dc)
+    return [GetPixel(dc, midX, bounds.top),
+            GetPixel(dc, bounds.right - 1, midY),
+            GetPixel(dc, midX, bounds.bottom - 1),
+            GetPixel(dc, bounds.left, midY)]
+}
+
+// The resizable direct window keeps its Encre frame while Windows transfers keyboard focus.
+#[Swag.TestTag("integration.host.windows.composition")]
+#test
+{
+    var app: Application
+    let surface = expect app.createSurface(140, 140, 360, 240, .StandardWindow | .DirectPresentation | .TopMost)
+    let peer    = expect app.createSurface(240, 220, 160, 100, .DirectPresentation | .TopMost)
+    app.setAppearance(.Dark)
+    surface.show()
+    peer.show()
+    var input = Testing.DesktopInput.create(ref app, surface)
+    app.runFrame()
+    let activeEdges = desktopFrameEdges(surface)
+    for pixel in activeEdges
+    {
+        let color = Color.fromAbgr(pixel | 0xFF000000)
+        Swag.require(Math.max(color.r, Math.max(color.g, color.b)) < 128, "expected the dark Encre frame on the desktop")
+    }
+
+    // Sample the compositor before the application can paint again.
+    SetActiveWindow(peer.win32Handle())
+    Swag.require(app.nativeFocusSurface == peer)
+    let inactiveEdges = desktopFrameEdges(surface)
+    for pixel, index in inactiveEdges
+    {
+        Swag.require(pixel == activeEdges[index], "Windows repainted an edge during deactivation")
+    }
+
+    input.focusNative()
+    Swag.require(app.nativeFocusSurface == surface)
+    let reactivatedEdges = desktopFrameEdges(surface)
+    for pixel, index in reactivatedEdges
+    {
+        Swag.require(pixel == activeEdges[index], "Windows repainted an edge during activation")
+    }
+}
+
 // On a WGL/D3D11 interop device, the compositor presents in GPU memory across paints and resizes.
 #[Swag.TestTag("integration.host.windows.composition")]
 #test

@@ -604,7 +604,6 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             }
 
             surface.app.setActivated(wParam ? true : false)
-            surface.applyNativeDwmBorder()
             return 0
 
         case WM_KILLFOCUS:
@@ -636,6 +635,15 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
 
         case WM_NCPAINT:
             return 0
+
+        case WM_NCACTIVATE:
+            if GetWindowLongPtrW(hWnd, GWL_STYLE) & WS_MINIMIZE
+            {
+                break
+            }
+
+            // Let USER32 update activation without painting over the Swag frame.
+            return DefWindowProcW(hWnd, msg, wParam, -1)
 
         case WM_NCCALCSIZE:
             if wParam and surface.inDiscretePlacement
@@ -1221,12 +1229,7 @@ impl Surface
         var cornerPreference = .directPresentation and not .isMaximized ? DWMWCP_ROUND : DWMWCP_DONOTROUND
         discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, ref cornerPreference), #sizeof(cornerPreference))
 
-        .applyNativeDwmBorder()
-    }
-
-    // DWM restores the system activation border when focus changes, so keep the custom frame unbordered.
-    private mtd applyNativeDwmBorder()
-    {
+        // Swag paints its own frame, including its outline.
         var borderColor = DWMWA_COLOR_NONE
         discard DwmSetWindowAttribute(.hWnd, DWMWA_BORDER_COLOR, cast(LPCVOID, ref borderColor), #sizeof(borderColor))
     }

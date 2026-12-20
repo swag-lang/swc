@@ -55,6 +55,13 @@ struct PlanarFrame
     }
 }
 
+// Keeps rounding safe even at the largest positive signed dimension.
+#[Swag.Inline]
+private func chromaDimension(lumaDimension: s32, halfResolution: bool)->s32
+{
+    return halfResolution ? lumaDimension / 2 + lumaDimension % 2 : lumaDimension
+}
+
 impl PlanarFrame
 {
     // Reports whether all planes contain the samples described by this picture.
@@ -67,7 +74,7 @@ impl PlanarFrame
 
         let width        = cast(u64, .width)
         let height       = cast(u64, .height)
-        let chromaWidth  = .chromaShift == 0 ? width : width / 2 + width % 2
+        let chromaWidth  = cast(u64, chromaDimension(.width, .chromaShift != 0))
         let chromaHeight = cast(u64, .chromaHeight())
         let lumaStride   = cast(u64, .strideLuma)
         let chromaStride = cast(u64, .strideChroma)
@@ -84,8 +91,7 @@ impl PlanarFrame
     }
 
     // Returns the number of chroma rows: the luma rows shifted down and rounded up.
-    mtd const chromaHeight()->s32 =>
-        (.chromaShift == 0 or .fullHeightChroma) ? .height : .height / 2 + .height % 2
+    mtd const chromaHeight()->s32 => chromaDimension(.height, .chromaShift != 0 and not .fullHeightChroma)
 
     // Describes the picture as a borrowed planar view.
     //
@@ -117,8 +123,8 @@ impl PlanarFrame
     {
         Swag.assert(width >= 0 and height >= 0, "planar frame dimensions cannot be negative")
         Swag.assert(chromaShift == 0 or chromaShift == 1, "planar frame chroma shift must be zero or one")
-        let chromaWidth = cast(u32, chromaShift == 0 ? width : width / 2 + width % 2)
-        let chromaRows  = cast(u64, chromaShift == 0 or fullHeightChroma ? height : height / 2 + height % 2)
+        let chromaWidth = cast(u32, chromaDimension(width, chromaShift != 0))
+        let chromaRows  = cast(u64, chromaDimension(height, chromaShift != 0 and not fullHeightChroma))
         let lumaSize    = cast(u64, width) * cast(u64, height)
         let chromaSize  = cast(u64, chromaWidth) * chromaRows
 

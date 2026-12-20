@@ -23014,65 +23014,65 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">run</span>(arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span> = [], receive: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Core_Commands_Receive">Receive</a></span> = <span class="SKwd">null</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_andWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.andWith</span> <a class="api-item-permalink" href="#Core_BitArray_andWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L350">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_andWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.andWith</span> <a class="api-item-permalink" href="#Core_BitArray_andWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L346">src</a></div>
 <p>Replaces every bit with its AND with the bit at the same index in <span class="code-inline">other</span>.</p>
 <p>Both arrays must have the same bit count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">andWith</span>(other: <span class="SCst"><a href="#Core_BitArray">BitArray</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_countSetBits" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.countSetBits</span> <a class="api-item-permalink" href="#Core_BitArray_countSetBits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L90">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_countSetBits" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.countSetBits</span> <a class="api-item-permalink" href="#Core_BitArray_countSetBits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L94">src</a></div>
 <p>Returns the number of bits set to <span class="code-inline">true</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">countSetBits</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_get" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.get</span> <a class="api-item-permalink" href="#Core_BitArray_get" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L300">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_get" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.get</span> <a class="api-item-permalink" href="#Core_BitArray_get" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L298">src</a></div>
 <p>Returns the bit at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">get</span>(index: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_invert" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.invert</span> <a class="api-item-permalink" href="#Core_BitArray_invert" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L310">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_invert" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.invert</span> <a class="api-item-permalink" href="#Core_BitArray_invert" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L307">src</a></div>
 <p>Inverts the bit at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">invert</span>(index: <span class="STpe">u64</span>)</span></div>
 <p>Inverts every bit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">invert</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opCount</span> <a class="api-item-permalink" href="#Core_BitArray_opCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opCount</span> <a class="api-item-permalink" href="#Core_BitArray_opCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L91">src</a></div>
 <p>Returns the number of bits in the array.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opDrop</span> <a class="api-item-permalink" href="#Core_BitArray_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L108">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opDrop</span> <a class="api-item-permalink" href="#Core_BitArray_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L112">src</a></div>
 <p>Releases the storage.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opEquals" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opEquals</span> <a class="api-item-permalink" href="#Core_BitArray_opEquals" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L149">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opEquals" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opEquals</span> <a class="api-item-permalink" href="#Core_BitArray_opEquals" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L154">src</a></div>
 <p>Returns whether both arrays have the same bit count and identical bits.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opEquals</span>(other: <span class="SCst"><a href="#Core_BitArray">BitArray</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opIndex</span> <a class="api-item-permalink" href="#Core_BitArray_opIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L130">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opIndex</span> <a class="api-item-permalink" href="#Core_BitArray_opIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L135">src</a></div>
 <p>Returns the bit at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opIndex</span>(index: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opIndexSet" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opIndexSet</span> <a class="api-item-permalink" href="#Core_BitArray_opIndexSet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L133">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opIndexSet" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opIndexSet</span> <a class="api-item-permalink" href="#Core_BitArray_opIndexSet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L138">src</a></div>
 <p>Sets the bit at <span class="code-inline">index</span> to <span class="code-inline">value</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opIndexSet</span>(index: <span class="STpe">u64</span>, value: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opPostCopy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opPostCopy</span> <a class="api-item-permalink" href="#Core_BitArray_opPostCopy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L114">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opPostCopy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opPostCopy</span> <a class="api-item-permalink" href="#Core_BitArray_opPostCopy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L118">src</a></div>
 <p>Gives a copied array its own storage holding the same bits.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opPostCopy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opSet" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opSet</span> <a class="api-item-permalink" href="#Core_BitArray_opSet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L139">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opSet" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opSet</span> <a class="api-item-permalink" href="#Core_BitArray_opSet" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L144">src</a></div>
 <p>Replaces the content with one bit per element of <span class="code-inline">values</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opSet</span>(values: [..] <span class="SKwd">const</span> <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opVisit</span> <a class="api-item-permalink" href="#Core_BitArray_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L208">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.opVisit</span> <a class="api-item-permalink" href="#Core_BitArray_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L213">src</a></div>
 <p>Visits every bit in order, binding <span class="code-inline">item</span> to its value and <span class="code-inline">index</span> to its position.</p>
 <p>Bits are visited by value only.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Macro">Macro</a>]</span>
@@ -23080,29 +23080,29 @@ graph.<span class="SFct">precede</span>(cull, record)
     <span class="SLgc">where</span> <span class="SLgc">not</span> ptr</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_orWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.orWith</span> <a class="api-item-permalink" href="#Core_BitArray_orWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L381">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_orWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.orWith</span> <a class="api-item-permalink" href="#Core_BitArray_orWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L377">src</a></div>
 <p>Replaces every bit with its OR with the bit at the same index in <span class="code-inline">other</span>.</p>
 <p>Both arrays must have the same bit count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">orWith</span>(other: <span class="SCst"><a href="#Core_BitArray">BitArray</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_resize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.resize</span> <a class="api-item-permalink" href="#Core_BitArray_resize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L244">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_resize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.resize</span> <a class="api-item-permalink" href="#Core_BitArray_resize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L249">src</a></div>
 <p>Sets the number of bits to <span class="code-inline">bitCount</span> and every bit to <span class="code-inline">initialValue</span>.</p>
 <p>The previous bits are not preserved. A zero <span class="code-inline">bitCount</span> releases the storage. If growth allocation fails, the original count and bits remain unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resize</span>(bitCount: <span class="STpe">u64</span>, initialValue = <span class="SKwd">false</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_set" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.set</span> <a class="api-item-permalink" href="#Core_BitArray_set" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L282">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_set" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.set</span> <a class="api-item-permalink" href="#Core_BitArray_set" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L281">src</a></div>
 <p>Sets the bit at <span class="code-inline">index</span> to <span class="code-inline">value</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">set</span>(index: <span class="STpe">u64</span>, value: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_setAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.setAll</span> <a class="api-item-permalink" href="#Core_BitArray_setAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L270">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_setAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.setAll</span> <a class="api-item-permalink" href="#Core_BitArray_setAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L269">src</a></div>
 <p>Sets every bit to <span class="code-inline">value</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setAll</span>(value: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_BitArray_xorWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.xorWith</span> <a class="api-item-permalink" href="#Core_BitArray_xorWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L412">src</a></div>
+<div class="api-item api-item-func"><span id="Core_BitArray_xorWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">BitArray.xorWith</span> <a class="api-item-permalink" href="#Core_BitArray_xorWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/bitarray.swg#L408">src</a></div>
 <p>Replaces every bit with its XOR with the bit at the same index in <span class="code-inline">other</span>.</p>
 <p>Both arrays must have the same bit count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">xorWith</span>(other: <span class="SCst"><a href="#Core_BitArray">BitArray</a></span>)</span></div>
@@ -24130,19 +24130,19 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">grow</span>(numBytes: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_ConcatBuffer_makeLinear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.makeLinear</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_makeLinear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L736">src</a></div>
+<div class="api-item api-item-func"><span id="Core_ConcatBuffer_makeLinear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.makeLinear</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_makeLinear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L732">src</a></div>
 <p>Merges all buckets into one contiguous bucket.</p>
 <p>Merging invalidates all borrowed buckets, positions, and pointers and moves the cursor to the end. An already linear or unallocated buffer is unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">makeLinear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_ConcatBuffer_moveToArray" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.moveToArray</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_moveToArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L720">src</a></div>
+<div class="api-item api-item-func"><span id="Core_ConcatBuffer_moveToArray" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.moveToArray</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_moveToArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L716">src</a></div>
 <p>Returns one owned byte array, transferring a single heap bucket when possible.</p>
 <p>A null <span class="code-inline">alloc</span> selects the current context allocator. A transfer empties the buffer and invalidates its borrows. Multiple buckets, embedded storage, or a different allocator require a copy and leave the source unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">moveToArray</span>(alloc: <span class="SKwd">maybe</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_ConcatBuffer_moveToString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.moveToString</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_moveToString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L685">src</a></div>
+<div class="api-item api-item-func"><span id="Core_ConcatBuffer_moveToString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.moveToString</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_moveToString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L681">src</a></div>
 <p>Returns an owned string, transferring a single heap bucket when possible.</p>
 <p>Transferring storage leaves the buffer empty and reusable and invalidates its borrows. Storage grows when needed to satisfy String capacity and null-termination requirements. Multiple active buckets or an embedded first bucket are copied, leaving the buffer intact. A buffer without allocated storage returns an empty string.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">moveToString</span>()-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
@@ -24220,7 +24220,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPosition</span>(position: <span class="SCst"><a href="#Core_ConcatBufferPosition">ConcatBufferPosition</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_ConcatBuffer_toArray" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.toArray</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_toArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L649">src</a></div>
+<div class="api-item api-item-func"><span id="Core_ConcatBuffer_toArray" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ConcatBuffer.toArray</span> <a class="api-item-permalink" href="#Core_ConcatBuffer_toArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/collections/concatbuffer.swg#L645">src</a></div>
 <p>Copies all content into one independently owned byte array using <span class="code-inline">alloc</span>.</p>
 <p>A null allocator selects the current context allocator. The buffer's buckets, cursor, and borrowed positions remain unchanged. An empty result allocates no storage.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toArray</span>(alloc: <span class="SKwd">maybe</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_IAllocator">IAllocator</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
@@ -29464,7 +29464,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(query: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Core_Text_NameMatchOptions">NameMatchOptions</a></span> = {}, expression: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#namespace_Core_Parser">Parser</a></span>.<span class="SCst"><a href="#Core_Parser_RegExp">RegExp</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Core_Text_NameMatcher">NameMatcher</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/names.swg#L172">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_NameMatcher_findAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">NameMatcher.findAll</span> <a class="api-item-permalink" href="#Core_Text_NameMatcher_findAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/names.swg#L158">src</a></div>
 <p>Appends each non-overlapping, non-empty match as a byte range in <span class="code-inline">candidate</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">findAll</span>(candidate: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Core_Text_NameSpan">NameSpan</a></span>}</span></div>
 </section>
@@ -30472,14 +30472,14 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">applyPadding</span>(padding: <span class="SCst"><a href="#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="#Core_Math_Vector4">Vector4</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_area" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.area</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_area" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L350">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_area" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.area</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_area" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L349">src</a></div>
 <p>Returns the area, <span class="code-inline">width * height</span>.</p>
 <p>It is negative when exactly one dimension is negative.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">area</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_aspectRatio" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.aspectRatio</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_aspectRatio" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L357">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_aspectRatio" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.aspectRatio</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_aspectRatio" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L356">src</a></div>
 <p>Returns the aspect ratio, <span class="code-inline">width / height</span>, or 0 when the height is zero.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">aspectRatio</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
@@ -30490,19 +30490,19 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bottom</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_bottomLeft" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.bottomLeft</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_bottomLeft" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L403">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_bottomLeft" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.bottomLeft</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_bottomLeft" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L402">src</a></div>
 <p>Returns the bottom-left corner.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bottomLeft</span>()-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_bottomRight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.bottomRight</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_bottomRight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L407">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_bottomRight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.bottomRight</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_bottomRight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L406">src</a></div>
 <p>Returns the bottom-right corner.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bottomRight</span>()-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_ceil" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.ceil</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_ceil" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L260">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_ceil" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.ceil</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_ceil" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L259">src</a></div>
 <p>Rounds the position and the size up to integer values in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">ceil</span>()</span></div>
 </section>
@@ -30512,7 +30512,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">center</span>()-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_clampPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.clampPoint</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_clampPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L423">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_clampPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.clampPoint</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_clampPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L422">src</a></div>
 <p>Returns the point of the rectangle closest to <span class="code-inline">pt</span>, edges included.</p>
 <p>A point inside is returned unchanged. The rectangle must be normalized.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">clampPoint</span>(pt: <span class="SCst"><a href="#Core_Math_Point">Point</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
@@ -30523,19 +30523,19 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_combine" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.combine</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_combine" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L328">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_combine" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.combine</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_combine" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L327">src</a></div>
 <p>Replaces this rectangle with the smallest one containing both it and <span class="code-inline">other</span>.</p>
 <p>Like <a href="#Core_Math_Rectangle_combined">Core.Math.Rectangle.combined</a>, an empty rectangle still extends the result to its position.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">combine</span>(other: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_combined" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.combined</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_combined" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L337">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_combined" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.combined</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_combined" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L336">src</a></div>
 <p>Returns the smallest rectangle containing both <span class="code-inline">a</span> and <span class="code-inline">b</span>.</p>
 <p>An empty rectangle is not ignored: its position still extends the result.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">combined</span>(a, b: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.contains</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L273">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.contains</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L272">src</a></div>
 <p>Returns whether the point (<span class="code-inline">x</span>, <span class="code-inline">y</span>) lies inside the rectangle.</p>
 <p>The left and top edges are inside and the right and bottom edges are outside, so rectangles that tile a surface never both contain a point on their shared edge. An empty rectangle contains no point.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contains</span>(x, y: <span class="STpe">f32</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -30546,25 +30546,25 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contains</span>(rect: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_distanceToPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.distanceToPoint</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_distanceToPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L429">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_distanceToPoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.distanceToPoint</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_distanceToPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L428">src</a></div>
 <p>Returns the distance from <span class="code-inline">pt</span> to the rectangle, or 0 when the point is inside or on an edge.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">distanceToPoint</span>(pt: <span class="SCst"><a href="#Core_Math_Point">Point</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_expandToInclude" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.expandToInclude</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_expandToInclude" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L468">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_expandToInclude" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.expandToInclude</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_expandToInclude" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L467">src</a></div>
 <p>Grows the rectangle just enough to contain <span class="code-inline">pt</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">expandToInclude</span>(pt: <span class="SCst"><a href="#Core_Math_Point">Point</a></span>)</span></div>
 <p>Grows the rectangle just enough to contain <span class="code-inline">other</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">expandToInclude</span>(other: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_fittedWithin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.fittedWithin</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_fittedWithin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L460">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_fittedWithin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.fittedWithin</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_fittedWithin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L459">src</a></div>
 <p>Returns <span class="code-inline">rect</span> scaled to the largest size that fits in <span class="code-inline">bounds</span>, keeping its aspect ratio, and centered there.</p>
 <p>This is the value form of <a href="#Core_Math_Rectangle_fitWithin">Core.Math.Rectangle.fitWithin</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fittedWithin</span>(rect: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>, bounds: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_fitWithin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.fitWithin</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_fitWithin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L440">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_fitWithin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.fitWithin</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_fitWithin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L439">src</a></div>
 <p>Scales this rectangle to the largest size that fits in <span class="code-inline">bounds</span>, keeping its aspect ratio, then centers it there.</p>
 <p>A rectangle with a zero width or height has no aspect ratio and is left unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">fitWithin</span>(bounds: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
@@ -30576,16 +30576,17 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">horzCenter</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_inflate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.inflate</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_inflate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L198">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_inflate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.inflate</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_inflate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L199">src</a></div>
 <p>Grows the rectangle by <span class="code-inline">value</span> on every side, keeping its center in place.</p>
 <p>A negative <span class="code-inline">value</span> shrinks it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">inflate</span>(value: <span class="STpe">f32</span>)</span></div>
 <p>Grows the rectangle by <span class="code-inline">x</span> on the left and right sides and by <span class="code-inline">y</span> on the top and bottom sides.</p>
 <p>The center stays in place, and negative amounts shrink the rectangle.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">inflate</span>(x, y: <span class="STpe">f32</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">inflate</span>(x, y: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_intersect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.intersect</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_intersect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L290">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_intersect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.intersect</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_intersect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L289">src</a></div>
 <p>Replaces this rectangle with its intersection with <span class="code-inline">other</span>.</p>
 <p>It becomes <a href="#Core_Math_Rectangle_Zero">Core.Math.Rectangle.Zero</a> when the two do not overlap.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">intersect</span>(other: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
@@ -30594,7 +30595,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">intersect</span>(a, b: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_intersects" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.intersects</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_intersects" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L317">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_intersects" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.intersects</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_intersects" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L316">src</a></div>
 <p>Returns whether this rectangle and <span class="code-inline">rect</span> overlap.</p>
 <p>Rectangles that only share an edge do not intersect.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">intersects</span>(rect: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -30606,12 +30607,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isEmpty</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_isEmptyEpsilon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.isEmptyEpsilon</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_isEmptyEpsilon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L227">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_isEmptyEpsilon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.isEmptyEpsilon</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_isEmptyEpsilon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L226">src</a></div>
 <p>Returns whether the width or the height is closer to zero than <span class="code-inline">eps</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isEmptyEpsilon</span>(eps = <span class="SCst"><a href="#Core_Math_ConstF32">ConstF32</a></span>.<span class="SCst">Epsilon</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_isEqualEpsilon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.isEqualEpsilon</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_isEqualEpsilon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L230">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_isEqualEpsilon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.isEqualEpsilon</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_isEqualEpsilon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L229">src</a></div>
 <p>Returns whether the position and the size are each closer than <span class="code-inline">eps</span> to those of <span class="code-inline">other</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isEqualEpsilon</span>(other: <span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span>, eps = <span class="SCst"><a href="#Core_Math_ConstF32">ConstF32</a></span>.<span class="SCst">Epsilon</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -30627,7 +30628,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isZero</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_isZeroEpsilon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.isZeroEpsilon</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_isZeroEpsilon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L218">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_isZeroEpsilon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.isZeroEpsilon</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_isZeroEpsilon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L217">src</a></div>
 <p>Returns whether the position and the size are all closer to zero than <span class="code-inline">eps</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isZeroEpsilon</span>(eps = <span class="SCst"><a href="#Core_Math_ConstF32">ConstF32</a></span>.<span class="SCst">Epsilon</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -30656,13 +30657,13 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">moveTop</span>(value: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_normalize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.normalize</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_normalize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L370">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_normalize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.normalize</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_normalize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L369">src</a></div>
 <p>Makes the width and the height non-negative in place, covering the same area.</p>
 <p>A negative dimension moves the matching edge to the other side of the rectangle.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">normalize</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_normalized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.normalized</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_normalized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L386">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_normalized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.normalized</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_normalized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L385">src</a></div>
 <p>Returns this rectangle with a non-negative width and height, covering the same area.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">normalized</span>()-&gt;<span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
@@ -30671,7 +30672,8 @@ graph.<span class="SFct">precede</span>(cull, record)
 <p>Moves the rectangle by <span class="code-inline">offsetXY</span> along both axes, keeping its size.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">offset</span>(offsetXY: <span class="STpe">f32</span>)</span></div>
 <p>Moves the rectangle by <span class="code-inline">offsetX</span> horizontally and <span class="code-inline">offsetY</span> vertically, keeping its size.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">offset</span>(offsetX, offsetY: <span class="STpe">f32</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">offset</span>(offsetX, offsetY: <span class="STpe">f32</span>)</span></div>
 <p>Moves the rectangle by the components of <span class="code-inline">offset</span>, keeping its size.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">offset</span>(offset: <span class="SCst"><a href="#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="#Core_Math_Point">Point</a></span>)</span></div>
 </section>
@@ -30689,7 +30691,7 @@ graph.<span class="SFct">precede</span>(cull, record)
     <span class="SLgc">where</span> op == .<span class="SCst">Mul</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_perimeter" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.perimeter</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_perimeter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L354">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_perimeter" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.perimeter</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_perimeter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L353">src</a></div>
 <p>Returns the perimeter, <span class="code-inline">2 * (width + height)</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">perimeter</span>()-&gt;<span class="STpe">f32</span></span></div>
@@ -30701,7 +30703,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">right</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_round" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.round</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_round" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L242">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_round" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.round</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_round" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L241">src</a></div>
 <p>Rounds the position and the size to the nearest integer values in place.</p>
 <p>A value halfway between two integers rounds away from zero. The edges are not rounded themselves, so the right edge can move by up to one unit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">round</span>()</span></div>
@@ -30711,10 +30713,11 @@ graph.<span class="SFct">precede</span>(cull, record)
 <p>Multiplies the width and the height by <span class="code-inline">value</span>, keeping the top-left corner in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">scale</span>(value: <span class="STpe">f32</span>)</span></div>
 <p>Multiplies the width by <span class="code-inline">x</span> and the height by <span class="code-inline">y</span>, keeping the top-left corner in place.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">scale</span>(x, y: <span class="STpe">f32</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">scale</span>(x, y: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_scaledFromOrigin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.scaledFromOrigin</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_scaledFromOrigin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L190">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_scaledFromOrigin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.scaledFromOrigin</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_scaledFromOrigin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L191">src</a></div>
 <p>Returns this rectangle scaled by <span class="code-inline">value</span> about the origin.</p>
 <p>The position and the size are all multiplied by <span class="code-inline">value</span>, which is how a rectangle addresses a proportionally scaled grid, such as a texture atlas built at another density.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">scaledFromOrigin</span>(value: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#Core_Math_Rectangle">Rectangle</a></span></span></div>
@@ -30738,30 +30741,30 @@ graph.<span class="SFct">precede</span>(cull, record)
 <span class="SKwd">mtd</span> <span class="SFct">setRight</span>(value: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_setSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.setSize</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_setSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L414">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_setSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.setSize</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_setSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L413">src</a></div>
 <p>Sets the width and the height from <span class="code-inline">newSize</span>, keeping the top-left corner in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setSize</span>(newSize: <span class="SCst"><a href="#Core_Math_Point">Point</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_size" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.size</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_size" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L411">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_size" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.size</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_size" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L410">src</a></div>
 <p>Returns the width and the height as a point.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">size</span>()-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_topLeft" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.topLeft</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_topLeft" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L395">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_topLeft" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.topLeft</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_topLeft" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L394">src</a></div>
 <p>Returns the top-left corner.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">topLeft</span>()-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_topRight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.topRight</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_topRight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L399">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_topRight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.topRight</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_topRight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L398">src</a></div>
 <p>Returns the top-right corner.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">topRight</span>()-&gt;<span class="SCst"><a href="#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Math_Rectangle_trunc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.trunc</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_trunc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L251">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Math_Rectangle_trunc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Rectangle.trunc</span> <a class="api-item-permalink" href="#Core_Math_Rectangle_trunc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/math/rectangle.swg#L250">src</a></div>
 <p>Rounds the position and the size toward zero in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">trunc</span>()</span></div>
 </section>
@@ -33804,7 +33807,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">bomLength</span>(encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_compareNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.compareNames</span> <a class="api-item-permalink" href="#Core_Text_compareNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/names.swg#L260">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_compareNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.compareNames</span> <a class="api-item-permalink" href="#Core_Text_compareNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/names.swg#L247">src</a></div>
 <p>Orders names ordinally or naturally, with case-insensitive natural ordering by default.</p>
 <p>For a domain-specific order, compare the consumer's typed keys first and use this operation as a textual tie-breaker. This keeps dates, sizes and other typed values out of name heuristics.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compareNames</span>(left, right: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Core_Text_NameOrderOptions">NameOrderOptions</a></span> = {})-&gt;<span class="STpe">s32</span></span></div>
@@ -33834,7 +33837,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasBom</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, encoding: <span class="SCst"><a href="#Core_Text_Encoding">Encoding</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Text_isWholeWordMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.isWholeWordMatch</span> <a class="api-item-permalink" href="#Core_Text_isWholeWordMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/names.swg#L276">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Text_isWholeWordMatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Text.isWholeWordMatch</span> <a class="api-item-permalink" href="#Core_Text_isWholeWordMatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/names.swg#L263">src</a></div>
 <p>Returns whether a byte range in <span class="code-inline">text</span> is separated from word characters on both sides.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isWholeWordMatch</span>(text: <span class="STpe">string</span>, start, length: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -34016,17 +34019,17 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addDays</span>(days: <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addHours" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addHours</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addHours" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L105">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addHours" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addHours</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addHours" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L98">src</a></div>
 <p>Shifts the timestamp by whole hours.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addHours</span>(hours: <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addMilliseconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addMilliseconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addMilliseconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L144">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addMilliseconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addMilliseconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addMilliseconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L116">src</a></div>
 <p>Shifts the timestamp by whole milliseconds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addMilliseconds</span>(milliseconds: <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addMinutes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addMinutes</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addMinutes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L118">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addMinutes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addMinutes</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addMinutes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L104">src</a></div>
 <p>Shifts the timestamp by whole minutes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addMinutes</span>(minutes: <span class="STpe">s32</span>)</span></div>
 </section>
@@ -34036,7 +34039,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addMonths</span>(months: <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addSeconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L131">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_addSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.addSeconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_addSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L110">src</a></div>
 <p>Shifts the timestamp by whole seconds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addSeconds</span>(seconds: <span class="STpe">s32</span>)</span></div>
 </section>
@@ -34071,27 +34074,27 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toDateTime</span>()-&gt;<span class="SCst"><a href="#Core_Time_DateTime">DateTime</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalDays" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalDays</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalDays" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L157">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalDays" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalDays</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalDays" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L122">src</a></div>
 <p>Returns days elapsed since the timestamp epoch.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">totalDays</span>()-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalHours" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalHours</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalHours" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L160">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalHours" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalHours</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalHours" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L125">src</a></div>
 <p>Returns hours elapsed since the timestamp epoch.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">totalHours</span>()-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalMilliseconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalMilliseconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalMilliseconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L169">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalMilliseconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalMilliseconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalMilliseconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L134">src</a></div>
 <p>Returns milliseconds elapsed since the timestamp epoch.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">totalMilliseconds</span>()-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalMinutes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalMinutes</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalMinutes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L163">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalMinutes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalMinutes</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalMinutes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L128">src</a></div>
 <p>Returns minutes elapsed since the timestamp epoch.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">totalMinutes</span>()-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalSeconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L166">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Time_Timestamp_totalSeconds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Timestamp.totalSeconds</span> <a class="api-item-permalink" href="#Core_Time_Timestamp_totalSeconds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/time/timestamp.swg#L131">src</a></div>
 <p>Returns seconds elapsed since the timestamp epoch.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">totalSeconds</span>()-&gt;<span class="STpe">f64</span></span></div>
 </section>

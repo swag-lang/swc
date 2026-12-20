@@ -797,35 +797,11 @@ func updateTestMode()
     nextPage()
 }
 
-func canUsePageArrows()->bool
-{
-    if not g_View or not g_PageView
-    {
-        return false
-    }
-
-    let view2     = unwrap g_View
-    let pageView2 = unwrap g_PageView
-
-    let focus = view2.focusedWindow()
-    if not focus or focus == g_View
-    {
-        return true
-    }
-
-    return not pageView2.isAncestorOf(focus)
-}
-
-func onFrame(app: *Application)
+func onFrame(_: *Application)
 {
     if not g_Surface or not g_View or not g_PageView
     {
         return
-    }
-
-    if app.keyboard.isKeyJustPressed(.F1)
-    {
-        nextPage()
     }
 
     updateTestMode()

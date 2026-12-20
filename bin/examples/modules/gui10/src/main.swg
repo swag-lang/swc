@@ -374,21 +374,11 @@ func updateTestMode()
     setVariant(nextThemeVariant(g_Variant))
 }
 
-func onFrame(app: *Application)
+func onFrame(_: *Application)
 {
     if not g_Surface
     {
         return
-    }
-
-    if app.keyboard.isKeyJustPressed(.F1)
-    {
-        nextPage()
-    }
-
-    if app.keyboard.isKeyJustPressed(.F2)
-    {
-        setVariant(nextThemeVariant(g_Variant))
     }
 
     updateTestMode()

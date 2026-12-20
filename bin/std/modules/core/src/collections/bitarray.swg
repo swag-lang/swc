@@ -19,23 +19,27 @@ public struct BitArray
     }
 }
 
+private const BitWordShift = 5
+private const BitsPerWord  = 1_u64 << BitWordShift
+private const BitIndexMask = BitsPerWord - 1
+
+#[Inline]
+private func bitWordCount(bitCount: u64)->u64
+{
+    if not bitCount
+    {
+        return 0
+    }
+
+    return ((bitCount - 1) >> BitWordShift) + 1
+}
+
+#[Inline]
+private func maskForBit(index: u64)->u32 => 1_u32 << cast(u32, index & BitIndexMask)
+
 private impl BitArray
 {
-    mtd const wordCount()->u64
-    {
-        if not .count
-        {
-            return 0
-        }
-
-        var result = .count >> 5
-        if result << 5 < .count
-        {
-            result += 1
-        }
-
-        return result
-    }
+    mtd const wordCount()->u64 => bitWordCount(.count)
 
     mtd dataPtr()->[*] u32 => unwrap .buffer
 
@@ -69,7 +73,7 @@ private impl BitArray
 
     mtd clearUnusedBits()
     {
-        let usedBits = .count & 31
+        let usedBits = .count & BitIndexMask
         if not usedBits
         {
             return
@@ -221,7 +225,7 @@ public impl BitArray
         scope(Up)
         for idx in totalWords
         {
-            let bitsInWord = Math.min(.count - countBits, 32_u64)
+            let bitsInWord = Math.min(.count - countBits, BitsPerWord)
             for bitIndex in bitsInWord
             {
                 scope(Down)
@@ -250,13 +254,7 @@ public impl BitArray
             return
         }
 
-        var wordCount = bitCount >> 5
-        if wordCount << 5 < bitCount
-        {
-            wordCount += 1
-        }
-
-        let byteCount = wordCount * #sizeof(u32)
+        let byteCount = bitWordCount(bitCount) * #sizeof(u32)
         if byteCount != .capacityBytes
         {
             .realloc(byteCount)
@@ -283,9 +281,8 @@ public impl BitArray
     mtd set(index: u64, value: bool)
     {
         Swag.assert(index < .count)
-        let wordIndex = index >> 5
-        let bitIndex  = index - (wordIndex << 5)
-        let mask      = 1_u32 << cast(u32, bitIndex)
+        let wordIndex = index >> BitWordShift
+        let mask      = maskForBit(index)
         let buffer    = .dataPtr()
         if value
         {
@@ -301,9 +298,8 @@ public impl BitArray
     mtd const get(index: u64)->bool
     {
         Swag.assert(index < .count)
-        let wordIndex = index >> 5
-        let bitIndex  = index - (wordIndex << 5)
-        let mask      = 1_u32 << cast(u32, bitIndex)
+        let wordIndex = index >> BitWordShift
+        let mask      = maskForBit(index)
         return cast(bool, (.constDataPtr()[wordIndex] & mask))
     }
 
@@ -311,9 +307,8 @@ public impl BitArray
     mtd invert(index: u64)
     {
         Swag.assert(index < .count)
-        let wordIndex = index >> 5
-        let bitIndex  = index - (wordIndex << 5)
-        let mask      = 1_u32 << cast(u32, bitIndex)
+        let wordIndex = index >> BitWordShift
+        let mask      = maskForBit(index)
         let buffer    = .dataPtr()
         buffer[wordIndex] ^= mask
     }

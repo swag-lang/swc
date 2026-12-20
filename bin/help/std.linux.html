@@ -394,7 +394,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">348</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">350</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Linux_Cups_CUPS_MEDIA_FLAGS_DEFAULT">Cups.CUPS_MEDIA_FLAGS_DEFAULT</a></li>
@@ -685,11 +685,13 @@
 <li><a href="#Linux_STATX_ATTR_COMPRESSED">Linux.STATX_ATTR_COMPRESSED</a></li>
 <li><a href="#Linux_STATX_ATTR_ENCRYPTED">Linux.STATX_ATTR_ENCRYPTED</a></li>
 <li><a href="#Linux_STATX_BASIC_STATS">Linux.STATX_BASIC_STATS</a></li>
+<li><a href="#Linux_STATX_BLOCKS">Linux.STATX_BLOCKS</a></li>
 <li><a href="#Linux_STATX_BTIME">Linux.STATX_BTIME</a></li>
 <li><a href="#Linux_STATX_CTIME">Linux.STATX_CTIME</a></li>
 <li><a href="#Linux_STATX_INO">Linux.STATX_INO</a></li>
 <li><a href="#Linux_STATX_MODE">Linux.STATX_MODE</a></li>
 <li><a href="#Linux_STATX_MTIME">Linux.STATX_MTIME</a></li>
+<li><a href="#Linux_STATX_NLINK">Linux.STATX_NLINK</a></li>
 <li><a href="#Linux_STATX_SIZE">Linux.STATX_SIZE</a></li>
 <li><a href="#Linux_STATX_TYPE">Linux.STATX_TYPE</a></li>
 <li><a href="#Linux_SYS_brk">Linux.SYS_brk</a></li>
@@ -1643,11 +1645,13 @@
 <tr><td class="code-type"><a href="#Linux_STATX_ATTR_COMPRESSED">Linux.STATX_ATTR_COMPRESSED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_ATTR_ENCRYPTED">Linux.STATX_ATTR_ENCRYPTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BASIC_STATS">Linux.STATX_BASIC_STATS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_BLOCKS">Linux.STATX_BLOCKS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BTIME">Linux.STATX_BTIME</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_CTIME">Linux.STATX_CTIME</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_INO">Linux.STATX_INO</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MODE">Linux.STATX_MODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MTIME">Linux.STATX_MTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_NLINK">Linux.STATX_NLINK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_SIZE">Linux.STATX_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_TYPE">Linux.STATX_TYPE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_brk">Linux.SYS_brk</a></td><td></td></tr>
@@ -2611,11 +2615,13 @@
 <tr><td class="code-type"><a href="#Linux_STATX_ATTR_COMPRESSED">Linux.STATX_ATTR_COMPRESSED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_ATTR_ENCRYPTED">Linux.STATX_ATTR_ENCRYPTED</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BASIC_STATS">Linux.STATX_BASIC_STATS</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_BLOCKS">Linux.STATX_BLOCKS</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_BTIME">Linux.STATX_BTIME</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_CTIME">Linux.STATX_CTIME</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_INO">Linux.STATX_INO</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MODE">Linux.STATX_MODE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_MTIME">Linux.STATX_MTIME</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Linux_STATX_NLINK">Linux.STATX_NLINK</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_SIZE">Linux.STATX_SIZE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_STATX_TYPE">Linux.STATX_TYPE</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Linux_SYS_brk">Linux.SYS_brk</a></td><td></td></tr>
@@ -4017,7 +4023,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Linux_statx_timestamp" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.statx_timestamp</span> <a class="api-item-permalink" href="#Linux_statx_timestamp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L16">src</a></div>
+<div class="api-item api-item-struct"><span id="Linux_statx_timestamp" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Linux.statx_timestamp</span> <a class="api-item-permalink" href="#Linux_statx_timestamp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L18">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> statx_timestamp</span></div>
 </section>
 <h3>Fields</h3>
@@ -5945,7 +5951,7 @@
 <span class="SKwd">alias</span> <span class="SCst">XSync_fn</span>                  = <span class="SKwd">func</span>(*<span class="STpe">void</span>, <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Linux_Structs_statx" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Structs.statx</span> <a class="api-item-permalink" href="#Linux_Structs_statx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L26">src</a></div>
+<div class="api-item api-item-struct"><span id="Linux_Structs_statx" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Structs.statx</span> <a class="api-item-permalink" href="#Linux_Structs_statx" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L28">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> statx</span></div>
 </section>
 <h3>Fields</h3>
@@ -7125,31 +7131,35 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SOL_SOCKET</span>   = <span class="SNum">1_</span><span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_ATIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATIME</span> <a class="api-item-permalink" href="#Linux_STATX_ATIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L8">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_ATIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATIME</span> <a class="api-item-permalink" href="#Linux_STATX_ATIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L9">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_ATIME</span>           = <span class="SNum">0x20_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_COMPRESSED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_COMPRESSED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_COMPRESSED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L13">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_COMPRESSED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_COMPRESSED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_COMPRESSED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L15">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_ATTR_COMPRESSED</span> = <span class="SNum">0x4_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_ENCRYPTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_ENCRYPTED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_ENCRYPTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_ATTR_ENCRYPTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_ATTR_ENCRYPTED</span> <a class="api-item-permalink" href="#Linux_STATX_ATTR_ENCRYPTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L16">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_ATTR_ENCRYPTED</span>  = <span class="SNum">0x800_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_BASIC_STATS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_BASIC_STATS</span> <a class="api-item-permalink" href="#Linux_STATX_BASIC_STATS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L6">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_BASIC_STATS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_BASIC_STATS</span> <a class="api-item-permalink" href="#Linux_STATX_BASIC_STATS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L7">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_BASIC_STATS</span>     = <span class="SNum">0x7FF_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_BTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_BTIME</span> <a class="api-item-permalink" href="#Linux_STATX_BTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L7">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_BLOCKS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_BLOCKS</span> <a class="api-item-permalink" href="#Linux_STATX_BLOCKS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L14">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_BLOCKS</span>          = <span class="SNum">0x400_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_STATX_BTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_BTIME</span> <a class="api-item-permalink" href="#Linux_STATX_BTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L8">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_BTIME</span>           = <span class="SNum">0x800_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_CTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_CTIME</span> <a class="api-item-permalink" href="#Linux_STATX_CTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L10">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_CTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_CTIME</span> <a class="api-item-permalink" href="#Linux_STATX_CTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L11">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_CTIME</span>           = <span class="SNum">0x80_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_INO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_INO</span> <a class="api-item-permalink" href="#Linux_STATX_INO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L11">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_INO" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_INO</span> <a class="api-item-permalink" href="#Linux_STATX_INO" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L12">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_INO</span>             = <span class="SNum">0x100_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -7157,11 +7167,15 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_MODE</span>            = <span class="SNum">0x2_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_MTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_MTIME</span> <a class="api-item-permalink" href="#Linux_STATX_MTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L9">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_MTIME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_MTIME</span> <a class="api-item-permalink" href="#Linux_STATX_MTIME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L10">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_MTIME</span>           = <span class="SNum">0x40_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Linux_STATX_SIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_SIZE</span> <a class="api-item-permalink" href="#Linux_STATX_SIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L12">src</a></div>
+<div class="api-item api-item-const"><span id="Linux_STATX_NLINK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_NLINK</span> <a class="api-item-permalink" href="#Linux_STATX_NLINK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L6">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_NLINK</span>           = <span class="SNum">0x4_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Linux_STATX_SIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Linux.STATX_SIZE</span> <a class="api-item-permalink" href="#Linux_STATX_SIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux/src/linux.stat.swg#L13">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">STATX_SIZE</span>            = <span class="SNum">0x200_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
@@ -9568,11 +9582,13 @@
 "c|Linux.STATX_ATTR_COMPRESSED|Linux_STATX_ATTR_COMPRESSED|",
 "c|Linux.STATX_ATTR_ENCRYPTED|Linux_STATX_ATTR_ENCRYPTED|",
 "c|Linux.STATX_BASIC_STATS|Linux_STATX_BASIC_STATS|",
+"c|Linux.STATX_BLOCKS|Linux_STATX_BLOCKS|",
 "c|Linux.STATX_BTIME|Linux_STATX_BTIME|",
 "c|Linux.STATX_CTIME|Linux_STATX_CTIME|",
 "c|Linux.STATX_INO|Linux_STATX_INO|",
 "c|Linux.STATX_MODE|Linux_STATX_MODE|",
 "c|Linux.STATX_MTIME|Linux_STATX_MTIME|",
+"c|Linux.STATX_NLINK|Linux_STATX_NLINK|",
 "c|Linux.STATX_SIZE|Linux_STATX_SIZE|",
 "c|Linux.STATX_TYPE|Linux_STATX_TYPE|",
 "c|Linux.SYS_brk|Linux_SYS_brk|",

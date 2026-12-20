@@ -519,7 +519,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">1636</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">1640</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Gui_AboutDlg_addSection">AboutDlg.addSection</a></li>
@@ -878,10 +878,10 @@
 <li><a href="#Gui_findLanguage">Gui.findLanguage</a></li>
 <li><a href="#Gui_languages">Gui.languages</a></li>
 <li><a href="#Gui_markReadsOn">Gui.markReadsOn</a></li>
-<li><a href="#Gui_newCmdId">Gui.newCmdId</a></li>
 <li><a href="#Gui_pickDropEffect">Gui.pickDropEffect</a></li>
 <li><a href="#Gui_registerLanguage">Gui.registerLanguage</a></li>
 <li><a href="#Gui_registerStrings">Gui.registerStrings</a></li>
+<li><a href="#Gui_renderViewImage">Gui.renderViewImage</a></li>
 <li><a href="#Gui_signalParameterType">Gui.signalParameterType</a></li>
 <li><a href="#Gui_strings">Gui.strings</a></li>
 <li><a href="#Gui_systemLanguage">Gui.systemLanguage</a></li>
@@ -1330,6 +1330,7 @@
 <li><a href="#Gui_Markdown_extractText">Markdown.extractText</a></li>
 <li><a href="#Gui_Markdown_highlightWithLexer">Markdown.highlightWithLexer</a></li>
 <li><a href="#Gui_Markdown_parseHeadings">Markdown.parseHeadings</a></li>
+<li><a href="#Gui_Markdown_projectForPrint">Markdown.projectForPrint</a></li>
 <li><a href="#Gui_Markdown_tableFromHtml">Markdown.tableFromHtml</a></li>
 <li><a href="#Gui_MenuCtrl_addGroup">MenuCtrl.addGroup</a></li>
 <li><a href="#Gui_MenuCtrl_addItem">MenuCtrl.addItem</a></li>
@@ -1729,6 +1730,9 @@
 <li><a href="#Gui_RichEditCtrl_topLogicalLineNumber">RichEditCtrl.topLogicalLineNumber</a></li>
 <li><a href="#Gui_RichEditCtrl_undo">RichEditCtrl.undo</a></li>
 <li><a href="#Gui_RichEditCtrl_xGlyphSize">RichEditCtrl.xGlyphSize</a></li>
+<li><a href="#Gui_RichEditLexerSwag_initialize">RichEditLexerSwag.initialize</a></li>
+<li><a href="#Gui_RichEditLexerSwag_syntaxColors">RichEditLexerSwag.syntaxColors</a></li>
+<li><a href="#Gui_RichEditLine_fromText">RichEditLine.fromText</a></li>
 <li><a href="#Gui_RichEditLine_length">RichEditLine.length</a></li>
 <li><a href="#Gui_RichEditLine_lexerState">RichEditLine.lexerState</a></li>
 <li><a href="#Gui_RichEditLine_markStyleDirty">RichEditLine.markStyleDirty</a></li>
@@ -4225,13 +4229,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_markReadsOn">Gui.markReadsOn</a></td><td><p>Returns whether <span class="code-inline">ground</span> can show a product mark in its own colors with its tile keyed out.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_newCmdId">Gui.newCmdId</a></td><td><p>Declares a constant named <span class="code-inline">val</span> whose value is <span class="code-inline">val</span> qualified by the current scope name.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Gui_pickDropEffect">Gui.pickDropEffect</a></td><td><p>Returns the effect the desktop convention asks for, restricted to what the source allows.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_registerLanguage">Gui.registerLanguage</a></td><td><p>Registers a language the interface can present.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_registerStrings">Gui.registerStrings</a></td><td><p>Registers a string table so language switches retarget it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_renderViewImage">Gui.renderViewImage</a></td><td><p>Paints a borrowed view tree into an owned software image.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_signalParameterType">Gui.signalParameterType</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gui_strings">Gui.strings</a></td><td><p>Returns the visible strings of the GUI module in the active language.</p>
@@ -5127,6 +5131,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Markdown_parseHeadings">Markdown.parseHeadings</a></td><td><p>Returns owned headings in source order, using the same block and inline syntax as the view.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Markdown_projectForPrint">Markdown.projectForPrint</a></td><td><p>Returns owned HTML for an offline print or image renderer. Headings, emphasis, lists, code</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Markdown_tableFromHtml">Markdown.tableFromHtml</a></td><td><p>Projects a single flat HTML table into Markdown using its text and header row.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_MenuCtrl_addGroup">MenuCtrl.addGroup</a></td><td><p>Adds a command group followed by a separator.</p>
@@ -5924,6 +5930,12 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_RichEditCtrl_undo">RichEditCtrl.undo</a></td><td><p>Reverts the newest recorded edit.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_RichEditCtrl_xGlyphSize">RichEditCtrl.xGlyphSize</a></td><td><p>Returns the width of the letter X in the default face, and the line height.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_RichEditLexerSwag_initialize">RichEditLexerSwag.initialize</a></td><td><p>Initializes the Swag vocabulary before lexing lines without an editor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_RichEditLexerSwag_syntaxColors">RichEditLexerSwag.syntaxColors</a></td><td><p>Returns the syntax foreground colors indexed by <a href="#Gui_RichEditLexerSwag_Style">Gui.RichEditLexerSwag.Style</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_RichEditLine_fromText">RichEditLine.fromText</a></td><td><p>Creates a logical line from UTF-8 text without a line terminator. All runes start in</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_RichEditLine_length">RichEditLine.length</a></td><td><p>Returns the number of runes and style references in this line.</p>
 </td></tr>
@@ -7454,13 +7466,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_markReadsOn">Gui.markReadsOn</a></td><td><p>Returns whether <span class="code-inline">ground</span> can show a product mark in its own colors with its tile keyed out.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_newCmdId">Gui.newCmdId</a></td><td><p>Declares a constant named <span class="code-inline">val</span> whose value is <span class="code-inline">val</span> qualified by the current scope name.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Gui_pickDropEffect">Gui.pickDropEffect</a></td><td><p>Returns the effect the desktop convention asks for, restricted to what the source allows.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_registerLanguage">Gui.registerLanguage</a></td><td><p>Registers a language the interface can present.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_registerStrings">Gui.registerStrings</a></td><td><p>Registers a string table so language switches retarget it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_renderViewImage">Gui.renderViewImage</a></td><td><p>Paints a borrowed view tree into an owned software image.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_signalParameterType">Gui.signalParameterType</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gui_strings">Gui.strings</a></td><td><p>Returns the visible strings of the GUI module in the active language.</p>
@@ -7756,6 +7768,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_Markdown_highlightWithLexer">Markdown.highlightWithLexer</a></td><td><p>Adapts the line styles of a configured <a href="#Gui_IRichEditLexer">Gui.IRichEditLexer</a> to code-fence colors.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Markdown_parseHeadings">Markdown.parseHeadings</a></td><td><p>Returns owned headings in source order, using the same block and inline syntax as the view.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Markdown_projectForPrint">Markdown.projectForPrint</a></td><td><p>Returns owned HTML for an offline print or image renderer. Headings, emphasis, lists, code</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Markdown_tableFromHtml">Markdown.tableFromHtml</a></td><td><p>Projects a single flat HTML table into Markdown using its text and header row.</p>
 </td></tr>
@@ -8085,7 +8099,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">ValueFormat</span> = <span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_FileTile_Content" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">FileTile.Content</span> <a class="api-item-permalink" href="#Gui_FileTile_Content" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L32">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_FileTile_Content" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">FileTile.Content</span> <a class="api-item-permalink" href="#Gui_FileTile_Content" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L33">src</a></div>
 <p>Borrowed text and graphics displayed by the file-tile renderer.</p>
 <p>The caller keeps all strings, <span class="code-inline">texture</span>, and the atlas behind <span class="code-inline">icon</span> alive for the paint call. Rendering performs no file I/O, decoding, texture upload, texture release or window creation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Content</span></span></div>
@@ -8129,7 +8143,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_FileTile_FolderItem" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">FileTile.FolderItem</span> <a class="api-item-permalink" href="#Gui_FileTile_FolderItem" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L17">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_FileTile_FolderItem" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">FileTile.FolderItem</span> <a class="api-item-permalink" href="#Gui_FileTile_FolderItem" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L18">src</a></div>
 <p>One item a folder cell shows of what the folder holds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">FolderItem</span></span></div>
 </section>
@@ -8148,7 +8162,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_FileTile_Options" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">FileTile.Options</span> <a class="api-item-permalink" href="#Gui_FileTile_Options" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L62">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_FileTile_Options" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">FileTile.Options</span> <a class="api-item-permalink" href="#Gui_FileTile_Options" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L63">src</a></div>
 <p>Presentation of a virtualized file cell, independent of its host's selection and layout model.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Options</span></span></div>
 </section>
@@ -14066,6 +14080,16 @@ view.<span class="SFct">zoomToFitWidth</span>()</span></div>
 </td></tr>
 </tbody>
 </table>
+<h3 id="Gui_RichEditLexerSwag_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Gui_RichEditLexerSwag_initialize">initialize</a></td><td><p>Initializes the Swag vocabulary before lexing lines without an editor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_RichEditLexerSwag_syntaxColors">syntaxColors</a></td><td><p>Returns the syntax foreground colors indexed by <a href="#Gui_RichEditLexerSwag_Style">Gui.RichEditLexerSwag.Style</a>.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Gui_RichEditLine" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gui.RichEditLine</span> <a class="api-item-permalink" href="#Gui_RichEditLine" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L5">src</a></div>
 <p>Stores one logical rich-text line and its per-rune style references.</p>
@@ -14076,6 +14100,8 @@ view.<span class="SFct">zoomToFitWidth</span>()</span></div>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Gui_RichEditLine_fromText">fromText</a></td><td><p>Creates a logical line from UTF-8 text without a line terminator. All runes start in</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_RichEditLine_length">length</a></td><td><p>Returns the number of runes and style references in this line.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_RichEditLine_lexerState">lexerState</a></td><td><p>Returns the lexer-defined state carried from this line to the next one.</p>
@@ -14341,7 +14367,7 @@ view.<span class="SFct">zoomToFitWidth</span>()</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_SigArray" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gui.SigArray</span> <a class="api-item-permalink" href="#Gui_SigArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L43">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_SigArray" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gui.SigArray</span> <a class="api-item-permalink" href="#Gui_SigArray" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L31">src</a></div>
 <p>Ordered collection of callbacks that can be suspended as a nested scope.</p>
 <p>A callback connected through <span class="code-inline">owner.signal</span> receives <span class="code-inline">owner</span> with its own type, so a handler of a derived widget reads its fields without a cast. The owner emits with itself as the first argument.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Signal">Signal</a>]</span>
@@ -20430,7 +20456,7 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Gui_FileTile_Fit" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">FileTile.Fit</span> <a class="api-item-permalink" href="#Gui_FileTile_Fit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L9">src</a></div>
+<div class="api-item api-item-enum"><span id="Gui_FileTile_Fit" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">FileTile.Fit</span> <a class="api-item-permalink" href="#Gui_FileTile_Fit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L10">src</a></div>
 <p>How a file preview fits its image area without changing the source texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Fit</span></span></div>
 </section>
@@ -23858,7 +23884,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setDocumentTheme</span>(theme: <span class="SCst"><a href="#Gui_AppearanceTheme">AppearanceTheme</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_addTimer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.addTimer</span> <a class="api-item-permalink" href="#Gui_Application_addTimer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2400">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_addTimer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.addTimer</span> <a class="api-item-permalink" href="#Gui_Application_addTimer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2405">src</a></div>
 <p>Creates a repeating timer that sends <a href="#Gui_TimerEvent">Gui.TimerEvent</a> values to <span class="code-inline">target</span>.</p>
 <p><span class="code-inline">time</span> is the period and must be positive. The application owns the timer: release it with <a href="#Gui_Application_removeTimer">Gui.Application.removeTimer</a>, or let the destruction of <span class="code-inline">target</span> retire it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addTimer</span>(time: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_Duration">Duration</a></span>, target: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>)-&gt;*<span class="SCst"><a href="#Gui_Timer">Timer</a></span></span></div>
@@ -23878,7 +23904,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">appIconAt</span>(size: <span class="STpe">f32</span>, ground: <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)-&gt;<span class="SCst"><a href="#Gui_Icon">Icon</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_beginHostedRun" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.beginHostedRun</span> <a class="api-item-permalink" href="#Gui_Application_beginHostedRun" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2550">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_beginHostedRun" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.beginHostedRun</span> <a class="api-item-permalink" href="#Gui_Application_beginHostedRun" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2555">src</a></div>
 <p>Starts a GUI session whose frames are driven by an external loop.</p>
 <p>Call after creating the main surface, then use <a href="#Gui_Application_runHostedFrame">Gui.Application.runHostedFrame</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginHostedRun</span>()</span></div>
@@ -23896,7 +23922,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">deltaSeconds</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_directoryIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.directoryIcon</span> <a class="api-item-permalink" href="#Gui_Application_directoryIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2626">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_directoryIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.directoryIcon</span> <a class="api-item-permalink" href="#Gui_Application_directoryIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2631">src</a></div>
 <p>Returns the native shell icon for a directory.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">directoryIcon</span>(name: <span class="STpe">string</span>, small = <span class="SKwd">true</span>)-&gt;<span class="SCst"><a href="#Gui_Icon">Icon</a></span></span></div>
 </section>
@@ -23908,22 +23934,22 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">doModalLoop</span>(surface: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>, cb: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gui_FrameCallback">FrameCallback</a></span> = <span class="SKwd">null</span>, restoreTo: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Gui_Surface">Surface</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Gui_WndId">WndId</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_exitModal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.exitModal</span> <a class="api-item-permalink" href="#Gui_Application_exitModal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2616">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_exitModal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.exitModal</span> <a class="api-item-permalink" href="#Gui_Application_exitModal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2621">src</a></div>
 <p>Ends the innermost modal loop with <span class="code-inline">exitId</span> as its result.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">exitModal</span>(exitId: <span class="STpe">string</span> = <span class="SStr">""</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_fileIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.fileIcon</span> <a class="api-item-permalink" href="#Gui_Application_fileIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2623">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_fileIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.fileIcon</span> <a class="api-item-permalink" href="#Gui_Application_fileIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2628">src</a></div>
 <p>Returns the native shell icon for a file name or extension.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">fileIcon</span>(name: <span class="STpe">string</span>, small = <span class="SKwd">true</span>)-&gt;<span class="SCst"><a href="#Gui_Icon">Icon</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_invalidate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.invalidate</span> <a class="api-item-permalink" href="#Gui_Application_invalidate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2359">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_invalidate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.invalidate</span> <a class="api-item-permalink" href="#Gui_Application_invalidate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2364">src</a></div>
 <p>Schedules every surface for a complete repaint.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">invalidate</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_isCursorHidden" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.isCursorHidden</span> <a class="api-item-permalink" href="#Gui_Application_isCursorHidden" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2545">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_isCursorHidden" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.isCursorHidden</span> <a class="api-item-permalink" href="#Gui_Application_isCursorHidden" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2550">src</a></div>
 <p>Whether the native pointer is hidden until it moves.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isCursorHidden</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -23979,25 +24005,25 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_postEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.postEvent</span> <a class="api-item-permalink" href="#Gui_Application_postEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2379">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_postEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.postEvent</span> <a class="api-item-permalink" href="#Gui_Application_postEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2384">src</a></div>
 <p>Queues an event from any thread for delivery during the next frame.</p>
 <p>Allocate the event with <a href="#Gui_Event_create">Gui.Event.create</a>: the queue owns it and releases it after dispatch. A <a href="#Gui_CommandEvent">Gui.CommandEvent</a> retains a copy of its identifier when it is posted.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">postEvent</span>(event: <span class="SCst"><a href="#Gui_IEvent">IEvent</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_postQuitEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.postQuitEvent</span> <a class="api-item-permalink" href="#Gui_Application_postQuitEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2368">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_postQuitEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.postQuitEvent</span> <a class="api-item-permalink" href="#Gui_Application_postQuitEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2373">src</a></div>
 <p>Posts a thread-safe request to leave the event loop with <span class="code-inline">quitCode</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">postQuitEvent</span>(quitCode: <span class="STpe">s32</span> = <span class="SNum">0</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_registerFrameEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.registerFrameEvent</span> <a class="api-item-permalink" href="#Gui_Application_registerFrameEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2474">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_registerFrameEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.registerFrameEvent</span> <a class="api-item-permalink" href="#Gui_Application_registerFrameEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2479">src</a></div>
 <p>Asks for <a href="#Gui_IWnd_onFrameEvent">Gui.IWnd.onFrameEvent</a> on <span class="code-inline">target</span> at the start of every rendered frame.</p>
 <p>A surface view is sent one <span class="code-inline">FrameEvent</span> before the loop starts, carrying <span class="code-inline">firstFrame</span>; that is a startup hook. This is the per-frame half, and it is how a window defers work to the next frame — a rebuild asked for from inside a change notification, where rebuilding on the spot would destroy the control that is reporting.</p>
 <p>Register a window once. Destroying it drops it from the list, so a normal teardown needs no <a href="#Gui_Application_unregisterFrameEvent">Gui.Application.unregisterFrameEvent</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">registerFrameEvent</span>(target: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_registerHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.registerHotKey</span> <a class="api-item-permalink" href="#Gui_Application_registerHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2662">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_registerHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.registerHotKey</span> <a class="api-item-permalink" href="#Gui_Application_registerHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2667">src</a></div>
 <p>Registers or replaces a system-wide keyboard shortcut routed to <span class="code-inline">target</span> as <span class="code-inline">wndId</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">registerHotKey</span>(modifiers: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_KeyModifiers">KeyModifiers</a></span>, key: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_Key">Key</a></span>, wndId: <span class="SCst"><a href="#Gui_WndId">WndId</a></span>, target: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
@@ -24008,13 +24034,13 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">registerUserHotKey</span>(modifiers: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_KeyModifiers">KeyModifiers</a></span>, key: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_Key">Key</a></span>, id: <span class="SCst"><a href="#Gui_WndId">WndId</a></span>, target: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_removeTimer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.removeTimer</span> <a class="api-item-permalink" href="#Gui_Application_removeTimer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2424">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_removeTimer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.removeTimer</span> <a class="api-item-permalink" href="#Gui_Application_removeTimer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2429">src</a></div>
 <p>Removes and destroys a timer created by <a href="#Gui_Application_addTimer">Gui.Application.addTimer</a>.</p>
 <p>Scheduling a target window for destruction retires its timers, so a window that still names one from its own cleanup lands here on a timer this application no longer owns. The registry is what answers that: once a retirement has been flushed the timer is released, and reading its own fields to recognize the duplicate request would read freed memory.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removeTimer</span>(timer: *<span class="SCst"><a href="#Gui_Timer">Timer</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.run</span> <a class="api-item-permalink" href="#Gui_Application_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2594">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.run</span> <a class="api-item-permalink" href="#Gui_Application_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2599">src</a></div>
 <p>Processes frames until a quit event is received and returns its exit code.</p>
 <p>A nonzero <a href="#Gui_Application_maxRunFrame">Gui.Application.maxRunFrame</a> also ends the loop after that many frames, with exit code zero.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
@@ -24027,7 +24053,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">runFrame</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_runHostedFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.runHostedFrame</span> <a class="api-item-permalink" href="#Gui_Application_runHostedFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2561">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_runHostedFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.runHostedFrame</span> <a class="api-item-permalink" href="#Gui_Application_runHostedFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2566">src</a></div>
 <p>Processes a frame and returns whether the hosted GUI session is still open.</p>
 <p>Closing the main surface or requesting quit destroys the remaining surfaces before this returns false. The host may create a new main surface and start another session.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">runHostedFrame</span>()-&gt;<span class="STpe">bool</span></span></div>
@@ -24044,7 +24070,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">saveState</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_sendEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.sendEvent</span> <a class="api-item-permalink" href="#Gui_Application_sendEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2391">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_sendEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.sendEvent</span> <a class="api-item-permalink" href="#Gui_Application_sendEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2396">src</a></div>
 <p>Delivers an event synchronously through the GUI routing chain.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">sendEvent</span>(event: <span class="SCst"><a href="#Gui_IEvent">IEvent</a></span>)</span></div>
 </section>
@@ -24061,13 +24087,13 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setAppIcon</span>(img: <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_setCursorHidden" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.setCursorHidden</span> <a class="api-item-permalink" href="#Gui_Application_setCursorHidden" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2528">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_setCursorHidden" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.setCursorHidden</span> <a class="api-item-permalink" href="#Gui_Application_setCursorHidden" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2533">src</a></div>
 <p>Hides the native pointer until the next physical pointer movement.</p>
 <p>A movement restores automatic cursor selection from the window under the pointer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setCursorHidden</span>(hidden: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_setFrameCursor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.setFrameCursor</span> <a class="api-item-permalink" href="#Gui_Application_setFrameCursor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2500">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_setFrameCursor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.setFrameCursor</span> <a class="api-item-permalink" href="#Gui_Application_setFrameCursor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2505">src</a></div>
 <p>Selects the cursor for the current frame; the next frame restores automatic selection.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setFrameCursor</span>(cursor: <span class="SCst"><a href="#Gui_Cursor">Cursor</a></span>)</span></div>
 </section>
@@ -24078,7 +24104,7 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setFrameDeltaRange</span>(minimum, maximum: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_setGlobalHotKeysEnabled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.setGlobalHotKeysEnabled</span> <a class="api-item-permalink" href="#Gui_Application_setGlobalHotKeysEnabled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2629">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_setGlobalHotKeysEnabled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.setGlobalHotKeysEnabled</span> <a class="api-item-permalink" href="#Gui_Application_setGlobalHotKeysEnabled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2634">src</a></div>
 <p>Enables or disables native delivery of the application's system-wide shortcuts.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setGlobalHotKeysEnabled</span>(enabled = <span class="SKwd">true</span>)</span></div>
 </section>
@@ -24117,18 +24143,18 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">unavailableUserHotKeys</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_unregisterAllHotKeys" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.unregisterAllHotKeys</span> <a class="api-item-permalink" href="#Gui_Application_unregisterAllHotKeys" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2703">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_unregisterAllHotKeys" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.unregisterAllHotKeys</span> <a class="api-item-permalink" href="#Gui_Application_unregisterAllHotKeys" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2708">src</a></div>
 <p>Unregisters every system-wide keyboard shortcut owned by this application.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">unregisterAllHotKeys</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_unregisterFrameEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.unregisterFrameEvent</span> <a class="api-item-permalink" href="#Gui_Application_unregisterFrameEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2483">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_unregisterFrameEvent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.unregisterFrameEvent</span> <a class="api-item-permalink" href="#Gui_Application_unregisterFrameEvent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2488">src</a></div>
 <p>Stops sending the per-frame event to <span class="code-inline">target</span>.</p>
 <p>Unregistering a window that is not registered does nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">unregisterFrameEvent</span>(target: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Application_unregisterHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.unregisterHotKey</span> <a class="api-item-permalink" href="#Gui_Application_unregisterHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2683">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Application_unregisterHotKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Application.unregisterHotKey</span> <a class="api-item-permalink" href="#Gui_Application_unregisterHotKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/application.swg#L2688">src</a></div>
 <p>Unregisters a system-wide keyboard shortcut and returns whether it existed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">unregisterHotKey</span>(modifiers: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_KeyModifiers">KeyModifiers</a></span>, key: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_Key">Key</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -25348,24 +25374,24 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">currentIndex</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_FileTile_captionHeight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.captionHeight</span> <a class="api-item-permalink" href="#Gui_FileTile_captionHeight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L90">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_FileTile_captionHeight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.captionHeight</span> <a class="api-item-permalink" href="#Gui_FileTile_captionHeight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L91">src</a></div>
 <p>Returns the logical height reserved below an image for its name and metadata.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">captionHeight</span>(host: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_FileTile_cellRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.cellRect</span> <a class="api-item-permalink" href="#Gui_FileTile_cellRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L101">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_FileTile_cellRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.cellRect</span> <a class="api-item-permalink" href="#Gui_FileTile_cellRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L102">src</a></div>
 <p>Returns the cell around <span class="code-inline">imageRect</span>: the area a hovered or selected tile fills and the edge of its focus ring.</p>
 <p>The cell reaches <a href="#Gui_ThemeMetrics_fileTile_CellPadding">Gui.ThemeMetrics.fileTile_CellPadding</a> beyond the image on every side and below the caption when <span class="code-inline">showCaption</span> is true. The host reserves that air between neighbours.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">cellRect</span>(host: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, imageRect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, showCaption = <span class="SKwd">true</span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_FileTile_nameScrollTicks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.nameScrollTicks</span> <a class="api-item-permalink" href="#Gui_FileTile_nameScrollTicks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L117">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_FileTile_nameScrollTicks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.nameScrollTicks</span> <a class="api-item-permalink" href="#Gui_FileTile_nameScrollTicks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L118">src</a></div>
 <p>Returns the number of steps in one name-scroll cycle, or zero if the name fits.</p>
 <p>Supply the image width in logical pixels: the name has the whole width of the tile. Pass successive steps to <a href="#Gui_FileTile_Options_nameTick">Gui.FileTile.Options.nameTick</a> and stop at the returned count to leave the name at rest.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">nameScrollTicks</span>(host: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, name: <span class="STpe">string</span>, width: <span class="STpe">f32</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_FileTile_paint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.paint</span> <a class="api-item-permalink" href="#Gui_FileTile_paint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L144">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_FileTile_paint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileTile.paint</span> <a class="api-item-permalink" href="#Gui_FileTile_paint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/filetile.swg#L145">src</a></div>
 <p>Paints one visible cell in host-local coordinates, borrowing all arguments for this call.</p>
 <p><span class="code-inline">imageRect</span> excludes the caption; the caption extends by <a href="#Gui_FileTile_captionHeight">Gui.FileTile.captionHeight</a>. Hover and selection fill the whole <a href="#Gui_FileTile_cellRect">Gui.FileTile.cellRect</a>, which reaches beyond the image, and keyboard focus rings it. The host must reserve that space between cells. Empty image areas paint nothing. Returns whether an active name overflows; the host may advance <span class="code-inline">nameTick</span> and repaint to reveal the whole name.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
@@ -25624,12 +25650,6 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">markReadsOn</span>(ground: <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_newCmdId" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.newCmdId</span> <a class="api-item-permalink" href="#Gui_newCmdId" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wndid.swg#L10">src</a></div>
-<p>Declares a constant named <span class="code-inline">val</span> whose value is <span class="code-inline">val</span> qualified by the current scope name.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Mixin">Mixin</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">newCmdId</span>(val: <span class="STpe">string</span>)</span></div>
-</section>
-<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_pickDropEffect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.pickDropEffect</span> <a class="api-item-permalink" href="#Gui_pickDropEffect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/dragdrop.swg#L325">src</a></div>
 <p>Returns the effect the desktop convention asks for, restricted to what the source allows.</p>
 <p>This is the answer a target gives unless it has a reason of its own: <span class="code-inline">Control</span> copies, <span class="code-inline">Shift</span> moves, both together link, and nothing held takes the first of copy, move, and link the source offers. A modifier naming an effect the source refuses falls back the same way, so the returned value is always a member of <span class="code-inline">allowed</span> or <span class="code-inline">None</span>.</p>
@@ -25649,6 +25669,12 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> registerStrings!{<span class="SCst">T</span>}(table: *<span class="SCst">T</span>, file: <span class="STpe">string</span>)</span></div>
 <p>Registers a string table through its reflected type; prefer the typed overload.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">registerStrings</span>(type: <span class="STpe">typeinfo</span>, table: *<span class="STpe">void</span>, file: <span class="STpe">string</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_renderViewImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.renderViewImage</span> <a class="api-item-permalink" href="#Gui_renderViewImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/snapshot.swg#L86">src</a></div>
+<p>Paints a borrowed view tree into an owned software image.</p>
+<p>The callback builds its controls under the supplied root. It runs synchronously on the calling thread, and the root and all its children are destroyed before this function returns. Populate the controls with data that is already available. No native window, input loop, or timers run during the snapshot. Width and height are both logical and physical pixels.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">renderViewImage</span>(width, height: <span class="STpe">s32</span>, colors: *<span class="SKwd">const</span> <span class="SCst"><a href="#Gui_ThemeColors">ThemeColors</a></span>, populate: <span class="SKwd">func</span>||(*<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>))-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_signalParameterType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.signalParameterType</span> <a class="api-item-permalink" href="#Gui_signalParameterType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L6">src</a></div>
@@ -26412,11 +26438,12 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">readingProgress</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_HtmlView_renderFixedImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HtmlView.renderFixedImage</span> <a class="api-item-permalink" href="#Gui_HtmlView_renderFixedImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/html/raster.swg#L18">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_HtmlView_renderFixedImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HtmlView.renderFixedImage</span> <a class="api-item-permalink" href="#Gui_HtmlView_renderFixedImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/html/raster.swg#L19">src</a></div>
 <p>Renders a region of an in-memory HTML document at a fixed layout size.</p>
 <p><span class="code-inline">viewport</span> and <span class="code-inline">region</span> use CSS pixels. <span class="code-inline">scale</span> is the number of output pixels per CSS pixel. The region is clipped to the viewport. The returned image owns its pixels.</p>
-<p>Each call uses a separate CPU renderer with light paper defaults and a selectable canvas ground. Inline styles and data images are supported, and external resources are ignored. The source limit is 48 MiB. Each viewport dimension is limited to 16,384 CSS pixels. The output limit is 24 million pixels and 8,192 pixels per axis. Invalid geometry fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>. Resource limits fail with <a href="std.core.html#Core_Errors_OverflowError">Core.Errors.OverflowError</a>. Cancellation returns an empty image.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">renderFixedImage</span>(source: <span class="STpe">string</span>, viewport: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>, region: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, scale: <span class="STpe">f32</span>, paper = <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>.<span class="SFct"><a href="std.pixel.html#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="std.pixel.html#Pixel_Argb">Argb</a></span>.<span class="SCst">White</span>))-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
+<p>Each call uses a separate CPU renderer with light paper defaults and a selectable canvas ground. With <span class="code-inline">colors</span>, unstyled content inherits those theme colors and the canvas uses the theme's view ground. Inline styles and embedded images are supported. External resources are ignored. The source limit is 48 MiB. Each viewport dimension is limited to 16,384 CSS pixels. The output limit is 24 million pixels and 8,192 pixels per axis. Invalid geometry fails with <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>. Resource limits fail with <a href="std.core.html#Core_Errors_OverflowError">Core.Errors.OverflowError</a>. Cancellation returns an empty image.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">renderFixedImage</span>(source: <span class="STpe">string</span>, viewport: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>, region: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, scale: <span class="STpe">f32</span>, paper = <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>.<span class="SFct"><a href="std.pixel.html#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="std.pixel.html#Pixel_Argb">Argb</a></span>.<span class="SCst">White</span>),
+                      colors: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Gui_ThemeColors">ThemeColors</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_HtmlView_restoreReadingPosition" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HtmlView.restoreReadingPosition</span> <a class="api-item-permalink" href="#Gui_HtmlView_restoreReadingPosition" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/html/readingposition.swg#L207">src</a></div>
@@ -28119,6 +28146,12 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <p>Returns owned headings in source order, using the same block and inline syntax as the view.</p>
 <p>Fenced code, metadata, and other non-heading blocks contribute no entries. Offsets address the supplied UTF-8 source and can be passed to <a href="#Gui_Markdown_View_revealHeading">Gui.Markdown.View.revealHeading</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseHeadings</span>(source: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Gui_DocumentHeading">DocumentHeading</a></span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Markdown_projectForPrint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Markdown.projectForPrint</span> <a class="api-item-permalink" href="#Gui_Markdown_projectForPrint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/markdown/printprojection.swg#L241">src</a></div>
+<p>Returns owned HTML for an offline print or image renderer. Headings, emphasis, lists, code and tables keep their structure. Display math is represented as source. Raw HTML is passed through, so callers should use a renderer that disables scripts and external resources.</p>
+<p>Input is limited to 1 MiB, 8,192 lines and 16 KiB per line, and the HTML to 8 MiB. Exceeding these bounds fails with <a href="std.core.html#Core_Errors_OverflowError">Core.Errors.OverflowError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">projectForPrint</span>(source: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Markdown_tableFromHtml" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Markdown.tableFromHtml</span> <a class="api-item-permalink" href="#Gui_Markdown_tableFromHtml" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/markdown/htmltable.swg#L67">src</a></div>
@@ -30375,37 +30408,52 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">xGlyphSize</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_length" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.length</span> <a class="api-item-permalink" href="#Gui_RichEditLine_length" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L27">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLexerSwag_initialize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLexerSwag.initialize</span> <a class="api-item-permalink" href="#Gui_RichEditLexerSwag_initialize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/lexerswag.swg#L78">src</a></div>
+<p>Initializes the Swag vocabulary before lexing lines without an editor.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">initialize</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_RichEditLexerSwag_syntaxColors" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLexerSwag.syntaxColors</span> <a class="api-item-permalink" href="#Gui_RichEditLexerSwag_syntaxColors" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/lexerswag.swg#L216">src</a></div>
+<p>Returns the syntax foreground colors indexed by <a href="#Gui_RichEditLexerSwag_Style">Gui.RichEditLexerSwag.Style</a>. Styled tokens are adjusted for contrast against <span class="code-inline">ground</span>. Style zero uses <span class="code-inline">text</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">syntaxColors</span>(ground, text: <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)-&gt;[<span class="SCst"><a href="#Gui_RichEditLexerSwag_Style">Style</a></span>.count] <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_fromText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.fromText</span> <a class="api-item-permalink" href="#Gui_RichEditLine_fromText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L28">src</a></div>
+<p>Creates a logical line from UTF-8 text without a line terminator. All runes start in style zero. The result owns its storage and can be passed to a lexer without an editor.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromText</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Gui_RichEditLine">RichEditLine</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_length" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.length</span> <a class="api-item-permalink" href="#Gui_RichEditLine_length" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L41">src</a></div>
 <p>Returns the number of runes and style references in this line.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">length</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_lexerState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.lexerState</span> <a class="api-item-permalink" href="#Gui_RichEditLine_lexerState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L45">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_lexerState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.lexerState</span> <a class="api-item-permalink" href="#Gui_RichEditLine_lexerState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L59">src</a></div>
 <p>Returns the lexer-defined state carried from this line to the next one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">lexerState</span>()-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_markStyleDirty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.markStyleDirty</span> <a class="api-item-permalink" href="#Gui_RichEditLine_markStyleDirty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L60">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_markStyleDirty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.markStyleDirty</span> <a class="api-item-permalink" href="#Gui_RichEditLine_markStyleDirty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L74">src</a></div>
 <p>Requests syntax recomputation for this line.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">markStyleDirty</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_runeAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.runeAt</span> <a class="api-item-permalink" href="#Gui_RichEditLine_runeAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L33">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_runeAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.runeAt</span> <a class="api-item-permalink" href="#Gui_RichEditLine_runeAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L47">src</a></div>
 <p>Returns the rune at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">runeAt</span>(index: <span class="STpe">u64</span>)-&gt;<span class="STpe">rune</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_setLexerState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.setLexerState</span> <a class="api-item-permalink" href="#Gui_RichEditLine_setLexerState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L48">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_setLexerState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.setLexerState</span> <a class="api-item-permalink" href="#Gui_RichEditLine_setLexerState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L62">src</a></div>
 <p>Replaces the lexer-defined state and returns whether it changed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setLexerState</span>(state: <span class="STpe">s32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_setStyleAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.setStyleAt</span> <a class="api-item-permalink" href="#Gui_RichEditLine_setStyleAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L39">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_setStyleAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.setStyleAt</span> <a class="api-item-permalink" href="#Gui_RichEditLine_setStyleAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L53">src</a></div>
 <p>Assigns <span class="code-inline">style</span> to the rune at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setStyleAt</span>(index: <span class="STpe">u64</span>, style: <span class="SCst"><a href="#Gui_RichEditStyleRef">RichEditStyleRef</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_RichEditLine_styleAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.styleAt</span> <a class="api-item-permalink" href="#Gui_RichEditLine_styleAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L36">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_RichEditLine_styleAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RichEditLine.styleAt</span> <a class="api-item-permalink" href="#Gui_RichEditLine_styleAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/richedit/line.swg#L50">src</a></div>
 <p>Returns the syntax style assigned at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">styleAt</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Gui_RichEditStyleRef">RichEditStyleRef</a></span></span></div>
 </section>
@@ -30589,47 +30637,48 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <span class="SKwd">func</span> <span class="SFct">create</span>(parent: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, dock: <span class="SCst"><a href="#Gui_DockStyle">DockStyle</a></span>, id: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Gui_WndId">WndId</a></span> = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gui_Separator">Separator</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.add</span> <a class="api-item-permalink" href="#Gui_SigArray_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L59">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.add</span> <a class="api-item-permalink" href="#Gui_SigArray_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L47">src</a></div>
 <p>Registers a callback at the end of the invocation order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(fn: <span class="SCst">T</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_call" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.call</span> <a class="api-item-permalink" href="#Gui_SigArray_call" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L94">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_call" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.call</span> <a class="api-item-permalink" href="#Gui_SigArray_call" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L84">src</a></div>
 <p>Invokes all registered callbacks in registration order unless disabled.</p>
+<p><span class="code-inline">params</span> must match the parameters of <span class="code-inline">T</span>, which can declare at most four.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">call</span>(params: ...)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.clear</span> <a class="api-item-permalink" href="#Gui_SigArray_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L87">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.clear</span> <a class="api-item-permalink" href="#Gui_SigArray_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L75">src</a></div>
 <p>Removes every callback and restores the enabled state.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.count</span> <a class="api-item-permalink" href="#Gui_SigArray_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L78">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.count</span> <a class="api-item-permalink" href="#Gui_SigArray_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L66">src</a></div>
 <p>Returns the number of registered callbacks.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">count</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_disable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.disable</span> <a class="api-item-permalink" href="#Gui_SigArray_disable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L65">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_disable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.disable</span> <a class="api-item-permalink" href="#Gui_SigArray_disable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L53">src</a></div>
 <p>Suspends callback invocation until every nested disable is matched by <span class="code-inline">enable</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">disable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_enable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.enable</span> <a class="api-item-permalink" href="#Gui_SigArray_enable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L71">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_enable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.enable</span> <a class="api-item-permalink" href="#Gui_SigArray_enable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L59">src</a></div>
 <p>Ends one nested callback suspension.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">enable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_isDisabled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.isDisabled</span> <a class="api-item-permalink" href="#Gui_SigArray_isDisabled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L84">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_isDisabled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.isDisabled</span> <a class="api-item-permalink" href="#Gui_SigArray_isDisabled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L72">src</a></div>
 <p>Reports whether callback invocation is currently suspended.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isDisabled</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_isEmpty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.isEmpty</span> <a class="api-item-permalink" href="#Gui_SigArray_isEmpty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L81">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_isEmpty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.isEmpty</span> <a class="api-item-permalink" href="#Gui_SigArray_isEmpty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L69">src</a></div>
 <p>Reports whether no callback is registered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isEmpty</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SigArray_opAssign" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.opAssign</span> <a class="api-item-permalink" href="#Gui_SigArray_opAssign" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L52">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SigArray_opAssign" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SigArray.opAssign</span> <a class="api-item-permalink" href="#Gui_SigArray_opAssign" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/sigarray.swg#L40">src</a></div>
 <p>Registers a callback through the <span class="code-inline">+=</span> operator.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(fn: <span class="SCst">T</span>)</span></div>
 </section>
@@ -36916,10 +36965,10 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Movie.setPaused|Gui_Movie_setPaused|Pauses or resumes time-based playback.",
 "f|Gui.Movie.setSpriteSheet|Gui_Movie_setSpriteSheet|Plays the frames of the atlas imageList describes, from the first one.",
 "f|Gui.Movie.update|Gui_Movie_update|Advances playback by deltaSeconds and reports whether the visible state changed.",
-"f|Gui.newCmdId|Gui_newCmdId|Declares a constant named val whose value is val qualified by the current scope name.",
 "f|Gui.pickDropEffect|Gui_pickDropEffect|Returns the effect the desktop convention asks for, restricted to what the source allows.",
 "f|Gui.registerLanguage|Gui_registerLanguage|Registers a language the interface can present.",
 "f|Gui.registerStrings|Gui_registerStrings|Registers a string table so language switches retarget it.",
+"f|Gui.renderViewImage|Gui_renderViewImage|Paints a borrowed view tree into an owned software image.",
 "f|Gui.SelModel.clear|Gui_SelModel_clear|Removes every selected range.",
 "f|Gui.SelModel.isEmpty|Gui_SelModel_isEmpty|Reports whether no index is selected.",
 "f|Gui.SelModel.isSelected|Gui_SelModel_isSelected|Reports whether index is selected.",
@@ -37376,6 +37425,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Markdown.extractText|Gui_Markdown_extractText|Returns the readable body of UTF-8 Markdown as an owned string.",
 "f|Gui.Markdown.highlightWithLexer|Gui_Markdown_highlightWithLexer|Adapts the line styles of a configured Gui.IRichEditLexer to code-fence colors.",
 "f|Gui.Markdown.parseHeadings|Gui_Markdown_parseHeadings|Returns owned headings in source order, using the same block and inline syntax as the view.",
+"f|Gui.Markdown.projectForPrint|Gui_Markdown_projectForPrint|Returns owned HTML for an offline print or image renderer. Headings, emphasis, lists, code",
 "f|Gui.Markdown.Style.theme|Gui_Markdown_Style_theme|Returns the document style that follows the active GUI theme.",
 "f|Gui.Markdown.tableFromHtml|Gui_Markdown_tableFromHtml|Projects a single flat HTML table into Markdown using its text and header row.",
 "f|Gui.Markdown.View.clearSearchHighlight|Gui_Markdown_View_clearSearchHighlight|Removes a programmatic search mark and cancels any unfinished reveal destination.",
@@ -37705,6 +37755,9 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.RichEditCtrl.topLogicalLineNumber|Gui_RichEditCtrl_topLogicalLineNumber|Returns the one-based logical line at the top of the viewport.",
 "f|Gui.RichEditCtrl.undo|Gui_RichEditCtrl_undo|Reverts the newest recorded edit.",
 "f|Gui.RichEditCtrl.xGlyphSize|Gui_RichEditCtrl_xGlyphSize|Returns the width of the letter X in the default face, and the line height.",
+"f|Gui.RichEditLexerSwag.initialize|Gui_RichEditLexerSwag_initialize|Initializes the Swag vocabulary before lexing lines without an editor.",
+"f|Gui.RichEditLexerSwag.syntaxColors|Gui_RichEditLexerSwag_syntaxColors|Returns the syntax foreground colors indexed by Gui.RichEditLexerSwag.Style.",
+"f|Gui.RichEditLine.fromText|Gui_RichEditLine_fromText|Creates a logical line from UTF-8 text without a line terminator. All runes start in",
 "f|Gui.RichEditLine.length|Gui_RichEditLine_length|Returns the number of runes and style references in this line.",
 "f|Gui.RichEditLine.lexerState|Gui_RichEditLine_lexerState|Returns the lexer-defined state carried from this line to the next one.",
 "f|Gui.RichEditLine.markStyleDirty|Gui_RichEditLine_markStyleDirty|Requests syntax recomputation for this line.",

@@ -3432,7 +3432,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2345</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2346</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Pixel_Gif_AnimationWriter_addFrame">AnimationWriter.addFrame</a></li>
@@ -5765,6 +5765,7 @@
 <li><a href="#Pixel_TypeFace_renderGlyphByIndex">TypeFace.renderGlyphByIndex</a></li>
 <li><a href="#Pixel_TypeFace_renderGlyphMsdf">TypeFace.renderGlyphMsdf</a></li>
 <li><a href="#Pixel_TypeFace_renderGlyphMsdfByIndex">TypeFace.renderGlyphMsdfByIndex</a></li>
+<li><a href="#Pixel_TypeFace_renderImage">TypeFace.renderImage</a></li>
 <li><a href="#Pixel_ViewportTileCache_add">ViewportTileCache.add</a></li>
 <li><a href="#Pixel_ViewportTileCache_begin">ViewportTileCache.begin</a></li>
 <li><a href="#Pixel_ViewportTileCache_clear">ViewportTileCache.clear</a></li>
@@ -13324,6 +13325,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_TypeFace_renderGlyphMsdf">TypeFace.renderGlyphMsdf</a></td><td><p>Renders one rune as a multi-channel signed distance field at <span class="code-inline">size</span> pixels.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_renderGlyphMsdfByIndex">TypeFace.renderGlyphMsdfByIndex</a></td><td><p>Renders one glyph index as a multi-channel signed distance field, like <a href="#Pixel_TypeFace_renderGlyphMsdf">Pixel.TypeFace.renderGlyphMsdf</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_TypeFace_renderImage">TypeFace.renderImage</a></td><td><p>Renders an image using one uncached face of an immutable font source.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_ViewportTileCache_add">ViewportTileCache.add</a></td><td><p>Takes ownership of a value for new tile bounds and borrows the stored value.</p>
 </td></tr>
@@ -23380,6 +23383,8 @@ label.<span class="SFct">append</span>(status, {bold: <span class="SKwd">true</s
 <tr><td class="code-type"><a href="#Pixel_TypeFace_renderGlyphMsdf">renderGlyphMsdf</a></td><td><p>Renders one rune as a multi-channel signed distance field at <span class="code-inline">size</span> pixels.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_renderGlyphMsdfByIndex">renderGlyphMsdfByIndex</a></td><td><p>Renders one glyph index as a multi-channel signed distance field, like <a href="#Pixel_TypeFace_renderGlyphMsdf">Pixel.TypeFace.renderGlyphMsdf</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_TypeFace_renderImage">renderImage</a></td><td><p>Renders an image using one uncached face of an immutable font source.</p>
 </td></tr>
 </tbody>
 </table>
@@ -38830,7 +38835,7 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(width, height: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#Pixel_Svg_Document">Document</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Document_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.save</span> <a class="api-item-permalink" href="#Pixel_Svg_Document_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/document.swg#L178">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Document_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.save</span> <a class="api-item-permalink" href="#Pixel_Svg_Document_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/document.swg#L180">src</a></div>
 <p>Writes the document as SVG text to <span class="code-inline">fileName</span>, replacing any existing file.</p>
 <p>File errors are reported through <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">save</span>(fileName: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
@@ -39331,7 +39336,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">convertedAlphaTo</span>(newMode: <span class="SCst"><a href="#Pixel_AlphaMode">AlphaMode</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_convertedTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertedTo</span> <a class="api-item-permalink" href="#Pixel_Image_convertedTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/setpixelformat.swg#L251">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_convertedTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertedTo</span> <a class="api-item-permalink" href="#Pixel_Image_convertedTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/setpixelformat.swg#L264">src</a></div>
 <p>Returns a copy converted to another packed pixel representation.</p>
 <p>Conversion semantics match <a href="#Pixel_Image_convertTo">Pixel.Image.convertTo</a>, and opaque image metadata is copied.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">convertedTo</span>(newPf: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
@@ -39343,7 +39348,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertIccToSrgb</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_convertTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertTo</span> <a class="api-item-permalink" href="#Pixel_Image_convertTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/setpixelformat.swg#L233">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_convertTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertTo</span> <a class="api-item-permalink" href="#Pixel_Image_convertTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/setpixelformat.swg#L246">src</a></div>
 <p>Converts the image in place to another packed pixel representation.</p>
 <p>Integer destinations clamp and quantize, grayscale destinations use luminance, adding alpha creates opaque samples, and removing alpha discards it. Alpha association is retained whenever both formats store alpha.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertTo</span>(newPf: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>)</span></div>
@@ -39369,7 +39374,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(width, height: <span class="STpe">s32</span>, pixelFormat: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>, buffer: <span class="SKwd">maybe</span> [..] <span class="SKwd">const</span> <span class="STpe">u8</span> = <span class="SKwd">null</span>, alphaMode = <span class="SCst"><a href="#Pixel_AlphaMode">AlphaMode</a></span>.<span class="SCst"><a href="#Pixel_AlphaMode_Straight">Straight</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_crop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.crop</span> <a class="api-item-permalink" href="#Pixel_Image_crop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/crop.swg#L22">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_crop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.crop</span> <a class="api-item-permalink" href="#Pixel_Image_crop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/crop.swg#L31">src</a></div>
 <p>Crops the image in place to a rectangle given in top-left pixel coordinates.</p>
 <p>Coordinates are clamped to the image, and the clamped rectangle must keep at least one pixel.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">crop</span>(x, y, w, h: <span class="STpe">s32</span>)</span></div>
@@ -39377,7 +39382,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">crop</span>(cropRect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_cropped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.cropped</span> <a class="api-item-permalink" href="#Pixel_Image_cropped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/crop.swg#L44">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_cropped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.cropped</span> <a class="api-item-permalink" href="#Pixel_Image_cropped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/crop.swg#L53">src</a></div>
 <p>Returns a copy cropped to a rectangle given in top-left pixel coordinates.</p>
 <p>Coordinates are clamped as by <a href="#Pixel_Image_crop">Pixel.Image.crop</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">cropped</span>(x, y, w, h: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
@@ -39429,13 +39434,13 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">evaluateCropScore</span>(rect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, opts: <span class="SCst"><a href="#Pixel_Image_SmartCropSearchOpts">SmartCropSearchOpts</a></span> = {})-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_expand" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.expand</span> <a class="api-item-permalink" href="#Pixel_Image_expand" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/expand.swg#L54">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_expand" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.expand</span> <a class="api-item-permalink" href="#Pixel_Image_expand" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/expand.swg#L52">src</a></div>
 <p>Grows the image by a margin on each side, filled with <span class="code-inline">color</span>.</p>
 <p><span class="code-inline">l</span>, <span class="code-inline">t</span>, <span class="code-inline">r</span> and <span class="code-inline">b</span> are the left, top, right and bottom margins in pixels, in picture coordinates like <a href="#Pixel_Image_crop">Pixel.Image.crop</a>. A negative margin removes that many pixels from its side instead. The resulting width and height must each be positive and fit in <span class="code-inline">s32</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">expand</span>(l, t, r, b: <span class="STpe">s32</span>, color: <span class="SCst"><a href="#Pixel_Color">Color</a></span> = <span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct"><a href="#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="#Pixel_Argb">Argb</a></span>.<span class="SCst"><a href="#Pixel_Argb_White">White</a></span>))</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_expanded" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.expanded</span> <a class="api-item-permalink" href="#Pixel_Image_expanded" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/expand.swg#L63">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_expanded" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.expanded</span> <a class="api-item-permalink" href="#Pixel_Image_expanded" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/expand.swg#L61">src</a></div>
 <p>Returns a copy expanded under the dimension and margin rules of <a href="#Pixel_Image_expand">Pixel.Image.expand</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">expanded</span>(l, t, r, b: <span class="STpe">s32</span>, color: <span class="SCst"><a href="#Pixel_Color">Color</a></span> = <span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct"><a href="#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="#Pixel_Argb">Argb</a></span>.<span class="SCst"><a href="#Pixel_Argb_White">White</a></span>))-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
@@ -39480,12 +39485,12 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">fittedInside</span>(width, height: <span class="STpe">s32</span>, mode = <span class="SCst"><a href="#Pixel_Image_ResizeMode">ResizeMode</a></span>.<span class="SCst"><a href="#Image_ResizeMode_Bicubic">Bicubic</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_flip" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.flip</span> <a class="api-item-permalink" href="#Pixel_Image_flip" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/flip.swg#L18">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_flip" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.flip</span> <a class="api-item-permalink" href="#Pixel_Image_flip" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/flip.swg#L24">src</a></div>
 <p>Flips the image upside down, in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">flip</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_flipped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.flipped</span> <a class="api-item-permalink" href="#Pixel_Image_flipped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/flip.swg#L27">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_flipped" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.flipped</span> <a class="api-item-permalink" href="#Pixel_Image_flipped" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/flip.swg#L33">src</a></div>
 <p>Returns an upside-down copy of the image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">flipped</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
@@ -39562,12 +39567,12 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <span class="SKwd">func</span> <span class="SFct">load</span>(fileName: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_mirror" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirror</span> <a class="api-item-permalink" href="#Pixel_Image_mirror" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L59">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_mirror" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirror</span> <a class="api-item-permalink" href="#Pixel_Image_mirror" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L42">src</a></div>
 <p>Mirrors the image left to right, in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">mirror</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_mirrored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirrored</span> <a class="api-item-permalink" href="#Pixel_Image_mirrored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L68">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_mirrored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirrored</span> <a class="api-item-permalink" href="#Pixel_Image_mirrored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L51">src</a></div>
 <p>Returns a left-to-right mirrored copy of the image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mirrored</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
@@ -48259,7 +48264,7 @@ painter.<span class="SFct">resetClippingRegion</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addBorrowedImage</span>(image: *<span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_Image">Image</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Texture">Texture</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderCpu_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.begin</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8274">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderCpu_begin" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.begin</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_begin" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8282">src</a></div>
 <p>Starts a CPU frame with the requested positive BGRA surface dimensions.</p>
 <p>Reusing the same dimensions preserves the surface pixels until they are cleared or drawn over. No native context is created.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">begin</span>(width, height: <span class="STpe">s32</span>)</span></div>
@@ -48268,29 +48273,29 @@ painter.<span class="SFct">resetClippingRegion</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">begin</span>(width, height: <span class="STpe">s32</span>, background: <span class="SCst"><a href="#Pixel_Color">Color</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderCpu_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.opDrop</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8252">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderCpu_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.opDrop</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8260">src</a></div>
 <p>Releases pooled render-target descriptors owned by the renderer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderCpu_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.reset</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8264">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderCpu_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.reset</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8272">src</a></div>
 <p>Resets all renderer-owned resources and returns to an empty deterministic state.</p>
 <p>Every outstanding texture and render-target handle from this renderer becomes invalid.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderCpu_setRenderTargetAlphaCompositing" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.setRenderTargetAlphaCompositing</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_setRenderTargetAlphaCompositing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8518">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderCpu_setRenderTargetAlphaCompositing" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.setRenderTargetAlphaCompositing</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_setRenderTargetAlphaCompositing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8526">src</a></div>
 <p>Preserves accumulated alpha for full-color draws into CPU render targets.</p>
 <p>Enable this before submitting a painter that clears its target to transparent, writes all four channels, and binds without alpha replay. Render-target reads then return straight alpha, with the premultiplied color converted on read. The option is disabled by default.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRenderTargetAlphaCompositing</span>(enabled: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderCpu_surfaceImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.surfaceImage</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_surfaceImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8326">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderCpu_surfaceImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.surfaceImage</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_surfaceImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8334">src</a></div>
 <p>Returns an owned copy of the current surface pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">surfaceImage</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderCpu_takeSurfaceImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.takeSurfaceImage</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_takeSurfaceImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8335">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderCpu_takeSurfaceImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderCpu.takeSurfaceImage</span> <a class="api-item-permalink" href="#Pixel_RenderCpu_takeSurfaceImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/device/cpu/rendercpu.swg#L8343">src</a></div>
 <p>Transfers ownership of the current frame surface without copying its pixels.</p>
 <p>Requires an active CPU surface. The next <span class="code-inline">begin</span> creates a new surface and stencil.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">takeSurfaceImage</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
@@ -48838,19 +48843,19 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_buildGlyphOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.buildGlyphOutline</span> <a class="api-item-permalink" href="#Pixel_TypeFace_buildGlyphOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L356">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_buildGlyphOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.buildGlyphOutline</span> <a class="api-item-permalink" href="#Pixel_TypeFace_buildGlyphOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L369">src</a></div>
 <p>Builds an owned outline for a glyph index at the requested size.</p>
 <p>Coordinates are in pixels with the baseline at zero and <span class="code-inline">y</span> growing downward. Emboldening widens the outline and advance by the given number of pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">buildGlyphOutline</span>(glyphIndex: <span class="STpe">u32</span>, size: <span class="STpe">u32</span>, embolden: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;{outline: <span class="SCst"><a href="#Pixel_LinePathList">LinePathList</a></span>, advance: <span class="STpe">f32</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_buildRuneOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.buildRuneOutline</span> <a class="api-item-permalink" href="#Pixel_TypeFace_buildRuneOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L343">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_buildRuneOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.buildRuneOutline</span> <a class="api-item-permalink" href="#Pixel_TypeFace_buildRuneOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L356">src</a></div>
 <p>Builds the outline and advance of one rune at the requested size.</p>
 <p>Coordinates are in pixels with the baseline at zero and <span class="code-inline">y</span> growing downward. <span class="code-inline">embolden</span> widens the outline and the advance by that many pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">buildRuneOutline</span>(c: <span class="STpe">rune</span>, size: <span class="STpe">u32</span>, embolden: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;{outline: <span class="SCst"><a href="#Pixel_LinePathList">LinePathList</a></span>, advance: <span class="STpe">f32</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_buildStringOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.buildStringOutline</span> <a class="api-item-permalink" href="#Pixel_TypeFace_buildStringOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L383">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_buildStringOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.buildStringOutline</span> <a class="api-item-permalink" href="#Pixel_TypeFace_buildStringOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L396">src</a></div>
 <p>Builds the outlines of a UTF-8 string at the requested size.</p>
 <p>Runes are laid out on one baseline by their advances, without kerning. The contours of each rune form one group, so path-list boolean operations keep the glyphs apart.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">buildStringOutline</span>(text: <span class="STpe">string</span>, size: <span class="STpe">u32</span>, embolden: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="SCst"><a href="#Pixel_LinePathList">LinePathList</a></span> <span class="SKwd">fail</span></span></div>
@@ -48880,7 +48885,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createFromSource</span>(fullName: <span class="STpe">string</span>, source: *<span class="SKwd">const</span> <span class="SCst"><a href="std.truetype.html#TrueType_FontSource">FontSource</a></span>, faceIndex: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_exists" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.exists</span> <a class="api-item-permalink" href="#Pixel_TypeFace_exists" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L166">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_exists" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.exists</span> <a class="api-item-permalink" href="#Pixel_TypeFace_exists" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L179">src</a></div>
 <p>Reports whether <a href="#Pixel_TypeFace_load">Pixel.TypeFace.load</a> has a font to load for <span class="code-inline">fullName</span>.</p>
 <p>A caller choosing among several families needs a miss to be an answer rather than a failure: a machine that does not carry the requested face still has to draw its text, and asking here is how it moves on to the next candidate. The lookup follows the same order <span class="code-inline">load</span> does, so an answer of <span class="code-inline">true</span> is one <span class="code-inline">load</span> honors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">exists</span>(fullName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -48901,13 +48906,13 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isItalic</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.load</span> <a class="api-item-permalink" href="#Pixel_TypeFace_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L191">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.load</span> <a class="api-item-permalink" href="#Pixel_TypeFace_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L204">src</a></div>
 <p>Returns the shared typeface for a font file, loading it on first use.</p>
 <p><span class="code-inline">fullName</span> is a file path; when no such file exists, it is looked up in the system font directory, unless <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a> is false, as in a test run. The typeface is cached process-wide under <span class="code-inline">fullName</span>; never delete it. File and parsing errors are reported through <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(fullName: <span class="STpe">string</span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_loadAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.loadAt</span> <a class="api-item-permalink" href="#Pixel_TypeFace_loadAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L198">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_loadAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.loadAt</span> <a class="api-item-permalink" href="#Pixel_TypeFace_loadAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L211">src</a></div>
 <p>Returns the shared typeface for one zero-based face of a font file or collection.</p>
 <p>Uses the same file lookup as <a href="#Pixel_TypeFace_load">Pixel.TypeFace.load</a>, with a separate cache entry for each (<span class="code-inline">fullName</span>, <span class="code-inline">faceIndex</span>) pair. A standalone font accepts only index zero. File, format and index errors fail without adding a cache entry. Never delete the returned pointer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadAt</span>(fullName: <span class="STpe">string</span>, faceIndex: <span class="STpe">u32</span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span> <span class="SKwd">fail</span></span></div>
@@ -48918,29 +48923,35 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyph</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L284">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyph</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L297">src</a></div>
 <p>Rasterizes one rune as a grayscale bitmap at <span class="code-inline">size</span> pixels.</p>
 <p>Small sizes are slightly emboldened to offset antialiasing thinning, and outlines are grid-fitted vertically. The bitmap belongs to the typeface and is overwritten by the next rasterization.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderGlyph</span>(c: <span class="STpe">rune</span>, size: <span class="STpe">u32</span>, forceBold = <span class="SKwd">false</span>, forceItalic = <span class="SKwd">false</span>)-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="std.truetype.html#TrueType_Bitmap">Bitmap</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyphByIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyphByIndex</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyphByIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L293">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyphByIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyphByIndex</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyphByIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L306">src</a></div>
 <p>Rasterizes one glyph index as a grayscale bitmap at <span class="code-inline">size</span> pixels, like <a href="#Pixel_TypeFace_renderGlyph">Pixel.TypeFace.renderGlyph</a>.</p>
 <p><span class="code-inline">penOffsetX</span> moves the outline right by a fraction of a pixel before rasterization, so a glyph drawn from a fractional pen position keeps its exact ink while its bitmap stays aligned to whole pixels. The bitmap's left edge accounts for the offset.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Propagate">Propagate</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">renderGlyphByIndex</span>(glyphIndex: <span class="STpe">u32</span>, size: <span class="STpe">u32</span>, forceBold = <span class="SKwd">false</span>, forceItalic = <span class="SKwd">false</span>, penOffsetX = <span class="SNum">0.0_</span><span class="STpe">f32</span>)-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="std.truetype.html#TrueType_Bitmap">Bitmap</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyphMsdf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyphMsdf</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyphMsdf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L317">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyphMsdf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyphMsdf</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyphMsdf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L330">src</a></div>
 <p>Renders one rune as a multi-channel signed distance field at <span class="code-inline">size</span> pixels.</p>
 <p><span class="code-inline">spread</span> is the distance range in pixels. The bitmap belongs to the typeface and is overwritten by the next rasterization.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderGlyphMsdf</span>(c: <span class="STpe">rune</span>, size, spread: <span class="STpe">u32</span>, forceBold = <span class="SKwd">false</span>, forceItalic = <span class="SKwd">false</span>)-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="std.truetype.html#TrueType_Bitmap">Bitmap</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyphMsdfByIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyphMsdfByIndex</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyphMsdfByIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L322">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderGlyphMsdfByIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderGlyphMsdfByIndex</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderGlyphMsdfByIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L335">src</a></div>
 <p>Renders one glyph index as a multi-channel signed distance field, like <a href="#Pixel_TypeFace_renderGlyphMsdf">Pixel.TypeFace.renderGlyphMsdf</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Propagate">Propagate</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">renderGlyphMsdfByIndex</span>(glyphIndex: <span class="STpe">u32</span>, size, spread: <span class="STpe">u32</span>, forceBold = <span class="SKwd">false</span>, forceItalic = <span class="SKwd">false</span>)-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="std.truetype.html#TrueType_Bitmap">Bitmap</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_TypeFace_renderImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.renderImage</span> <a class="api-item-permalink" href="#Pixel_TypeFace_renderImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L164">src</a></div>
+<p>Renders an image using one uncached face of an immutable font source.</p>
+<p>The face belongs to this call. The callback must release any cache that borrows it before returning. The face index is zero-based, and invalid input propagates the font load error.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">renderImage</span>(source: *<span class="SKwd">const</span> <span class="SCst"><a href="std.truetype.html#TrueType_FontSource">FontSource</a></span>, faceIndex: <span class="STpe">u32</span>, paint: <span class="SKwd">func</span>||(*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_ViewportTileCache_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ViewportTileCache.add</span> <a class="api-item-permalink" href="#Pixel_ViewportTileCache_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/painter/viewporttiles.swg#L130">src</a></div>
@@ -56014,6 +56025,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.TypeFace.renderGlyphByIndex|Pixel_TypeFace_renderGlyphByIndex|Rasterizes one glyph index as a grayscale bitmap at size pixels, like Pixel.TypeFace.renderGlyph.",
 "f|Pixel.TypeFace.renderGlyphMsdf|Pixel_TypeFace_renderGlyphMsdf|Renders one rune as a multi-channel signed distance field at size pixels.",
 "f|Pixel.TypeFace.renderGlyphMsdfByIndex|Pixel_TypeFace_renderGlyphMsdfByIndex|Renders one glyph index as a multi-channel signed distance field, like Pixel.TypeFace.renderGlyphMsdf.",
+"f|Pixel.TypeFace.renderImage|Pixel_TypeFace_renderImage|Renders an image using one uncached face of an immutable font source.",
 "f|Pixel.Argb.fromName|Pixel_Argb_fromName|Returns the named color whose spelling exactly matches name.",
 "f|Pixel.Brush.addGradientStop|Pixel_Brush_addGradientStop|Inserts a gradient stop in increasing offset order.",
 "f|Pixel.Brush.createHatch|Pixel_Brush_createHatch|Creates a repeating built-in hatch with the specified color.",

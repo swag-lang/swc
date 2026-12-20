@@ -2739,7 +2739,7 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">deviceLost</span>(tick: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureRecovery_deviceRestored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureRecovery.deviceRestored</span> <a class="api-item-permalink" href="#Audio_CaptureRecovery_deviceRestored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/recovery.swg#L93">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_CaptureRecovery_deviceRestored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureRecovery.deviceRestored</span> <a class="api-item-permalink" href="#Audio_CaptureRecovery_deviceRestored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/recovery.swg#L84">src</a></div>
 <p>Marks a reopened device ready and preserves the full outage as a sample gap.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">deviceRestored</span>(tick: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>
 </section>
@@ -2754,12 +2754,12 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">nextRetryTick</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureRecovery_retryDue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureRecovery.retryDue</span> <a class="api-item-permalink" href="#Audio_CaptureRecovery_retryDue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/recovery.swg#L71">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_CaptureRecovery_retryDue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureRecovery.retryDue</span> <a class="api-item-permalink" href="#Audio_CaptureRecovery_retryDue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/recovery.swg#L68">src</a></div>
 <p>Reports whether a reopen should be attempted now.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">retryDue</span>(tick: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureRecovery_retryFailed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureRecovery.retryFailed</span> <a class="api-item-permalink" href="#Audio_CaptureRecovery_retryFailed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/recovery.swg#L76">src</a></div>
+<div class="api-item api-item-func"><span id="Audio_CaptureRecovery_retryFailed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureRecovery.retryFailed</span> <a class="api-item-permalink" href="#Audio_CaptureRecovery_retryFailed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/recovery.swg#L73">src</a></div>
 <p>Records a failed reopen attempt and schedules the next one.</p>
 <p>Calls before the deadline or after recovery are rejected without changing the queue.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">retryFailed</span>(tick: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>

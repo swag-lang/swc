@@ -683,21 +683,21 @@ third-party recordings.
 - FFmpeg: 7.1.5; source: `testsrc2=size=96x64:rate=25`, MPEG-4 Part 2, two intra pictures.
 - License: same as this repository.
 
-`matroska-video-laced-{xiph,fixed,ebml}.yuv` are the corresponding 2-frame `yuv420p` decodes
-from FFmpeg 7.1.5. Generate each reference with:
+`matroska-video-laced-xiph-ebml.yuv` is the shared two-frame `yuv420p` reference for the Xiph
+and EBML fixtures. FFmpeg 7.1.5 decodes both containers to the same bytes. This command
+regenerates the reference from the Xiph fixture.
 
 ```sh
-ffmpeg -i matroska-video-laced-xiph.mkv -map 0:v:0 -fps_mode passthrough -f rawvideo -pix_fmt yuv420p matroska-video-laced-xiph.yuv
+ffmpeg -i matroska-video-laced-xiph.mkv -map 0:v:0 -fps_mode passthrough -f rawvideo -pix_fmt yuv420p matroska-video-laced-xiph-ebml.yuv
 ```
 
-Use the matching lacing name for the other two files. The fixed-lacing reference contains the
+Use the fixed-lacing input and output filenames to regenerate its reference. It contains the
 first decoded image twice to match its repeated packet.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `matroska-video-laced-xiph.yuv` | 18432 | `26d003ddcfd2cf7cdf4d6487b0071401b5d65dfa3554d5c1783f82432944d43e` |
+| `matroska-video-laced-xiph-ebml.yuv` | 18432 | `26d003ddcfd2cf7cdf4d6487b0071401b5d65dfa3554d5c1783f82432944d43e` |
 | `matroska-video-laced-fixed.yuv` | 18432 | `122d81b7162807d6bddc6d7677630da51ebffc2f503f8f55cc6ae99931ff35a9` |
-| `matroska-video-laced-ebml.yuv` | 18432 | `26d003ddcfd2cf7cdf4d6487b0071401b5d65dfa3554d5c1783f82432944d43e` |
 
 `ffmpeg-mjpeg-odd-{422,444}.avi` contain three synthetic 37x29 Motion JPEG pictures with
 4:2:2 or 4:4:4 chroma. Pillow 12.3 encodes a smooth synthetic RGB gradient as JPEG at quality 90,

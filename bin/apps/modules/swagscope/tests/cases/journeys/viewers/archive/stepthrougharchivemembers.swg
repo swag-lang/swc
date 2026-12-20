@@ -58,7 +58,7 @@ using Core, Gui
         Swag.require(not (window.currentView is ViewerErrorView) and
                      File.exists(window.currentFile) and
                      window.currentFile != firstCopy and
-                     steps.ordinal.text() == Format.toString("% / 3", index + 2))
+                     steps.ordinal.text() == Format.toString("%/3", index + 2))
     }
 
     Swag.require(not steps.next.isEnabled() and

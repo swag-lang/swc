@@ -201,32 +201,29 @@ impl DateTime
         return DayOfWeekNames[cast(u32, day)]
     }
 
-    // Parses an 8-bit unsigned integer from the buffer and adds the consumed bytes to `eat`.
-    internal func parseU8(buf: *string, eat: *u32)->u16 fail
+    private func parseComponent(buf: *string, eat: *u32, maximum: u16)->u16 fail
     {
-        let {value, eat: consumedBytes, ovf} = try StrConv.parseU8(deref buf)
-        if ovf
+        let {value, eat: consumedBytes, ovf} = try StrConv.parseU64(deref buf)
+        if ovf or value > maximum
         {
             fail SyntaxError{}
         }
 
         deref eat += consumedBytes
         deref buf = Tokenize.eatCount(deref buf, cast(u64, consumedBytes))
-        return value
+        return cast(u16, value)
+    }
+
+    // Parses an 8-bit unsigned integer from the buffer and adds the consumed bytes to `eat`.
+    internal func parseU8(buf: *string, eat: *u32)->u16 fail
+    {
+        return try parseComponent(buf, eat, Swag.U8.Max)
     }
 
     // Parses a 16-bit unsigned integer from the buffer and adds the consumed bytes to `eat`.
     internal func parseU16(buf: *string, eat: *u32)->u16 fail
     {
-        let {value, eat: consumedBytes, ovf} = try StrConv.parseU16(deref buf)
-        if ovf
-        {
-            fail SyntaxError{}
-        }
-
-        deref eat += consumedBytes
-        deref buf = Tokenize.eatCount(deref buf, cast(u64, consumedBytes))
-        return value
+        return try parseComponent(buf, eat, Swag.U16.Max)
     }
 
     // Parses the separator `sep` from the buffer and adds the consumed byte to `eat`.
@@ -245,16 +242,16 @@ impl DateTime
     // Consumes one exact English name and returns its index in the supplied family.
     private func parseName(buf: *string, names: [..] const string, eat: *u32)->u64 fail
     {
+        let text = deref buf
         for name, index in names
         {
-            let length = name.count
-            if (deref buf)[until Math.min((deref buf).count, length)] != name
+            if not Utf8.startsWith(text, name)
             {
                 continue
             }
 
-            deref buf = Tokenize.eatCount(deref buf, length)
-            deref eat += cast(u32, length)
+            deref buf = Tokenize.eatCount(text, name.count)
+            deref eat += cast(u32, name.count)
             return index
         }
 
@@ -281,8 +278,7 @@ impl DateTime
             fail SyntaxError{}
         }
 
-        if buf.count >= 1 and
-           Latin1.isLetter(buf[0])
+        if Latin1.isLetter(buf[0])
         {
             let dayOfWeek = DayOfWeekValues[try parseName(ref buf, DayOfWeekNames, ref result.eat)]
             try parseSep(ref buf, ' ', ref result.eat)

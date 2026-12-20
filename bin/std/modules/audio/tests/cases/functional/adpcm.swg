@@ -1,18 +1,5 @@
 using Core, Core.Errors
 
-// Decodes a sound to interleaved PCM16 through the device-independent path.
-private func adpcmDecodeAll(sound: *const SoundFile)->Array!{s16} fail
-{
-    var result: #returntype
-    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
-    {
-        result.add(samples)
-        return true
-    })
-
-    return result
-}
-
 // ADPCM is integer arithmetic with no rounding freedom, so the only acceptable result is the
 // exact stream FFmpeg decodes from the same file, block padding included.
 private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleRate, channels: u32, blockFrames: u32)
@@ -24,7 +11,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
     Swag.require((expect sound.packet(0)).byteSize == 1024 and (expect sound.packet(0)).sampleFrameCount == blockFrames)
 
-    let decoded = expect adpcmDecodeAll(ref sound)
+    let decoded = expect audioDecodeSoundPcm16(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
@@ -101,7 +88,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     expect File.writeAllBytes(path, bytes.toSlice())
 
     var sound   = expect SoundFile.load(path)
-    let decoded = expect adpcmDecodeAll(ref sound)
+    let decoded = expect audioDecodeSoundPcm16(ref sound)
     Swag.require(decoded.count == 4)
     Swag.require(decoded[2] == Swag.S16.Max)
 }
@@ -150,7 +137,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     defer destroyEngine()
 
     var sound  = expect SoundFile.load(audioGetTestFixturePath("adpcm-ms-stereo-22050.wav").toString())
-    let wanted = expect adpcmDecodeAll(ref sound)
+    let wanted = expect audioDecodeSoundPcm16(ref sound)
     let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
 
@@ -210,7 +197,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     Swag.require(sound.isPacketStream() and sound.sampleFrameCount() == 9)
 
     var errOutcome: Swag.Error
-    discard catch adpcmDecodeAll(ref sound) into errOutcome
+    discard catch audioDecodeSoundPcm16(ref sound) into errOutcome
     Swag.require(errOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -246,7 +233,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     var sound = expect SoundFile.load(path)
     Swag.require(sound.sampleFrameCount() == 3)
 
-    let decoded = expect adpcmDecodeAll(ref sound)
+    let decoded = expect audioDecodeSoundPcm16(ref sound)
     Swag.require(decoded.count == 3)
     Swag.require(decoded[0] == 0 and decoded[1] == 1 and decoded[2] == 4)
 }

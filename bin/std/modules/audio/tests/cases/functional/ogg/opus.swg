@@ -1,18 +1,5 @@
 using Core, Core.Errors
 
-// Decodes a sound to interleaved PCM16 through the device-independent path.
-private func opusDecodeAll(sound: *const SoundFile)->Array!{s16} fail
-{
-    var result: #returntype
-    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
-    {
-        result.add(samples)
-        return true
-    })
-
-    return result
-}
-
 // Compares a decode against libopus's, the reference implementation of the format. The SILK layer
 // is integer arithmetic and matches it exactly; the CELT layer is floating point, where two correct
 // decoders differ in the last bits, so the measure is the root mean square of the difference across
@@ -24,7 +11,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     Swag.require(sound.sampleRateHz() == 48_000 and sound.numChannels() == channels)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
 
-    let decoded = expect opusDecodeAll(ref sound)
+    let decoded = expect audioDecodeSoundPcm16(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
@@ -315,7 +302,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     defer destroyEngine()
 
     var sound  = expect SoundFile.load(audioGetTestFixturePath("opus-transient-48000.opus").toString())
-    let wanted = expect opusDecodeAll(ref sound)
+    let wanted = expect audioDecodeSoundPcm16(ref sound)
     let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
 

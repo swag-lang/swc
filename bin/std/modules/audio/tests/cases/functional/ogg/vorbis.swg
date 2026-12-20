@@ -1,18 +1,5 @@
 using Core, Core.Errors
 
-// Decodes a sound to interleaved PCM16 through the device-independent path.
-private func vorbisDecodeAll(sound: *const SoundFile)->Array!{s16} fail
-{
-    var result: #returntype
-    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
-    {
-        result.add(samples)
-        return true
-    })
-
-    return result
-}
-
 // Compares a decode against libvorbis's, the reference implementation of the format. Two correct
 // decoders differ in the last bit of their floating-point paths, while a defect produces a burst,
 // so the measure is the root mean square of the difference across the whole stream, against the
@@ -24,7 +11,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     Swag.require(sound.sampleRateHz() == sampleRate and sound.numChannels() == channels)
     Swag.require(sound.isPacketStream() and not sound.isDataPreloaded())
 
-    let decoded = expect vorbisDecodeAll(ref sound)
+    let decoded = expect audioDecodeSoundPcm16(ref sound)
     let wanted  = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name).toString()).toString())
     Swag.require(decoded.count == sound.sampleFrameCount() * channels)
     Swag.require(decoded.count * #sizeof(s16) == wanted.count)
@@ -176,7 +163,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     defer destroyEngine()
 
     var sound  = expect SoundFile.load(audioGetTestFixturePath("vorbis-transient-44100.ogg").toString())
-    let wanted = expect vorbisDecodeAll(ref sound)
+    let wanted = expect audioDecodeSoundPcm16(ref sound)
     let voice  = expect Voice.create(ref sound)
     defer voice.destroy()
 
@@ -217,6 +204,6 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     const Packets: [1] SoundPacket = [SoundPacket{0, 1, 1}]
     var sound = expect SoundFile.openPacketStream(path.toString(), .Vorbis, template.sampleRateHz(), template.numChannels(), 1, Packets, template.decoderConfig.toSlice())
     var rejected: Swag.Error
-    discard catch vorbisDecodeAll(ref sound) into rejected
+    discard catch audioDecodeSoundPcm16(ref sound) into rejected
     Swag.require(rejected.value() is Errors.InvalidFormatError)
 }

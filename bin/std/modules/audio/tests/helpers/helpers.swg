@@ -40,6 +40,19 @@ func audioTempPath(label, extension: string)->String
     return Path.combine(Env.getSpecialDirectory(.Temp), fileName)
 }
 
+// Collects the complete interleaved PCM16 stream through the sound file decoder.
+func audioDecodeSoundPcm16(sound: *const SoundFile)->Array!{s16} fail
+{
+    var result: #returntype
+    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
+    {
+        result.add(samples)
+        return true
+    })
+
+    return result
+}
+
 func audioDecodePcmToPcm16(sourceEncoding: SoundFileEncoding,
                            source: [..] u8,
                            destinationCapacity: u64)->{ destination: Array!{u8}, progress: CodecProgress } fail

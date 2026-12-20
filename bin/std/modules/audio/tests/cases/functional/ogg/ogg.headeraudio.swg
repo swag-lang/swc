@@ -300,17 +300,6 @@ private func oggSetUnexpectedHeaderContinuation(source: [..] const u8)->Array!{u
     fail InvalidFormatError{"Ogg fixture has no second page of its sound stream"}
 }
 
-private func oggDecodePcm16(sound: *const SoundFile)->Array!{s16} fail
-{
-    var result: #returntype
-    try sound.decodePcm16(func|result = ref result|(samples: [..] const s16)->bool
-    {
-        result.add(samples)
-        return true
-    })
-    return result
-}
-
 private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u8)
 {
     Swag.require(decoded.count * #sizeof(s16) == expected.count)
@@ -357,10 +346,10 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 {
     let path     = audioGetTestFixturePath("flac-stereo-44100.oga")
     let native   = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
-    let expected = expect oggDecodePcm16(ref native)
+    let expected = expect audioDecodeSoundPcm16(ref native)
     let ogg      = expect SoundFile.load(path)
     Swag.require(ogg.sampleEncoding() == .Flac and ogg.numChannels() == 2 and ogg.sampleRateHz() == 44_100)
-    Swag.require(Slice.equals((expect oggDecodePcm16(ref ogg)).toSlice(), expected.toSlice()))
+    Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref ogg)).toSlice(), expected.toSlice()))
 
     let source    = expect File.readAllBytes(path)
     let merged    = expect oggMoveAudioPageAfterHeaders(source.toSlice(), 1, 2)
@@ -368,7 +357,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     defer discard catch File.delete(mixedPath)
     expect File.writeAllBytes(mixedPath, merged.toSlice())
     let mixed = expect SoundFile.load(mixedPath)
-    Swag.require(Slice.equals((expect oggDecodePcm16(ref mixed)).toSlice(), expected.toSlice()))
+    Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref mixed)).toSlice(), expected.toSlice()))
 }
 
 // A zero Ogg FLAC header count is resolved from the last metadata packet even across pages.
@@ -378,7 +367,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     {
         let path      = audioGetTestFixturePath(name)
         let reference = expect SoundFile.load(path)
-        let expected  = expect oggDecodePcm16(ref reference)
+        let expected  = expect audioDecodeSoundPcm16(ref reference)
 
         let source = expect File.readAllBytes(path)
         let first  = expect oggTestPage(source.toSlice(), 0)
@@ -396,7 +385,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
         expect File.writeAllBytes(changedPath, bytes.toSlice())
         let changed = expect SoundFile.load(changedPath)
         Swag.require(changed.speakerChannelMask() == reference.speakerChannelMask(), name)
-        Swag.require(Slice.equals((expect oggDecodePcm16(ref changed)).toSlice(), expected.toSlice()), name)
+        Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref changed)).toSlice(), expected.toSlice()), name)
     }
 }
 
@@ -448,7 +437,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     expect File.writeAllBytes(path, mixed.toSlice())
     let decoded = expect SoundFile.load(path)
     let native  = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
-    Swag.require(Slice.equals((expect oggDecodePcm16(ref decoded)).toSlice(), (expect oggDecodePcm16(ref native)).toSlice()))
+    Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref decoded)).toSlice(), (expect audioDecodeSoundPcm16(ref native)).toSlice()))
 }
 
 // Header and audio packets may share an Ogg page; indexing and decoding retain every audio packet.
@@ -464,7 +453,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     expect File.writeAllBytes(opusPath.toString(), opusMerged.toSlice())
     var opusSound = expect SoundFile.load(opusPath.toString())
     Swag.require(opusSound.sampleFrameCount() == 48_000)
-    let opusDecoded = expect oggDecodePcm16(ref opusSound)
+    let opusDecoded = expect audioDecodeSoundPcm16(ref opusSound)
     Swag.require(opusDecoded.count == 48_000 * 2)
     let opusExpected = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.pcm").toString())
     oggAssertMatchesPcm(opusDecoded.toSlice(), opusExpected.toSlice())
@@ -476,7 +465,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     expect File.writeAllBytes(vorbisPath.toString(), vorbisMerged.toSlice())
     var vorbisSound = expect SoundFile.load(vorbisPath.toString())
     Swag.require(vorbisSound.sampleFrameCount() == 44_160)
-    let vorbisDecoded = expect oggDecodePcm16(ref vorbisSound)
+    let vorbisDecoded = expect audioDecodeSoundPcm16(ref vorbisSound)
     Swag.require(vorbisDecoded.count == 44_160 * 2)
     let vorbisExpected = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.pcm").toString())
     oggAssertMatchesPcm(vorbisDecoded.toSlice(), vorbisExpected.toSlice())

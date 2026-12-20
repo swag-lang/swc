@@ -303,6 +303,26 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     Swag.require(host.openedSurfaceCount() == 0)
 }
 
+// Retiring a view independently clears the surface's reference before the next view is attached.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 200)
+    let view = Wnd.create!{Wnd}()
+    host.surface.setView(view)
+    host.pump()
+    Swag.require(host.surface.view() == view)
+
+    view.destroy()
+    host.pump()
+    Swag.require(host.surface.wnd.view == null)
+
+    let replacement = Wnd.create!{Wnd}()
+    host.surface.setView(replacement)
+    host.pump()
+    Swag.require(host.surface.view() == replacement)
+}
+
 // The frame limit makes the application quit after that many frames, each of them signalled.
 #test
 {

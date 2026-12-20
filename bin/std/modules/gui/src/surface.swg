@@ -1502,13 +1502,13 @@ impl Surface
     // Replaces and destroys the current user view, then attaches `view` to this surface.
     mtd setView(view: *Wnd)
     {
-        if .wnd.view == view
-        {
-            return
-        }
-
         if .wnd.view != null
         {
+            if .wnd.view == view
+            {
+                return
+            }
+
             .wnd.view.destroy()
         }
 

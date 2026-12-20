@@ -15,13 +15,21 @@ func createHeaderBand(parent: *Wnd, rect: Math.Rectangle, title: string, round: 
         header.updateFlags(remove: .Clickable)
     }
 
-    discard header.addColumn("Name", 190, app.theme.icon(.OpenFile, 16))
-    header.setItemWidthLimits(0, 120, 260)
-    let state = header.addColumn("State", 120, app.theme.icon(.Filter, 16))
+    const MinNameWidth = 120.0
+    const MaxNameWidth = 260.0
+    const SizeWidth    = 72.0
+    let flexibleWidth = width - SizeWidth
+    let nameWidth     = Math.clamp(Math.floor(flexibleWidth * 0.44), MinNameWidth, MaxNameWidth)
+    let stateWidth    = Math.floor(flexibleWidth * 0.30)
+    let ownerWidth    = flexibleWidth - nameWidth - stateWidth
+
+    discard header.addColumn("Name", nameWidth, app.theme.icon(.OpenFile, 16))
+    header.setItemWidthLimits(0, MinNameWidth, MaxNameWidth)
+    let state = header.addColumn("State", stateWidth, app.theme.icon(.Filter, 16))
     state.isClickable = not disabledClick
-    let size = header.addColumn("Size", 92)
+    let size = header.addColumn("Size", SizeWidth)
     size.isResizable = false
-    discard header.addColumn("Owner", width * 0.24)
+    discard header.addColumn("Owner", ownerWidth)
     header.setSortIndicator(1, round ? .Ascending : .Descending)
 
     let rows = Wnd.create!{Wnd}(panel, {Inset, 126, width, 118})

@@ -6622,42 +6622,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   during lateral motion. An opposing pair of taps is less reliable than three agreeing taps on the
   same plane on the return path.
 
-### std.prism.129 — Clear the Prism goldens that fail on master
-
-- Evidence: on master 421e3788a4, in Release on Windows with an Intel Arc, 9 of the 59 Prism tests
-  with the `golden` tag failed, with 30 images that differ from their golden. The 3 images of `cpu/lod`
-  are corrected. The others remain: 10 arcade, relay, uplink and salon rooms, 2 light wells,
-  2 periscopes and `forge-mirror` in `cpu/gi`; 3 canopies, 3 probe images and `sky-noon` in
-  `cpu/lights`; `msaa4` in `cpu/materials`; 4 images in `cpu/screenspace`. These tests use the CPU
-  renderer.
-- Evidence: two causes were found, and no fix is finished. First, the sines, cosines and powers of
-  single precision differ by one bit between the C libraries of Windows and Linux, where the
-  goldens were made. Second, the probe schedule walks the new probes from the finest cascade. Until
-  the coarse ones are traced, surfaces fall back to the open sky, and light enters closed rooms.
-- Next: serve new probes from the last one back, so the coarsest cascade comes first. Let the probes
-  that no surface can read, given the bounds of the frame, wait with the known ones and trace
-  their fixed rays only. Where probes cover a reflected hit in part, bound the sky by the light of
-  the probes, as `probeDiffuseLight` does. This also shortens the recovery after a camera cut.
-- Next: compute the host math of a frame (sun, lights, shadows, camera, environment) in double
-  precision and round it, then record again the goldens that still differ, with the reason.
-- Evidence (18/12): `cpu.hud` and the 15 `cpu/gi` images pass on Windows at c2916e2dc6. The GI
-  images had all moved with e6652a465f (cascaded DDGI); the CPU device agrees with the Vulkan oracle
-  on the Arc, so they were re-recorded on Windows. On Linux (WSL, glibc) the same images still
-  differ: 1 to 6 levels on 100 pixels for most, but 654 pixels up to 170 levels on the light wells
-  and 1,915 up to 72 on the periscopes. Moving the probe ray rotation and Fibonacci directions to
-  `SoftGpu.Det` changed none of these numbers: the discrete flip comes from other host math.
-- Evidence (19/12): On Linux at `171ceaab89`, the Release golden coverage passes 59/59 after
-  master refreshed the 19 CPU snapshots that differed from the Linux output. The earlier WSL
-  mismatch is no longer present on this host. Windows has not been run at this revision.
-- Next: run the Release golden coverage on Windows at current master and record any remaining
-  host-specific differences against its named references.
-- Next: on WSL (`VULKAN_SDK` pointing at an unpacked `libshaderc1`), dump the probe constants and
-  the environment cube of `light-well-blackout` on both hosts and diff them to find the first
-  host value that differs, then compute it with `SoftGpu.Det`.
-- Done when: the `golden` tests pass on master on both systems, and each accepted golden names the
-  change that moved it.
-- Related: std.prism.036, std.prism.116, std.prism.118
-
 ### std.prism.130 — Bring the best of current real-time global illumination to Prism
 
 - Evidence: a study of published systems (December 2026) gives these costs for diffuse indirect light.

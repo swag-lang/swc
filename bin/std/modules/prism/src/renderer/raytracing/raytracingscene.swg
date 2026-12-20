@@ -41,6 +41,7 @@ struct RayTracingScene
     proxyBuilds:      Array!{RayProxyBuild}
     proxyBuilding:    Array!{RayProxyBuild}
     proxyRecording:   maybe *VulkanProxyRecording
+    proxyPublished:   bool     // Whether the first streamed bottom level can be used by a frame.
     entering:         u64     // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
@@ -71,6 +72,7 @@ struct RayProxyBuild
     bottom:    AccelerationStructureHandle
     positions: BufferHandle
     indices:   BufferHandle
+    triangles: u32
 }
 
 // Records the builds of a [[RayTracingScene]]: its bottom levels, or its top level.
@@ -103,6 +105,11 @@ impl RayTracingScene
 {
     // Keep the cheaper constructor to small workloads on devices that need it.
     const FastBuildTriangleLimit = 4096
+
+    // Amortize submission of small proxies while bounding the work between graphics frames.
+    const FirstProxyBuildLimit    = 8
+    const ProxyBuildLimit         = 32
+    const ProxyBuildTriangleLimit = 64 * 1024
 
     // Reports whether `device` traces acceleration structures with ray queries.
     func isSupported(device: IDevice)->bool => device.features().rayQuery
@@ -165,6 +172,7 @@ impl RayTracingScene
         .proxyInputs.clear()
         .building.clear()
         .pendingProxies = false
+        .proxyPublished = false
         .releaseTop(device)
         device.destroyBuffer(.positions)
         device.destroyBuffer(.indices)
@@ -292,7 +300,7 @@ impl RayTracingScene
         if device is VulkanDevice and not Swag.jit()
         {
             inputs.pending = bottom
-            .proxyBuilds.add({primitive, bottom, inputs.positions, inputs.indices})
+            .proxyBuilds.add({primitive, bottom, inputs.positions, inputs.indices, record.triangleCount})
         }
         else
         {
@@ -429,6 +437,7 @@ impl RayTracingScene
                 device.destroyAccelerationStructure(.bottoms[build.primitive])
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
+                .proxyPublished = true
                 .placements.clear()
             }
             else
@@ -447,7 +456,7 @@ impl RayTracingScene
     }
 
     // Starts recording a small batch separately from the render graph.
-    mtd submitProxyBuilds(device: IDevice) fail
+    mtd submitProxyBuilds(device: IDevice, profile: maybe *ProfileSnapshot) fail
     {
         if .proxyRecording or .proxyBuilds.isEmpty()
         {
@@ -455,13 +464,15 @@ impl RayTracingScene
         }
 
         let vulkan = catch cast(*VulkanDevice, device) { return; }
-        var handles: Array!{AccelerationStructureHandle}
+        var handles: [ProxyBuildLimit] AccelerationStructureHandle
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()
-        let count = Math.min(.proxyBuilds.count, 8)
-        handles.reserve(count)
-        var consumed = 0_u64
-        let builds   = .proxyBuilds.toSlice()
+        // Make the first hardware proxies available before batching work for throughput.
+        let limit     = .proxyPublished ? ProxyBuildLimit : FirstProxyBuildLimit
+        let count     = Math.min(.proxyBuilds.count, limit)
+        var consumed  = 0_u64
+        var triangles = 0_u64
+        let builds    = .proxyBuilds.toSlice()
         for build in builds[0 until count]
         {
             let inputs = ref .proxyInputs[build.primitive]
@@ -471,20 +482,22 @@ impl RayTracingScene
                 continue
             }
 
-            if not vulkan.streamDone(inputs.uploadSequence)
+            // An oversized proxy still advances when it is the first ready build in the batch.
+            if not vulkan.streamDone(inputs.uploadSequence) or
+               (not .proxyBuilding.isEmpty() and triangles + build.triangles > ProxyBuildTriangleLimit)
             {
                 break
             }
 
-            consumed += 1
-
-            handles.add(build.bottom)
+            consumed  += 1
+            triangles += build.triangles
+            handles[.proxyBuilding.count] = build.bottom
             .proxyBuilding.add(build)
         }
 
         if not .proxyBuilding.isEmpty()
         {
-            .proxyRecording = try vulkan.recordProxyBuilds(handles.toSlice())
+            .proxyRecording = try vulkan.recordProxyBuilds(handles[0 until .proxyBuilding.count], profile)
         }
 
         .proxyBuilds.removeAtOrdered(0, consumed)

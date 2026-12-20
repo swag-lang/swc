@@ -51,6 +51,9 @@ tab for capture counts and paths.
 - **Transfer traced proxy geometry** starts when the device queues the geometry and lasts until
   Prism observes completion and publishes the tables. `transfer_bytes` includes new data and
   any existing data copied into replacement buffers.
+- **Complete proxy acceleration batch** covers the time from preparing a Vulkan batch until the
+  device thread observes its finished fence. **Record and submit proxy acceleration** covers
+  the worker portion on the Prism Proxy track.
 - **Opening** shows when the host requested the model, when scene import finished, when the
   graphics device and renderer were ready, when the first frame was presented and when opening
   streaming stopped needing service. On an opening capture, the Prism View thread shows the

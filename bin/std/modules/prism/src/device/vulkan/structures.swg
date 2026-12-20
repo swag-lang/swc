@@ -13,6 +13,7 @@ struct VulkanBuildInput
 struct VulkanProxyRecording
 {
     work:      Swag.Work
+    profile:   ProfileWork
     pool:      VkCommandPool
     commands:  VkCommandBuffer
     fence:     VkFence
@@ -62,10 +63,11 @@ impl VulkanDevice
 {
     // The device thread snapshots the live handles. Only the worker touches this command pool
     // until recording ends, including the build barrier that can invoke the driver compiler.
-    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle)->*VulkanProxyRecording fail
+    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, profile: maybe *ProfileSnapshot)->*VulkanProxyRecording fail
     {
         let recording = Memory.new!{VulkanProxyRecording}()
         defer #fail .releaseProxyRecording(recording)
+        recording.profile = profile?.beginWork("Complete proxy acceleration batch") orelse ProfileWork{}
 
         recording.inputs.reserve(handles.count)
         for handle in handles
@@ -89,12 +91,14 @@ impl VulkanDevice
 
         if not .proxyExecutor.isStarted()
         {
-            .proxyExecutor.start()
+            .proxyExecutor.start("Prism Proxy")
         }
 
         let device = me
-        recording.work.submit(func|recording, device|()
+        recording.work.submit(func|recording, device, profile|()
         {
+            let worker = profile?.beginWork("Record and submit proxy acceleration") orelse ProfileWork{}
+            defer worker.finish()
             catch device.buildProxies(recording) as error
             {
                 recording.error = Errors.message(error)
@@ -169,6 +173,7 @@ impl VulkanDevice
         }
 
         try check(status, "vkGetFenceStatus")
+        recording.profile.finish()
         return true
     }
 

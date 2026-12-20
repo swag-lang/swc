@@ -1492,6 +1492,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   render loop advanced by more than 990 frames during the delay, and hardware probes resumed
   afterwards. Two runs after the driver had cached the native code reached full detail in
   14.59 and 17.92 s, with no frame over 250 ms.
+- Evidence: the `Prism Proxy` track puts the first Bistro batch's recording and submission
+  at 1 ms in some openings and 7.8 or 24.2 s in others. One 43 s capture presented frames
+  and finished the geometry transfers without observing a completed native proxy batch.
+  Measure the first batch's build command, barrier, command-buffer end and submission
+  separately on this driver.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,
@@ -7153,8 +7158,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: reserving append capacity for traced proxy geometry reduced the transfer volume from
   2.00–2.11 GB to 1.21–1.29 GB over 26–28 batches. In the matched longer captures, the geometry
   transfers ended at 6.9 s and 5.3 s, and the opening settled at 14.1 s and 9.7 s, respectively.
-  The hardware probes started before the last geometry transfer in both captures. Measure pending
-  hardware proxy builds and other publication and retirement work after those transfers.
+  The hardware probes started before the last geometry transfer in both captures. A later
+  comparison reduced native acceleration batches from 199 to 61. The last native batch completed
+  within 20 ms of the streaming milestone in the completed captures, and the first batch's
+  recording can dominate this path (std.prism.021).
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source

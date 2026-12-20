@@ -568,7 +568,7 @@ internal impl Renderer
 
         if budget.hasRoom()
         {
-            try .rayStructures.submitProxyBuilds(.device)
+            try .rayStructures.submitProxyBuilds(.device, .profileCapture)
         }
 
         profiler.endJob(traced)

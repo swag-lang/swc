@@ -8,8 +8,7 @@ using Swag, Core
     const SourceRate = 96_000_u32
     const OutputRate = 48_000_u32
     const ClockRate  = 10_000_000_u64
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-capture-resampled-aac-%.aac", Guid128.random()))
+    let path = audioTempPath("capture-resampled-aac", "aac")
     defer discard catch File.delete(path)
 
     var queue     = expect CaptureQueue.create(OutputRate, 2, 0, ClockRate, blockFrames: 1_024, slots: 8, tolerance: 0)

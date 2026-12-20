@@ -157,7 +157,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     file.add(0xFF_u8)
     file.add(0xFB_u8)
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_tags_%.mp3", Guid64.random()).toString())
+    let fileName = audioTempPath("tags", "mp3")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
 
@@ -208,7 +208,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     file.add(0xFF_u8)
     file.add(0xFB_u8)
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_tags_%.mp3", Guid64.random()).toString())
+    let fileName = audioTempPath("tags", "mp3")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
 
@@ -252,7 +252,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     file.add(cast(u8, size & 0x7F))
     file.add(frames.toSlice())
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_tags_%.mp3", Guid64.random()).toString())
+    let fileName = audioTempPath("tags", "mp3")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
 
@@ -291,16 +291,14 @@ func appendLittle32(block: *Array!{u8}, value: u64)
 
     var invalidHeader = file
     invalidHeader[6] |= 0x80
-    let headerPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                  Format.toString("swag_audio_tags_bad_header_%.mp3", Guid64.random()).toString())
+    let headerPath = audioTempPath("tags-bad-header", "mp3")
     defer discard catch File.delete(headerPath)
     discard expect File.writeAllBytes(headerPath, invalidHeader.toSlice())
     Swag.require(SoundTags.read(headerPath).isEmpty())
 
     var invalidFrame = file
     invalidFrame[14] |= 0x80     // Frame size, after the ten-byte ID3 header and four-byte frame id.
-    let framePath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                 Format.toString("swag_audio_tags_bad_frame_%.mp3", Guid64.random()).toString())
+    let framePath = audioTempPath("tags-bad-frame", "mp3")
     defer discard catch File.delete(framePath)
     discard expect File.writeAllBytes(framePath, invalidFrame.toSlice())
     Swag.require(SoundTags.read(framePath).isEmpty())
@@ -326,8 +324,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
     }
 
     invalidExtended.add(frames.toSlice())
-    let extendedPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                    Format.toString("swag_audio_tags_bad_extended_%.mp3", Guid64.random()).toString())
+    let extendedPath = audioTempPath("tags-bad-extended", "mp3")
     defer discard catch File.delete(extendedPath)
     discard expect File.writeAllBytes(extendedPath, invalidExtended.toSlice())
     Swag.require(SoundTags.read(extendedPath).isEmpty())
@@ -384,7 +381,7 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
 #test
 {
     let file     = flacWithComments(["title=Clair de lune", "ARTIST=Debussy", "Album=Suite bergamasque", "DATE=1905-01-01", "albumartist=Various Artists", "TRACKNUMBER=3", "genre=Impressionism"])
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_tags_%.flac", Guid64.random()).toString())
+    let fileName = audioTempPath("tags", "flac")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
 
@@ -406,7 +403,7 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
 
     let file = flacWithComments(["Title= Percussion loop ", "Software=Edison", "COMMENTS=Recorded on 11/25/2014 in Edison.",
                                  "SOFTWARE=Second", "Note=", "=Invalid name", longValue.toString(), "COVERART=ignored"])
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag_audio_flac_comments_%.flac", Guid64.random()))
+    let path = audioTempPath("flac-comments", "flac")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, file.toSlice())
 
@@ -456,7 +453,7 @@ func writeId3File(frames: [..] const u8)->String
 
     file.add(0xFF_u8)
     file.add(0xFB_u8)
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_picture_%.mp3", Guid64.random()).toString())
+    let fileName = audioTempPath("picture", "mp3")
     discard expect File.writeAllBytes(fileName, file.toSlice())
     return fileName
 }
@@ -611,7 +608,7 @@ func writeId3File(frames: [..] const u8)->String
         file.add(byte)
     }
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_picture_%.flac", Guid64.random()).toString())
+    let fileName = audioTempPath("picture", "flac")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
     let tags = SoundTags.read(fileName, withPicture: true)
@@ -698,7 +695,7 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
 // Ogg text and front covers survive multiplexed pages, continuation, and a bad picture comment.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag_audio_ogg_tags_%.ogg", Guid64.random()))
+    let path = audioTempPath("ogg-tags", "ogg")
     defer discard catch File.delete(path)
     for opus in [false, true]
     {
@@ -750,7 +747,7 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
 // An invalid continuation or Vorbis framing bit never publishes a partial comment.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag_audio_ogg_tags_bad_%.ogg", Guid64.random()))
+    let path = audioTempPath("ogg-tags-bad", "ogg")
     defer discard catch File.delete(path)
     let missingContinuation = taggedOgg(false, finalFlags: Ogg.LastPage)
     discard expect File.writeAllBytes(path, missingContinuation.toSlice())

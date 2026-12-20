@@ -86,6 +86,7 @@ using Swag
     Swag.require(invalidPatternError.value() != null)
 
     let zeroWidth = expect Text.NameMatcher.create(#raw "a*", {regularExpression: true})
+    Swag.require(not zeroWidth.isMatch("bbb"))
     Swag.require(zeroWidth.findAll("bbb").isEmpty())
 }
 
@@ -103,6 +104,12 @@ using Swag
     Swag.require(not exactRegex.isMatch("FILE12.txt"))
     let exactSpans = exactRegex.findAll("FILE12")
     Swag.require(exactSpans.count == 1 and exactSpans[0].length == 6)
+
+    let prefixRegex = expect Text.NameMatcher.create(#raw "file[0-9]+", {mode: .StartsWith, regularExpression: true})
+    Swag.require(prefixRegex.isMatch("FILE12 file3"))
+    Swag.require(not prefixRegex.isMatch("a file3"))
+    let prefixSpans = prefixRegex.findAll("FILE12 file3")
+    Swag.require(prefixSpans.count == 1 and prefixSpans[0].start == 0 and prefixSpans[0].length == 6)
 }
 
 #test

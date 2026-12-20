@@ -5,8 +5,7 @@ using Swag, Core, Core.Errors
 // A timestamp gap becomes exactly one silent AAC packet between two tones.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-capture-aac-track-%.aac", Guid128.random()))
+    let path = audioTempPath("capture-aac-track", "aac")
     defer discard catch File.delete(path)
     var queue = expect CaptureQueue.create(48_000, 1, 0, 48_000, blockFrames: 1_024, tolerance: 0)
     var tone: [1_024] s16

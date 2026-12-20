@@ -268,8 +268,7 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
 // The queue can feed a streaming sound-only recording with explicit silence at missing times.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-capture-queue-%.wav", Guid128.random()))
+    let path = audioTempPath("capture-queue", "wav")
     defer discard catch File.delete(path)
     var queue = expect CaptureQueue.create(1_000, 1, 0, 1_000, blockFrames: 2, tolerance: 0)
     const First:  [2] s16 = [10, 20]
@@ -299,8 +298,7 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
 // Simulated microphone loss becomes a silent AAC packet between two captured tones.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-capture-queue-%.aac", Guid128.random()))
+    let path = audioTempPath("capture-queue", "aac")
     defer discard catch File.delete(path)
     var queue = expect CaptureQueue.create(48_000, 1, 0, 48_000, blockFrames: 1_024, tolerance: 0)
     var signal:  [1_024] s16

@@ -949,8 +949,8 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   transient menu with the same capture commands. Opening the capture window or the editor
   removes the icon. Quit at the end of the menu and the work window's close button both exit.
 - On Windows, Copy Area and Quit in the capture window selects a rectangle, copies it and exits.
-  Canceling the selection returns to the capture window. In the in-place editor, a quiet chevron
-  next to Copy offers Copy and Quit after annotating a capture started outside resident mode.
+  Canceling the selection returns to the capture window. Copy and Quit is also available in the
+  in-place destination menu for captures started outside resident mode.
 - Capture temporarily clears its controls from the screen. Canceling brings back the work
   window it started from, and a capture already launched from resident mode stays behind the icon.
   The Editor destination and the in-place editor's Open in Editor action open the full editor.
@@ -979,13 +979,15 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
 - Editing in place, right after a capture: the desktop stays dimmed and the captured zone
   stands in full light with a white hairline edge, its size in a mono chip and Arc handles that
   still move its edges. The annotations are drawn on it directly. One floating bar hangs under
-  the zone (above it, or beside it, when the screen has no room): the tools as glyphs with the
-  chosen one on the Arc ground, the colour, then the destinations in words — Pin, Editor,
-  Save… — and Copy as the primary action, and a faint `×`. The tools end with Pixelate, which
-  hides what must not leave the screen before the copy. The keys stand at the foot: Enter
-  copies and closes, `Ctrl+S` saves, `Esc` cancels.
+  the zone (above it, or beside it, when the screen has no room). The tools appear as glyphs,
+  with the chosen one on the Arc ground, followed by the colour, a save icon, a labeled
+  destination, a quiet chevron, and a faint `×`. The menu offers Copy, Pin, and Open in Editor.
+  The last successful destination becomes the primary button and Enter action after restart
+  as well. Copy is the initial destination. Copy and Quit applies only to the current capture.
+  The tools end with Pixelate, which hides what must not leave the screen before the copy.
+  The hints name the current Enter action, `Ctrl+S` to save, and `Esc` to cancel.
 
-  ![Editing in place](imgs/capture.inplace.png) ![Editing in place, Papier](imgs/capture.inplace.paper.png)
+  ![Editing in place](imgs/capture.inplace.png) ![In-place destinations, Papier](imgs/capture.inplace.paper.png)
 - Library: page title, folders as text tabs with mono counts, tags as chips (chosen in Arc),
   a grid of captures, rating and dates in mono. The lens at rest offers what can be done with
   the chosen captures — open, export, tags, favourite, move to a folder, delete — and their

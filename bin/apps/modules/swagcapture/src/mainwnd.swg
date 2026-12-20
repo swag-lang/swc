@@ -345,6 +345,7 @@ struct MainWnd
     libraryFolder:         String
     captureOptions:        CaptureOptions
     lastCapture:           String     // Command of the last capture taken, which the top strip offers again.
+    lastInPlaceOutput:     String     // Command that last sent an in-place picture to a destination.
     editorOptions:         EditorOptions
 
     // Form models
@@ -734,6 +735,7 @@ impl IWnd for MainWnd
                 try .serialize("MainWnd.pictureDestination", ref me.captureOptions.pictureDestination)
                 try .serialize("MainWnd.hubBounds", ref me.hubBounds)
                 try .serialize("MainWnd.lastCapture", ref me.lastCapture)
+                try .serialize("MainWnd.lastInPlaceOutput", ref me.lastInPlaceOutput)
                 try .serialize("MainWnd.editorOptions", ref me.editorOptions)
             }
         }

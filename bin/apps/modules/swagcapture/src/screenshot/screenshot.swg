@@ -302,8 +302,9 @@ enum CaptureClipboardResult
 // A completed capture goes into the editor, can be copied, or may leave neither result.
 struct CaptureResult
 {
-    capture:   maybe *Capture
-    clipboard: CaptureClipboardResult
+    capture:     maybe *Capture
+    clipboard:   CaptureClipboardResult
+    fromInPlace: bool
 }
 
 // The in-place editor positions the capture over the frozen virtual desktop.
@@ -365,7 +366,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
         return {capture: try recordZone(main, capture, target)}
     }
 
-    return {capture: capture}
+    return {capture: capture, fromInPlace: true}
 }
 
 // Records the zone `zone` was taken from, where it now stands, and returns the new timed
@@ -617,6 +618,11 @@ func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0,
     {
         main.showWindow()
         main.newCapture(capture.backImg, "", capture)
+        if result.fromInPlace and main.editWnd.getCapture() == capture
+        {
+            main.rememberInPlaceOutput(ActionInPlace.Editor)
+        }
+
         return
     }
 

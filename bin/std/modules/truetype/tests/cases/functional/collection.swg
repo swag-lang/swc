@@ -161,7 +161,7 @@ using Swag, Core
 {
     var bytes = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     Swag.require(bytes.count >= MinFontCompactionSize)
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-collection-%.ttc", Guid128.random().toString()))
+    let path = fontTempPath("collection", "ttc")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -214,7 +214,7 @@ using Swag, Core
     writeBigU32(ref bytes, record + 8, cast(u32, offset))
     writeBigU32(ref bytes, record + 12, cast(u32, MinFontCompactionSize))
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-variable-%.ttf", Guid128.random().toString()))
+    let path = fontTempPath("variable", "ttf")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -250,7 +250,7 @@ using Swag, Core
     let directory = cast(u64, readBigU32(ref bytes, 12))
     writeBigU32(ref bytes, directory + 20, cast(u32, bytes.count) + 1)
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-collection-%.ttc", Guid128.random().toString()))
+    let path = fontTempPath("collection", "ttc")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 

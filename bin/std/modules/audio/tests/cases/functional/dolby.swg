@@ -270,8 +270,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // A first AC-3 block cannot reuse channel exponents before any packet state exists.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("dolby-first-exponent-reuse-%.ac3", Guid128.random()))
+    let path = audioTempPath("dolby-first-exponent-reuse", "ac3")
     defer discard catch File.delete(path)
     let frame = ac3TestFrameWithBandwidth(0, 0, false)
     dolbyRequireDecodeFormatError(path,
@@ -284,8 +283,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // Delta segments that extend past the active band range fail before indexing the mask table.
 #test
 {
-    let ac3Path = Path.combine(Env.getSpecialDirectory(.Temp),
-                               Format.toString("dolby-delta-ac3-%.ac3", Guid128.random()))
+    let ac3Path = audioTempPath("dolby-delta-ac3", "ac3")
     defer discard catch File.delete(ac3Path)
     let ac3Frame = ac3TestFrameWithBandwidth(0, 1, true)
     dolbyRequireDecodeFormatError(ac3Path,
@@ -294,8 +292,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
                                   ac3Frame.toSlice(),
                                   "Dolby delta allocation segment exceeds the channel bands")
 
-    let eac3Path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                Format.toString("dolby-delta-eac3-%.eac3", Guid128.random()))
+    let eac3Path = audioTempPath("dolby-delta-eac3", "eac3")
     defer discard catch File.delete(eac3Path)
     let eac3Frame = eac3TestChannelBandwidthFrame(0, true)
     dolbyRequireDecodeFormatError(eac3Path,
@@ -309,8 +306,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 #test
 {
     let sourcePath = audioGetTestFixturePath("ac3-5.1-48000.ac3")
-    let testPath   = Path.combine(Env.getSpecialDirectory(.Temp),
-                                  Format.toString("dolby-truncated-ac3-%.ac3", Guid128.random()))
+    let testPath   = audioTempPath("dolby-truncated-ac3", "ac3")
     defer discard catch File.delete(testPath)
     let fixture = expect File.readAllBytes(sourcePath)
 
@@ -332,8 +328,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 #test
 {
     let sourcePath = audioGetTestFixturePath("eac3-5.1-48000.eac3")
-    let testPath   = Path.combine(Env.getSpecialDirectory(.Temp),
-                                  Format.toString("dolby-truncated-eac3-%.eac3", Guid128.random()))
+    let testPath   = audioTempPath("dolby-truncated-eac3", "eac3")
     defer discard catch File.delete(testPath)
     let fixture = expect File.readAllBytes(sourcePath)
 
@@ -360,8 +355,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     ac3Frame[0] = 0x0B
     ac3Frame[1] = 0x77
     ac3Frame[6] = 0x80     // acmod 4 (2/1), without LFE.
-    let ac3Path = Path.combine(Env.getSpecialDirectory(.Temp),
-                               Format.toString("dolby-acmod4-%.ac3", Guid128.random()))
+    let ac3Path = audioTempPath("dolby-acmod4", "ac3")
     defer discard catch File.delete(ac3Path)
     discard expect File.writeAllBytes(ac3Path, ac3Frame)
 
@@ -373,8 +367,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     eac3Frame[1] = 0x77
     eac3Frame[3] = 63
     eac3Frame[4] = 0x08     // acmod 4 (2/1), without LFE.
-    let eac3Path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                Format.toString("dolby-acmod4-%.eac3", Guid128.random()))
+    let eac3Path = audioTempPath("dolby-acmod4", "eac3")
     defer discard catch File.delete(eac3Path)
     discard expect File.writeAllBytes(eac3Path, eac3Frame)
 
@@ -392,8 +385,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         frame[1] = 0x77
         frame[3] = frameSizeCode
 
-        let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                Format.toString("dolby-short-eac3-%.eac3", Guid128.random()))
+        let path = audioTempPath("dolby-short-eac3", "eac3")
         defer discard catch File.delete(path)
         discard expect File.writeAllBytes(path, frame)
 
@@ -412,8 +404,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     frame[3] = 3        // Eight-byte frame, enough to reach the sampling-rate fields.
     frame[4] = 0xF0     // fscod 3, reserved fscod2 3.
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("dolby-eac3-rate-%.eac3", Guid128.random()))
+    let path = audioTempPath("dolby-eac3-rate", "eac3")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, frame)
 
@@ -446,8 +437,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // E-AC-3 channel bandwidth codes above 60 are rejected before exponent arrays are filled.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("dolby-bandwidth-eac3-%.eac3", Guid128.random()))
+    let path = audioTempPath("dolby-bandwidth-eac3", "eac3")
     defer discard catch File.delete(path)
 
     for bandwidth in [61_u32, 62, 63]
@@ -474,8 +464,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // Reserved AC-3 bandwidth codes must fail before their exponent groups exceed the 256-bin arrays.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("dolby-bandwidth-%.ac3", Guid128.random()))
+    let path = audioTempPath("dolby-bandwidth", "ac3")
     defer discard catch File.delete(path.toString())
 
     for bandwidth in [62_u32, 63]
@@ -495,8 +484,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
 // The exponent-group decoder rejects reserved fields and out-of-range cumulative exponents.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("dolby-exponent-%.ac3", Guid128.random()))
+    let path = audioTempPath("dolby-exponent", "ac3")
     defer discard catch File.delete(path.toString())
 
     for code in 125 until 128

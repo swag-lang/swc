@@ -327,7 +327,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     bytes.resize(bytes.count + 60)
     Memory.set(bytes.storage() + bytes.count - 60, 0xA5, 60)
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("audio-dts-extension-%.bin", Guid64.random()).toString())
+    let path = audioTempPath("dts-extension", "bin")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -357,8 +357,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 {
     let bytes = dtsScalarPacket(frameBytes: 12)
     let info  = expect Dts.frameInfo(bytes.toSlice())
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                             Format.toString("audio-dts-truncated-core-%.bin", Guid64.random()).toString())
+    let path  = audioTempPath("dts-truncated-core", "bin")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -379,7 +378,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
 {
     let bytes = dtsVqPacket()
     let info  = expect Dts.frameInfo(bytes.toSlice())
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("audio-dts-vq-%.bin", Guid64.random()).toString())
+    let path  = audioTempPath("dts-vq", "bin")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -403,7 +402,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     {
         let bytes = dtsScalarPacket(huffman)
         let info  = expect Dts.frameInfo(bytes.toSlice())
-        let path  = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("audio-dts-prediction-%.bin", Guid64.random()).toString())
+        let path  = audioTempPath("dts-prediction", "bin")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -578,8 +577,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
         var packets: Array!{u8}
         packets.add(first.toSlice())
         packets.add(second.toSlice())
-        let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                Format.toString("audio-dts-prediction-history-%.dts", Guid64.random()).toString())
+        let path = audioTempPath("dts-prediction-history", "dts")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, packets.toSlice())
         decoded[index] = dtsDecodePcm(path)
@@ -599,8 +597,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     func decodeImpulse(residual: s32)->Array!{s16}
     {
         let packet = dtsScalarPacket(frameBytes: 64, wideResidual: residual)
-        let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                  Format.toString("audio-dts-clip-%.dts", Guid64.random()).toString())
+        let path   = audioTempPath("dts-clip", "dts")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, packet.toSlice())
         return dtsDecodePcm(path)
@@ -629,8 +626,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     func decodeSubframe(dynamicRange: bool)->Array!{s16}
     {
         let packet = dtsScalarPacket(frameBytes: 96, dynamicRange: dynamicRange)
-        let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                  Format.toString("audio-dts-dynamic-range-%.dts", Guid64.random()).toString())
+        let path   = audioTempPath("dts-dynamic-range", "dts")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, packet.toSlice())
         return dtsDecodePcm(path)
@@ -660,8 +656,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
             bytes[index + 1] = first
         }
 
-        let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                Format.toString("audio-dts-little-endian-%.dts", Guid64.random()).toString())
+        let path = audioTempPath("dts-little-endian", "dts")
         defer discard catch File.delete(path)
         expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -679,8 +674,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
 
     var bytes: Array!{u8}
     bytes.add(source.toSlice()[until info.frameBytes - 1])
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-dts-truncated-frame-%.dts", Guid64.random()).toString())
+    let path = audioTempPath("dts-truncated-frame", "dts")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 

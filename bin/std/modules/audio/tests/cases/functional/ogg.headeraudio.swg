@@ -364,7 +364,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 
     let source    = expect File.readAllBytes(path)
     let merged    = expect oggMoveAudioPageAfterHeaders(source.toSlice(), 1, 2)
-    let mixedPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-ogg-flac-%.oga", Guid64.random()))
+    let mixedPath = audioTempPath("ogg-flac", "oga")
     defer discard catch File.delete(mixedPath)
     expect File.writeAllBytes(mixedPath, merged.toSlice())
     let mixed = expect SoundFile.load(mixedPath)
@@ -391,7 +391,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
         oggRefreshTestChecksum(ref bytes)
         bytes.add(source.toSlice()[first.bytes until])
 
-        let changedPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-ogg-flac-unknown-headers-%.oga", Guid64.random()))
+        let changedPath = audioTempPath("ogg-flac-unknown-headers", "oga")
         defer discard catch File.delete(changedPath)
         expect File.writeAllBytes(changedPath, bytes.toSlice())
         let changed = expect SoundFile.load(changedPath)
@@ -443,7 +443,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     mixed.add(other.toSlice()[firstOther.bytes to])
     mixed.add(lastPart.toSlice())
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-ogg-flac-split-%.oga", Guid64.random()))
+    let path = audioTempPath("ogg-flac-split", "oga")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, mixed.toSlice())
     let decoded = expect SoundFile.load(path)
@@ -459,8 +459,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 
     let opusSource = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     let opusMerged = expect oggMoveAudioPageAfterHeaders(opusSource.toSlice(), HeaderPage, AudioPage)
-    let opusPath   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                  Format.toString("audio-ogg-opus-headers-%.opus", Guid64.random()).toString())
+    let opusPath   = audioTempPath("ogg-opus-headers", "opus")
     defer discard catch File.delete(opusPath.toString())
     expect File.writeAllBytes(opusPath.toString(), opusMerged.toSlice())
     var opusSound = expect SoundFile.load(opusPath.toString())
@@ -472,8 +471,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 
     let vorbisSource = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
     let vorbisMerged = expect oggMoveAudioPageAfterHeaders(vorbisSource.toSlice(), HeaderPage, AudioPage)
-    let vorbisPath   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                    Format.toString("audio-ogg-vorbis-headers-%.ogg", Guid64.random()).toString())
+    let vorbisPath   = audioTempPath("ogg-vorbis-headers", "ogg")
     defer discard catch File.delete(vorbisPath.toString())
     expect File.writeAllBytes(vorbisPath.toString(), vorbisMerged.toSlice())
     var vorbisSound = expect SoundFile.load(vorbisPath.toString())
@@ -489,8 +487,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     let broken = expect oggSetUnexpectedContinuation(source.toSlice())
-    let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                              Format.toString("audio-ogg-continuation-%.opus", Guid64.random()).toString())
+    let path   = audioTempPath("ogg-continuation", "opus")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), broken.toSlice())
 
@@ -504,8 +501,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
     let broken = expect oggSetHeaderSequenceGap(source.toSlice())
-    let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                              Format.toString("audio-ogg-header-sequence-%.ogg", Guid64.random()).toString())
+    let path   = audioTempPath("ogg-header-sequence", "ogg")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), broken.toSlice())
 
@@ -519,8 +515,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus").toString())
     let broken = expect oggSetUnexpectedHeaderContinuation(source.toSlice())
-    let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                              Format.toString("audio-ogg-header-continuation-%.opus", Guid64.random()).toString())
+    let path   = audioTempPath("ogg-header-continuation", "opus")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), broken.toSlice())
 

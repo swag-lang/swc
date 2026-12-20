@@ -460,9 +460,8 @@ func audioStartNoSoundEngine()
     audioStartNoSoundEngine()
     defer destroyEngine()
 
-    let directory   = Env.getSpecialDirectory(.Temp)
-    let path        = Path.combine(directory, Format.toString("audio-old-%.wav", Guid128.random()))
-    let replacement = Path.combine(directory, Format.toString("audio-new-%.wav", Guid128.random()))
+    let path        = audioTempPath("old", "wav")
+    let replacement = audioTempPath("new", "wav")
     defer discard catch File.delete(path)
     defer discard catch File.delete(replacement)
 

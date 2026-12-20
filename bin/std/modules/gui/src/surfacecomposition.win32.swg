@@ -10,6 +10,7 @@ struct SurfaceComposition
     interopDevice: HANDLE
     interopBuffer: HANDLE
     device:        maybe *ID3D11Device
+    context:       maybe *ID3D11DeviceContext
     factory:       maybe *IDXGIFactory2
     compositor:    maybe *IDCompositionDevice
     target:        maybe *IDCompositionTarget
@@ -55,7 +56,7 @@ impl SurfaceComposition
         }
 
         .failure = "create D3D11 device"
-        if D3D11CreateDevice(null, D3D_DRIVER_TYPE_HARDWARE, null, D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0, D3D11_SDK_VERSION, ref .device, null, null) < 0
+        if D3D11CreateDevice(null, D3D_DRIVER_TYPE_HARDWARE, null, D3D11_CREATE_DEVICE_BGRA_SUPPORT, null, 0, D3D11_SDK_VERSION, ref .device, null, ref .context) < 0
         {
             return false
         }
@@ -176,12 +177,14 @@ impl SurfaceComposition
         releaseCom(.compositor)
         releaseCom(.swapChain)
         releaseCom(.factory)
+        releaseCom(.context)
         releaseCom(.device)
         .visual     = null
         .target     = null
         .compositor = null
         .swapChain  = null
         .factory    = null
+        .context    = null
         .device     = null
     }
 
@@ -240,7 +243,7 @@ impl SurfaceComposition
             .needsCommit = true
         }
 
-        if .interopBuffer
+        if .backBuffer
         {
             return true
         }
@@ -258,46 +261,50 @@ impl SurfaceComposition
         let buffer = unwrap rawBuffer
         .backBuffer = cast(*ID3D11Texture2D, buffer)
         glGenRenderbuffers(1, ref .renderbuffer)
-        glGenFramebuffers(1, ref .framebuffer)
         .interopBuffer = .interop.registerObject(.interopDevice, buffer, .renderbuffer, GL_RENDERBUFFER, WGL_ACCESS_WRITE_DISCARD_NV)
-        if not .interopBuffer
+        if .interopBuffer
         {
-            let error    = GetLastError()
-            let name     = glGetString(GL_RENDERER)
-            let renderer = name ? cast(string, cast(const cstring, name)) : "unknown"
-            .failure = Format.toString("register %x% DXGI buffer with WGL failed (%), renderbuffer %, renderer %",
-                                       width,
-                                       height,
-                                       error,
-                                       .renderbuffer,
-                                       renderer)
-            return false
+            glGenFramebuffers(1, ref .framebuffer)
+        }
+        else
+        {
+            // Some drivers reject sharing particular flip-model buffers. Keep the DXGI buffer
+            // for CPU uploads and try WGL registration again when a resize replaces it.
+            glDeleteRenderbuffers(1, ref .renderbuffer)
+            .renderbuffer = 0
         }
 
         return true
     }
 
-    mtd present(source: *const Pixel.RenderTarget, width, height: s32)->bool
+    mtd present(renderer: Pixel.IRenderer, source: *const Pixel.RenderTarget, width, height: s32)->bool
     {
         if not .prepareBuffer(width, height)
         {
             return false
         }
 
-        if not .interop.lockObjects(.interopDevice, 1, ref .interopBuffer)
+        if .interopBuffer
         {
-            .failure = Format.toString("lock shared frame failed (%)", GetLastError())
-            return false
-        }
+            if not .interop.lockObjects(.interopDevice, 1, ref .interopBuffer)
+            {
+                .failure = Format.toString("lock shared frame failed (%)", GetLastError())
+                return false
+            }
 
-        let copied = .blit(source, width, height)
-        if not .interop.unlockObjects(.interopDevice, 1, ref .interopBuffer)
-        {
-            .failure = Format.toString("unlock shared frame failed (%)", GetLastError())
-            return false
-        }
+            let copied = .blit(source, width, height)
+            if not .interop.unlockObjects(.interopDevice, 1, ref .interopBuffer)
+            {
+                .failure = Format.toString("unlock shared frame failed (%)", GetLastError())
+                return false
+            }
 
-        if not copied
+            if not copied
+            {
+                return false
+            }
+        }
+        else if not .uploadFrame(renderer, source, width, height)
         {
             return false
         }
@@ -324,6 +331,23 @@ impl SurfaceComposition
         }
 
         .failure.clear()
+        return true
+    }
+
+    private mtd uploadFrame(renderer: Pixel.IRenderer, source: *const Pixel.RenderTarget, width, height: s32)->bool
+    {
+        var image = renderer.readRenderTarget(source, 0, 0, width, height)
+        if not image.isValid()
+        {
+            .failure = "read OpenGL frame for DXGI upload failed"
+            return false
+        }
+
+        // OpenGL reads rows from the bottom. DirectComposition expects top-down BGRA pixels.
+        image.flip()
+        let context = unwrap .context
+        let buffer  = cast(*ID3D11Resource, cast(*void, unwrap .backBuffer))
+        context.lpVtbl.UpdateSubresource(context, buffer, 0, null, cast(*const void, image.pixels.storage()), cast(u32, image.width * image.bytesPerPixel), 0)
         return true
     }
 

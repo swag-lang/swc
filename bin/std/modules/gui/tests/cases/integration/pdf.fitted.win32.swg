@@ -31,7 +31,7 @@ using Core, Pixel, Pdf
 
     surface.invalidate()
     surface.paint()
-    Swag.require(surface.renderFailure.isEmpty())
+    Swag.require(surface.renderFailure.isEmpty(), surface.renderFailure.toString())
     let entry = unwrap view.cache.resident(0)
     Swag.require(entry.fitted.image.texture.isValid())
     let first         = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)

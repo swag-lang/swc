@@ -1203,7 +1203,7 @@ impl Surface
             return false
         }
 
-        if not .composition.present(target, .rc.width, .rc.height)
+        if not .composition.present(.app.renderer, target, .rc.width, .rc.height)
         {
             .renderFailure = .composition.failure
             .composition.close()

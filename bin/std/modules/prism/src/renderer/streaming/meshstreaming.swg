@@ -431,6 +431,7 @@ internal impl MeshStreaming
 
         result.source   = scheduler ? ref scheduler.files : ref result.localFiles
         result.loader   = loaderOf(scheduler != null)
+        result.loader.profileCapture = scheduler?.profileCapture
         result.cache    = cache
         result.onDemand = onDemand
         if scheduler
@@ -477,7 +478,9 @@ internal impl MeshStreaming
 
         // Replacing the loader waits for the decodes in flight, which read the files of `meshes`,
         // and for the reads of the packs.
+        let capture = .loader.profileCapture
         .loader = loaderOf(.planner != null)
+        .loader.profileCapture = capture
         for pack in .retiredPacks
         {
             Memory.delete(pack)

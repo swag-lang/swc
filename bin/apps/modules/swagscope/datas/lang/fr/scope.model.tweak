@@ -27,6 +27,14 @@ ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder 
 ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour regarder autour
 cmd_ResetCamera    Recentrer la caméra
 cmd_FrameTimings   Temps de rendu
+cmd_StartProfiling Démarrer le profilage
+cmd_StopProfiling  Arrêter le profilage
+cmd_OpenProfileReport Ouvrir le dernier rapport de profilage
+ui_OpenProfileReportHelp Ouvre le dernier rapport de cette vue dans un nouvel onglet.
+cmd_RevealProfileTimeline Afficher la dernière trace Perfetto
+ui_RevealProfileTimelineHelp Sélectionne la trace dans le gestionnaire de fichiers pour l’ouvrir dans Perfetto.
+ui_ProfileSaved Rapport de profilage enregistré
+ui_ProfileFailed Impossible d’enregistrer le profil
 cmd_ShowSettings   Réglages du modèle
 cmd_ChangeSettings Modifier les réglages du modèle
 ui_FrameTimingCpu  CPU %{f1} ms

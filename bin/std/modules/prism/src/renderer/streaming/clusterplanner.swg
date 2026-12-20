@@ -156,6 +156,11 @@ impl Renderer
         let capacity = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
         planner.revision = streaming.clusterRevision
         planner.running  = true
-        scheduler.submit(ref planner.work, func|planner, capacity|() { planner.select(capacity) })
+        scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()
+        {
+            let span = scheduler.beginWork("Plan mesh cluster residency")
+            defer span.finish()
+            planner.select(capacity)
+        })
     }
 }

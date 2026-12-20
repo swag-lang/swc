@@ -379,6 +379,7 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
             break
         }
 
+        discard __hostSetThreadName(worker.handle, "Swag Job")
         count += 1
         sched.count.store(count)
     }

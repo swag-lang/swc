@@ -66,6 +66,15 @@ impl Executor
     // Failing to start a host thread raises a panic, as failing to allocate does.
     mtd start(priority = TaskPriority.Normal)
     {
+        .start("Swag Executor", priority)
+    }
+
+    // Starts the thread with a diagnostic name where the host accepts it.
+    //
+    // The host's naming rules are the same as for [[Swag.setCurrentThreadName]].
+    // The executor still starts when the name cannot be set.
+    mtd start(name: string, priority = TaskPriority.Normal)
+    {
         Swag.assert(not .isStarted(), "the executor is already running")
         .priority = priority
         .stopping = false
@@ -80,6 +89,8 @@ impl Executor
         {
             Swag.panic("cannot start the executor thread", #curlocation)
         }
+
+        discard __hostSetThreadName(.handle, name)
     }
 
     // Returns whether the executor runs its own thread.

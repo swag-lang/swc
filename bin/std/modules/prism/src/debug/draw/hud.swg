@@ -155,7 +155,7 @@ struct HudTarget
     public
     {
         kind: HudTargetKind
-        key:  String     // Key of the badge.
+        key:  String     // Key of the badge or keyed log message, empty for an unkeyed message.
         id:   u64        // Identity of the log message, for [[Prism.DebugDraw.Hud.dismiss]].
     }
 }
@@ -622,6 +622,7 @@ struct HudLogLine
 #[Swag.NoDoc]
 struct HudLine
 {
+    key:      String
     category: String
     runs:     Array!{HudRun}
     icon:     HudIcon
@@ -745,7 +746,7 @@ impl HudLog
                 runs.add({Format.toString(" x%", line.repeats)})
             }
 
-            lines.add({category: #move category, runs: #move runs, icon: line.icon, closable: line.closable,
+            lines.add({key: line.key, category: #move category, runs: #move runs, icon: line.icon, closable: line.closable,
                        id: line.id, serial: line.serial, fresh: line.serial == .serial})
         }
     }

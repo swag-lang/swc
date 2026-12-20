@@ -641,6 +641,11 @@ struct ModelView
     commandTarget:   String
     timingNotice:    maybe *Toast
     resetNotice:     maybe *Toast
+    profileNotice:   maybe *Toast
+    profileReport:   String
+    profileTimeline: String
+    noticedProfile:  String
+    nextProfilePoll: u64
     panDepth:        f32
     orbitPivot:      Math.Vector3
     flyVelocity:     Math.Vector3
@@ -1962,11 +1967,11 @@ impl ModelView
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .describeTuningCommands(entries)
-        if .view and not entries.query.isEmpty()
+        if .view
         {
-            entries.addInvocation(ModelCommands.Profile, ["--start"], "Start Profiling", .PlaybackSpeed)
-            entries.addInvocation(ModelCommands.Profile, ["--duration-ms=5000"], "Profile for 5 Seconds", .PlaybackSpeed)
-            entries.addInvocation(ModelCommands.Profile, ["--stop"], "Stop Profiling", .PlaybackSpeed)
+            entries.addCommand(ModelCommands.ToggleProfile, me)
+            entries.addCommand(ModelCommands.RevealProfileTimeline, me)
+            entries.addCommand(ModelCommands.OpenProfileReport, me)
         }
 
         let strings = texts()
@@ -2146,6 +2151,7 @@ impl IWnd for ModelView
 
     mtd impl onFrameEvent(_: *FrameEvent)
     {
+        .pollProfile()
         if .view and
            (.isVisible() or .isLoading()) and
            .surface and

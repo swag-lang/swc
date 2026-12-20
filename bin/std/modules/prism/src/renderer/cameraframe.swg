@@ -235,11 +235,13 @@ impl ViewCulling
 
             let join = job.spawn(func|cull, items, profiler, mark, ranges|(_)
             {
+                let merging = profiler.beginJob("Merge visibility batches", mark)
                 for index in ranges - 1
                 {
                     items.add(cull.batches[index].toSlice())
                 }
 
+                profiler.endJob(merging)
                 profiler.endJob(mark)
             })
             for index in ranges

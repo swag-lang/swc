@@ -445,7 +445,8 @@ To turn an open model by 20 degrees in Scope, call `run_command` with these argu
   render progress, and `prism.view.cookStats` for resource preparation. Use `prism.view.pick`
   with `--x` and `--y`. Pass `displayedRequest` from `get_camera` as `--frame` to require
   that exact displayed frame.
-  Use `prism.view.profile` for a process-wide CPU snapshot correlated with the selected view.
+  Use `prism.view.profile.toggle` to start or stop a capture of the selected view's CPU tasks and GPU passes.
+  Read its progress and Perfetto timeline path with `prism.view.profile`.
   Start with `["--duration-ms=3000"]`, then poll with no arguments until the report is ready.
   The setup, manual controls, and report files are in the [Prism profiling guide](std/prism/profile.md).
   Scope also provides commands for model playback and diagnostic display.

@@ -2,28 +2,46 @@
 
 using Core, Core.Errors
 
-// Only one view owns the process-wide scheduler capture at a time.
+// Only one view owns a performance capture at a time.
 private var g_SnapshotMutex:  Swag.Mutex
 private var g_SnapshotActive: bool
 
-enum SnapshotPhase: string
+// The progress of a Prism performance capture, as returned by [[Prism.View.profileStatus]].
+public enum SnapshotPhase: string
 {
-    Idle      = "idle"
-    Starting  = "starting"
-    Recording = "recording"
-    Stopping  = "stopping"
-    Writing   = "writing"
-    Complete  = "complete"
-    Failed    = "failed"
+    Idle      = "idle"          // This view has never started a capture.
+    Starting  = "starting"      // The capture is starting.
+    Recording = "recording"     // The view is collecting data.
+    Stopping  = "stopping"      // A stop was requested and collection has ended.
+    Writing   = "writing"       // The capture files are being saved.
+    Complete  = "complete"      // The report is ready to open.
+    Failed    = "failed"        // The capture or report could not finish.
 }
 
-struct SnapshotStatus
+public impl SnapshotPhase
 {
-    phase:     SnapshotPhase = .Idle
-    frames:    u32
-    report:    String
-    directory: String
-    error:     String
+    // Reports whether a stop request still affects this capture.
+    mtd const canStop()->bool => me == .Starting or me == .Recording
+}
+
+// An owned reading of the current or most recent performance capture of a view.
+public struct SnapshotStatus
+{
+    public
+    {
+        phase:     SnapshotPhase = .Idle     // Current progress.
+        frames:    u32        // View requests completed while recording.
+        report:    String     // Absolute path to summary.json when complete, empty otherwise.
+        timeline:  String     // Absolute path to the Perfetto trace when complete, empty otherwise.
+        directory: String     // Absolute output directory, empty before the first capture.
+        error:     String     // Diagnostic when failed, empty otherwise.
+    }
+}
+
+public impl View
+{
+    // Returns the current or most recent performance capture of this view.
+    mtd profileStatus()->SnapshotStatus => .snapshot.read()
 }
 
 private struct SnapshotFrame
@@ -34,30 +52,76 @@ private struct SnapshotFrame
     meshes:   Streaming.LoaderStats
 }
 
+struct StreamingSpan
+{
+    name:       string
+    thread:     u64
+    start, end: u64
+}
+
+// A worker holds only the recording it started in. An old operation cannot publish into a later capture.
+struct ProfileWork
+{
+    capture: maybe *ProfileSnapshot
+    session: u64
+    start:   u64
+    name:    string = ""
+}
+
+impl ProfileWork
+{
+    mtd const finish()
+    {
+        if let snapshot = .capture where snapshot.collecting.load() == .session
+        {
+            let end = snapshotNow()
+            Sync.scopedLock(ref snapshot.streamMutex)
+            if snapshot.collecting.load() != .session or end > .session + cast(u64, snapshot.durationMs) * 1_000_000
+            {
+                return
+            }
+
+            if snapshot.streaming.count < ProfileSnapshot.MaxStreamingSpans
+            {
+                snapshot.streaming.add({.name, Env.Process.currentThreadId(), .start, end})
+            }
+            else
+            {
+                snapshot.skippedStreaming += 1
+            }
+        }
+    }
+}
+
 #[Swag.NoCopy]
 struct ProfileSnapshot
 {
     const MaxDurationMs      = 60_000_u32
-    const HudKey             = "prism.profile"
+    const HudKey             = ViewCommands.ToggleProfile.name
     const MaxFrameBytes      = 8 * 1024 * 1024
     const MaxStreamingFrames = 12_000_u32
+    const MaxStreamingSpans  = 32_000_u32
+    const HudIntervalNs      = 250_000_000_u64
 
     // The host owns the thread handle. The lock protects the data shared with the view worker.
-    thread:       Threading.Thread
-    mutex:        Swag.Mutex
-    wake:         Sync.Event
-    collecting:   Swag.AtomicValue!{u32}
-    hud:          maybe *DebugDraw.Hud
-    status:       SnapshotStatus
-    tool:         String
-    durationMs:   u32
-    startNs:      u64
-    stopNs:       u64
-    frameRows:    Array!{SnapshotFrame}
-    timings:      Array!{FrameStats}
-    timingBytes:  u64
-    nextFrame:    u64
-    skippedStats: u32
+    thread:           Threading.Thread
+    mutex:            Swag.Mutex
+    streamMutex:      Swag.Mutex     // The streaming workers never hold the frame capture lock.
+    wake:             Sync.Event
+    collecting:       Swag.AtomicValue!{u64}     // Active recording's start time, or zero when idle.
+    hud:              maybe *DebugDraw.Hud
+    status:           SnapshotStatus
+    durationMs:       u32
+    startNs:          u64
+    stopNs:           u64
+    frameRows:        Array!{SnapshotFrame}
+    timings:          Array!{FrameStats}
+    streaming:        Array!{StreamingSpan}
+    nextHudNs:        u64
+    skippedStreaming: u64
+    timingBytes:      u64
+    nextFrame:        u64
+    skippedStats:     u32
 }
 
 impl ProfileSnapshot
@@ -68,23 +132,18 @@ impl ProfileSnapshot
         return .status
     }
 
+    mtd isActive()->bool
+    {
+        Sync.scopedLock(ref .mutex)
+        let phase = .status.phase
+        return phase.canStop() or phase == .Stopping or phase == .Writing
+    }
+
     mtd start(hud: *DebugDraw.Hud, durationMs: u32)->SnapshotStatus fail
     {
         if durationMs > MaxDurationMs
         {
             fail BadParameterError{"A profile can last at most 60000 milliseconds"}
-        }
-
-        let tool = Env.variable("SWAG_PRISM_PROFILE_TOOL")
-        if tool.isEmpty()
-        {
-            fail BadParameterError{"Set SWAG_PRISM_PROFILE_TOOL to the absolute path of tools/std/prism/profile.py"}
-        }
-
-        let script = try Path.absolute(tool)
-        if not File.exists(script)
-        {
-            fail BadParameterError{"The Prism profile tool could not be found"}
         }
 
         scope
@@ -113,7 +172,6 @@ impl ProfileSnapshot
         {
             Sync.scopedLock(ref .mutex)
             .status       = result
-            .tool         = script
             .hud          = hud
             .durationMs   = durationMs == 0 ? MaxDurationMs : durationMs
             .startNs      = 0
@@ -142,7 +200,7 @@ impl ProfileSnapshot
     mtd stop()->SnapshotStatus
     {
         Sync.scopedLock(ref .mutex)
-        if (.status.phase == .Starting or .status.phase == .Recording) and not .stopNs
+        if .status.phase.canStop()
         {
             .stopNs = snapshotNow()
             .collecting.store(0)
@@ -164,6 +222,13 @@ impl ProfileSnapshot
     }
 
     mtd const isRecording()->bool => .collecting.load() != 0
+
+    // Starts a span that belongs to a streaming worker, independent of any frame's lifetime.
+    mtd beginWork(name: string)->ProfileWork
+    {
+        let session = .collecting.load()
+        return session ? {me, session, snapshotNow(), name} : ProfileWork{}
+    }
 
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
@@ -205,31 +270,43 @@ impl ProfileSnapshot
             }
         }
 
-        .show(Format.toString("Profiling, % frames", .status.frames))
+        if now >= .nextHudNs
+        {
+            .nextHudNs = now + HudIntervalNs
+            .show(Format.toString("Profiling, % frames", .status.frames))
+        }
     }
 
-    private mtd show(text: string, lifetime = DebugDraw.Hud.Forever)
+    private mtd show(text: string)
     {
-        .hud?.set(.BottomRight, HudKey, text, lifetime)
+        let runs: [1] DebugDraw.HudRun = [{String.from(text)}]
+        .hud?.set(.BottomRight, HudKey, {category: "Profile", runs: runs, dismissible: .status.phase.canStop()}, DebugDraw.Hud.Forever)
     }
 
     private mtd finish(error: string)
     {
         .collecting.store(0)
+        scope
+        {
+            Sync.scopedLock(ref .streamMutex)
+            .streaming        = {}
+            .skippedStreaming = 0
+        }
+
         Sync.scopedLock(ref .mutex)
         .timings   = {}
         .frameRows = {}
+        .hud?.remove(.BottomRight, HudKey)
         if error.count
         {
             .status.phase = .Failed
             .status.error = error
-            .show("Profile failed", DebugDraw.Hud.Lifetime)
             return
         }
 
-        .status.phase  = .Complete
-        .status.report = Path.combine(.status.directory, "summary.json")
-        .show(Format.toString("Profile saved, % frames", .status.frames), DebugDraw.Hud.Lifetime)
+        .status.phase    = .Complete
+        .status.report   = Path.combine(.status.directory, "summary.json")
+        .status.timeline = Path.combine(.status.directory, "timeline.json")
     }
 }
 
@@ -243,6 +320,7 @@ private func snapshotNow()->u64 => monotonicTicksToNanoseconds(Time.monotonicTic
 
 private func snapshotWorker(thread: *const Threading.Thread)
 {
+    discard Swag.setCurrentThreadName("Prism Profile")
     let snapshot = cast(*ProfileSnapshot, unwrap thread.userParam)
     var message: String
     catch runSnapshot(snapshot) as error
@@ -257,38 +335,6 @@ private func snapshotWorker(thread: *const Threading.Thread)
 private func runSnapshot(snapshot: *ProfileSnapshot) fail
 {
     let directory = snapshot.read().directory
-    let python    = #os == Swag.TargetOs.Windows ? "python.exe" : "python3"
-    let pid       = Format.toString("%", Env.Process.currentProcessId())
-    let arguments: [?] string = [snapshot.tool, "record", directory, pid]
-    var child     = try Env.startProcess(Env.StartInfo{fileName: python, arguments: arguments,
-                                                       standardInput: .Pipe, standardOutput: .Discard,
-                                                       standardError: .Pipe})
-    defer
-    {
-        snapshot.collecting.store(0)
-        child.closeStandardInput()
-        if not (catch child.tryWaitForExit(Time.Duration.fromSeconds(15)) orelse false)
-        {
-            discard catch child.kill()
-            discard catch child.waitForExit()
-        }
-    }
-
-    let readyFile       = Path.combine(directory, "ready")
-    let startupDeadline = Time.monotonicMilliseconds() + 40_000
-    while not File.exists(readyFile)
-    {
-        if Time.monotonicMilliseconds() >= startupDeadline
-        {
-            fail Swag.SystemError{"The CPU trace recorder did not start within 40 seconds"}
-        }
-
-        if try child.tryWaitForExit(Time.Duration.fromMilliseconds(20))
-        {
-            fail Swag.SystemError{Errors.mkString(child.standardError())}
-        }
-    }
-
     var deadline: u64
     scope
     {
@@ -298,45 +344,42 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         if not snapshot.stopNs
         {
             snapshot.status.phase = .Recording
-            snapshot.collecting.store(1)
+            snapshot.nextHudNs    = snapshot.startNs + ProfileSnapshot.HudIntervalNs
+            snapshot.collecting.store(snapshot.startNs)
             snapshot.show("Profiling, 0 frames")
         }
     }
 
-    // Poll the child as well as the deadline so a full or failed trace stops the HUD promptly.
-    for
+    let now = snapshotNow()
+    if now < deadline
     {
-        let now = snapshotNow()
-        if now >= deadline
-        {
-            break
-        }
-
-        let milliseconds = Math.min(100, (deadline - now + 999_999) / 1_000_000)
-        if try snapshot.wake.waitFor(Time.Duration.fromMilliseconds(milliseconds))
-        {
-            break
-        }
-
-        if try child.tryWaitForExit(Time.Duration.fromMilliseconds(0))
-        {
-            fail Swag.SystemError{Errors.mkString(child.standardError())}
-        }
+        let milliseconds = (deadline - now + 999_999) / 1_000_000
+        discard try snapshot.wake.waitFor(Time.Duration.fromMilliseconds(milliseconds))
     }
 
     snapshot.collecting.store(0)
-    var timings:  Array!{FrameStats}
-    var frames:   Array!{SnapshotFrame}
-    var metadata: String
+    var timings:          Array!{FrameStats}
+    var frames:           Array!{SnapshotFrame}
+    var streaming:        Array!{StreamingSpan}
+    var skippedStreaming: u64
+    var origin:           u64
+    var metadata:         String
+    scope
+    {
+        Sync.scopedLock(ref snapshot.streamMutex)
+        streaming        = #move snapshot.streaming
+        skippedStreaming = snapshot.skippedStreaming
+    }
+
     scope
     {
         Sync.scopedLock(ref snapshot.mutex)
         let end = snapshot.stopNs ? Math.min(snapshot.stopNs, deadline) : deadline
         snapshot.status.phase = .Writing
         snapshot.show("Writing profile")
-        let origin = snapshot.timings.count ? snapshot.timings[0].startNs : 0
-        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%}\n",
-                                   pid,
+        origin   = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
+        metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%}",
+                                   Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
                                    Time.monotonicFrequency(),
                                    snapshot.startNs,
@@ -345,15 +388,31 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    origin,
                                    snapshot.timings.count,
                                    snapshot.skippedStats,
-                                   snapshot.frameRows.count)
+                                   snapshot.frameRows.count,
+                                   streaming.count,
+                                   skippedStreaming)
         timings = #move snapshot.timings
         frames  = #move snapshot.frameRows
     }
 
-    var trace: FrameTrace
+    var trace = FrameTrace{origin: origin}
+    var names: HashTable!{u64, String}
     for ref timing in timings
     {
-        trace.add(timing)
+        trace.addTimelineFrame(timing)
+        for job in timing.jobs where job.thread and not names.contains(job.thread)
+        {
+            discard names.add(job.thread, Env.Process.threadName(job.thread))
+        }
+    }
+
+    for ref span in streaming
+    {
+        trace.addStreamingSpan(span)
+        if not names.contains(span.thread)
+        {
+            discard names.add(span.thread, Env.Process.threadName(span.thread))
+        }
     }
 
     var rows: String
@@ -378,22 +437,9 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
     try writeSnapshot(directory, "capture.json", metadata)
     try writeSnapshot(directory, "streaming.ndjson", rows)
-    try writeSnapshot(directory, "frames.json", trace.toJson())
-    child.closeStandardInput()
-    if not try child.tryWaitForExit(Time.Duration.fromSeconds(100))
-    {
-        fail Swag.SystemError{"The profile reporter timed out"}
-    }
-
-    if child.exitCode() != 0
-    {
-        fail Swag.SystemError{Errors.mkString(child.standardError())}
-    }
-
-    if not File.exists(Path.combine(directory, "summary.json"))
-    {
-        fail Swag.SystemError{"The profile reporter did not write summary.json"}
-    }
+    try writeSnapshot(directory, "timeline.json", trace.toTimelineJson(ref names))
+    let report = Format.toString("{\"schema\":1,\"backend\":\"prism-frames\",\"capture\":%,\"files\":{\"timeline\":\"timeline.json\",\"streaming\":\"streaming.ndjson\"}}\n", metadata)
+    try writeSnapshot(directory, "summary.json", report)
 }
 
 private func writeSnapshot(directory, name, text: string) fail

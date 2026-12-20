@@ -215,7 +215,15 @@ impl ModelView
         case .None:        return false
         case .Badge:       .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", target.key)])
         case .ResetBadges: .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", RestoreAll)])
-        case .Message:     .view!.dismissHudMessage(target.id)
+        case .Message:
+            if target.key == ModelCommands.ToggleProfile
+            {
+                .sendCommandEvent(ModelCommands.ToggleProfile, ["--stop"])
+            }
+            else
+            {
+                .view!.dismissHudMessage(target.id)
+            }
         }
 
         .stale = true

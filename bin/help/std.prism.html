@@ -66,7 +66,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">1240</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">1242</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Prism_Cook_AssetResult">Cook.AssetResult</a></li>
@@ -289,6 +289,7 @@
 <li><a href="#Prism_SheenParameters">Prism.SheenParameters</a></li>
 <li><a href="#Prism_Skin">Prism.Skin</a></li>
 <li><a href="#Prism_SkinInfluences">Prism.SkinInfluences</a></li>
+<li><a href="#Prism_SnapshotStatus">Prism.SnapshotStatus</a></li>
 <li><a href="#Prism_SolarSkySettings">Prism.SolarSkySettings</a></li>
 <li><a href="#Prism_SpecularParameters">Prism.SpecularParameters</a></li>
 <li><a href="#Prism_StreamCellPlacement">Prism.StreamCellPlacement</a></li>
@@ -305,6 +306,7 @@
 <li><a href="#Prism_TextureTransform">Prism.TextureTransform</a></li>
 <li><a href="#Prism_TextureView">Prism.TextureView</a></li>
 <li><a href="#Prism_TimingStats">Prism.TimingStats</a></li>
+<li><a href="#Prism_ToggleProfileArguments">Prism.ToggleProfileArguments</a></li>
 <li><a href="#Prism_TracedReflectionSettings">Prism.TracedReflectionSettings</a></li>
 <li><a href="#Prism_TracedShadowSettings">Prism.TracedShadowSettings</a></li>
 <li><a href="#Prism_TransientMemoryStats">Prism.TransientMemoryStats</a></li>
@@ -1312,7 +1314,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">224</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">225</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Prism_Cook_AssetState">Cook.AssetState</a></li>
@@ -1378,6 +1380,7 @@
 <li><a href="#Prism_ScreenSpaceResolution">Prism.ScreenSpaceResolution</a></li>
 <li><a href="#Prism_ShaderOrigin">Prism.ShaderOrigin</a></li>
 <li><a href="#Prism_ShaderStages">Prism.ShaderStages</a></li>
+<li><a href="#Prism_SnapshotPhase">Prism.SnapshotPhase</a></li>
 <li><a href="#Prism_SolarAtmosphere">Prism.SolarAtmosphere</a></li>
 <li><a href="#Prism_TargetAspect">Prism.TargetAspect</a></li>
 <li><a href="#Prism_TextureCompression">Prism.TextureCompression</a></li>
@@ -1542,7 +1545,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">218</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">219</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Prism_AccelerationInstance_MaxCustomIndex">AccelerationInstance.MaxCustomIndex</a></li>
@@ -1662,6 +1665,7 @@
 <li><a href="#Prism_ViewCommands_SetPreset">ViewCommands.SetPreset</a></li>
 <li><a href="#Prism_ViewCommands_Status">ViewCommands.Status</a></li>
 <li><a href="#Prism_ViewCommands_Timings">ViewCommands.Timings</a></li>
+<li><a href="#Prism_ViewCommands_ToggleProfile">ViewCommands.ToggleProfile</a></li>
 <li><a href="#Prism_ViewCommands_VirtualShadows">ViewCommands.VirtualShadows</a></li>
 <li><a href="#Prism_Vulkan_LoaderLibraryName">Vulkan.LoaderLibraryName</a></li>
 <li><a href="#Prism_Vulkan_VK_API_VERSION_1_0">Vulkan.VK_API_VERSION_1_0</a></li>
@@ -1766,7 +1770,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">852</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">854</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Prism_AccelerationInstance_from">AccelerationInstance.from</a></li>
@@ -2443,6 +2447,7 @@
 <li><a href="#Prism_ShaderCache_setCompileObserver">ShaderCache.setCompileObserver</a></li>
 <li><a href="#Prism_ShaderCache_stats">ShaderCache.stats</a></li>
 <li><a href="#Prism_ShaderCache_toolchain">ShaderCache.toolchain</a></li>
+<li><a href="#Prism_SnapshotPhase_canStop">SnapshotPhase.canStop</a></li>
 <li><a href="#Prism_Streaming_Pack_Source_isIdle">Source.isIdle</a></li>
 <li><a href="#Prism_Streaming_Pack_Source_opDrop">Source.opDrop</a></li>
 <li><a href="#Prism_Streaming_Pack_Source_open">Source.open</a></li>
@@ -2516,6 +2521,7 @@
 <li><a href="#Prism_View_pick">View.pick</a></li>
 <li><a href="#Prism_View_pickFrame">View.pickFrame</a></li>
 <li><a href="#Prism_View_postHudMessage">View.postHudMessage</a></li>
+<li><a href="#Prism_View_profileStatus">View.profileStatus</a></li>
 <li><a href="#Prism_View_releaseSharedFrame">View.releaseSharedFrame</a></li>
 <li><a href="#Prism_View_render">View.render</a></li>
 <li><a href="#Prism_View_request">View.request</a></li>
@@ -3630,6 +3636,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SkinInfluences">Prism.SkinInfluences</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The joints that move one vertex and how much each one does, for four joints per vertex.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_SnapshotStatus">Prism.SnapshotStatus</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An owned reading of the current or most recent performance capture of a view.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_SolarSkySettings">Prism.SolarSkySettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Clear-sky daylight at the equinox at 20 degrees north, enabled by default at terrestrial noon.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SpecularParameters">Prism.SpecularParameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Parameters of the specular layer of a dielectric, after <span class="code-inline">KHR_materials_specular</span>.</p>
@@ -3661,6 +3669,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_TextureView">Prism.TextureView</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Names one mip level of one face, layer or slice of a texture.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_TimingStats">Prism.TimingStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Summarizes one measure over the recent frames of a <a href="#Prism_FrameProfiler">Prism.FrameProfiler</a>, in milliseconds.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_ToggleProfileArguments">Prism.ToggleProfileArguments</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options accepted by <a href="#Prism_ViewCommands_ToggleProfile">Prism.ViewCommands.ToggleProfile</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_TracedReflectionSettings">Prism.TracedReflectionSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Glossy reflections traced through the scene (std.prism.023): specular light</p>
 </td></tr>
@@ -4893,6 +4903,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ShaderStages">Prism.ShaderStages</a></td><td><p>Shader stages a barrier waits for or makes writes visible to.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_SnapshotPhase">Prism.SnapshotPhase</a></td><td><p>The progress of a Prism performance capture, as returned by <a href="#Prism_View_profileStatus">Prism.View.profileStatus</a>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_SolarAtmosphere">Prism.SolarAtmosphere</a></td><td><p>Selects the atmospheric scattering profile of the procedural sky.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_TargetAspect">Prism.TargetAspect</a></td><td><p>Image of a target a barrier applies to.</p>
@@ -5303,7 +5315,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Pick">ViewCommands.Pick</a></td><td><p>Samples a rendered pixel as a <a href="#Prism_ViewPick">Prism.ViewPick</a>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_ViewCommands_Profile">ViewCommands.Profile</a></td><td><p>Controls the process-wide CPU snapshot and reports its progress and output path.</p>
+<tr><td class="code-type"><a href="#Prism_ViewCommands_Profile">ViewCommands.Profile</a></td><td><p>Reads or explicitly controls the current performance capture.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_ReadCamera">ViewCommands.ReadCamera</a></td><td><p>Reads the current camera as a <a href="#Prism_ViewCameraState">Prism.ViewCameraState</a>.</p>
 </td></tr>
@@ -5322,6 +5334,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Status">ViewCommands.Status</a></td><td><p>Reads the render worker's <a href="#Prism_ViewStatus">Prism.ViewStatus</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Timings">ViewCommands.Timings</a></td><td><p>Reads an owned <a href="#Prism_FrameTimings">Prism.FrameTimings</a> snapshot for the last measured frame.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_ViewCommands_ToggleProfile">ViewCommands.ToggleProfile</a></td><td><p>Starts or stops one performance capture and returns a <a href="#Prism_SnapshotStatus">Prism.SnapshotStatus</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_VirtualShadows">ViewCommands.VirtualShadows</a></td><td><p>Reads the <a href="#Prism_VirtualShadowStats">Prism.VirtualShadowStats</a> of the last frame completed.</p>
 </td></tr>
@@ -6773,6 +6787,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ShaderCache_toolchain">ShaderCache.toolchain</a></td><td><p>Returns the identity of the compiler shaders are cooked with, or the first one the local</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_SnapshotPhase_canStop">SnapshotPhase.canStop</a></td><td><p>Reports whether a stop request still affects this capture.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_Streaming_Pack_Source_isIdle">Source.isIdle</a></td><td><p>Returns whether every submitted read and its completion callback have finished.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Streaming_Pack_Source_opDrop">Source.opDrop</a></td><td><p>Waits for the reads given to the inner source.</p>
@@ -6914,6 +6930,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_View_pickFrame">View.pickFrame</a></td><td><p>Requests a pick and waits for its result when the caller can block.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_View_postHudMessage">View.postHudMessage</a></td><td><p>Shows the owner's <span class="code-inline">message</span> in the bottom-right log for <span class="code-inline">lifetime</span> milliseconds, unless the</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_View_profileStatus">View.profileStatus</a></td><td><p>Returns the current or most recent performance capture of this view.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_View_releaseSharedFrame">View.releaseSharedFrame</a></td><td><p>Makes a slot available once the consumer has queued its release signal.</p>
 </td></tr>
@@ -7454,6 +7472,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SkinInfluences">Prism.SkinInfluences</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The joints that move one vertex and how much each one does, for four joints per vertex.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_SnapshotStatus">Prism.SnapshotStatus</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An owned reading of the current or most recent performance capture of a view.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_SolarSkySettings">Prism.SolarSkySettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Clear-sky daylight at the equinox at 20 degrees north, enabled by default at terrestrial noon.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SpecularParameters">Prism.SpecularParameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Parameters of the specular layer of a dielectric, after <span class="code-inline">KHR_materials_specular</span>.</p>
@@ -7485,6 +7505,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_TextureView">Prism.TextureView</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Names one mip level of one face, layer or slice of a texture.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_TimingStats">Prism.TimingStats</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Summarizes one measure over the recent frames of a <a href="#Prism_FrameProfiler">Prism.FrameProfiler</a>, in milliseconds.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_ToggleProfileArguments">Prism.ToggleProfileArguments</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Options accepted by <a href="#Prism_ViewCommands_ToggleProfile">Prism.ViewCommands.ToggleProfile</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_TracedReflectionSettings">Prism.TracedReflectionSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Glossy reflections traced through the scene (std.prism.023): specular light</p>
 </td></tr>
@@ -7635,6 +7657,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_ShaderOrigin">Prism.ShaderOrigin</a></td><td><p>Where <a href="#Prism_ShaderCache_find">Prism.ShaderCache.find</a> or <a href="#Prism_ShaderCache_load">Prism.ShaderCache.load</a> got a shader.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ShaderStages">Prism.ShaderStages</a></td><td><p>Shader stages a barrier waits for or makes writes visible to.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_SnapshotPhase">Prism.SnapshotPhase</a></td><td><p>The progress of a Prism performance capture, as returned by <a href="#Prism_View_profileStatus">Prism.View.profileStatus</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_SolarAtmosphere">Prism.SolarAtmosphere</a></td><td><p>Selects the atmospheric scattering profile of the procedural sky.</p>
 </td></tr>
@@ -10752,7 +10776,7 @@ hud.<span class="SFct">setWarning</span>(<span class="SStr">"device-memory"</spa
 <tbody>
 <tr><td id="Prism_DebugDraw_HudTarget_id" class="code-type">id</td><td class="code-type">u64</td><td><p>Identity of the log message, for <a href="#Prism_DebugDraw_Hud_dismiss">Prism.DebugDraw.Hud.dismiss</a>.</p>
 </td></tr>
-<tr><td id="Prism_DebugDraw_HudTarget_key" class="code-type">key</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Key of the badge.</p>
+<tr><td id="Prism_DebugDraw_HudTarget_key" class="code-type">key</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Key of the badge or keyed log message, empty for an unkeyed message.</p>
 </td></tr>
 <tr><td id="Prism_DebugDraw_HudTarget_kind" class="code-type">kind</td><td class="code-type"><a href="#Prism_DebugDraw_HudTargetKind">Prism.DebugDraw.HudTargetKind</a></td><td></td></tr>
 </tbody>
@@ -16008,6 +16032,29 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_SnapshotStatus" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.SnapshotStatus</span> <a class="api-item-permalink" href="#Prism_SnapshotStatus" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/snapshot.swg#L28">src</a></div>
+<p>An owned reading of the current or most recent performance capture of a view.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SnapshotStatus</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Prism_SnapshotStatus_directory" class="code-type">directory</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Absolute output directory, empty before the first capture.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotStatus_error" class="code-type">error</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Diagnostic when failed, empty otherwise.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotStatus_frames" class="code-type">frames</td><td class="code-type">u32</td><td><p>View requests completed while recording.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotStatus_phase" class="code-type">phase</td><td class="code-type"><a href="#Prism_SnapshotPhase">Prism.SnapshotPhase</a></td><td><p>Current progress.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotStatus_report" class="code-type">report</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Absolute path to summary.json when complete, empty otherwise.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotStatus_timeline" class="code-type">timeline</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Absolute path to the Perfetto trace when complete, empty otherwise.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Prism_SolarSkySettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.SolarSkySettings</span> <a class="api-item-permalink" href="#Prism_SolarSkySettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L279">src</a></div>
 <p>Clear-sky daylight at the equinox at 20 degrees north, enabled by default at terrestrial noon. Noon follows the horizontal bearing of the first directional light, or +Z if none has a horizontal bearing. +Y is up.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SolarSkySettings</span></span></div>
@@ -16375,6 +16422,11 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Prism_ToggleProfileArguments" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ToggleProfileArguments</span> <a class="api-item-permalink" href="#Prism_ToggleProfileArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L355">src</a></div>
+<p>Options accepted by <a href="#Prism_ViewCommands_ToggleProfile">Prism.ViewCommands.ToggleProfile</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ToggleProfileArguments</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Prism_TracedReflectionSettings" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.TracedReflectionSettings</span> <a class="api-item-permalink" href="#Prism_TracedReflectionSettings" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/raytracing/tracedreflectionsettings.swg#L20">src</a></div>
 <p>Glossy reflections traced through the scene (std.prism.023): specular light gathered along rays drawn from each surface's GGX lobe, reused between neighbors and accumulated over frames, for the rough lobes and for the rays the screen-space reflections miss.</p>
 <p>A ray that hits a surface brings its emission, the punctual lights with traced shadows, and the probe volume's light for further bounces. A miss brings the environment. Up to <a href="#Prism_TracedReflectionSettings_screenRoughness">Prism.TracedReflectionSettings.screenRoughness</a>, screen-space hits supply the portion of the lobe they cover. As an opaque surface gets rougher, probe lighting takes over the broad lobe where the volume has coverage. The transition begins at a higher roughness for conductors.</p>
@@ -16563,6 +16615,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_View_postHudMessage">postHudMessage</a></td><td><p>Shows the owner's <span class="code-inline">message</span> in the bottom-right log for <span class="code-inline">lifetime</span> milliseconds, unless the</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_View_profileStatus">profileStatus</a></td><td><p>Returns the current or most recent performance capture of this view.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_View_releaseSharedFrame">releaseSharedFrame</a></td><td><p>Makes a slot available once the consumer has queued its release signal.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_View_render">render</a></td><td><p>Requests a frame and waits for it, for callers that can block.</p>
@@ -16701,7 +16755,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Pick">Pick</a></td><td><p>Samples a rendered pixel as a <a href="#Prism_ViewPick">Prism.ViewPick</a>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_ViewCommands_Profile">Profile</a></td><td><p>Controls the process-wide CPU snapshot and reports its progress and output path.</p>
+<tr><td class="code-type"><a href="#Prism_ViewCommands_Profile">Profile</a></td><td><p>Reads or explicitly controls the current performance capture.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_ReadCamera">ReadCamera</a></td><td><p>Reads the current camera as a <a href="#Prism_ViewCameraState">Prism.ViewCameraState</a>.</p>
 </td></tr>
@@ -16720,6 +16774,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Status">Status</a></td><td><p>Reads the render worker's <a href="#Prism_ViewStatus">Prism.ViewStatus</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_Timings">Timings</a></td><td><p>Reads an owned <a href="#Prism_FrameTimings">Prism.FrameTimings</a> snapshot for the last measured frame.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_ViewCommands_ToggleProfile">ToggleProfile</a></td><td><p>Starts or stops one performance capture and returns a <a href="#Prism_SnapshotStatus">Prism.SnapshotStatus</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ViewCommands_VirtualShadows">VirtualShadows</a></td><td><p>Reads the <a href="#Prism_VirtualShadowStats">Prism.VirtualShadowStats</a> of the last frame completed.</p>
 </td></tr>
@@ -28816,6 +28872,39 @@ loader.<span class="SFct">release</span>(request)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Prism_SnapshotPhase" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.SnapshotPhase</span> <a class="api-item-permalink" href="#Prism_SnapshotPhase" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/snapshot.swg#L10">src</a></div>
+<p>The progress of a Prism performance capture, as returned by <a href="#Prism_View_profileStatus">Prism.View.profileStatus</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">SnapshotPhase</span>: <span class="STpe">string</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Prism_SnapshotPhase_Complete" class="code-type">Complete</td><td><p>The report is ready to open.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotPhase_Failed" class="code-type">Failed</td><td><p>The capture or report could not finish.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotPhase_Idle" class="code-type">Idle</td><td><p>This view has never started a capture.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotPhase_Recording" class="code-type">Recording</td><td><p>The view is collecting data.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotPhase_Starting" class="code-type">Starting</td><td><p>The capture is starting.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotPhase_Stopping" class="code-type">Stopping</td><td><p>A stop was requested and collection has ended.</p>
+</td></tr>
+<tr><td id="Prism_SnapshotPhase_Writing" class="code-type">Writing</td><td><p>The capture files are being saved.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Prism_SnapshotPhase_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Prism_SnapshotPhase_canStop">canStop</a></td><td><p>Reports whether a stop request still affects this capture.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Prism_SolarAtmosphere" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.SolarAtmosphere</span> <a class="api-item-permalink" href="#Prism_SolarAtmosphere" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L269">src</a></div>
 <p>Selects the atmospheric scattering profile of the procedural sky.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">SolarAtmosphere</span></span></div>
@@ -32972,7 +33061,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
     argumentHelp: <span class="SStr">"Pass --authored=true to take the view of the first camera of the scene instead."</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Prism_ViewCommands_Memory" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.Memory</span> <a class="api-item-permalink" href="#Prism_ViewCommands_Memory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L171">src</a></div>
+<div class="api-item api-item-const"><span id="Prism_ViewCommands_Memory" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.Memory</span> <a class="api-item-permalink" href="#Prism_ViewCommands_Memory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L181">src</a></div>
 <p>Reads a <a href="#Prism_ViewMemoryReport">Prism.ViewMemoryReport</a>: the device memory against its budget, the streaming budgets, and the budgets the frames exceed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">Memory</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
     name: <span class="SStr">"prism.view.memory"</span>,
@@ -33001,11 +33090,11 @@ loader.<span class="SFct">release</span>(request)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Prism_ViewCommands_Profile" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.Profile</span> <a class="api-item-permalink" href="#Prism_ViewCommands_Profile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L163">src</a></div>
-<p>Controls the process-wide CPU snapshot and reports its progress and output path.</p>
+<p>Reads or explicitly controls the current performance capture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">Profile</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
     name: <span class="SStr">"prism.view.profile"</span>,
-    title: <span class="SStr">"Profile Performance"</span>,
-    description: <span class="SStr">"Capture CPU scheduling, sampled stacks and Prism frame timings."</span>,
+    title: <span class="SStr">"Read Profile Status"</span>,
+    description: <span class="SStr">"Read the capture progress and report path, or explicitly control a capture from a tool."</span>,
     argumentHelp: <span class="SStr">"Pass --start, --stop or --duration-ms=N (1 to 60000). With no arguments, read the capture status."</span>}</span></div>
 </section>
 <section class="api-symbol">
@@ -33054,7 +33143,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
     argumentRequired: <span class="SKwd">true</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Prism_ViewCommands_SetPipelineStatistics" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.SetPipelineStatistics</span> <a class="api-item-permalink" href="#Prism_ViewCommands_SetPipelineStatistics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L183">src</a></div>
+<div class="api-item api-item-const"><span id="Prism_ViewCommands_SetPipelineStatistics" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.SetPipelineStatistics</span> <a class="api-item-permalink" href="#Prism_ViewCommands_SetPipelineStatistics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L193">src</a></div>
 <p>Changes whether the view captures per-pass pipeline counters on future frames.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SetPipelineStatistics</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
     name: <span class="SStr">"prism.view.pipelineStatistics.set"</span>,
@@ -33090,7 +33179,18 @@ loader.<span class="SFct">release</span>(request)</span></div>
     description: <span class="SStr">"Read frame timings and any captured GPU pipeline statistics."</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Prism_ViewCommands_VirtualShadows" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.VirtualShadows</span> <a class="api-item-permalink" href="#Prism_ViewCommands_VirtualShadows" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L177">src</a></div>
+<div class="api-item api-item-const"><span id="Prism_ViewCommands_ToggleProfile" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.ToggleProfile</span> <a class="api-item-permalink" href="#Prism_ViewCommands_ToggleProfile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L172">src</a></div>
+<p>Starts or stops one performance capture and returns a <a href="#Prism_SnapshotStatus">Prism.SnapshotStatus</a>.</p>
+<p>The close mark of the capture's HUD message uses this command's name as its key.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ToggleProfile</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
+    name: <span class="SStr">"prism.view.profile.toggle"</span>,
+    title: <span class="SStr">"Toggle Profiling"</span>,
+    description: <span class="SStr">"Start or stop capturing Prism CPU tasks and GPU passes."</span>,
+    argumentHelp: <span class="SStr">"Omit arguments to toggle, or pass --stop to stop without starting a new capture."</span>,
+    argumentType: <span class="SCst">ToggleProfileArguments</span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Prism_ViewCommands_VirtualShadows" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ViewCommands.VirtualShadows</span> <a class="api-item-permalink" href="#Prism_ViewCommands_VirtualShadows" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L187">src</a></div>
 <p>Reads the <a href="#Prism_VirtualShadowStats">Prism.VirtualShadowStats</a> of the last frame completed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">VirtualShadows</span> = <span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Spec">Spec</a></span>{
     name: <span class="SStr">"prism.view.virtualShadows"</span>,
@@ -34613,12 +34713,12 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(stats: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_FrameStats">FrameStats</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_FrameTrace_frameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FrameTrace.frameCount</span> <a class="api-item-permalink" href="#Prism_FrameTrace_frameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/frametrace.swg#L92">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_FrameTrace_frameCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FrameTrace.frameCount</span> <a class="api-item-permalink" href="#Prism_FrameTrace_frameCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/frametrace.swg#L117">src</a></div>
 <p>Returns the number of frames added.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">frameCount</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_FrameTrace_toJson" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FrameTrace.toJson</span> <a class="api-item-permalink" href="#Prism_FrameTrace_toJson" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/frametrace.swg#L95">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_FrameTrace_toJson" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FrameTrace.toJson</span> <a class="api-item-permalink" href="#Prism_FrameTrace_toJson" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/frametrace.swg#L120">src</a></div>
 <p>Returns the trace as a JSON document of the Trace Event Format.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toJson</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
@@ -37213,6 +37313,11 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toolchain</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_SnapshotPhase_canStop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SnapshotPhase.canStop</span> <a class="api-item-permalink" href="#Prism_SnapshotPhase_canStop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/snapshot.swg#L24">src</a></div>
+<p>Reports whether a stop request still affects this capture.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">canStop</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_Streaming_Pack_Source_isIdle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Source.isIdle</span> <a class="api-item-permalink" href="#Prism_Streaming_Pack_Source_isIdle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/pack/source.swg#L75">src</a></div>
 <p>Returns whether every submitted read and its completion callback have finished.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isIdle</span>()-&gt;<span class="STpe">bool</span></span></div>
@@ -37604,6 +37709,11 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">postHudMessage</span>(message: <span class="SCst"><a href="#namespace_Prism_DebugDraw">DebugDraw</a></span>.<span class="SCst"><a href="#Prism_DebugDraw_HudMessage">HudMessage</a></span>, lifetime = <span class="SCst"><a href="#namespace_Prism_DebugDraw">DebugDraw</a></span>.<span class="SCst"><a href="#Prism_DebugDraw_Hud">Hud</a></span>.<span class="SCst"><a href="#Prism_DebugDraw_Hud_Lifetime">Lifetime</a></span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_View_profileStatus" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.profileStatus</span> <a class="api-item-permalink" href="#Prism_View_profileStatus" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/debug/profile/snapshot.swg#L44">src</a></div>
+<p>Returns the current or most recent performance capture of this view.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">profileStatus</span>()-&gt;<span class="SCst"><a href="#Prism_SnapshotStatus">SnapshotStatus</a></span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_View_releaseSharedFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">View.releaseSharedFrame</span> <a class="api-item-permalink" href="#Prism_View_releaseSharedFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/view.swg#L484">src</a></div>
 <p>Makes a slot available once the consumer has queued its release signal.</p>
 <p>The consumer must stop drawing the image until the slot is published again.</p>
@@ -37764,7 +37874,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">warnings</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Prism_ViewWarning">ViewWarning</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_ViewCommands_register" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ViewCommands.register</span> <a class="api-item-permalink" href="#Prism_ViewCommands_register" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L194">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_ViewCommands_register" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ViewCommands.register</span> <a class="api-item-permalink" href="#Prism_ViewCommands_register" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/commands.swg#L204">src</a></div>
 <p>Registers the view's commands under the given target identifier and label.</p>
 <p>Keep this provider at its original address, along with its camera, view, and callback captures, until the target is removed. See <a href="std.core.html#Core_Commands_Catalog_add">Core.Commands.Catalog.add</a> for registration errors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">register</span>(catalog: *<span class="SCst"><a href="std.core.html#namespace_Core_Commands">Commands</a></span>.<span class="SCst"><a href="std.core.html#Core_Commands_Catalog">Catalog</a></span>, target, label: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
@@ -38717,7 +38827,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "v|Prism.DebugDraw.HudStyle.warningInk|Prism_DebugDraw_HudStyle_warningInk|Ink of a warning.",
 "s|Prism.DebugDraw.HudTarget|Prism_DebugDraw_HudTarget|A part of a Prism.DebugDraw.Hud that reacts to the pointer.",
 "v|Prism.DebugDraw.HudTarget.id|Prism_DebugDraw_HudTarget_id|Identity of the log message, for Prism.DebugDraw.Hud.dismiss.",
-"v|Prism.DebugDraw.HudTarget.key|Prism_DebugDraw_HudTarget_key|Key of the badge.",
+"v|Prism.DebugDraw.HudTarget.key|Prism_DebugDraw_HudTarget_key|Key of the badge or keyed log message, empty for an unkeyed message.",
 "v|Prism.DebugDraw.HudTarget.kind|Prism_DebugDraw_HudTarget_kind|",
 "s|Prism.DebugDraw.HudWarning|Prism_DebugDraw_HudWarning|A warning at the top right of a Prism.DebugDraw.Hud, from",
 "v|Prism.DebugDraw.HudWarning.key|Prism_DebugDraw_HudWarning_key|Identity of the warning.",
@@ -38792,6 +38902,13 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "v|Prism.PassTiming.recent|Prism_PassTiming_recent|Durations of the passes of this name over the recent frames.",
 "v|Prism.PassTiming.startMs|Prism_PassTiming_startMs|Start, from the start of the first pass of the frame.",
 "s|Prism.ProfileJob|Prism_ProfileJob|Names a job measured by a Prism.FrameProfiler; the zero value names none.",
+"s|Prism.SnapshotStatus|Prism_SnapshotStatus|An owned reading of the current or most recent performance capture of a view.",
+"v|Prism.SnapshotStatus.directory|Prism_SnapshotStatus_directory|Absolute output directory, empty before the first capture.",
+"v|Prism.SnapshotStatus.error|Prism_SnapshotStatus_error|Diagnostic when failed, empty otherwise.",
+"v|Prism.SnapshotStatus.frames|Prism_SnapshotStatus_frames|View requests completed while recording.",
+"v|Prism.SnapshotStatus.phase|Prism_SnapshotStatus_phase|Current progress.",
+"v|Prism.SnapshotStatus.report|Prism_SnapshotStatus_report|Absolute path to summary.json when complete, empty otherwise.",
+"v|Prism.SnapshotStatus.timeline|Prism_SnapshotStatus_timeline|Absolute path to the Perfetto trace when complete, empty otherwise.",
 "s|Prism.TimingStats|Prism_TimingStats|Summarizes one measure over the recent frames of a Prism.FrameProfiler, in milliseconds.",
 "v|Prism.TimingStats.maximum|Prism_TimingStats_maximum|Largest sample.",
 "v|Prism.TimingStats.mean|Prism_TimingStats_mean|Average of the samples.",
@@ -42988,6 +43105,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "s|Prism.SharedViewFrame|Prism_SharedViewFrame|A rendered GPU image handed from a Prism.View to its presenter.",
 "v|Prism.SharedViewFrame.image|Prism_SharedViewFrame_image|New import handles, empty when the slot retains its image.",
 "v|Prism.SharedViewFrame.slot|Prism_SharedViewFrame_slot|Slot identifier, or zero when no frame is available.",
+"s|Prism.ToggleProfileArguments|Prism_ToggleProfileArguments|Options accepted by Prism.ViewCommands.ToggleProfile.",
 "s|Prism.View|Prism_View|Renders one scene on a dedicated thread with its own device, for a user interface.",
 "s|Prism.ViewCameraState|Prism_ViewCameraState|Describes the host camera in world units and degrees.",
 "v|Prism.ViewCameraState.distance|Prism_ViewCameraState_distance|Distance to the orbit target.",
@@ -43167,6 +43285,14 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "k|Prism.DebugDraw.TextVertical.Bottom|Prism_DebugDraw_TextVertical_Bottom|The anchor is on the bottom edge.",
 "k|Prism.DebugDraw.TextVertical.Middle|Prism_DebugDraw_TextVertical_Middle|The anchor is in the middle.",
 "k|Prism.DebugDraw.TextVertical.Top|Prism_DebugDraw_TextVertical_Top|The anchor is on the top edge.",
+"e|Prism.SnapshotPhase|Prism_SnapshotPhase|The progress of a Prism performance capture, as returned by Prism.View.profileStatus.",
+"k|Prism.SnapshotPhase.Complete|Prism_SnapshotPhase_Complete|The report is ready to open.",
+"k|Prism.SnapshotPhase.Failed|Prism_SnapshotPhase_Failed|The capture or report could not finish.",
+"k|Prism.SnapshotPhase.Idle|Prism_SnapshotPhase_Idle|This view has never started a capture.",
+"k|Prism.SnapshotPhase.Recording|Prism_SnapshotPhase_Recording|The view is collecting data.",
+"k|Prism.SnapshotPhase.Starting|Prism_SnapshotPhase_Starting|The capture is starting.",
+"k|Prism.SnapshotPhase.Stopping|Prism_SnapshotPhase_Stopping|A stop was requested and collection has ended.",
+"k|Prism.SnapshotPhase.Writing|Prism_SnapshotPhase_Writing|The capture files are being saved.",
 "e|Prism.AccelerationInstanceFlags|Prism_AccelerationInstanceFlags|Flags of one instance of a top level acceleration structure.",
 "k|Prism.AccelerationInstanceFlags.CullDisable|Prism_AccelerationInstanceFlags_CullDisable|Both faces of its triangles are hit, whatever the ray query culls.",
 "k|Prism.AccelerationInstanceFlags.FlipFacing|Prism_AccelerationInstanceFlags_FlipFacing|Its clockwise triangles face forward, for a mirroring transform.",
@@ -45467,7 +45593,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "c|Prism.ViewCommands.Memory|Prism_ViewCommands_Memory|Reads a Prism.ViewMemoryReport: the device memory against its budget, the streaming",
 "c|Prism.ViewCommands.MoveCamera|Prism_ViewCommands_MoveCamera|Moves the current camera and returns a Prism.CameraChange.",
 "c|Prism.ViewCommands.Pick|Prism_ViewCommands_Pick|Samples a rendered pixel as a Prism.ViewPick.",
-"c|Prism.ViewCommands.Profile|Prism_ViewCommands_Profile|Controls the process-wide CPU snapshot and reports its progress and output path.",
+"c|Prism.ViewCommands.Profile|Prism_ViewCommands_Profile|Reads or explicitly controls the current performance capture.",
 "c|Prism.ViewCommands.ReadCamera|Prism_ViewCommands_ReadCamera|Reads the current camera as a Prism.ViewCameraState.",
 "c|Prism.ViewCommands.SceneNodes|Prism_ViewCommands_SceneNodes|Lists the nodes of the scene as a Prism.SceneNodeList.",
 "c|Prism.ViewCommands.SceneStats|Prism_ViewCommands_SceneStats|Reads the Prism.SceneCounts of the scene.",
@@ -45477,6 +45603,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "c|Prism.ViewCommands.SetPreset|Prism_ViewCommands_SetPreset|Turns the camera to one of the usual views and returns a Prism.CameraChange.",
 "c|Prism.ViewCommands.Status|Prism_ViewCommands_Status|Reads the render worker's Prism.ViewStatus.",
 "c|Prism.ViewCommands.Timings|Prism_ViewCommands_Timings|Reads an owned Prism.FrameTimings snapshot for the last measured frame.",
+"c|Prism.ViewCommands.ToggleProfile|Prism_ViewCommands_ToggleProfile|Starts or stops one performance capture and returns a Prism.SnapshotStatus.",
 "c|Prism.ViewCommands.VirtualShadows|Prism_ViewCommands_VirtualShadows|Reads the Prism.VirtualShadowStats of the last frame completed.",
 "a|Prism.Vulkan.DeviceResolver|Prism_Vulkan_DeviceResolver|Resolves an entry point of a device as an untyped address: vkGetDeviceProcAddr.",
 "a|Prism.Vulkan.InstanceResolver|Prism_Vulkan_InstanceResolver|Resolves an entry point of an instance as an untyped address: vkGetInstanceProcAddr.",
@@ -46282,6 +46409,8 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "f|Prism.FrameTrace.frameCount|Prism_FrameTrace_frameCount|Returns the number of frames added.",
 "f|Prism.FrameTrace.toJson|Prism_FrameTrace_toJson|Returns the trace as a JSON document of the Trace Event Format.",
 "f|Prism.ProfileJob.isValid|Prism_ProfileJob_isValid|Reports whether the value names a recorded job.",
+"f|Prism.SnapshotPhase.canStop|Prism_SnapshotPhase_canStop|Reports whether a stop request still affects this capture.",
+"f|Prism.View.profileStatus|Prism_View_profileStatus|Returns the current or most recent performance capture of this view.",
 "f|Prism.AccelerationInstance.from|Prism_AccelerationInstance_from|Returns an instance of the bottom level at address structure, placed by transform.",
 "f|Prism.AccelerationStructureHandle.isValid|Prism_AccelerationStructureHandle_isValid|",
 "f|Prism.Barrier.isQueueTransfer|Prism_Barrier_isQueueTransfer|Reports whether the barrier transfers its resource between two queues.",

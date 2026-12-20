@@ -17,17 +17,19 @@ impl ModelCommands
     const ReadCameras     = "scope.model.camera.get"
     const ReplayAnimation = "scope.model.animation.replay"
 
-    const MoveCamera   = Prism.ViewCommands.MoveCamera.name
-    const SetCamera    = Prism.ViewCommands.Camera.name
-    const FrameTimings = Prism.ViewCommands.Timings.name
-    const Profile      = Prism.ViewCommands.Profile.name
-    const Animation    = "scope.model.setAnimation"
-    const Diagnostic   = "scope.model.setDiagnostic"
-    const LoadSky      = "scope.model.environment.load"
-    const ResetSky     = "scope.model.environment.reset"
-    const ForgetSkies  = "scope.model.environment.forgetRecent"
-    const TextureSky   = "scope.model.environment.texture"
-    const DisableSky   = "scope.model.environment.off"
+    const MoveCamera            = Prism.ViewCommands.MoveCamera.name
+    const SetCamera             = Prism.ViewCommands.Camera.name
+    const FrameTimings          = Prism.ViewCommands.Timings.name
+    const ToggleProfile         = Prism.ViewCommands.ToggleProfile.name
+    const OpenProfileReport     = "scope.model.openProfileReport"
+    const RevealProfileTimeline = "scope.model.revealProfileTimeline"
+    const Animation             = "scope.model.setAnimation"
+    const Diagnostic            = "scope.model.setDiagnostic"
+    const LoadSky               = "scope.model.environment.load"
+    const ResetSky              = "scope.model.environment.reset"
+    const ForgetSkies           = "scope.model.environment.forgetRecent"
+    const TextureSky            = "scope.model.environment.texture"
+    const DisableSky            = "scope.model.environment.off"
 
     const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
@@ -50,7 +52,8 @@ impl IActionUI for ModelCommands
         switch cxt.id
         {
         case .Options, .RenderModes, .Reset, .Recenter, .FrameTimings,
-             .Profile, .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
+             .ToggleProfile, .OpenProfileReport, .RevealProfileTimeline,
+             .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
             return true
 
         default: return Slice.contains(ModelCommands.Parameterized, cxt.id) or ModelCommands.switchFor(cxt.id) != null
@@ -61,6 +64,28 @@ impl IActionUI for ModelCommands
     {
         let view    = assume cast(*ModelView, unwrap cxt.wnd)
         let strings = texts()
+        if cxt.id == ModelCommands.ToggleProfile
+        {
+            let phase  = view.view ? view.view.profileStatus().phase : Prism.SnapshotPhase.Idle
+            let active = phase.canStop()
+            Gui.describeCommand(evt, Prism.ViewCommands.ToggleProfile)
+            evt.name          = active ? strings.cmd_StopProfiling : strings.cmd_StartProfiling
+            evt.disabled      = not view.view or view.paintedFrames == 0 or phase == .Stopping or phase == .Writing
+            evt.icon          = view.theme().icon(active ? .Stop : .PlaybackSpeed, themeRowIconSize(view.themeMetrics()))
+            evt.updatedFields |= .Disabled | .Icon
+            return true
+        }
+
+        if cxt.id == ModelCommands.OpenProfileReport or cxt.id == ModelCommands.RevealProfileTimeline
+        {
+            let binding = cxt.id == ModelCommands.OpenProfileReport ? view.profileReportBinding() : view.profileTimelineBinding()
+            Gui.describeCommand(evt, binding.spec)
+            evt.disabled      = binding.disabled
+            evt.icon          = view.theme().icon(.OpenFile, themeRowIconSize(view.themeMetrics()))
+            evt.updatedFields |= .Disabled | .Icon
+            return true
+        }
+
         if cxt.id == ModelCommands.SelectCamera or cxt.id == ModelCommands.ReplayAnimation
         {
             let binding = cxt.id == ModelCommands.SelectCamera ? view.selectCameraBinding() : view.replayAnimationBinding()
@@ -191,30 +216,19 @@ impl IActionUI for ModelCommands
         switch cxt.id
         {
         case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .FrameTimings: catch view.showFrameTimings() { return false }
-        case .Profile:      runProfileCommand(view, cxt.arguments)
-        case .Animation:    catch view.setAnimationCommand(cxt.arguments) { return false }
-        case .Diagnostic:   catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .Reset, .LoadSky, .ResetSky, .ForgetSkies: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .RenderMode:   catch view.setRenderModeCommand(cxt.arguments) { return false }
-        case .Options:      view.showOptions()
-        case .RenderModes:  view.showRenderModeMenu()
-        case .Recenter:     view.resetCamera()
+        case .FrameTimings:                              catch view.showFrameTimings() { return false }
+        case .ToggleProfile:                             view.toggleProfile(cxt.arguments)
+        case .OpenProfileReport, .RevealProfileTimeline: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .Animation:                                 catch view.setAnimationCommand(cxt.arguments) { return false }
+        case .Diagnostic:                                catch view.setDiagnosticCommand(cxt.arguments) { return false }
+        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:  catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .RenderMode:                                catch view.setRenderModeCommand(cxt.arguments) { return false }
+        case .Options:                                   view.showOptions()
+        case .RenderModes:                               view.showRenderModeMenu()
+        case .Recenter:                                  view.resetCamera()
         }
 
         return true
-    }
-}
-
-private func runProfileCommand(view: *ModelView, arguments: [..] const string)
-{
-    catch view.runViewCommand(ModelCommands.Profile, arguments) as error
-    {
-        if let prism = view.view
-        {
-            let runs: [1] Prism.DebugDraw.HudRun = [{String.from(Errors.message(error))}]
-            prism.postHudMessage({category: "Profile", runs: runs, icon: .Warning})
-        }
     }
 }
 
@@ -250,7 +264,7 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
 
 private func sharedCommand(id: WndId)->maybe *const Commands.Spec
 {
-    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings, Prism.ViewCommands.Profile]
+    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings]
     for ref spec in specs where spec.name == id
     {
         return spec

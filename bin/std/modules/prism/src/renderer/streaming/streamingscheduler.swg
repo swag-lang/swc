@@ -9,6 +9,7 @@ struct StreamingScheduler
 {
     executor:        Swag.Executor
     files:           Streaming.FileSource
+    profileCapture:  maybe *ProfileSnapshot
     memoryWork:      Swag.Work
     heaps:           DeviceMemory
     nextSample:      u64
@@ -26,6 +27,8 @@ impl StreamingScheduler
     {
         work.submit(body, executor: ref .executor)
     }
+
+    mtd beginWork(name: string)->ProfileWork => .profileCapture?.beginWork(name) orelse ProfileWork{}
 
     // Heap telemetry is independent of request scheduling. Reuse the last valid sample while
     // the driver is measuring, while the device allocator enforces its hard memory limit.
@@ -89,8 +92,9 @@ impl Renderer
         if not .streamScheduler
         {
             let scheduler = Memory.new!{StreamingScheduler}()
+            scheduler.profileCapture = .profileCapture
             scheduler.files = Streaming.FileSource.create({threads: 4})
-            scheduler.executor.start()
+            scheduler.executor.start("Prism Stream")
             .streamScheduler = scheduler
         }
 

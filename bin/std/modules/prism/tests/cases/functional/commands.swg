@@ -352,4 +352,20 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
             Swag.require(status.phase == .Idle)
         }
     })
+
+    // A close mark from an old HUD frame must never start another capture.
+    let toggle = Prism.ViewCommands.ToggleProfile.name
+    var stoppedIdle = false
+    expect catalog.run("main", toggle, ["--stop"], func|ref stoppedIdle|(value) fail
+    {
+        if value is Prism.SnapshotStatus as status
+        {
+            stoppedIdle = status.phase == .Idle
+        }
+    })
+    Swag.require(stoppedIdle)
+
+    var unknown: Swag.Error
+    catch catalog.run("main", toggle, ["--duration-ms=1"]) into unknown
+    Swag.require(unknown.value() != null and view.profileStatus().phase == .Idle)
 }

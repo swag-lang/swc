@@ -77,6 +77,7 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 
 func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectangle, automation = false, activate = true)->*ViewerWorkspace fail
 {
+    discard Swag.setCurrentThreadName("Scope UI")
     g_App.setAppIcon(expect Image.decode(".png", AppIcon))
     if not automation
     {

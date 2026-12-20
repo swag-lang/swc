@@ -47,6 +47,7 @@ struct Loader
     batchAdvance:    bool     // The batch changed requests the submission worker can advance.
     completions:     CompletionQueue
     dispatcher:      maybe *ReadDispatcher
+    profileCapture:  maybe *ProfileSnapshot
     batchesSent:     AtomicValue!{u64}
     entries:         Array!{*LoadEntry}     // Every entry ever allocated; their addresses never change.
     freeEntries:     Array!{*LoadEntry}     // Entries ready for reuse.
@@ -258,7 +259,7 @@ impl Loader
         if options.submitOnWorker and not options.manual and not Swag.jit()
         {
             let dispatcher = Memory.new!{ReadDispatcher}()
-            dispatcher.executor.start()
+            dispatcher.executor.start("Prism Load")
             result.dispatcher = dispatcher
         }
 
@@ -716,6 +717,7 @@ private impl Loader
         entry.read.offset              = desc.offset
         entry.read.size                = desc.size
         entry.read.codec               = desc.codec
+        entry.read.profileCapture      = .profileCapture
         entry.read.outputSize          = desc.codec == .None ? desc.size : desc.outputSize
         entry.read.destination         = destination
         entry.read.borrowedDestination = destination.count != 0
@@ -1290,6 +1292,8 @@ private impl Loader
                 dispatcher.advance = false
             }
 
+            let span = .profileCapture?.beginWork("Dispatch streaming reads") orelse ProfileWork{}
+            defer span.finish()
             for ref batch in pending
             {
                 .sendReads(#move deref batch)
@@ -1458,6 +1462,8 @@ private impl Loader
     // Decompresses and decodes an entry, then records its outcome.
     mtd decodeEntry(entry: *LoadEntry)
     {
+        let span = .profileCapture?.beginWork("Decode streamed asset") orelse ProfileWork{}
+        defer span.finish()
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry      = entry

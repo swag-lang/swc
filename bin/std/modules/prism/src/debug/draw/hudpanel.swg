@@ -500,7 +500,7 @@ impl HudLogPanel
                 if row.line.closable
                 {
                     messageRight -= markSize + style.gap
-                    let target = HudTarget{kind: .Message, id: row.line.id}
+                    let target = HudTarget{kind: .Message, key: row.line.key, id: row.line.id}
                     draw.closeMark({textRight - markSize, top, markSize, markSize}, target, row.visible ? row.opacity : 0)
                 }
 

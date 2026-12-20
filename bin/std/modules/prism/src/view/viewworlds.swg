@@ -35,8 +35,8 @@ internal impl ViewSceneWork
         }
 
         let extracting = profiler.beginJob("extract")
+        defer profiler.endJob(extracting)
         worlds.extracted.extract(scene)
-        profiler.endJob(extracting)
         worlds.rig  = AnimationRig.create(scene)
         worlds.pose = AnimationInstance.create(ref worlds.rig)
         worlds.pose.bind(ref worlds.extracted)

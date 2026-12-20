@@ -76,8 +76,9 @@ struct Read
     }
 
     owner:               maybe *void     // The request the read belongs to.
-    borrowedDestination: bool            // The loader reads into memory supplied by its caller.
-    checkInPlace:        bool            // Contiguous raw chunks are already in the destination and only need hash checks.
+    profileCapture:      maybe *ProfileSnapshot
+    borrowedDestination: bool     // The loader reads into memory supplied by its caller.
+    checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
 }
 
 impl Read

@@ -179,12 +179,13 @@ impl ISource for Source
 
             with job.stored
             {
-                .resource    = String.from(me.path)
-                .offset      = start
-                .size        = end - start
-                .outputSize  = end - start
-                .destination = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
-                .owner       = cast(*void, job)
+                .resource       = String.from(me.path)
+                .offset         = start
+                .size           = end - start
+                .outputSize     = end - start
+                .destination    = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
+                .owner          = cast(*void, job)
+                .profileCapture = read.profileCapture
             }
 
             batch.add(ref job.stored)

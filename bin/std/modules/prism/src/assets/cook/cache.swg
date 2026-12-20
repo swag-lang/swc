@@ -241,7 +241,7 @@ impl Cache
             entry.shared = tier.shared
             if tier.shared
             {
-                entry.executor.start(.Background)
+                entry.executor.start("Prism Cook", .Background)
             }
             else if tier.access != .Read and indexPath.isEmpty()
             {

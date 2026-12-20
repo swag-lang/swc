@@ -285,6 +285,7 @@ impl ViewerInformation
                 .preview.archiveVersion = .archive.sourceVersion
                 .preview.opening        = true
                 .preview.online         = false
+                .preview.musicArtwork   = false
                 .preview.durationHint   = 0
                 .preview.privacy        = .window.privacy.policy(.archivePath)
                 .preview.start(me)
@@ -375,6 +376,7 @@ impl ViewerInformation
         .preview.opening      = false
         .preview.settings     = .settings
         .preview.online       = .onlinePending
+        .preview.musicArtwork = .window.onlineMusic and albumAudio(file)
         .preview.durationHint = .entry.duration
         .preview.privacy      = .window.privacy.policy(.entry.path)
         .preview.start(me)

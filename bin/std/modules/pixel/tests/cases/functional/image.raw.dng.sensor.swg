@@ -222,7 +222,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 {
     const Offsets = 480_u32
     const Lengths = 496_u32
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-strips-%.dng", Guid128.random()))
+    let fileName = makeTempImagePath(".dng", prefix: "swag-dng-strips-")
     defer discard catch File.delete(fileName)
     for littleEndian in [true, false]
     {
@@ -274,7 +274,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 {
     let encoded  = tinyLosslessJpeg(1)
     let fixture  = makeSensorDng(true, encoded.toSlice())
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-progress-%.dng", Guid128.random()))
+    let fileName = makeTempImagePath(".dng", prefix: "swag-dng-progress-")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, fixture.toSlice())
 
@@ -365,7 +365,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 
     let singleStrip = tinyLosslessJpeg(4)
     let single      = makeSensorDng(true, singleStrip.toSlice())
-    let fileName    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-strips-%.dng", Guid128.random()))
+    let fileName    = makeTempImagePath(".dng", prefix: "swag-dng-strips-")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, single.toSlice())
     let expected = expect Raw.loadPreview(fileName)
@@ -407,7 +407,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         }
     }
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-tiles-%.dng", Guid128.random()))
+    let fileName = makeTempImagePath(".dng", prefix: "swag-dng-tiles-")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes)
     let preview = expect Raw.loadPreview(fileName)
@@ -725,7 +725,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 #test
 {
     let fixture  = makeSensorDng(true)
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-developed-%.dng", Guid128.random()))
+    let fileName = makeTempImagePath(".dng", prefix: "swag-dng-developed-")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, fixture.toSlice())
 

@@ -71,7 +71,7 @@ func makeTg7OrfSensorFixture()->Array!{u8}
 #test
 {
     let bytes = makeTg7OrfSensorFixture()
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-tg7-sensor-%.orf", Guid128.random()))
+    let path  = makeTempImagePath(".orf", prefix: "swag-tg7-sensor-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 

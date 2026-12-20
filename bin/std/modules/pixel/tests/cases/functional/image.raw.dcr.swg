@@ -98,7 +98,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
 
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-kodak-%.DCR", Guid128.random()))
+    let fileName = makeTempImagePath(".DCR", prefix: "swag-kodak-")
     defer discard catch File.delete(fileName)
     for littleEndian in [true, false]
     {

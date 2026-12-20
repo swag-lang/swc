@@ -210,7 +210,7 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
 #test
 {
     let nef  = heCalibratedNefFixture()
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-preview-%.NEF", Guid128.random()))
+    let name = makeTempImagePath(".NEF", prefix: "swag-nikon-preview-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, nef.toSlice())
     let geometry = expect Raw.loadPreview(name, {decodePixels: false})

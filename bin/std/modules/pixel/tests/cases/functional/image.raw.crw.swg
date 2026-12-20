@@ -66,7 +66,7 @@ func makeCrwTestFile(jpeg, thumbnail: [..] const u8, rotation: s32, littleEndian
     let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", jpeg.toSlice())
     let small    = expect Image.decode("small.jpg", thumb.toSlice())
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-crw-%.CrW", Guid128.random()))
+    let fileName = makeTempImagePath(".CrW", prefix: "swag-crw-")
     defer discard catch File.delete(fileName)
 
     Swag.require(Raw.matchesFileName(fileName) and Image.canLoad(fileName))

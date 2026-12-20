@@ -73,7 +73,7 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
     let medium  = expect File.readAllBytes(getTestFixturePath("cmyk-subsampled-11x13.jpg"))
     let small   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let fixture = pefFixture(large.toSlice(), medium.toSlice(), small.toSlice())
-    let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-pentax-%.PeF", Guid128.random()))
+    let name    = makeTempImagePath(".PeF", prefix: "swag-pentax-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
 

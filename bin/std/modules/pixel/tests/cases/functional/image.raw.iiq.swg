@@ -70,7 +70,7 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
 
 #test
 {
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-phase-one-%.IIQ", Guid128.random()))
+    let name = makeTempImagePath(".IIQ", prefix: "swag-phase-one-")
     defer discard catch File.delete(name)
     for littleEndian in [true, false]
     {
@@ -90,7 +90,7 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
 
 #test
 {
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-phase-one-fallback-%.IIQ", Guid128.random()))
+    let name = makeTempImagePath(".IIQ", prefix: "swag-phase-one-fallback-")
     defer discard catch File.delete(name)
     var fixture = iiqFixture(true, firstStrip: Swag.U32.Max)
     expect File.writeAllBytes(name, fixture.toSlice())

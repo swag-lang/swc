@@ -72,7 +72,7 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
     let small   = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let preview = addRw2TestThumbnail(medium.toSlice(), small.toSlice())
     let file    = makeRw2TestFile(preview.toSlice(), largest.toSlice(), padded: true)
-    let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-rw2-%.Rw2", Guid128.random()))
+    let name    = makeTempImagePath(".Rw2", prefix: "swag-rw2-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, file.toSlice())
 

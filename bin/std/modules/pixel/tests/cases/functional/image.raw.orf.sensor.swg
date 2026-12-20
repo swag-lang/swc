@@ -167,7 +167,7 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
 {
     var empty: Array!{u8}
     let bytes = makeOrfSensorFixture(empty.toSlice())
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-orf-sensor-%.orf", Guid128.random()))
+    let path  = makeTempImagePath(".orf", prefix: "swag-orf-sensor-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
     let preview = expect Raw.loadPreview(path)
@@ -187,7 +187,7 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
 #test
 {
     let bytes = makeOm1PredictiveFixture()
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-sensor-%.orf", Guid128.random()))
+    let path  = makeTempImagePath(".orf", prefix: "swag-om1-sensor-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -202,7 +202,7 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
     }
 
     let standardMagicBytes = makeOm1PredictiveFixture(0x4F52)
-    let standardMagicPath  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-standard-magic-%.orf", Guid128.random()))
+    let standardMagicPath  = makeTempImagePath(".orf", prefix: "swag-om1-standard-magic-")
     defer discard catch File.delete(standardMagicPath)
     expect File.writeAllBytes(standardMagicPath, standardMagicBytes.toSlice())
     let standardMagicSensor = expect Raw.loadOlympusSensor(standardMagicPath)
@@ -213,7 +213,7 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
     }
 
     var error: Swag.Error
-    let badPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-short-%.orf", Guid128.random()))
+    let badPath = makeTempImagePath(".orf", prefix: "swag-om1-short-")
     defer discard catch File.delete(badPath)
     expect File.writeAllBytes(badPath, bytes.toSlice()[0 until bytes.count - 1])
     discard catch Raw.loadOlympusSensor(badPath) into error

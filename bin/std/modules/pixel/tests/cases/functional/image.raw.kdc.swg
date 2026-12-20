@@ -61,7 +61,7 @@ func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
 
 #test
 {
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-kodak-%.KDC", Guid128.random()))
+    let name = makeTempImagePath(".KDC", prefix: "swag-kodak-")
     defer discard catch File.delete(name)
     let jpeg = expect File.readAllBytes(getTestFixturePath("h2v1.jpg"))
     let raw  = makeKdcPreview(jpeg.toSlice()[until 0])

@@ -90,7 +90,7 @@ func inspectDngPreviewFixture(bytes: [..] const u8, directory: u32, littleEndian
 
 #test
 {
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-rgb-%.dng", Guid128.random()))
+    let name = makeTempImagePath(".dng", prefix: "swag-dng-rgb-")
     defer discard catch File.delete(name)
     for littleEndian in [true, false]
     {

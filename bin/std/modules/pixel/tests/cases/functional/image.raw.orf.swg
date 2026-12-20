@@ -114,7 +114,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
 {
     let large = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let thumb = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-orf-%.ORF", Guid128.random()))
+    let path  = makeTempImagePath(".ORF", prefix: "swag-orf-")
     defer discard catch File.delete(path)
     Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))
 

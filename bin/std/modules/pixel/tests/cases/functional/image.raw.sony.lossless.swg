@@ -76,7 +76,7 @@ func sonyLosslessField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     Swag.require(sensor.samples.count == 16)
     Swag.require(Memory.compare(sensor.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-lossless-%.ARW", Guid128.random()))
+    let name = makeTempImagePath(".ARW", prefix: "swag-sony-lossless-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let full = expect Raw.loadPreview(name)

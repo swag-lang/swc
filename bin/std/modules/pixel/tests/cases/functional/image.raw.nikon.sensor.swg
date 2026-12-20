@@ -85,7 +85,7 @@ func checkNikonSamples(sensor: *const Raw.NikonSensor, width, height: s32, bits:
     let sensor  = expect Raw.decodeNikonSensor(fixture.toSlice(), {})
     checkNikonSamples(ref sensor, 8, 2, 12, Samples)
 
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-mosaic-%.NRW", Guid128.random()))
+    let name = makeTempImagePath(".NRW", prefix: "swag-nikon-mosaic-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let probe = expect Raw.loadNikonSensor(name, {decodePixels: false})

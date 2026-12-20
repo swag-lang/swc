@@ -69,7 +69,7 @@ func makeOrfParityOddWidthFixture()->Array!{u8}
 #test
 {
     let bytes = makeOrfParityOddWidthFixture()
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-orf-parity-odd-%.orf", Guid128.random()))
+    let path  = makeTempImagePath(".orf", prefix: "swag-orf-parity-odd-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 

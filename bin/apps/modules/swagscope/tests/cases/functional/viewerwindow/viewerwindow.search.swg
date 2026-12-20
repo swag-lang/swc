@@ -301,7 +301,10 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
             Threading.Thread.sleep(1_ms)
         }
 
-        Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2")
+        Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2",
+                     Format.toString("% search: % matches, readout '%', complete %, error '%'",
+                                     extension, window.searchMatches.count, window.searchCountLabel.text(),
+                                     window.searchComplete, window.searchError))
         Swag.require(window.searchOverlay.isLocallyVisible(), extension)
         window.findNext()
         Swag.require(window.searchIndex == 1 and window.searchCountLabel.text() == "2/2")

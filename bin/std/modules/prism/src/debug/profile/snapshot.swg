@@ -134,6 +134,7 @@ struct StreamingSpan
     asset:      String
     bytes:      u64
     assetType:  ProfileAssetType = .Unspecified
+    transfer:   bool
     phases:     Array!{StreamingPhase}
 }
 
@@ -148,7 +149,7 @@ struct ProfileWork
 
 impl ProfileWork
 {
-    mtd const finish(asset: string = "", bytes: u64 = 0, assetType: ProfileAssetType = .Unspecified, phases: [..] const StreamingPhase = [])
+    mtd const finish(asset: string = "", bytes: u64 = 0, assetType: ProfileAssetType = .Unspecified, phases: [..] const StreamingPhase = [], transfer: bool = false)
     {
         if let snapshot = .capture where snapshot.collecting.load() == .session
         {
@@ -161,7 +162,7 @@ impl ProfileWork
 
             if snapshot.streaming.count < ProfileSnapshot.MaxStreamingSpans
             {
-                var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType}
+                var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType, transfer}
                 for phase in phases where phase.interval.end > phase.interval.start
                 {
                     span.phases.add(phase)

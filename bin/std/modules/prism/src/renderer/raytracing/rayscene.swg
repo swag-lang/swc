@@ -569,13 +569,15 @@ struct RayScene
     revision:          u64             // Changes with every update of the geometry.
     offsets:           bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
     counters:          TracedSceneStats
-    publishedGeometry: TracedSceneStats
-    proxyTransfer:     u64
-    pendingNodes:      ElementArray
-    pendingVertices:   RayVertexStorage
-    pendingTriangles:  ElementArray
-    pendingPrimitives: ElementArray
-    pendingUpload:     bool     // Whether the CPU proxy batch still needs to reach the GPU.
+    publishedGeometry:  TracedSceneStats
+    proxyTransfer:      u64
+    proxyTransferWork:  ProfileWork
+    proxyTransferBytes: u64
+    pendingNodes:       ElementArray
+    pendingVertices:    RayVertexStorage
+    pendingTriangles:   ElementArray
+    pendingPrimitives:  ElementArray
+    pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
     compacted:         bool
     keptNodes:         u64
     keptVertices:      u64
@@ -1230,14 +1232,14 @@ internal impl RayScene
     // proxy is on its way. An update moves at most `InsertTriangles` triangles; the proxies it
     // leaves, and those still building, enter at the next ones. Writes what changed to the GPU, and returns whether the geometry changed; `entered` and
     // `left` then list the primitives added and removed.
-    mtd update(device: IDevice, last: bool = false, asyncTransfer: bool = false)->bool fail
+    mtd update(device: IDevice, last: bool = false, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null)->bool fail
     {
         .reapRetired()
         var clock: Time.Stopwatch
         if .pendingUpload
         {
             clock.start()
-            return try .publishProxies(device, clock, asyncTransfer)
+            return try .publishProxies(device, clock, asyncTransfer, profile)
         }
 
         .entered.clear()
@@ -1316,18 +1318,18 @@ internal impl RayScene
         }
 
         .pendingUpload = true
-        return try .publishProxies(device, clock, asyncTransfer)
+        return try .publishProxies(device, clock, asyncTransfer, profile)
     }
 
     // Replays an interrupted GPU publication without consuming the next CPU batch.
-    mtd publishProxies(device: IDevice, clock: Time.Stopwatch, asyncTransfer: bool)->bool fail
+    mtd publishProxies(device: IDevice, clock: Time.Stopwatch, asyncTransfer: bool, profile: maybe *ProfileSnapshot)->bool fail
     {
         let nodes     = .compacted ? .baseNodes : .keptNodes
         let vertices  = .compacted ? .baseVertices : .keptVertices
         let triangles = .compacted ? .baseTriangles : .keptTriangles
         if device is VulkanDevice as vulkan where asyncTransfer
         {
-            if not (try .transferProxies(vulkan, nodes * 2, vertices * 3, triangles))
+            if not (try .transferProxies(vulkan, nodes * 2, vertices * 3, triangles, profile))
             {
                 return false
             }
@@ -1355,10 +1357,12 @@ internal impl RayScene
         .pendingVertices.release(device)
         .pendingTriangles.release(device)
         .pendingPrimitives.release(device)
-        .proxyTransfer = 0
+        .proxyTransfer      = 0
+        .proxyTransferWork  = {}
+        .proxyTransferBytes = 0
     }
 
-    mtd transferProxies(device: *VulkanDevice, nodes, vertices, triangles: u64)->bool fail
+    mtd transferProxies(device: *VulkanDevice, nodes, vertices, triangles: u64, profile: maybe *ProfileSnapshot)->bool fail
     {
         if .proxyTransfer
         {
@@ -1367,19 +1371,20 @@ internal impl RayScene
                 return false
             }
 
-            .blasNodeArray.release(device)
-            .vertexArray.release(device)
-            .triangleArray.release(device)
-            .primitiveArray.release(device)
-            .blasNodeArray     = #move .pendingNodes
-            .vertexArray       = #move .pendingVertices
-            .triangleArray     = #move .pendingTriangles
-            .primitiveArray    = #move .pendingPrimitives
-            .pendingNodes      = {}
-            .pendingVertices   = {}
-            .pendingTriangles  = {}
-            .pendingPrimitives = {}
-            .proxyTransfer     = 0
+            .blasNodeArray.publishSnapshot(device, ref .pendingNodes)
+            .triangleArray.publishSnapshot(device, ref .pendingTriangles)
+            .primitiveArray.publishSnapshot(device, ref .pendingPrimitives)
+            if .pendingVertices.data.buffer.isValid()
+            {
+                .vertexArray.release(device)
+                .vertexArray     = #move .pendingVertices
+                .pendingVertices = {}
+            }
+
+            .proxyTransferWork.finish(bytes: .proxyTransferBytes, transfer: true)
+            .proxyTransfer      = 0
+            .proxyTransferWork  = {}
+            .proxyTransferBytes = 0
             return true
         }
 
@@ -1388,6 +1393,7 @@ internal impl RayScene
             return false
         }
 
+        let work = profile?.beginWork("Transfer traced proxy geometry") orelse ProfileWork{}
         device.captureTransfers = true
         defer
         {
@@ -1400,18 +1406,35 @@ internal impl RayScene
         catch
         {
             defer #fail .releaseProxyTransfer(device)
-            try .pendingNodes.writeSnapshot(device, .blasNodeArray.buffer, elementsOf(.blasNodes.toSlice()), nodes)
-            try .pendingVertices.write(device,
-                                       elementsOf(.vertices.toSlice()),
-                                       device.caps.maxStorageBufferBytes,
-                                       kept: vertices,
-                                       source: .vertexArray.data.buffer)
-            try .pendingTriangles.writeSnapshot(device, .triangleArray.buffer, elementsOf(.triangles.toSlice()), triangles)
+
+            // Until the ticket completes, the published primitive table only points at the prefix.
+            let appendOnly = not .compacted
+            let vertexData = elementsOf(.vertices.toSlice())
+            try .pendingNodes.writeSnapshot(device, ref .blasNodeArray, elementsOf(.blasNodes.toSlice()), nodes, appendOnly)
+            try .pendingTriangles.writeSnapshot(device, ref .triangleArray, elementsOf(.triangles.toSlice()), triangles, appendOnly)
+            if appendOnly and vertexData.count <= .vertexArray.data.count
+            {
+                if vertices < vertexData.count
+                {
+                    try .vertexArray.data.writeAt(device, vertices, vertexData[vertices until vertexData.count])
+                }
+            }
+            else
+            {
+                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes,
+                                           kept: vertices, source: .vertexArray.data.buffer,
+                                           headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
+            }
 
             // New catalog records may grow this array while the batch is in flight.
             let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
             try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
-            .proxyTransfer = device.streamDraft!.sequence
+            .proxyTransfer      = device.streamDraft!.sequence
+            .proxyTransferWork  = work
+            let copiedNodes     = .blasNodes.count * 2 - (.pendingNodes.buffer.isValid() ? 0 : nodes)
+            let copiedVertices  = vertexData.count - (.pendingVertices.data.buffer.isValid() ? 0 : vertices)
+            let copiedTriangles = .triangles.count - (.pendingTriangles.buffer.isValid() ? 0 : triangles)
+            .proxyTransferBytes = (copiedNodes + copiedVertices + copiedTriangles) * #sizeof(Vector4) + bytes.count
         } as error
         {
             if not (error is GpuMemoryBudgetError)

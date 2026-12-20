@@ -16,7 +16,7 @@ impl RayVertexStorage
 {
     mtd const binding()->u32 => .pageShift != 0 ? .table.descriptor.index : .data.descriptor.index
 
-    mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64, kept = 0_u64, growing = false, source = BufferHandle{}) fail
+    mtd write(device: IDevice, elements: [..] const Vector4, descriptorBytes: u64, kept = 0_u64, growing = false, source = BufferHandle{}, headroom = 0_u64) fail
     {
         if elements.count <= .data.count
         {
@@ -29,7 +29,8 @@ impl RayVertexStorage
         }
 
         let limit    = descriptorBytes == 0 ? Swag.U64.Max : descriptorBytes / #sizeof(Vector4)
-        let capacity = growing ? Math.max(elements.count, .data.count * 2) : elements.count
+        let capacity = growing ? Math.max(elements.count, .data.count * 2) : elements.count + headroom
+        let minimum  = headroom ? elements.count : 0
         var replacement: RayVertexStorage
         defer #fail replacement.release(device)
 
@@ -47,7 +48,7 @@ impl RayVertexStorage
 
         if elements.count <= limit
         {
-            try replacement.data.replace(device, Math.min(capacity, limit), bytes)
+            try replacement.data.replace(device, Math.min(capacity, limit), bytes, minimumCapacity: minimum)
         }
         else
         {
@@ -61,16 +62,16 @@ impl RayVertexStorage
             // Vulkan's storage descriptor offsets have a power-of-two alignment at most
             // 256 bytes. Align the ranges while keeping each inside the advertised limit.
             Swag.assert(pageSize * #sizeof(Vector4) >= 256)
-            replacement.data.buffer =
-                try device.createBuffer(BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}, bytes)
-            replacement.data.count = capacity
+            let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimum)
+            replacement.data.buffer = buffer
+            replacement.data.count  = reserved
 
             var indices: Array!{Vector4}
-            let pages = (capacity + pageSize - 1) / pageSize
+            let pages = (reserved + pageSize - 1) / pageSize
             for page in pages
             {
                 let offset     = page * pageSize
-                let count      = Math.min(pageSize, capacity - offset)
+                let count      = Math.min(pageSize, reserved - offset)
                 let descriptor = try device.createBufferDescriptor(replacement.data.buffer,
                                                                    offset * #sizeof(Vector4),
                                                                    count * #sizeof(Vector4))

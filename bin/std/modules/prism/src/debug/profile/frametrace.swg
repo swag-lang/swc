@@ -41,9 +41,10 @@ impl FrameTrace
     {
         let start = .microseconds(span.start)
         let end   = .microseconds(span.end)
+        let bytes = span.transfer ? "transfer_bytes" : "read_bytes"
         if span.asset.isEmpty()
         {
-            let args = span.bytes ? Format.toString("{\"read_bytes\":%}", span.bytes) : String.from("{}")
+            let args = span.bytes ? Format.toString("{\"%\":%}", bytes, span.bytes) : String.from("{}")
             .event(span.name, "streaming", 1, span.thread, start, end - start, args)
             return
         }
@@ -52,7 +53,7 @@ impl FrameTrace
         let label = kind.count ? Format.toString("% · %: %", span.name, kind, span.asset) : Format.toString("% · %", span.name, span.asset)
         var args  = String.from("{\"asset\":")
         appendQuoted(ref args, span.asset)
-        args += Format.toString(",\"read_bytes\":%", span.bytes)
+        args += Format.toString(",\"%\":%", bytes, span.bytes)
         if kind.count
         {
             args += ",\"asset_type\":"

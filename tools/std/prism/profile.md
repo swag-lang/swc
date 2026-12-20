@@ -48,6 +48,9 @@ tab for capture counts and paths.
 - Cooked mesh LODs and cluster pages read from the local cache skip the per-chunk hash.
   Mesh packs keep their format and range checks, and chunks read directly from a shared
   cache are verified.
+- **Transfer traced proxy geometry** starts when the device queues the geometry and lasts until
+  Prism observes completion and publishes the tables. `transfer_bytes` includes new data and
+  any existing data copied into replacement buffers.
 - **Opening** shows when the host requested the model, when scene import finished, when the
   graphics device and renderer were ready, when the first frame was presented and when opening
   streaming stopped needing service. On an opening capture, the Prism View thread shows the

@@ -7050,7 +7050,8 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   exposure probably make the garlands negligible (not checked in the debug view).
 - Next: measure the share of the emissive term in the final image at noon, then skip the effect,
   or the tiles, whose emitted power at the frame's exposure falls under a threshold (a grid of
-  the emitters' reach per tile), and offer a half-resolution mode.
+  the emitters' reach per tile), and offer a half-resolution mode. Separate sample, shade and
+  filter kernels alone gave no repeatable frame-time gain in fixed-scale Bistro captures.
 - Done when: the Bistro at noon spends under 2 ms on emissive lighting with no visible change, and
   the same scene at night keeps its garlands.
 - Related: std.prism.107
@@ -7149,6 +7150,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   4.9–8.1 s before the opening streaming milestone. The device was still running the streaming
   pump and traced-scene update in its final service step. Identify what keeps `streamingNeedsService`
   true during that tail, and separate publication that changes the image from retirement.
+- Evidence: reserving append capacity for traced proxy geometry reduced the transfer volume from
+  2.00–2.11 GB to 1.21–1.29 GB over 26–28 batches. In the matched longer captures, the geometry
+  transfers ended at 6.9 s and 5.3 s, and the opening settled at 14.1 s and 9.7 s, respectively.
+  The hardware probes started before the last geometry transfer in both captures. Measure pending
+  hardware proxy builds and other publication and retirement work after those transfers.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source

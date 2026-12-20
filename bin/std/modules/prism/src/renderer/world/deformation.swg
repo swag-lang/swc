@@ -17,6 +17,8 @@ struct ElementArray
 
 impl ElementArray
 {
+    const SnapshotHeadroom = 4 * 1024 * 1024 / #sizeof(Vector4)
+
     // Copies `elements` to the GPU, creating the storage or growing it when it is too small.
     mtd write(device: IDevice, elements: [..] const Vector4) fail
     {
@@ -66,29 +68,71 @@ impl ElementArray
         try .replace(device, capacity, bytes)
     }
 
-    // Fills an unpublished table, taking its common prefix from the published table.
-    mtd writeSnapshot(device: *VulkanDevice, source: BufferHandle, elements: [..] const Vector4, kept: u64) fail
+    // Appends past the published prefix when there is room. Otherwise fills a replacement,
+    // taking the common prefix from the published buffer. Compaction always replaces it.
+    mtd writeSnapshot(device: *VulkanDevice, published: *ElementArray, elements: [..] const Vector4, kept: u64, appendOnly: bool) fail
     {
+        if appendOnly and elements.count <= published.count
+        {
+            if kept < elements.count
+            {
+                try published.writeAt(device, kept, elements[kept until elements.count])
+            }
+
+            return
+        }
+
         if not kept
         {
             try .write(device, elements)
             return
         }
 
-        try .replace(device, elements.count, [])
-        try .writeAfterCopy(device, source, elements, kept)
+        let capacity = elements.count + (appendOnly ? SnapshotHeadroom : 0)
+        try .replace(device, capacity, [], minimumCapacity: elements.count)
+        try .writeAfterCopy(device, published.buffer, elements, kept)
+    }
+
+    // Publishes a replacement after its transfer completed, or keeps the buffer just extended.
+    mtd publishSnapshot(device: IDevice, pending: *ElementArray)
+    {
+        if pending.buffer.isValid()
+        {
+            .release(device)
+            deref me      = deref pending
+            deref pending = {}
+        }
+    }
+
+    // Creates the storage. Extra room for future appends may be dropped under memory pressure.
+    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64)->{buffer: BufferHandle, capacity: u64} fail
+    {
+        var desc = BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}
+        catch
+        {
+            return {try device.createBuffer(desc, bytes), capacity}
+        } as error
+        {
+            if not minimumCapacity or minimumCapacity >= capacity or not (error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+        }
+
+        desc.size = minimumCapacity * #sizeof(Vector4)
+        return {try device.createBuffer(desc, bytes), minimumCapacity}
     }
 
     // Keeps the current storage valid until the replacement and its descriptor are ready.
-    mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8) fail
+    mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64 = 0) fail
     {
-        let buffer = try device.createBuffer(BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}, bytes)
+        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimumCapacity)
         defer #fail device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         .release(device)
         .buffer     = buffer
         .descriptor = descriptor
-        .count      = capacity
+        .count      = reserved
     }
 
     // Copies `elements` to the GPU at element `first` of the storage, which already holds them.

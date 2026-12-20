@@ -669,7 +669,9 @@ private func readPermissions(parser: *PdfParser)->Permissions
     let handler = parser.resolve(parser.trailerEncrypt)
     result.encrypted = true
     result.revision  = parser.integer(parser.dict(handler, "R"))
-    result.flags     = cast(u32, parser.integer(parser.dict(handler, "P")))
+
+    // The permission mask is stored as a signed 32-bit integer.
+    result.flags = cast #wrap (u32, parser.integer(parser.dict(handler, "P")))
 
     // Revision 2 defines only the first four capabilities; the others follow the print and
     // modify bits there, as readers do.

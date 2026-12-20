@@ -26,7 +26,8 @@ using Core, Gui, Pixel
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let paths = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
+    let paths = [expect Path.absolute(scopeTestFixturePath("txt/comprehensive.txt")),
+                 expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))]
     workspace.openScene(paths, .SideBySide)
     openViews(ref host, workspace)
     let pair = unwrap workspace.scene()

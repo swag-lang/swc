@@ -166,6 +166,7 @@ impl ViewerWindow
         }
 
         .pendingReuseFolder = keepSequence and
+                              fileName.count != 0 and
                               not .folderFilesPath.isEmpty() and
                               Path.equals(.folderFilesPath, Path.directoryName(fileName) orelse "")
 

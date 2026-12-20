@@ -55,17 +55,17 @@ func fillTexels(format: TextureFormat, bytes: [..] u8, state: *u32)
         var values: [4] f32
         for channel in 4
         {
-            deref state     = deref state * 1664525 + 1013904223
+            deref state     = deref state * #wrap 1664525 + #wrap 1013904223
             values[channel] = (cast(f32, (deref state >> 8) & 0xFFFF) / 8192) - 4
         }
 
-        deref state = deref state * 1664525 + 1013904223
+        deref state = deref state * #wrap 1664525 + #wrap 1013904223
         if format == .Rgba8 or format == .Rgba8Srgb or format == .R8 or format == .Rgb10A2
         {
             for byte in size
             {
-                deref state      = deref state * 1664525 + 1013904223
-                bytes[at + byte] = cast(u8, deref state >> 16)
+                deref state      = deref state * #wrap 1664525 + #wrap 1013904223
+                bytes[at + byte] = cast #wrap (u8, deref state >> 16)
             }
         }
         else

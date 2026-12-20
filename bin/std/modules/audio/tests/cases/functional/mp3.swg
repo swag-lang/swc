@@ -113,8 +113,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     bytes[bigValuesOffset]     = 0xFF
     bytes[bigValuesOffset + 1] |= 0x80
 
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-mp3-big-values-%.mp3", Guid64.random()).toString())
+    let temporary = audioTempPath("mp3-big-values", "mp3")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -315,10 +314,9 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     bytes[NextOffset + 2] ^= 3     // Toggle the padding and private bits.
     bytes.resize(NextOffset + nextSize)
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-mp3-index-window-%.mp3", Guid64.random()))
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    let path = audioTempPath("mp3-index-window", "mp3")
     defer discard catch File.delete(path.toString())
+    expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
     let indexed = expect SoundFile.load(path.toString())
     Swag.require(indexed.packetCount() == 2)
@@ -352,8 +350,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     protected.add(source[audioOffset + header.frameBytes to])
     protected[audioOffset + 1] &= 0xFE
 
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-mp3-crc-%.mp3", Guid64.random()))
+    let temporary = audioTempPath("mp3-crc", "mp3")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, protected.toSlice())
 
@@ -367,9 +364,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
 // A file that is not one fails on its own terms rather than being decoded into noise.
 #test
 {
-    let directory = Env.getSpecialDirectory(.Temp)
-    let path      = Path.combine(directory.toString(),
-                                 Format.toString("audio-mp3-%.mp3", Guid64.random()).toString())
+    let path = audioTempPath("mp3", "mp3")
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
@@ -390,8 +385,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     let lastPacket = expect original.packet(original.packetCount() - 1)
     bytes.resize(lastPacket.sourceOffset + lastPacket.byteSize - 1)
 
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-mp3-truncated-%.mp3", Guid64.random()))
+    let temporary = audioTempPath("mp3-truncated", "mp3")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -414,8 +408,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     let changed = expect Mp3.readHeader(bytes.toSlice()[packet.sourceOffset to])
     Swag.require(changed.sampleRate == 48_000 and changed.channels == header.channels)
 
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-mp3-rate-change-%.mp3", Guid64.random()))
+    let temporary = audioTempPath("mp3-rate-change", "mp3")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -438,8 +431,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     let changed = expect Mp3.readHeader(bytes.toSlice()[packet.sourceOffset to])
     Swag.require(changed.sampleRate == header.sampleRate and changed.channels == 1)
 
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-mp3-channel-change-%.mp3", Guid64.random()))
+    let temporary = audioTempPath("mp3-channel-change", "mp3")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 

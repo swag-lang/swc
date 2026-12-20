@@ -1391,17 +1391,13 @@ namespace InstructionCombine
         if (!loadOps || !loadOps[0].reg.isVirtualInt() || loadOps[1].opBits != MicroOpBits::B64)
             return false;
 
-        MicroRelocation* relocation = nullptr;
-        for (MicroRelocation& candidate : ctx.builder->codeRelocations())
-        {
-            if (candidate.instructionRef != ref)
-                continue;
-            if (relocation)
-                return false;
-            relocation = &candidate;
-        }
-        if (!relocation || (relocation->kind != MicroRelocation::Kind::GlobalZeroAddress &&
-                            relocation->kind != MicroRelocation::Kind::GlobalInitAddress))
+        const size_t* relocationIndex = ctx.relocated.find(ref.get());
+        if (!relocationIndex || *relocationIndex == Context::K_NO_UNIQUE_RELOCATION)
+            return false;
+
+        MicroRelocation& relocation = ctx.builder->codeRelocations()[*relocationIndex - 1];
+        if (relocation.instructionRef != ref ||
+            (relocation.kind != MicroRelocation::Kind::GlobalZeroAddress && relocation.kind != MicroRelocation::Kind::GlobalInitAddress))
             return false;
 
         uint32_t valueId = 0;
@@ -1476,9 +1472,9 @@ namespace InstructionCombine
         const uint8_t     numOps    = regUpdate || immediateUpdate ? 5 : 4;
         for (uint8_t i = 0; i < numOps; ++i)
             newOps[i] = useOps[i];
-        newOps[0].reg              = MicroReg::instructionPointer();
-        relocation->instructionRef = useRef;
-        relocation->form           = MicroRelocation::Form::Relative32;
+        newOps[0].reg             = MicroReg::instructionPointer();
+        relocation.instructionRef = useRef;
+        relocation.form           = MicroRelocation::Form::Relative32;
         ctx.emitRewrite(useRef, useInst->op, std::span{newOps, numOps});
         ctx.emitErase(ref);
         return true;

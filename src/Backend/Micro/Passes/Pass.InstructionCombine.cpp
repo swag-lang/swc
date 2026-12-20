@@ -337,11 +337,13 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
             enterBorrowId                  = idMgr.runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter);
             leaveBorrowId                  = idMgr.runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave);
         }
-        for (const MicroRelocation& reloc : relocations)
+        for (size_t index = 0; index < relocations.size(); ++index)
         {
+            const MicroRelocation& reloc = relocations[index];
             if (reloc.instructionRef.isValid())
             {
-                ctx.relocated.insert(reloc.instructionRef.get());
+                size_t& slot = ctx.relocated.getOrInsert(reloc.instructionRef.get());
+                slot         = slot ? Context::K_NO_UNIQUE_RELOCATION : index + 1;
                 if (hasCompiler && reloc.targetSymbol)
                 {
                     const IdentifierRef idRef = reloc.targetSymbol->idRef();

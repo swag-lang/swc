@@ -38,7 +38,10 @@ namespace InstructionCombine
         // drops the relocation binding - the patch then lands wherever
         // codeOffset zero points - so claimAll refuses them unless a rule
         // that explicitly manages the relocation opts in.
-        MicroPeephole::LazyU32Set relocated;
+        // A unique relocation stores its initial vector index plus one. Indices survive vector
+        // growth and claimed instructions are never eligible for a second rewrite in the sweep.
+        static constexpr size_t            K_NO_UNIQUE_RELOCATION = std::numeric_limits<size_t>::max();
+        FlatKeyMap<size_t, uint32_t, true> relocated;
         // Registers a byte copy of a setcc result writes: the boolean merges
         // branch simplification reads as bytes, which keep their width.
         MicroPeephole::LazyU32Set booleanMerges;
@@ -47,7 +50,7 @@ namespace InstructionCombine
         SmallVector<MicroInstrRef> pendingNarrowSelects;
         MicroPeephole::LazyU32Set  narrowedSelects;
 
-        bool isRelocated(MicroInstrRef ref) const { return relocated.contains(ref.get()); }
+        bool isRelocated(MicroInstrRef ref) const { return relocated.find(ref.get()) != nullptr; }
 
         // The stack pointer of the calling convention, which every frame
         // address derives from.

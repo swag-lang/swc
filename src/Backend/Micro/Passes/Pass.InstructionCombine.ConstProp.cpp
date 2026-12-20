@@ -1085,7 +1085,7 @@ namespace InstructionCombine
         // The access now carries a relocation, so it is opaque to every rule
         // for the rest of this run as well: the set the pass built at entry
         // knows nothing of a relocation made since.
-        ctx.relocated.insert(ref.get());
+        ctx.relocated.emplace(ref.get(), Context::K_NO_UNIQUE_RELOCATION);
 
         MicroInstrOperand newOps[4];
         for (uint8_t i = 0; i < 4; ++i)

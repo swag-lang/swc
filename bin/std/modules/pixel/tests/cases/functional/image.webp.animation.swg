@@ -2,11 +2,7 @@
 
 using Swag, Core, Core.Errors
 
-func webpAnimationPath()->String
-{
-    let name = Format.toString("webp-animation-%.webp", Guid64.random())
-    return Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
-}
+func webpAnimationPath()->String => makeTempImagePath(".webp", prefix: "webp-animation-")
 
 // Full-canvas replacement keeps all color and alpha bytes, even through indexed replay.
 #test

@@ -239,11 +239,11 @@ using Core, Gui, Pixel, Audio
 {
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
-    let base   = Env.getSpecialDirectory(.Temp)
-    let first  = expect videoPreviewFileAt(Path.combine(base, "scope-multiview-rate-4.avi"), 8, 4)
-    let second = expect videoPreviewFileAt(Path.combine(base, "scope-multiview-rate-10.avi"), 20, 10)
-    defer catch File.delete(first)
-    defer catch File.delete(second)
+    let folder = Testing.tempFilePath("scope-multiview-rates-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    let first  = expect videoPreviewFileAt(Path.combine(folder, "scope-multiview-rate-4.avi"), 8, 4)
+    let second = expect videoPreviewFileAt(Path.combine(folder, "scope-multiview-rate-10.avi"), 20, 10)
 
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)

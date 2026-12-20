@@ -2,7 +2,10 @@
 
 using Core, Pixel, Video
 
-func videoPreviewFile(name: string, frameCount = 4_u32)->String fail => try videoPreviewFileAt(Path.combine(Env.getSpecialDirectory(.Temp), name), frameCount)
+func videoPreviewFile(prefix, suffix: string, frameCount = 4_u32)->String fail
+{
+    return try videoPreviewFileAt(Gui.Testing.tempFilePath(prefix, suffix), frameCount)
+}
 
 // Writes a short silent movie of `frameCount` solid pictures at `fileName`.
 func videoPreviewFileAt(fileName: string, frameCount = 4_u32, framesPerSecond = 4_u32)->String fail

@@ -510,14 +510,12 @@ using Core, Gui, Pixel
     window.explorer       = explorer
     window.explorerActive = true
     explorer.setMode(.Names)
-    var files, keys: Array!{String}
+    let folder = Testing.tempFilePath("scope-parallel-thumbnails-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    var keys: Array!{String}
     defer
     {
-        for file in files
-        {
-            catch File.delete(deref file)
-        }
-
         for key in keys
         {
             catch File.delete(deref key)
@@ -529,13 +527,12 @@ using Core, Gui, Pixel
     let count = 3_u64
     for index in count
     {
-        let file = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("parallel-thumbnail-%.txt", index))
+        let file = Path.combine(folder, Format.toString("parallel-thumbnail-%.txt", index))
         discard expect File.writeAllText(file, "cached preview")
         let settings = ThumbnailSettings.capture(window)
         let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.cacheIdentity(settings, file))
-        expect ThumbnailCache.write(key, ref image)
-        files.add(file)
         keys.add(key)
+        expect ThumbnailCache.write(key, ref image)
         explorer.entries.add({name: Path.fileName(file) orelse file.toString(), path: file})
     }
 

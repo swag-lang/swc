@@ -2,8 +2,7 @@ using Core, Pixel, Pdf
 
 private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
-    const Encoding  = """
+    const Encoding = """
         /WMode 0 def
         2 begincodespacerange
         <20> <7E>
@@ -17,7 +16,7 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
         <8001> <8003> 1
         endcidrange
         """
-    const Unicode   = "3 beginbfchar\n<41> <004F>\n<8003> <03A9>\n<20> <0020>\nendbfchar\n"
+    const Unicode  = "3 beginbfchar\n<41> <004F>\n<8003> <03A9>\n<20> <0020>\nendbfchar\n"
     var objects: Array!{u8}
     const Font = "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding 11 0 R /DescendantFonts [6 0 R]"
     let declaration = Format.toString("% % >>", Font, hasUnicode ? "/ToUnicode 9 0 R" : "")
@@ -25,7 +24,7 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
     addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [250 500 375]] /CIDToGIDMap 10 0 R >>")
     addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /StemV 80 /FontFile2 8 0 R >>")
     var zlib: Compress.ZLib
-    let packed = expect zlib.compress(FontBytes, .BestSpeed)
+    let packed = expect zlib.compress(PdfInterRegularBytes, .BestSpeed)
     addStreamObject(ref objects, 8, "/Filter /FlateDecode", packed.toSlice())
     addStreamObject(ref objects, 9, "", cast([..] const u8, Unicode))
     addStreamObject(ref objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12, 0, 3])

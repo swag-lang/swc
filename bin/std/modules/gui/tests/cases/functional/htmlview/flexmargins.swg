@@ -2,16 +2,6 @@
 
 using Core
 
-private func openFlexMargins(host: *Testing.HeadlessHost, source: string)->*HtmlView
-{
-    host.setup(520, 300)
-    let view = HtmlView.createText(ref host.root, source)
-    view.resize(520, 300)
-    view.applyLayout()
-    view.rebuild()
-    return view
-}
-
 private func marginBox(view: *HtmlView, id: string)->*const HtmlBox
 {
     return view.layout.constBox(view.boxOfNode(view.elementById(id)))
@@ -22,7 +12,7 @@ private func marginBox(view: *HtmlView, id: string)->*const HtmlBox
 #test
 {
     var host: Testing.HeadlessHost
-    let view    = openFlexMargins(ref host, """
+    let view    = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}
 .document{display:flex;width:400px}
@@ -30,7 +20,7 @@ body{margin:0}
 #side{width:25%;height:30px;margin-left:-100%}
 </style>
 <div class=document><div id=page><div id=article>Article</div></div><div id=side>Contents</div></div>
-""")
+""", 520, 300)
     let page    = marginBox(view, "page").rect
     let article = marginBox(view, "article").rect
     let side    = marginBox(view, "side").rect
@@ -43,7 +33,7 @@ body{margin:0}
 #test
 {
     var host: Testing.HeadlessHost
-    let view    = openFlexMargins(ref host, """
+    let view    = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}.row{display:flex;width:400px;column-gap:10px}
 #mark{width:60px;margin-left:10%;margin-right:5%;height:10px}
@@ -56,7 +46,7 @@ body{margin:0}.row{display:flex;width:400px;column-gap:10px}
 <div id=nav class=row><div id=mark></div><div id=actions></div></div>
 <div id=grow class=row><div id=fixed></div><div id=fill></div></div>
 <div id=shrink class=row><div id=left></div><div id=right></div></div>
-""")
+""", 520, 300)
     let nav     = marginBox(view, "nav").rect
     let mark    = marginBox(view, "mark").rect
     let actions = marginBox(view, "actions").rect
@@ -79,7 +69,7 @@ body{margin:0}.row{display:flex;width:400px;column-gap:10px}
 #test
 {
     var host: Testing.HeadlessHost
-    let view = openFlexMargins(ref host, """
+    let view = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}.row{display:flex;flex-wrap:wrap;width:300px;gap:10px}
 .row>div{height:10px;flex-shrink:0}
@@ -88,7 +78,7 @@ body{margin:0}.row{display:flex;flex-wrap:wrap;width:300px;gap:10px}
 </style>
 <div id=positive class=row><div id=a></div><div id=b></div></div>
 <div id=negative class=row><div id=c></div><div id=d></div></div>
-""")
+""", 520, 300)
     let a    = marginBox(view, "a").rect
     let b    = marginBox(view, "b").rect
     let c    = marginBox(view, "c").rect

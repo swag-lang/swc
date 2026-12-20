@@ -2,16 +2,6 @@
 
 using Core
 
-private func openGrid(host: *Testing.HeadlessHost, source: string)->*HtmlView
-{
-    host.setup(500, 300)
-    let view = HtmlView.createText(ref host.root, source)
-    view.resize(500, 300)
-    view.applyLayout()
-    view.rebuild()
-    return view
-}
-
 private func gridRect(view: *HtmlView, id: string)->Math.Rectangle
 {
     return view.layout.constBox(view.boxOfNode(view.elementById(id))).rect
@@ -21,7 +11,7 @@ private func gridRect(view: *HtmlView, id: string)->Math.Rectangle
 #test
 {
     var host: Testing.HeadlessHost
-    let view  = openGrid(ref host, """
+    let view  = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}
 #grid{display:grid;width:500px;column-gap:10px;row-gap:5px;
@@ -32,7 +22,7 @@ body{margin:0}
 #meta{grid-area:meta;height:10px}#bar{grid-area:bar;width:70px;height:12px}
 </style>
 <div id=grid><div id=meta></div><div id=bar></div><div id=lead></div><div id=title></div></div>
-""")
+""", 500, 300)
     let lead  = gridRect(view, "lead")
     let title = gridRect(view, "title")
     let meta  = gridRect(view, "meta")
@@ -47,14 +37,14 @@ body{margin:0}
 #test
 {
     var host: Testing.HeadlessHost
-    let view = openGrid(ref host, """
+    let view = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}
 #grid{display:grid;grid-template-columns:30px 40px 50px;grid-template-areas:'one.. .' '. two two';gap:4px}
 #grid>div{height:10px} #one{grid-area:one} #two{grid-area:two}
 </style>
 <div id=grid><div id=a></div><div id=b></div><div id=c></div><div id=one></div><div id=two></div></div>
-""")
+""", 500, 300)
     let one  = gridRect(view, "one")
     let two  = gridRect(view, "two")
     let a    = gridRect(view, "a")
@@ -69,7 +59,7 @@ body{margin:0}
 #test
 {
     var host: Testing.HeadlessHost
-    let view = openGrid(ref host, """
+    let view = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}
 .grid{display:grid;grid-template-columns:30px 40px}
@@ -79,7 +69,7 @@ body{margin:0}
 </style>
 <div id=good class=grid><div id=a class=a></div><div id=b class=b></div></div>
 <div id=bad class=grid><div id=c class=a></div><div id=d class=b></div></div>
-""")
+""", 500, 300)
     Swag.require(gridRect(view, "a").x == gridRect(view, "b").right())
     Swag.require(gridRect(view, "d").x == gridRect(view, "c").right())
 }

@@ -164,7 +164,7 @@ impl ByteSource
         while done < wanted
         {
             let missing = wanted - done
-            if .cursor >= .windowStart and .cursor < .windowStart + .windowCount
+            if .hasWindowBytes(1)
             {
                 let available = Math.min(missing, .windowStart + .windowCount - .cursor)
                 Memory.copy(buffer.buffer + done, .window.storage() + (.cursor - .windowStart), available)
@@ -254,7 +254,7 @@ impl ByteSource
             return unwrap .memory.buffer + start
         }
 
-        if start >= .windowStart and end <= .windowStart + .windowCount
+        if .hasWindowBytes(count)
         {
             .cursor = end
             return .window.storage() + (start - .windowStart)
@@ -337,13 +337,20 @@ impl ByteSource
         }
 
         let needed = Math.max(1_u64, count)
-        if .cursor < .windowStart or .cursor + needed > .windowStart + .windowCount
+        if not .hasWindowBytes(needed)
         {
             try .fillWindow(needed)
         }
 
         let offset = .cursor - .windowStart
         return Swag.makeSlice(.window.storage() + offset, .windowCount - offset)
+    }
+
+    // The requested count is already bounded by the bytes remaining in the source.
+    #[Swag.Inline]
+    private mtd const hasWindowBytes(count: u64)->bool
+    {
+        return .cursor >= .windowStart and .cursor + count <= .windowStart + .windowCount
     }
 
     // Refills the window from the read position, with at least `wanted` bytes when they remain.

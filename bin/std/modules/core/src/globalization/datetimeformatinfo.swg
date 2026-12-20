@@ -185,8 +185,9 @@ public impl DateTimeFormatInfo
     // Formats a date and time separated by one space.
     mtd const formatDateTime(value: Time.DateTime, longDate = false, withSeconds = true)->String
     {
-        return Format.toString("% %",
-                               .formatDate(value, longDate),
-                               .formatTime(value, withSeconds))
+        var result = .formatDate(value, longDate)
+        result.append(' '_u8)
+        result.append(.formatTime(value, withSeconds))
+        return result
     }
 }

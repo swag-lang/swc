@@ -100,10 +100,9 @@ using Core, Core.Math, Pdf
 #[Swag.TestTag("pdf.text.dash-phase")]
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
     let fontPath = Testing.tempFilePath("pdf-text-dash-", ".ttf")
     defer catch { try File.delete(fontPath) }
-    expect File.writeAllBytes(fontPath, FontBytes)
+    expect File.writeAllBytes(fontPath, PdfInterRegularBytes)
 
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 72 /LastChar 72 /Widths [743.1640625] >>")

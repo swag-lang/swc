@@ -17,6 +17,7 @@ using Swag
     Swag.require(en.dateTimeFormat.formatDate(value, long: true) == "Thursday, February 29, 2024")
     Swag.require(en.dateTimeFormat.formatTime(value) == "1:05:09 PM")
     Swag.require(en.dateTimeFormat.formatTime(value, withSeconds: false) == "1:05 PM")
+    Swag.require(en.dateTimeFormat.formatDateTime(value, longDate: true, withSeconds: false) == "Thursday, February 29, 2024 1:05 PM")
 
     let fr = Globalization.CultureInfo.fromName("fr-FR")
     Swag.require(fr.dateTimeFormat.formatDate(value) == "29/02/2024")
@@ -58,6 +59,11 @@ using Swag
     {
         discard format.formatTime(invalid)
     })
+    let rejectedDateTime = Swag.catchPanic(func|invalid, ref format|()
+    {
+        discard format.formatDateTime(invalid)
+    })
     Swag.require(rejectedDate.raised and rejectedDate.message() == "cannot format an invalid date")
+    Swag.require(rejectedDateTime.raised and rejectedDateTime.message() == "cannot format an invalid date")
     Swag.require(rejectedTime.raised and rejectedTime.message() == "cannot format an invalid time")
 }

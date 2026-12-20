@@ -2,16 +2,6 @@
 
 using Core
 
-private func openVisibility(host: *Testing.HeadlessHost, source: string)->*HtmlView
-{
-    host.setup(480, 240)
-    let view = HtmlView.createText(ref host.root, source)
-    view.resize(480, 240)
-    view.applyLayout()
-    view.rebuild()
-    return view
-}
-
 private func pointOnRun(view: *HtmlView, block, text: string)->Math.Point
 {
     let box = view.layout.constBox(view.boxOfNode(view.elementById(block)))
@@ -28,7 +18,7 @@ private func pointOnRun(view: *HtmlView, block, text: string)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let view    = openVisibility(ref host, """
+    let view    = openHeadlessHtmlView(ref host, """
 <style>
 <!--
 body{margin:0}h2{margin:12px 0}
@@ -38,7 +28,7 @@ span:hover a.copiable-link{visibility:visible;font-size:150px}
 </style>
 <h2 id=heading><span>Heading<a class=copiable-link href=#destination>&para;</a></span></h2>
 <div style="height:400px"></div><h2 id=destination>Destination</h2><div style="height:300px"></div>
-""")
+""", 480, 240)
     let trigger = pointOnRun(view, "heading", "Heading")
     let glyph   = pointOnRun(view, "heading", "¶")
     let rest    = host.render(view)
@@ -68,7 +58,7 @@ span:hover a.copiable-link{visibility:visible;font-size:150px}
 #test
 {
     var host: Testing.HeadlessHost
-    let view        = openVisibility(ref host, """
+    let view        = openHeadlessHtmlView(ref host, """
 <style>
 body{margin:0}
 .hide{visibility:hidden}
@@ -83,7 +73,7 @@ body{margin:0}
   <a id=strong class="hide strong" href=#pulse style="visibility:hidden">Strong</a>
 </div>
 <div class=hide><a id=restore href=#pulse>Restored</a></div>
-""")
+""", 480, 240)
     let inherited   = pointOnRun(view, "pulse", "Inherited")
     let weakPoint   = pointOnRun(view, "pulse", "Weak")
     let strongPoint = pointOnRun(view, "pulse", "Strong")

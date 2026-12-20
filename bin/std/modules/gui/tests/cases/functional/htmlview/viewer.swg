@@ -247,12 +247,17 @@ using Core, Pixel
     Swag.require(cache.fetch(escaped) == null)
 }
 
-// Returns the first element of a document carrying a tag, so a test can name what it inspects.
-func findTag(document: *const HtmlDocument, tag: HtmlTag)->u32
+// Returns the requested occurrence of a tag, counting from one.
+func findTag(document: *const HtmlDocument, tag: HtmlTag, occurrence = 1_u32)->u32
 {
+    var seen = 0_u32
     for index in document.nodes.count where document.constNode(cast(u32, index)).tag == tag
     {
-        return cast(u32, index)
+        seen += 1
+        if seen == occurrence
+        {
+            return cast(u32, index)
+        }
     }
 
     return HtmlNoNode
@@ -287,22 +292,6 @@ func findItemPos(view: *HtmlView, box: u32, text: string)->{ x: f32, y: f32, fou
     }
 
     return result
-}
-
-// Returns the nth element carrying a tag, so a test can address repeated fixture structure.
-func findNthTag(document: *const HtmlDocument, tag: HtmlTag, wanted: u32)->u32
-{
-    var seen = 0_u32
-    for index in document.nodes.count where document.constNode(cast(u32, index)).tag == tag
-    {
-        seen += 1
-        if seen == wanted
-        {
-            return cast(u32, index)
-        }
-    }
-
-    return HtmlNoNode
 }
 
 // What a document loaded from bytes read as: its text, and how the view decided to decode it.
@@ -1977,8 +1966,9 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     let document = parseDocument("<pre>\nkeep</pre><pre>\n\ntwo</pre><textarea>\nvalue</textarea>")
-    Swag.require(document.textContent(findNthTag(ref document, .Pre, 1)).toString() == "keep")
-    Swag.require(document.textContent(findNthTag(ref document, .Pre, 2)).toString() == "\ntwo")
+    Swag.require(document.textContent(findTag(ref document, .Pre)).toString() == "keep")
+    Swag.require(document.textContent(findTag(ref document, .Pre, 2)).toString() == "\ntwo")
+    Swag.require(findTag(ref document, .Pre, 3) == HtmlNoNode)
     Swag.require(document.textContent(findTag(ref document, .TextArea)).toString() == "value")
 
     // A tag between the two keeps the newline: the rule only ever applies to the very next token.
@@ -2174,8 +2164,8 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     // Two italic elements exist: the original inside the bold, the reopened one after it, and
     // the clone carries the original's attributes.
-    let first  = findNthTag(ref document, .I, 1)
-    let second = findNthTag(ref document, .I, 2)
+    let first  = findTag(ref document, .I)
+    let second = findTag(ref document, .I, 2)
     Swag.require(first != HtmlNoNode and second != HtmlNoNode)
     Swag.require(document.constNode(first).parent == bold)
     Swag.require(document.constNode(second).parent == document.constNode(bold).parent)
@@ -2350,7 +2340,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     Swag.require(streamed.childAt(host, 1) == table)
     Swag.require(streamed.textContent(table).toString() == "cell")
 
-    let second = findNthTag(ref streamed, .I, 2)
+    let second = findTag(ref streamed, .I, 2)
     Swag.require(second != HtmlNoNode)
     Swag.require(streamed.textContent(second).toString() == " three")
 }
@@ -2674,16 +2664,16 @@ func closeColor(value: HtmlColorValue, argb: u32, tolerance = 3_s32)->bool
     let black = Pixel.Color.fromArgb(0xFF000000)
     for wanted in 6_u32
     {
-        let item  = findNthTag(ref view.document, .Li, wanted + 1)
+        let item  = findTag(ref view.document, .Li, wanted + 1)
         let style = view.layout.styleOfNode(item)
         Swag.require(style.color == ((wanted + 1) % 3 == 0 ? red : black))
         Swag.require(style.fontWeight == (wanted < 2 ? 700 : 400))
     }
 
-    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .P, 1)).color != Pixel.Color.fromArgb(0xFF00FF00))
-    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .P, 2)).color == Pixel.Color.fromArgb(0xFF00FF00))
-    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .Span, 1)).color == Pixel.Color.fromArgb(0xFF0000FF))
-    Swag.require(view.layout.styleOfNode(findNthTag(ref view.document, .Span, 2)).color != Pixel.Color.fromArgb(0xFF0000FF))
+    Swag.require(view.layout.styleOfNode(findTag(ref view.document, .P)).color != Pixel.Color.fromArgb(0xFF00FF00))
+    Swag.require(view.layout.styleOfNode(findTag(ref view.document, .P, 2)).color == Pixel.Color.fromArgb(0xFF00FF00))
+    Swag.require(view.layout.styleOfNode(findTag(ref view.document, .Span)).color == Pixel.Color.fromArgb(0xFF0000FF))
+    Swag.require(view.layout.styleOfNode(findTag(ref view.document, .Span, 2)).color != Pixel.Color.fromArgb(0xFF0000FF))
 }
 
 // Returns the canvas rectangle of the first inline item drawn with `text`.

@@ -103,17 +103,11 @@ impl ByteSink
     // is closed and later writes, patches, and flushes fail with [[Core.Errors.BadParameterError]].
     mtd write(bytes: [..] const u8) fail
     {
-        try .requireOpen()
-
         let count = bytes.count
+        try .requireWritable(count)
         if not count
         {
             return
-        }
-
-        if count > Swag.U64.Max - .written
-        {
-            fail OverflowError{"byte sink write exceeds the stream position limit"}
         }
 
         if not .isFile
@@ -205,12 +199,8 @@ impl ByteSink
         }
         else if #sizeof(T) and #sizeof(T) <= 8
         {
-            try .requireOpen()
             const Size = #sizeof(T)
-            if Size > Swag.U64.Max - .written
-            {
-                fail OverflowError{"byte sink write exceeds the stream position limit"}
-            }
+            try .requireWritable(Size)
 
             if .isFile
             {
@@ -350,6 +340,16 @@ impl ByteSink
         .failed = true
         .stream.close()
         try error.raise()
+    }
+
+    #[Swag.Inline]
+    private mtd requireWritable(count: u64) fail
+    {
+        try .requireOpen()
+        if count > Swag.U64.Max - .written
+        {
+            fail OverflowError{"byte sink write exceeds the stream position limit"}
+        }
     }
 
     private mtd requireOpen() fail

@@ -54,17 +54,14 @@ impl CaptureRecovery
     // Repeated loss notifications extend the queue's gap without delaying an already due retry.
     mtd deviceLost(tick: u64) fail
     {
-        if not .lost and tick > Swag.U64.Max - .retryDelay
+        if .lost
         {
-            fail OverflowError{"capture retry deadline overflows"}
+            try .queue.markLost(tick)
+            return
         }
 
-        try .queue.markLost(tick)
-        if not .lost
-        {
-            .nextRetry = tick + .retryDelay
-            .lost      = true
-        }
+        try .markLostAndScheduleRetry(tick)
+        .lost = true
     }
 
     // Reports whether a reopen should be attempted now.
@@ -80,13 +77,7 @@ impl CaptureRecovery
             fail BadParameterError{"capture retry is not due"}
         }
 
-        if tick > Swag.U64.Max - .retryDelay
-        {
-            fail OverflowError{"capture retry deadline overflows"}
-        }
-
-        try .queue.markLost(tick)
-        .nextRetry = tick + .retryDelay
+        try .markLostAndScheduleRetry(tick)
     }
 
     // Marks a reopened device ready and preserves the full outage as a sample gap.
@@ -100,5 +91,16 @@ impl CaptureRecovery
         try .queue.markRestored(tick)
         .lost      = false
         .nextRetry = 0
+    }
+
+    private mtd markLostAndScheduleRetry(tick: u64) fail
+    {
+        if tick > Swag.U64.Max - .retryDelay
+        {
+            fail OverflowError{"capture retry deadline overflows"}
+        }
+
+        try .queue.markLost(tick)
+        .nextRetry = tick + .retryDelay
     }
 }

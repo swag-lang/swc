@@ -24,42 +24,22 @@ func buildPanoramaCropImage(source: Image)->Image
     return result
 }
 
-func buildMirroredImage(source: Image)->Image
-{
-    var result = cloneImage(source)
-    result.mirror()
-    return result
-}
-
-func buildFlippedImage(source: Image)->Image
-{
-    var result = cloneImage(source)
-    result.flip()
-    return result
-}
-
-func buildRotatedImage(source: Image, angle: Image.Rotation)->Image => source.rotated(angle)
-
-func buildExpandedImage(source: Image)->Image
-{
-    var result = cloneImage(source)
-    result.expand(30, 18, 30, 18, Color.fromArgb(255, 249, 244, 234))
-    return result
-}
-
 func buildTransformCards(source: Image)
 {
     setImageCard(ref g_TransformCards[0], "Detail crop", "cropped(...) + expand(...)", buildDetailCropImage(source))
     setImageCard(ref g_TransformCards[1], "Wide crop", "cropped(...) + expand(...)", buildPanoramaCropImage(source))
-    setImageCard(ref g_TransformCards[2], "Mirror", "mirror()", buildMirroredImage(source))
-    setImageCard(ref g_TransformCards[3], "Flip", "flip()", buildFlippedImage(source))
-    setImageCard(ref g_TransformCards[4], "Rotate 90", "rotated(.Clockwise90)", buildRotatedImage(source, .Clockwise90))
-    setImageCard(ref g_TransformCards[5], "Rotate 180", "rotated(.HalfTurn)", buildRotatedImage(source, .HalfTurn))
+    setImageCard(ref g_TransformCards[2], "Mirror", "mirrored()", source.mirrored())
+    setImageCard(ref g_TransformCards[3], "Flip", "flipped()", source.flipped())
+    setImageCard(ref g_TransformCards[4], "Rotate 90", "rotated(.Clockwise90)", source.rotated(.Clockwise90))
+    setImageCard(ref g_TransformCards[5], "Rotate 180", "rotated(.HalfTurn)", source.rotated(.HalfTurn))
     setImageCard(ref g_TransformCards[6],
                  "Rotate 270",
                  "rotated(.Clockwise270)",
-                 buildRotatedImage(source, .Clockwise270))
-    setImageCard(ref g_TransformCards[7], "Expand frame", "expand(30, 18, 30, 18)", buildExpandedImage(source))
+                 source.rotated(.Clockwise270))
+    setImageCard(ref g_TransformCards[7],
+                 "Expand frame",
+                 "expanded(30, 18, 30, 18)",
+                 source.expanded(30, 18, 30, 18, Color.fromArgb(255, 249, 244, 234)))
 }
 
 func drawTransformPage(painter: *Pixel.Painter)

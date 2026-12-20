@@ -228,11 +228,17 @@ impl ViewerWindow
     }
 
     // Puts an explored directory at the head of the folders the home offers.
-    mtd rememberExplored(location: string)
+    mtd rememberExplored(location: string, listed = false)
     {
-        if .thumbnailMode or not .privacy.mayRemember(location) or not Directory.exists(location)
+        if .thumbnailMode or not location.count or not .privacy.mayRemember(location) or (not listed and not Directory.exists(location))
         {
             return
+        }
+
+        if let primary = .workspace?.primary where primary != me
+        {
+            .privacy.shareKnownPolicy(location, ref primary.privacy)
+            primary.rememberExplored(location, listed: true)
         }
 
         for one, index in .exploredFolders where Utf8.compare(one.toSlice(), location, .Latin1NoCase) == 0

@@ -310,6 +310,7 @@ struct Explorer
     holdsMedia:            bool     // Whether the page shows films or albums, whose pictures may come from online.
     restoredView:          ExplorerFolderState
     restoringView:         bool
+    folderVisitOpen:      bool
     privateView:           bool     // A private visit stays transient until the location is entered again.
 }
 
@@ -1171,13 +1172,40 @@ impl Explorer
                                   not .entries[.selected].directory and
                                   (Path.hasExtension(.entries[.selected].path, ".mp3") or Path.hasExtension(.entries[.selected].path, ".flac"))
 
+    // Returns the displayed directory while its Explorer visit is still open.
+    mtd const recentFolder()->string
+    {
+        if .folderVisitOpen and .listingMatchesRequest and not .listing.isArchive and not .privateView
+        {
+            return .listing.path.toString()
+        }
+
+        return ""
+    }
+
+    mtd rememberRecentFolder()
+    {
+        let folder = .recentFolder()
+        if folder.count
+        {
+            .window.rememberExplored(folder, listed: true)
+        }
+    }
+
     // Shows or hides the listing.
-    mtd setShown(visible: bool)
+    mtd setShown(visible: bool, rememberFolder = true)
     {
         if not visible
         {
+            if rememberFolder
+            {
+                .rememberRecentFolder()
+            }
+
             .clearFileDrag()
         }
+
+        .folderVisitOpen = visible
 
         // A hidden Explorer keeps its queued events: the end of a listing or a preview it still
         // waits for must reach it, or the load would read as running once the page shows again.

@@ -757,7 +757,16 @@ impl IWnd for ViewerWindow
 
         if .isWorkspacePrimary()
         {
-            .workspace?.finishSceneRestore(resume: false)
+            if .workspace
+            {
+                .workspace.finishSceneRestore(resume: false)
+                .workspace.rememberFoldersOnExit()
+            }
+            else
+            {
+                .explorer?.rememberRecentFolder()
+            }
+
             catch .saveState()
         }
 
@@ -2433,7 +2442,6 @@ impl ViewerWindow
 
         .explorerActive = true
         .privacy.track(source)
-        .rememberExplored(source)
         .closeFile(forExplorer: true)
         .home.hide(keepActivities: true)
         .searchBox.setText(.explorer.filter.text(), notify: false)

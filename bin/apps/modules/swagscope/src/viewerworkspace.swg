@@ -23,6 +23,7 @@ struct SceneView
     explorerState:   ExplorerFolderState
     explorerHistory: NavigationHistory
     explorerArchive: bool
+    exploredFolder:  String    // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
     offset:          f64
     behind:          bool
@@ -767,8 +768,13 @@ impl ViewerWorkspace
                 document.privacy.shareKnownPolicy(view.path, ref .primary.privacy)
             }
 
+            if not view.exploredFolder.isEmpty()
+            {
+                document.privacy.shareKnownPolicy(view.exploredFolder, ref .primary.privacy)
+            }
+
             view.document = null
-            .retireDocument(document)
+            .retireDocument(document, rememberExplorer: false)
         }
     }
 
@@ -781,11 +787,13 @@ impl ViewerWorkspace
         }
 
         view.playMode = document.playMode
+        view.exploredFolder.clear()
 
         // An Explorer can still be visible while a different file is opening in this pane.
         if document.isExploring() and not document.explorerTransition
         {
             let explorer = unwrap document.explorer
+            view.exploredFolder = explorer.recentFolder()
             if explorer.restoringView
             {
                 view.explorerState = explorer.restoredView
@@ -1057,6 +1065,39 @@ impl ViewerWorkspace
         catch .primary.saveState()
     }
 
+    // Records the last folder from each Explorer in a closing tab.
+    private mtd rememberClosedFolders(scene: *ViewerScene)
+    {
+        for ref view in scene.views
+        {
+            if view.document
+            {
+                view.document.explorer?.rememberRecentFolder()
+            }
+            else if not view.exploredFolder.isEmpty()
+            {
+                .primary.rememberExplored(view.exploredFolder, listed: true)
+            }
+        }
+    }
+
+    mtd rememberFoldersOnExit()
+    {
+        for scene, index in .scenes where index != .active
+        {
+            .rememberClosedFolders(unwrap scene)
+        }
+
+        if let scene = .scene()
+        {
+            .rememberClosedFolders(scene)
+        }
+        else
+        {
+            .primary.explorer?.rememberRecentFolder()
+        }
+    }
+
     mtd closeScene(index: u64)
     {
         if index >= .scenes.count
@@ -1071,6 +1112,7 @@ impl ViewerWorkspace
             .suspendScene(capturePreview: false)
         }
 
+        .rememberClosedFolders(unwrap .scenes[index])
         .app().renderer.removeTexture(ref .scenes[index]!.preview)
         .scenes.deleteAt(index)
         if selected
@@ -1104,6 +1146,7 @@ impl ViewerWorkspace
 
         for index in reversed(.scenes.count) where not keepTab or index != keep
         {
+            .rememberClosedFolders(unwrap .scenes[index])
             .app().renderer.removeTexture(ref .scenes[index]!.preview)
             .scenes.deleteAt(index)
         }
@@ -1124,7 +1167,7 @@ impl ViewerWorkspace
     // Tells whether the document has been retired and is waiting to be destroyed.
     mtd const isRetiring(document: *ViewerWindow)->bool => .retiring.contains(document)
 
-    mtd retireDocument(document: *ViewerWindow)
+    mtd retireDocument(document: *ViewerWindow, rememberExplorer = true)
     {
         if .isHoveredDocument(document)
         {
@@ -1146,7 +1189,7 @@ impl ViewerWorkspace
             document.historyCleanup.task.cancel()
         }
 
-        document.closeFile()
+        document.closeFile(rememberExplorer: rememberExplorer or document.explorerTransition)
         document.stopTimer(ref document.startupTimer)
 
         // The primary window becomes the home again and still owns its activities.

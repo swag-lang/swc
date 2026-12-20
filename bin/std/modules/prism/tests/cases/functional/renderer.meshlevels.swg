@@ -445,9 +445,10 @@ func checkCookedLevels(subdivisions: u32)
         streams.extraSets = 1
         streams.extras.resize(streams.vertices.count * 2)
         var indices, expected: Array!{u32}
+        let attributes = streams.vertices[0]
         for vertex in distinct * 2
         {
-            streams.vertices[vertex] = streams.vertices[0]
+            streams.vertices[vertex] = attributes
             let code = vertex % distinct
             streams.extras[vertex * 2] = cast(f32, code)
             indices.add([vertex, 20_u32, 21_u32])

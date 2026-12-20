@@ -48,7 +48,7 @@ The charter's token table maps onto the code like this:
 | Chosen segment, tool tip | `segment`, `tip` | segment and tool-tip parts |
 | Floating shadow, dim, veils | `shadow`, `veil` | `floating_Shadow`, `lens_Dim`, `veilSoft`/`Medium`/`Strong` |
 
-[`theme.colors.swg`](../../../bin/std/modules/gui/tests/cases/functional/theme.colors.swg) pins the
+[`theme.colors.swg`](../../../bin/std/modules/gui/tests/cases/functional/theme/theme.colors.swg) pins the
 charter values. If a derivation lands one step away from the table, the derivation has a defect;
 it is not a new value. Information notices use Arc: there is no separate information hue.
 

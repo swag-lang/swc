@@ -19,6 +19,12 @@ namespace TraceCommands
     const CloseAnalysis    = "scope.trace.closeRangeAnalysis"
     const InspectAnalysis  = "scope.trace.getRangeAnalysis"
     const SortAnalysis     = "scope.trace.sortRangeAnalysis"
+    const ToggleOccurrences   = "scope.trace.toggleOccurrences"
+    const SortOccurrences     = "scope.trace.sortOccurrences"
+    const InspectOccurrences  = "scope.trace.getOccurrences"
+    const OccurrenceFilters   = "scope.trace.setOccurrenceFilters"
+    const PreviousSlice       = "scope.trace.previousSlice"
+    const NextSlice           = "scope.trace.nextSlice"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
     const ExpandTracks      = "scope.trace.expandTracks"
@@ -39,7 +45,9 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range,
                             TraceCommands.Measure, TraceCommands.ClearMeasurement,
                             TraceCommands.Analyze, TraceCommands.CloseAnalysis,
-                            TraceCommands.InspectAnalysis, TraceCommands.SortAnalysis]
+                            TraceCommands.InspectAnalysis, TraceCommands.SortAnalysis,
+                            TraceCommands.ToggleOccurrences, TraceCommands.SortOccurrences, TraceCommands.InspectOccurrences,
+                            TraceCommands.OccurrenceFilters, TraceCommands.PreviousSlice, TraceCommands.NextSlice]
 
 private struct SortRangeRequest
 {
@@ -51,6 +59,7 @@ private struct SelectEventRequest
 {
     track, event: u32
     reveal:       bool = true
+    frame:        bool = true
 }
 
 struct TraceViewState
@@ -88,6 +97,12 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.CloseAnalysis:     return {words.cmd_CloseAnalysis, words.desc_CloseAnalysis, .WndClose}
     case TraceCommands.InspectAnalysis:   return {words.cmd_InspectAnalysis, words.desc_InspectAnalysis, .Information}
     case TraceCommands.SortAnalysis:      return {words.cmd_SortAnalysis, words.desc_SortAnalysis, .Information}
+    case TraceCommands.ToggleOccurrences:   return {words.cmd_ToggleOccurrences, words.desc_ToggleOccurrences, .Rows}
+    case TraceCommands.SortOccurrences:     return {words.cmd_SortOccurrences, words.desc_SortOccurrences, .Rows}
+    case TraceCommands.InspectOccurrences:  return {words.cmd_InspectOccurrences, words.desc_InspectOccurrences, .Information}
+    case TraceCommands.OccurrenceFilters:   return {words.cmd_OccurrenceFilters, words.desc_OccurrenceFilters, .Options}
+    case TraceCommands.PreviousSlice:       return {words.cmd_PreviousSlice, words.desc_PreviousSlice, .ChevronLeft}
+    case TraceCommands.NextSlice:           return {words.cmd_NextSlice, words.desc_NextSlice, .ChevronRight}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
     case TraceCommands.ExpandTracks:      return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
@@ -98,11 +113,11 @@ func commandInfo(id: string)->CommandInfo
     }
 }
 
-func sendSelection(wnd: *Wnd, location: Location, reveal: bool)
+func sendSelection(wnd: *Wnd, location: Location, reveal: bool, frame = true)
 {
     let track = Format.toString("--track=%", location.track)
     let event = Format.toString("--event=%", location.event)
-    wnd.sendCommandEvent(TraceCommands.Select, [track.toString(), event.toString(), reveal ? "--reveal=true" : "--reveal=false"])
+    wnd.sendCommandEvent(TraceCommands.Select, [track.toString(), event.toString(), reveal ? "--reveal=true" : "--reveal=false", frame ? "--frame=true" : "--frame=false"])
 }
 
 func sendMeasurement(wnd: *Wnd, startUs, endUs: f64)
@@ -121,7 +136,10 @@ impl Panel
                                    id != TraceCommands.Range and
                                    id != TraceCommands.Measure and
                                    id != TraceCommands.InspectAnalysis and
-                                   id != TraceCommands.SortAnalysis
+                                   id != TraceCommands.SortAnalysis and
+                                   id != TraceCommands.SortOccurrences and
+                                   id != TraceCommands.OccurrenceFilters and
+                                   id != TraceCommands.InspectOccurrences
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -130,7 +148,8 @@ impl Panel
 
         let select = commandInfo(TraceCommands.Select)
         entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
-        for id in [TraceCommands.Range, TraceCommands.Measure, TraceCommands.SortAnalysis]
+        for id in [TraceCommands.Range, TraceCommands.Measure, TraceCommands.SortAnalysis,
+                   TraceCommands.SortOccurrences, TraceCommands.OccurrenceFilters]
         {
             let info = commandInfo(id)
             entries.addArgumentCommand(id,
@@ -139,7 +158,7 @@ impl Panel
                                        func|view = me, id|(args) { catch view.runCommand(id, args) },
                                        disabled: .commandDisabled(id),
                                        list: false,
-                                       argumentHelp: id == TraceCommands.SortAnalysis ? texts().args_AnalysisSort : texts().args_Range)
+                                       argumentHelp: traceArgumentHelp(id))
         }
     }
 
@@ -162,11 +181,17 @@ impl Panel
                 spec.argumentRequired = true
                 spec.argumentType     = TraceInterval
             }
-            else if id == TraceCommands.SortAnalysis
+            else if id == TraceCommands.SortAnalysis or id == TraceCommands.SortOccurrences
             {
-                spec.argumentHelp     = texts().args_AnalysisSort
+                spec.argumentHelp     = traceArgumentHelp(id)
                 spec.argumentRequired = true
                 spec.argumentType     = SortRangeRequest
+            }
+            else if id == TraceCommands.OccurrenceFilters
+            {
+                spec.argumentHelp     = texts().args_OccurrenceFilters
+                spec.argumentRequired = true
+                spec.argumentType     = OccurrenceFilters
             }
 
             bindings[index] = {
@@ -208,6 +233,16 @@ impl Panel
             return not .analysis or not .analysis.isLocallyVisible()
         }
 
+        if id == TraceCommands.SortOccurrences or id == TraceCommands.InspectOccurrences
+        {
+            return not .occurrences or not .occurrences.isLocallyVisible()
+        }
+
+        if id == TraceCommands.PreviousSlice or id == TraceCommands.NextSlice
+        {
+            return not timeline.document.contains(adjacentSlice(timeline, id == TraceCommands.PreviousSlice))
+        }
+
         if id == TraceCommands.Analyze or id == TraceCommands.ClearMeasurement
         {
             return not timeline.measurement.hasDuration()
@@ -228,7 +263,9 @@ impl Panel
            id != TraceCommands.Select and
            id != TraceCommands.Range and
            id != TraceCommands.Measure and
-           id != TraceCommands.SortAnalysis
+           id != TraceCommands.SortAnalysis and
+           id != TraceCommands.OccurrenceFilters and
+           id != TraceCommands.SortOccurrences
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -279,6 +316,38 @@ impl Panel
             pane.order = {RangeColumns[request.column], request.descending}
             pane.refresh()
 
+        case TraceCommands.ToggleOccurrences:
+            .toggleOccurrences()
+
+        case TraceCommands.SortOccurrences:
+            var request: SortRangeRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.column) or request.column >= 4
+            {
+                fail BadParameterError{texts().err_OccurrenceSort}
+            }
+
+            .occurrences!.sort(request.column, request.descending)
+
+        case TraceCommands.InspectOccurrences:
+            if receive
+            {
+                var report = .occurrences!.state
+                report.filters = .occurrenceFilters
+                for ref row in report.rows
+                {
+                    row.hidden = view.tracks[row.location.track].hidden
+                }
+
+                try receive(report)
+            }
+
+        case TraceCommands.OccurrenceFilters:
+            try .setOccurrenceFilters(arguments)
+
+        case TraceCommands.PreviousSlice, TraceCommands.NextSlice:
+            view.select(adjacentSlice(view, id == TraceCommands.PreviousSlice), reveal: true, frame: false)
+
         case TraceCommands.ClearMeasurement:
             view.setMeasurement({})
 
@@ -316,7 +385,7 @@ impl Panel
                 fail BadParameterError{"A trace track and an event on that track are required"}
             }
 
-            view.select(location, reveal: request.reveal)
+            view.select(location, reveal: request.reveal, frame: request.frame)
 
         case TraceCommands.Inspect:
             if receive
@@ -336,5 +405,72 @@ impl Panel
                 try receive(report)
             }
         }
+    }
+}
+
+private func traceArgumentHelp(id: string)->string
+{
+    switch id
+    {
+    case TraceCommands.SortAnalysis:      return texts().args_AnalysisSort
+    case TraceCommands.SortOccurrences:   return texts().args_OccurrenceSort
+    case TraceCommands.OccurrenceFilters:  return texts().args_OccurrenceFilters
+    default: return texts().args_Range
+    }
+}
+
+private func adjacentSlice(view: *const Timeline, previous: bool)->Location
+{
+    let selected = view.selection
+    if not view.document.contains(selected)
+    {
+        return {}
+    }
+
+    if previous
+    {
+        return selected.event ? Location{selected.track, selected.event - 1} : Location{}
+    }
+
+    return selected.event + 1 < view.document.tracks[selected.track].events.count ?
+           Location{selected.track, selected.event + 1} : Location{}
+}
+
+impl Panel
+{
+    private mtd setOccurrenceFilters(arguments: [..] const string) fail
+    {
+        var request: OccurrenceFilters
+        let parsed = try CommandLine.parse(ref request, arguments)
+        let current = ref .occurrenceFilters
+        if not parsed.isSet(ref request.selectedTracks)
+        {
+            request.selectedTracks = current.selectedTracks
+        }
+
+        if not parsed.isSet(ref request.measuredRange)
+        {
+            request.measuredRange = current.measuredRange
+        }
+
+        if not request.replacePredicates
+        {
+            if not parsed.isSet(ref request.minDurationUs) { request.minDurationUs = current.minDurationUs }
+            if not parsed.isSet(ref request.maxDurationUs) { request.maxDurationUs = current.maxDurationUs }
+            if not parsed.isSet(ref request.argumentKey)   { request.argumentKey = current.argumentKey }
+            if not parsed.isSet(ref request.argumentValue) { request.argumentValue = current.argumentValue }
+        }
+
+        if not Math.isFinite(request.minDurationUs) or not Math.isFinite(request.maxDurationUs) or
+           request.minDurationUs < 0 or request.maxDurationUs < request.minDurationUs or
+           (request.argumentKey.isEmpty() and not request.argumentValue.isEmpty())
+        {
+            fail BadParameterError{texts().err_OccurrenceFilters}
+        }
+
+        request.replacePredicates = false
+        .occurrenceFilters = #move request
+        .occurrences?.updateScope()
+        .services.searchChanged(me)
     }
 }

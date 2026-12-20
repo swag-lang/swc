@@ -564,3 +564,62 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
                        })
     return report
 }
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/analysis/range.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    host.click(view.navigation!.occurrences.surfaceRect().center())
+    let pane = unwrap view.occurrences
+    Swag.require(pane.isLocallyVisible())
+    window.searchBox.setText("Decode")
+    for 8 where window.searchTimer
+    {
+        host.fireTimer(unwrap window.searchTimer)
+    }
+
+    Swag.require(pane.state.complete and pane.state.rows.count == 4)
+    Swag.require(pane.state.rows[0].durationUs == 11)
+    expect view.runCommand(TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
+    timeline.selectTrack(0, .None)
+    pane.selectedTracks.toggle()
+    pane.measuredRange.toggle()
+    Swag.require(pane.state.rows.count == 2 and pane.state.rows[0].startUs == 2)
+
+    pane.filtersEdit.setText("--min-duration-us=2 --argument-key=asset --argument-value=oak")
+    pane.filtersEdit.setFocus()
+    host.keyPress(.Return)
+    Swag.require(pane.state.rows.count == 1 and pane.state.rows[0].durationUs == 8)
+    let result = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getOccurrences"}""")
+    let state = expect Mcp.decode!{OccurrenceState}(result, ["query", "rows", "filters"])
+    defer Memory.delete(state)
+    Swag.require(state.query == "Decode" and state.rows.count == 1 and state.filters.argumentKey == "asset")
+
+    expect view.runCommand(TraceCommands.Range, ["--start-us=10", "--end-us=18"])
+    pane.list.setFocusedIndex(0)
+    pane.list.listView.setFocus()
+    host.keyPress(.Return)
+    Swag.require(timeline.document.contains(timeline.selection))
+    Swag.require(timeline.document.event(timeline.selection).start == 2 and timeline.span == 8 and timeline.start < 10)
+    expect view.runCommand(TraceCommands.NextSlice, [])
+    Swag.require(timeline.document.event(timeline.selection).start == 4 and timeline.span == 8)
+    expect view.runCommand(TraceCommands.PreviousSlice, [])
+    host.keyPress(.Return, .Control)
+    Swag.require(timeline.document.event(timeline.selection).start == 2 and timeline.span > 8)
+
+    // Hiding the scoped track removes its matches. A search over all tracks can reveal them.
+    expect view.runCommand(TraceCommands.HideTracks, [])
+    Swag.require(pane.state.rows.isEmpty())
+    expect view.runCommand(TraceCommands.OccurrenceFilters, ["--selected-tracks=false"])
+    Swag.require(pane.state.rows.count == 1 and pane.state.rows[0].hidden)
+    pane.list.setFocusedIndex(0)
+    host.keyPress(.Return)
+    Swag.require(not timeline.tracks[0].hidden)
+    expect view.runCommand(TraceCommands.ClearMeasurement, [])
+    Swag.require(pane.state.rows.isEmpty())
+}

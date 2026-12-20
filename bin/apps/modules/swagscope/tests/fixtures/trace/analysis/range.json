@@ -4,9 +4,9 @@
     {"ph":"M","name":"thread_name","pid":1,"tid":2,"args":{"name":"Worker"}},
     {"ph":"X","name":"Frame work","pid":1,"tid":1,"ts":0,"dur":20},
     {"ph":"X","name":"Decode","pid":1,"tid":1,"ts":1,"dur":3},
-    {"ph":"X","name":"Decode","pid":1,"tid":1,"ts":2,"dur":8},
+    {"ph":"X","name":"Decode","pid":1,"tid":1,"ts":2,"dur":8,"args":{"asset":"oak tree"}},
     {"ph":"X","name":"Upload","pid":1,"tid":1,"ts":4,"dur":11},
-    {"ph":"X","name":"Decode","pid":1,"tid":1,"ts":13,"dur":1},
+    {"ph":"X","name":"Decode","pid":1,"tid":1,"ts":13,"dur":1,"args":{"asset":"rock"}},
     {"ph":"i","name":"Marker","pid":1,"tid":1,"ts":4,"s":"t"},
     {"ph":"i","name":"Marker","pid":1,"tid":1,"ts":16,"s":"t"},
     {"ph":"X","name":"Decode","pid":1,"tid":2,"ts":3,"dur":11}

@@ -146,14 +146,25 @@ impl Timeline
         .setRange(start + (end - start - range) * 0.5, range)
     }
 
-    mtd select(location: Location, reveal = false)
+    mtd select(location: Location, reveal = false, frame = true)
     {
         .stopTimer(ref .pickTimer)
         .selection = location
         if reveal and .document.contains(location)
         {
             .revealTrack(location)
-            .frame()
+            if frame
+            {
+                .frame()
+            }
+            else
+            {
+                let event = .document.event(location)
+                if event.start >= .start + .span or (event.start < .start and event.end <= .start)
+                {
+                    .setRange(event.start - .span * 0.5, .span)
+                }
+            }
         }
 
         .sigSelection.call(me)
@@ -1095,6 +1106,12 @@ private impl IWnd for Timeline
                 .releaseDrag(.dragPoint)
             }
 
+            return
+        }
+
+        if evt.kind == .Pressed and evt.modifiers == .Shift and (evt.key == .Left or evt.key == .Right)
+        {
+            .sendCommandEvent(evt.key == .Left ? TraceCommands.PreviousSlice : TraceCommands.NextSlice)
             return
         }
 

@@ -17,6 +17,7 @@ struct Navigation
     {
         titleFont, suffixFont, formatFont: *Font
         fit: *PushButton
+        occurrences: *IconButton
     }
 }
 
@@ -42,6 +43,9 @@ impl Navigation
 
         result.fit   = PushButton.create(result, texts().ui_Fit, form: .Flat)
         result.fit.sigPressed += func|view = result|(_) { view.sendCommandEvent(TraceCommands.Fit) }
+        result.occurrences = Viewer.createReadingButton(result, .Rows, .Toggle)
+        result.occurrences.dockStyle = .None
+        result.occurrences.sigPressed += func|view = result|(_) { view.sendCommandEvent(TraceCommands.ToggleOccurrences) }
         result.ready = true
         result.translate()
         result.arrange()
@@ -51,6 +55,7 @@ impl Navigation
 
     mtd refresh(timeline: maybe *Timeline)
     {
+        .occurrences.enable(timeline and timeline.document.count != 0)
         .fit.enable(timeline and timeline.document.count != 0 and timeline.span < timeline.document.duration)
     }
 
@@ -59,7 +64,7 @@ impl Navigation
         let box       = .clientRect()
         let size      = .themeMetrics()
         let height    = themeActionButtonSize(size)
-        let right     = Math.max(box.x, .fit.position.x - 2 * size.action_Gap)
+        let right     = Math.max(box.x, .occurrences.position.x - size.action_Gap)
         let available = right - box.x
         let title     = Painter.measureString(.fileTitle, .titleFont).width +
                         Painter.measureString(.fileSuffix, .suffixFont).width
@@ -83,6 +88,7 @@ impl Navigation
         let strings = texts()
         .format      = .native ? strings.ui_NativeFormat : .gzip ? strings.ui_GzipFormat : strings.ui_JsonFormat
         .fit.toolTip = strings.cmd_Fit
+        .occurrences.toolTip = strings.cmd_ToggleOccurrences
         .fit.setText(.compactFit ? "" : strings.ui_Fit)
         if .compactFit
         {
@@ -112,6 +118,7 @@ impl Navigation
         let fit = compact ? height : fitLabel
         let y   = Math.round((box.height - size.inspector_RowGap - height) * 0.5)
         .fit.setPosition(box.right() - fit, y, fit, height)
+        .occurrences.setPosition(.fit.position.x - height - size.action_Gap, y, height, height)
     }
 }
 

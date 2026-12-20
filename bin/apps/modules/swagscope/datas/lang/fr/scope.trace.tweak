@@ -61,7 +61,7 @@ desc_Inspect Donne la plage visible, la mesure, le nombre de pistes et l’évé
 desc_Range Affiche un intervalle mesuré depuis le début de la capture.
 desc_Measure Affiche le temps écoulé entre deux points de la règle.
 desc_ClearMeasurement Efface l’intervalle mesuré dans la chronologie.
-args_Select --track <indice de piste à partir de zéro> --event <indice d’événement à partir de zéro> [--reveal=true|false]
+args_Select --track <indice de piste à partir de zéro> --event <indice d’événement à partir de zéro> [--reveal=true|false] [--frame=true|false]
 args_Range --start-us <microsecondes écoulées> --end-us <microsecondes écoulées>
 err_Range Le début et la fin doivent définir une plage de durée positive dans la trace.
 err_Invalid Swag Scope ne parvient pas à lire cette trace de performances.
@@ -91,3 +91,31 @@ desc_InspectAnalysis Donne les bornes, les pistes incluses et les totaux par év
 desc_SortAnalysis Trie les résultats de l’analyse selon une colonne.
 args_AnalysisSort --column <0 événement, 1 piste, 2 occurrences, 3 inclusif, 4 propre> [--descending=true|false]
 err_AnalysisSort La colonne de tri doit être comprise entre 0 et 4.
+ui_OccurrenceSelected Pistes sélectionnées
+ui_OccurrenceMeasured Plage mesurée
+ui_OccurrenceFilters Filtres de durée et d’arguments
+ui_OccurrencePrompt Saisissez un nom d’événement dans le champ de recherche.
+ui_OccurrenceStart Début dans la trace
+ui_OccurrenceDuration Durée
+ui_OccurrenceHidden % (masquée)
+ui_OccurrenceCancelled Recherche annulée · % occurrences trouvées
+ui_OccurrenceCapped % résultats affichés · limite atteinte
+ui_OccurrenceOne 1 occurrence
+ui_OccurrenceCount % occurrences
+cmd_ToggleOccurrences Basculer les occurrences
+desc_ToggleOccurrences Affiche ou ferme le tableau des résultats de recherche d’événements.
+cmd_SortOccurrences Trier les occurrences
+desc_SortOccurrences Classe les résultats par événement, piste, début ou durée.
+cmd_InspectOccurrences Lire les occurrences
+desc_InspectOccurrences Donne la portée, l’état de la recherche et l’emplacement des événements correspondants.
+cmd_OccurrenceFilters Régler les filtres d’occurrences
+desc_OccurrenceFilters Restreint la recherche par nom selon les pistes, la mesure, la durée ou les arguments enregistrés.
+cmd_PreviousSlice Événement précédent sur la piste
+desc_PreviousSlice Inspecte l’événement précédent de cette piste au zoom actuel.
+cmd_NextSlice Événement suivant sur la piste
+desc_NextSlice Inspecte l’événement suivant de cette piste au zoom actuel.
+args_OccurrencePredicates Appuyez sur Entrée pour appliquer. Exemple avec --min-duration-us=500 --argument-key=asset --argument-value=bois. Utilisez --max-duration-us pour définir une limite haute.
+args_OccurrenceFilters [--selected-tracks=true/false] [--measured-range=true/false] [--min-duration-us <microsecondes>] [--max-duration-us <microsecondes>] [--argument-key <clé exacte>] [--argument-value <texte contenu>] [--replace-predicates=true/false]
+args_OccurrenceSort --column <0 événement, 1 piste, 2 début, 3 durée> [--descending=true/false]
+err_OccurrenceSort La colonne de tri doit être comprise entre 0 et 3.
+err_OccurrenceFilters Utilisez des durées positives ou nulles et indiquez la clé de l’argument pour rechercher une valeur.

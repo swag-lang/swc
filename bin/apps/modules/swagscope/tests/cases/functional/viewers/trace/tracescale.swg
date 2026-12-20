@@ -85,4 +85,20 @@ using Core, Gui, Gui.Testing, Viewers.Trace
         Console.println("Trace scale: ", Events, " events, opening plus window setup ", opened,
                         " ms, 24 CPU repaints ", renderTime.elapsedMilliseconds(), " ms")
     }
+
+    expect view.runCommand(TraceCommands.ToggleOccurrences, [])
+    let pane = unwrap view.occurrences
+    window.searchBox.setText("sample")
+    Swag.require(not pane.state.complete and window.searchTimer)
+    window.cancelSearch()
+    Swag.require(pane.state.cancelled and pane.state.rows.count > 0)
+
+    window.restartSearch()
+    for 64 where window.searchTimer
+    {
+        host.fireTimer(window.searchTimer)
+    }
+
+    Swag.require(pane.state.complete and pane.state.capped and not pane.state.cancelled)
+    Swag.require(pane.state.rows.count == ViewerWindow.SearchMatchLimit and pane.list.lineCount() == ViewerWindow.SearchMatchLimit)
 }

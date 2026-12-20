@@ -18,6 +18,9 @@ struct Panel
     overview:      maybe *Overview
     body:          maybe *Wnd
     analysis:      maybe *RangeAnalysisPane
+    occurrences:   maybe *OccurrencePane
+    occurrenceFilters: OccurrenceFilters
+    searchMeasurement: TraceInterval
 }
 
 impl Panel
@@ -37,6 +40,15 @@ impl Panel
         with result.body = Wnd.create!{Wnd}(result, "scope.trace.body")
         {
             .dockStyle = .Center
+            .hookOnEvent = func|result|(_, evt)
+            {
+                if evt is ResizeEvent
+                {
+                    result.analysis?.arrange(result.body!.clientRect().height)
+                }
+
+                return false
+            }
         }
 
         result.load.start(host.fileName(), ref loadDocument, result)
@@ -53,20 +65,16 @@ impl Panel
     {
         let body = unwrap .body
         let timeline = unwrap .timeline
+        if let pane = .occurrences where pane.isLocallyVisible()
+        {
+            .hideOccurrences()
+        }
+
         if not .analysis
         {
             let pane = RangeAnalysisPane.create(body, timeline)
             .analysis = pane
             timeline.sigAnalysisInput += func|pane|(_) { pane.refresh() }
-            body.hookOnEvent = func|body, pane|(_, evt)
-            {
-                if evt is ResizeEvent
-                {
-                    pane.arrange(body.clientRect().height)
-                }
-
-                return false
-            }
         }
 
         let pane = .analysis
@@ -75,6 +83,64 @@ impl Panel
         pane.refresh()
         body.applyLayout()
         pane.list.setFocus()
+    }
+
+    private mtd arrangeOccurrences()
+    {
+        if let pane = .occurrences where pane.isLocallyVisible()
+        {
+            let navigationHeight = .navigation!.position.height
+            let overviewHeight = .overview and .overview.isLocallyVisible() ? .overview.position.height : 0
+            pane.arrange(Math.max(0, .clientRect().height - navigationHeight - overviewHeight))
+        }
+    }
+
+    mtd toggleOccurrences()
+    {
+        if let pane = .occurrences where pane.isLocallyVisible()
+        {
+            .hideOccurrences()
+            .timeline!.setFocus()
+            return
+        }
+
+        if let pane = .analysis where pane.isLocallyVisible()
+        {
+            .closeAnalysis()
+        }
+
+        if not .occurrences
+        {
+            .occurrences = OccurrencePane.create(me, me)
+        }
+
+        let pane = .occurrences
+        pane.show(true)
+        .navigation!.occurrences.setChecked(true)
+        .arrangeOccurrences()
+        pane.updateScope()
+        .applyLayout()
+        .services.searchChanged(me)
+    }
+
+    private mtd hideOccurrences()
+    {
+        .occurrences!.clearRows()
+        .occurrences.show(false)
+        .navigation!.occurrences.setChecked(false)
+        .applyLayout()
+    }
+
+    private mtd searchInputsChanged(timeline: *Timeline)
+    {
+        .occurrences?.list.invalidate()
+        let measure = timeline.measurement
+        let changed = measure.startUs != .searchMeasurement.startUs or measure.endUs != .searchMeasurement.endUs
+        .searchMeasurement = measure
+        if .occurrenceFilters.selectedTracks or (.occurrenceFilters.measuredRange and changed)
+        {
+            .services.searchChanged(me)
+        }
     }
 
     mtd closeAnalysis()
@@ -128,6 +194,7 @@ impl Panel
                 presentation.placeholder    = texts().ui_Find
                 presentation.useTextOptions = false
             },
+            clear: func|view = me|() { view.occurrences?.clearRows() },
             collectMatches: func|view = me|(query, options, progress, matches) => view.find(query, options, progress, matches),
             revealMatch: func|view = me|(match, _) => view.reveal(match)}
     }
@@ -147,6 +214,13 @@ impl Panel
 
         var matcher  = catch Viewer.createNameMatcher(query, options) { return true }
         let document = ref timeline.document
+        let filters   = ref .occurrenceFilters
+        let range     = timeline.measurement
+        if filters.measuredRange and not range.hasDuration()
+        {
+            return true
+        }
+
         const PerPass    = 8192_u64
         const MatchLimit = ViewerWindow.SearchMatchLimit + 1
 
@@ -164,7 +238,8 @@ impl Panel
         while trackIndex < document.tracks.count and processed < PerPass and matches.count < MatchLimit
         {
             let track = ref document.tracks[trackIndex]
-            if eventIndex >= track.events.count
+            let display = ref timeline.tracks[trackIndex]
+            if eventIndex >= track.events.count or (filters.selectedTracks and (display.hidden or not display.selected))
             {
                 trackIndex += 1
                 eventIndex = 0
@@ -173,6 +248,24 @@ impl Panel
             }
 
             let event  = ref track.events[eventIndex]
+            if filters.measuredRange and event.start >= range.endUs
+            {
+                trackIndex += 1
+                eventIndex = 0
+                processed  += 1
+                continue
+            }
+
+            let duration = event.end - event.start
+            let inRange = not filters.measuredRange or event.end > range.startUs or
+                          (duration == 0 and event.start == range.startUs)
+            if not inRange or duration < filters.minDurationUs or duration > filters.maxDurationUs
+            {
+                eventIndex += 1
+                processed  += 1
+                continue
+            }
+
             let cached = ref .searchNames[event.name]
             if not deref cached
             {
@@ -184,7 +277,7 @@ impl Panel
                 }
             }
 
-            if deref cached == 2
+            if deref cached == 2 and .matchesOccurrenceArgument(document, {trackIndex, eventIndex}, ref processed)
             {
                 matches.add({major: trackIndex, minor: eventIndex, length: document.names[event.name].length})
             }
@@ -195,6 +288,29 @@ impl Panel
 
         deref progress = (((cast(u64, trackIndex) << 32) | cast(u64, eventIndex)) << 1) | 1
         return trackIndex >= document.tracks.count or matches.count >= MatchLimit
+    }
+
+    private mtd matchesOccurrenceArgument(document: *const Document, location: Location, work: *u64)->bool
+    {
+        let filters = ref .occurrenceFilters
+        if filters.argumentKey.isEmpty()
+        {
+            return true
+        }
+
+        // Charge larger metadata records against the same budget as the name scan.
+        deref work += 8 + document.event(location).argsSize / 128
+        let arguments = catch document.eventArguments(location) { return false }
+        for ref arg in arguments where arg.name == filters.argumentKey
+        {
+            if filters.argumentValue.isEmpty() or
+               Utf8.contains(arg.value, filters.argumentValue.toString())
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     private mtd reveal(match: Viewer.SearchMatch)->bool
@@ -243,6 +359,7 @@ private impl IWnd for Panel
         .overview  = Overview.create(me, timeline)
         .overview.show(timeline.document.count != 0)
         timeline.sigSelection += func|view = me|(_) { view.refreshSelection() }
+        timeline.sigAnalysisInput += func|view = me, timeline|(_) { view.searchInputsChanged(timeline) }
         timeline.sigViewport += func|view = me, timeline|(_)
         {
             view.navigation!.refresh(timeline)
@@ -255,12 +372,17 @@ private impl IWnd for Panel
         .services.loadingChanged(me)
     }
 
-    mtd impl onResizeEvent(_: *ResizeEvent) => .sizeInspector()
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        .sizeInspector()
+        .arrangeOccurrences()
+    }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
         {
+            .occurrences?.translate()
             if let timeline = .timeline
             {
                 .reportDetails(timeline)

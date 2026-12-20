@@ -58,6 +58,17 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     let left  = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.25, plot.y * 0.5})
     let right = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.64, plot.y * 0.5})
     host.drag(left, right)
+    expect view.runCommand(TraceCommands.ToggleOccurrences, [])
+    window.searchBox.setText("commands")
+    for 8 where window.searchTimer
+    {
+        host.fireTimer(unwrap window.searchTimer)
+    }
+
+    let pane = unwrap view.occurrences
+    pane.selectedTracks.toggle()
+    pane.measuredRange.toggle()
+    Swag.require(pane.state.complete and pane.state.rows.count > 0)
 
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.expanded.encre")

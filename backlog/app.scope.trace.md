@@ -13,20 +13,6 @@ owns recording. Shared viewer lifecycle, resource policy, and standalone deliver
 | Tracy | Which frames or zones account for an outlier, and did a change improve their distribution? Tracy ties inclusive and self-time statistics, per-zone histograms, frame statistics, and comparisons between captures to timeline inspection. [Zone statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4473-L4492) · [Compare traces](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744) |
 | Superluminal | Which code path accounts for the time, and was the thread running or waiting? Published examples use the per-thread timeline alongside a sampled call tree and function-time distribution to investigate hot code and stalls. [NVIDIA Kit profiling example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows) · [Godot rendering investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md) |
 
-### app.scope.trace.002 — Find and inspect occurrences within a useful scope
-
-- Evidence: the search collector matches interned event names in track order. Revealing a match
-  selects it, frames it, and can restore a hidden track. Range analysis can reveal the first
-  occurrence for an event and track. Tracy can drill from a zone to its
-  occurrences and execution-time distribution. [Scope search](../bin/apps/modules/swagscope/src/viewers/trace/panel.swg)
-  · [Tracy Find Zone](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4537-L4572)
-- Next: expose a virtual result list with elapsed start, duration, and track. Add explicit
-  track and interval scopes, then duration and recorded argument predicates. Add previous and
-  next slice actions on the current track for inspection of neighboring work.
-- Done when: a user can find the longest matching asset read on a selected thread in a
-  measured interval, reveal it at the current scale or frame it explicitly, and step to its
-  neighbors. Hidden-track matches, cancellation, and capped results have visible states.
-
 ### app.scope.trace.003 — Organize tracks for dense captures
 
 - Evidence: individual tracks support multi-selection, hiding, and expansion. Process headings

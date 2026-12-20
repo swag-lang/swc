@@ -381,6 +381,12 @@ impl ViewerWindow
         .forgetSearch()
         .searchPendingDirection = direction
         .searchKeepPosition     = keepPosition
+        switch .currentView
+        {
+        case Viewers.Trace.Panel as trace where trace.occurrences and trace.occurrences.isLocallyVisible():
+            .searchKeepPosition = true
+        }
+
         .searchQuery            = requestedQuery
         .searchSpan             = Math.max(.searchQuery.length, 1)
         .searchStartedAt        = Time.monotonicMicroseconds()
@@ -633,6 +639,12 @@ impl ViewerWindow
             .searchCancelButton.enable(false)
             .searchBox.toolTip = .searchBox.isValid() ? .searchToolTip.toString() : appStrings().ui_SearchInvalidRegularExpression
             return
+        }
+
+        switch .currentView
+        {
+        case Viewers.Trace.Panel as trace:
+            trace.occurrences?.publish(.searchMatches.toSlice(), .searchQuery, .searchComplete, .searchMatchesCapped, .searchCancelled)
         }
 
         if .searchQuery.isEmpty() or .searchIncomplete

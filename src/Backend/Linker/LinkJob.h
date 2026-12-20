@@ -43,13 +43,6 @@ struct LinkJob
     bool                           elfRuntimeSymbols = true;  // Emit the non-loaded .swagdbg runtime trace table.
     LinkDebugInfo                  debugInfo;                 // self-contained debug records lowered by prepareLink
 
-    fs::path              nativeLinker;
-    fs::path              nativeLinkResponse;
-    std::vector<fs::path> nativeLibraryDirs;
-    std::vector<Utf8>     nativeLibraryNames;
-    ByteArray             nativeWindowsResources;
-    bool                  nativeDynamicRuntime = false;
-
     // The archive a shared library publishes beside its DLL, holding the very same code one
     // function per member so an executable links only what it reaches. Empty path when the build
     // publishes the image alone.

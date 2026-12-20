@@ -1221,6 +1221,13 @@ NativeBackendBuilder::~NativeBackendBuilder()
         compiler_->setActiveNativeBuilder(nullptr);
 }
 
+bool NativeBackendBuilder::usesStaticWindowsRuntime() const
+{
+    return compiler_->cmdLine().targetOs == Runtime::TargetOs::Windows &&
+           compiler_->buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
+           compiler_->findCompilerTag("Swag.StaticWindowsRuntime");
+}
+
 void NativeBackendBuilder::prepareFunctionCache(const bool preparesArtifact)
 {
     functionCacheEnabled_ = false;
@@ -1234,7 +1241,7 @@ void NativeBackendBuilder::prepareFunctionCache(const bool preparesArtifact)
     const CommandLine& commandLine = compiler_->cmdLine();
     if (!preparesArtifact || commandLine.rebuild || commandLine.command == CommandKind::Test ||
         compiler_->buildCfg().backendKind != Runtime::BuildCfgBackendKind::Executable ||
-        compiler_->buildCfg().backend.debugInfo || compiler_->importedNativeExecuted() || compiler_->findCompilerTag("Swag.NativeLinker"))
+        compiler_->buildCfg().backend.debugInfo || compiler_->importedNativeExecuted())
         return;
 
     NativeArtifactPaths paths;
@@ -1818,8 +1825,6 @@ Result NativeBackendBuilder::tryPrepareIncrementalLink(bool& outPrepared, const 
 {
     outPrepared = false;
     SWC_ASSERT(compiler_ != nullptr);
-    if (compiler_->findCompilerTag("Swag.NativeLinker"))
-        return Result::Continue;
     SWC_RESULT(validateTarget());
 
     adoptArtifactPaths();

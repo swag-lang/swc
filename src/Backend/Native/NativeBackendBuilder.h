@@ -157,6 +157,7 @@ public:
     Result                           finalizeFunctionCacheHit(bool& outHit, SymbolFunction& function, const Utf8& symbolName);
     const NativeFunctionCacheRecord* functionCacheRecord(const SymbolFunction& function) const;
     bool                             functionCacheEnabled() const { return functionCacheEnabled_; }
+    bool                             usesStaticWindowsRuntime() const;
     const fs::path&                  functionCacheArchivePath() const { return functionCacheArchivePath_; }
     const fs::path&                  functionCacheIndexPath() const { return functionCacheIndexPath_; }
 

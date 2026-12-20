@@ -169,6 +169,120 @@ SWC_TEST_BEGIN(CoffReader_MergesRelativeRelocationsWithTrailingBytes)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(CoffReader_MergesGroupedSectionsInSuffixOrder)
+{
+    const std::array        names{".text$mn", ".text$", ".text", ".text$a", ".text$mn"};
+    std::vector<CoffObject> objects(names.size());
+    for (size_t index = 0; index < names.size(); ++index)
+    {
+        CoffInputSection& section = objects[index].sections.emplace_back();
+        section.name              = names[index];
+        section.characteristics   = PE::SCN_CNT_CODE | PE::SCN_MEM_EXECUTE | PE::SCN_MEM_READ;
+        section.bytes.pushBack(static_cast<std::byte>(index));
+        objects[index].definedSymbols.push_back({.name = std::format("code_{}", index)});
+    }
+
+    LinkImage  image;
+    Diagnostic diag;
+    if (!mergeCoffObjectsIntoImage(image, diag, std::move(objects)) || image.sections.size() != 1 || image.symbols.size() != names.size())
+        return Result::Error;
+    const LinkSection&   text = image.sections.front();
+    constexpr std::array expected{std::byte{2}, std::byte{1}, std::byte{3}, std::byte{0}, std::byte{4}};
+    if (text.name != ".text" || !std::ranges::equal(text.bytes, expected))
+        return Result::Error;
+    for (size_t offset = 0; offset < expected.size(); ++offset)
+        if (image.symbols[std::to_integer<size_t>(expected[offset])].value != offset)
+            return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(CoffReader_ReadsWeakExternalFallbacks)
+{
+    for (const uint32_t mode : {PE::WEAK_SEARCH_NOLIBRARY, PE::WEAK_SEARCH_LIBRARY, PE::WEAK_SEARCH_ALIAS})
+    {
+        ByteArray    bytes   = makeCoffReaderObject(false);
+        const size_t symbols = bytes.readLe32(offsetof(PE::FileHeader, PointerToSymbolTable));
+        PE::Symbol   weak{};
+        std::memcpy(weak.N.ShortName, "external", 8);
+        weak.StorageClass       = PE::SYM_CLASS_WEAK_EXTERNAL;
+        weak.NumberOfAuxSymbols = 1;
+        writeRecord(bytes, symbols + 3 * sizeof(PE::Symbol), weak);
+        const PE::WeakExternalAux aux{.TagIndex = 0, .Characteristics = mode};
+        writeRecord(bytes, symbols + 4 * sizeof(PE::Symbol), aux);
+
+        CoffObject object;
+        Diagnostic diag;
+        if (!readCoffObject(object, diag, bytes) || object.weakExternals.size() != 1)
+            return Result::Error;
+        const CoffWeakExternal& external = object.weakExternals.front();
+        if (external.name != "external" || external.fallback != "defined_function_name" ||
+            external.searchLibrary != (mode == PE::WEAK_SEARCH_LIBRARY) ||
+            object.sections.front().relocs.front().symbolName != external.name)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(CoffReader_SeparatesLocalSymbolsWithTheSameName)
+{
+    ByteArray    bytes   = makeCoffReaderObject(false);
+    const size_t symbols = bytes.readLe32(offsetof(PE::FileHeader, PointerToSymbolTable));
+    PE::Symbol   local{};
+    std::memcpy(local.N.ShortName, "local", 5);
+    local.SectionNumber = 1;
+    local.StorageClass  = PE::SYM_CLASS_LABEL;
+    writeRecord(bytes, symbols + 3 * sizeof(PE::Symbol), local);
+    bytes.writeLe32(RELOC_DATA + sizeof(PE::Relocation) + offsetof(PE::Relocation, SymbolTableIndex), 4);
+
+    CoffObject object;
+    Diagnostic diag;
+    if (!readCoffObject(object, diag, bytes.span(), "archive_member_"))
+        return Result::Error;
+    const auto& relocs = object.sections.front().relocs;
+    if (relocs[0].symbolName != "archive_member_3" || relocs[1].symbolName != "archive_member_4")
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(CoffReader_ReadsAlternateNameDirectives)
+{
+    ByteArray                  bytes = makeCoffReaderObject(false);
+    constexpr std::string_view options{" /DEFAULTLIB:ignored \"/ALTERNATENAME:external=local\"\n"};
+    PE::SectionHeader          section{};
+    std::memcpy(section.Name, ".drectve", PE::SIZEOF_SHORT_NAME);
+    section.PointerToRawData = static_cast<uint32_t>(bytes.size());
+    section.SizeOfRawData    = static_cast<uint32_t>(options.size());
+    section.Characteristics  = PE::SCN_LNK_INFO | PE::SCN_LNK_REMOVE;
+    writeRecord(bytes, TEXT_HEADER + sizeof(section), section);
+    bytes.append(options);
+
+    CoffObject object;
+    Diagnostic diag;
+    if (!readCoffObject(object, diag, bytes) || object.weakExternals.size() != 1)
+        return Result::Error;
+    const CoffWeakExternal& alternate = object.weakExternals.front();
+    if (alternate.name != "external" || alternate.fallback != "local" || !alternate.searchLibrary)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(CoffReader_ReadsLongSectionNames)
+{
+    ByteArray bytes = makeCoffReaderObject(false);
+    std::memset(bytes.data() + TEXT_HEADER, 0, PE::SIZEOF_SHORT_NAME);
+    std::memcpy(bytes.data() + TEXT_HEADER, "/4", 2);
+
+    CoffObject object;
+    Diagnostic diag;
+    if (!readCoffObject(object, diag, bytes) || object.sections.front().name != "defined_function_name")
+        return Result::Error;
+
+    std::memcpy(bytes.data() + TEXT_HEADER, "/9999999", PE::SIZEOF_SHORT_NAME);
+    if (readCoffObject(object, diag, bytes))
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(CoffReader_FunctionObjectsRequireLocalRelocations)
 {
     constexpr std::string_view function = "defined_function_name";

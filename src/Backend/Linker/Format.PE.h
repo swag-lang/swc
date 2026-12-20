@@ -19,6 +19,7 @@ namespace swc::PE
     constexpr size_t   DIRECTORY_ENTRY_EXCEPTION                = 3;
     constexpr size_t   DIRECTORY_ENTRY_BASERELOC                = 5;
     constexpr size_t   DIRECTORY_ENTRY_DEBUG                    = 6;
+    constexpr size_t   DIRECTORY_ENTRY_TLS                      = 9;
     constexpr size_t   DIRECTORY_ENTRY_IAT                      = 12;
     constexpr uint16_t SUBSYSTEM_WINDOWS_GUI                    = 2;
     constexpr uint16_t SUBSYSTEM_WINDOWS_CUI                    = 3;
@@ -56,6 +57,23 @@ namespace swc::PE
     {
         uint32_t VirtualAddress;
         uint32_t Size;
+    };
+
+    struct RuntimeFunction
+    {
+        uint32_t BeginAddress;
+        uint32_t EndAddress;
+        uint32_t UnwindInfoAddress;
+    };
+
+    struct TlsDirectory64
+    {
+        uint64_t StartAddressOfRawData;
+        uint64_t EndAddressOfRawData;
+        uint64_t AddressOfIndex;
+        uint64_t AddressOfCallbacks;
+        uint32_t SizeOfZeroFill;
+        uint32_t Characteristics;
     };
 
     struct OptionalHeader64

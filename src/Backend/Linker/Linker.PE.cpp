@@ -1121,6 +1121,13 @@ namespace
         if (builder.startup)
             collectForeignLibs(outLibNames, foreignFunctions, builder.ctx(), builder.startup->code);
 
+        if (builder.usesStaticWindowsRuntime())
+        {
+            outLibNames.erase("ucrt.lib");
+            outLibNames.erase("msvcrt.lib");
+            outLibNames.insert({"libcmt.lib", "libcpmt.lib", "libvcruntime.lib", "libucrt.lib", "oldnames.lib", "uuid.lib"});
+        }
+
         // Search directories: the SDK/MSVC library directories, then dependency link dirs and the folders
         // that hold imported-API artifacts.
         Os::WindowsToolchainPaths toolchain;
@@ -1392,12 +1399,23 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
 
     std::unordered_set<Utf8> undefined;
     collectUndefined(undefined, image, defined);
+    if (builder_->usesStaticWindowsRuntime())
+    {
+        image.entrySymbol = "mainCRTStartup";
+        undefined.insert(image.entrySymbol);
+    }
 
-    std::unordered_set<Utf8>           imported;
-    std::vector<CoffObject>            pulledObjects = std::move(ownObjects);
-    std::vector<FunctionFoldCandidate> functionCandidates;
+    std::unordered_set<Utf8>                   imported;
+    std::vector<CoffObject>                    pulledObjects = std::move(ownObjects);
+    std::vector<FunctionFoldCandidate>         functionCandidates;
+    std::unordered_map<Utf8, CoffWeakExternal> weakExternals;
+    const auto                                 collectWeakExternals = [&](const CoffObject& object) {
+        for (const CoffWeakExternal& weak : object.weakExternals)
+            weakExternals.try_emplace(weak.name, weak);
+    };
     for (size_t index = 0; index < ownObjectCount; ++index)
     {
+        collectWeakExternals(pulledObjects[index]);
         FunctionFoldCandidate functionCandidate;
         collectUndefinedAndFunctionCandidate(undefined, pulledObjects[index], defined, functionCandidate);
         if (functionCandidate.symbolName.empty())
@@ -1409,13 +1427,9 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
 
     std::vector worklist(undefined.begin(), undefined.end());
 
-    while (!worklist.empty())
-    {
-        const Utf8 symbol = std::move(worklist.back());
-        worklist.pop_back();
-        if (defined.contains(symbol) || imported.contains(symbol))
-            continue;
-
+    const auto searchArchives = [&](const Utf8& symbol) {
+        if (const auto weak = weakExternals.find(symbol); weak != weakExternals.end() && !weak->second.searchLibrary)
+            return;
         for (Archive& archive : archives)
         {
             const uint32_t memberOffset = archive.memberOffsetForSymbol(symbol);
@@ -1443,9 +1457,11 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
             }
 
             CoffObject pulled;
-            if (!readCoffObject(pulled, diag, memberBytes))
+            const auto localNamePrefix = std::format("__swc_coff_local_{}_{}_", &archive - archives.data(), memberOffset);
+            if (!readCoffObject(pulled, diag, memberBytes, localNamePrefix))
                 continue;
 
+            collectWeakExternals(pulled);
             for (const CoffInputSymbol& sym : pulled.definedSymbols)
                 defined.insert(pulledDefinedNames.emplace_back(sym.name));
 
@@ -1470,6 +1486,64 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
             pulledObjects.push_back(std::move(pulled));
             break;
         }
+    };
+
+    std::unordered_set<Utf8> unresolved;
+    std::unordered_set<Utf8> requestedFallbacks;
+    do
+    {
+        while (!worklist.empty())
+        {
+            Utf8 symbol = std::move(worklist.back());
+            worklist.pop_back();
+            if (defined.contains(symbol) || imported.contains(symbol))
+                continue;
+            searchArchives(symbol);
+            if (!defined.contains(symbol) && !imported.contains(symbol))
+                unresolved.emplace(std::move(symbol));
+        }
+
+        // A different archive member may define the preferred symbol or supply a
+        // weak record. Consider fallback names after ordinary references settle.
+        for (const Utf8& symbol : unresolved)
+        {
+            if (defined.contains(symbol) || imported.contains(symbol))
+                continue;
+            if (const auto weak = weakExternals.find(symbol); weak != weakExternals.end() && requestedFallbacks.insert(symbol).second)
+                worklist.push_back(weak->second.fallback);
+        }
+    } while (!worklist.empty());
+
+    std::unordered_map<Utf8, Utf8> weakTargets;
+    for (const Utf8& name : requestedFallbacks)
+    {
+        const Utf8* target = &name;
+        for (size_t step = 0; step <= weakExternals.size(); ++step)
+        {
+            if (defined.contains(*target) || imported.contains(*target))
+            {
+                if (target != &name)
+                    weakTargets.emplace(name, *target);
+                break;
+            }
+            const auto weak = weakExternals.find(*target);
+            if (weak == weakExternals.end())
+                break;
+            target = &weak->second.fallback;
+        }
+    }
+
+    if (!weakTargets.empty())
+    {
+        const auto redirectWeakRelocations = [&](auto& sections) {
+            for (auto& section : sections)
+                for (auto& relocation : section.relocs)
+                    if (const auto target = weakTargets.find(relocation.symbolName); target != weakTargets.end())
+                        relocation.symbolName = target->second;
+        };
+        redirectWeakRelocations(image.sections);
+        for (CoffObject& object : pulledObjects)
+            redirectWeakRelocations(object.sections);
     }
 
     std::unordered_map<Utf8, Utf8>       aliasMap;
@@ -1647,7 +1721,7 @@ void PELinker::finishImage(LinkImage& image, LinkWin32ApplicationConfig&& win32C
     {
         image.kind      = LinkImageKind::Executable;
         image.imageBase = EXECUTABLE_IMAGE_BASE;
-        if (builder_->startup)
+        if (image.entrySymbol.empty() && builder_->startup)
             image.entrySymbol = builder_->startup->symbolName;
     }
 
@@ -2117,26 +2191,6 @@ Result PELinker::prepareLink(LinkJob& outJob)
     outJob.outputPath = builder_->artifactPath;
     outJob.buildDir   = builder_->buildDir;
     outJob.targetOs   = builder_->ctx().cmdLine().targetOs;
-
-    if (builder_->compiler().buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable && builder_->compiler().findCompilerTag("Swag.NativeLinker"))
-    {
-        SWC_RESULT(prepareNativeLinker(outJob));
-        SWC_RESULT(builder_->buildObjectBytes());
-        for (auto& object : builder_->objectDescriptions)
-            outJob.archiveMembers.push_back({.name = Utf8(object.objPath.filename()), .bytes = std::move(object.objBytes)});
-
-        std::set<Utf8> libraries;
-        collectLibrarySearch(libraries, outJob.nativeLibraryDirs);
-        outJob.nativeLibraryNames.assign(libraries.begin(), libraries.end());
-        outJob.image.moduleName = Utf8(outJob.outputPath.filename());
-        SWC_RESULT(collectWin32ApplicationConfig(outJob.image.win32));
-        Diagnostic diag;
-        if (!Win32OsPatcher::buildResourceFile(outJob.nativeWindowsResources, diag, outJob.image))
-            return builder_->reportError(diag);
-        if (builder_->compiler().buildCfg().backend.debugInfo)
-            outJob.pdbPath = builder_->pdbPath;
-        return Result::Continue;
-    }
 
     switch (builder_->compiler().buildCfg().backendKind)
     {

@@ -731,6 +731,206 @@ SWC_TEST_BEGIN(PeWriter_Win32ApplicationResourcesUseConfig)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PeWriter_PatchesSectionRelativeRelocation)
+{
+    LinkSection textSection;
+    textSection.name  = ".text";
+    textSection.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Execute | LinkSectionFlagsE::Read;
+    textSection.bytes.appendLe32(3);
+    textSection.relocs.push_back({.kind = LinkRelocKind::SecRel32, .symbolName = "variable", .addend = -1});
+
+    LinkSection dataSection;
+    dataSection.name  = ".data";
+    dataSection.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
+    dataSection.bytes.resize(16);
+
+    LinkImage image;
+    image.sections.push_back(std::move(textSection));
+    image.sections.push_back(std::move(dataSection));
+    image.symbols.push_back({.name = "entry", .sectionIndex = 0});
+    image.symbols.push_back({.name = "variable", .sectionIndex = 1, .value = 8});
+    image.entrySymbol = "entry";
+
+    ByteArray           peBytes;
+    ByteArray           pdbBytes;
+    Diagnostic          diag;
+    PEWriter            writer;
+    const LinkDebugInfo noDebugInfo;
+    PeSectionView       text;
+    if (!writer.writeImage(peBytes, pdbBytes, diag, image, noDebugInfo, {}) ||
+        !findPeSection(text, peBytes, ".text") || peBytes.readLe32(text.rawOffset) != 10)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeWriter_LocatesTheCrtTlsDirectory)
+{
+    LinkSection textSection;
+    textSection.name  = ".text";
+    textSection.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Execute | LinkSectionFlagsE::Read;
+    textSection.bytes.pushBack(std::byte{0xC3});
+
+    LinkSection readOnlySection;
+    readOnlySection.name               = ".rdata";
+    readOnlySection.flags              = LinkSectionFlagsE::Read;
+    constexpr uint32_t directoryOffset = 8;
+    readOnlySection.bytes.resize(directoryOffset + sizeof(PE::TlsDirectory64));
+
+    LinkImage image;
+    image.sections.push_back(std::move(textSection));
+    image.sections.push_back(std::move(readOnlySection));
+    image.symbols.push_back({.name = "entry", .sectionIndex = 0});
+    image.symbols.push_back({.name = "_tls_used", .sectionIndex = 1, .value = directoryOffset});
+    image.entrySymbol = "entry";
+
+    ByteArray           peBytes;
+    ByteArray           pdbBytes;
+    Diagnostic          diag;
+    PEWriter            writer;
+    const LinkDebugInfo noDebugInfo;
+    PeSectionView       rdata;
+    if (!writer.writeImage(peBytes, pdbBytes, diag, image, noDebugInfo, {}) ||
+        !findPeSection(rdata, peBytes, ".rdata"))
+        return Result::Error;
+
+    const size_t optionalOffset = peBytes.readLe32(0x3C) + sizeof(uint32_t) + sizeof(PE::FileHeader);
+    const size_t directory      = optionalOffset + offsetof(PE::OptionalHeader64, DataDirectory) + PE::DIRECTORY_ENTRY_TLS * sizeof(PE::DataDirectory);
+    if (peBytes.readLe32(directory) != rdata.rva + directoryOffset ||
+        peBytes.readLe32(directory + sizeof(uint32_t)) != sizeof(PE::TlsDirectory64))
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeWriter_LinksTheImageBaseSymbol)
+{
+    LinkSection textSection;
+    textSection.name  = ".text";
+    textSection.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Execute | LinkSectionFlagsE::Read;
+    textSection.bytes.resize(8);
+    textSection.relocs.push_back({.kind = LinkRelocKind::Abs64, .symbolName = "__ImageBase"});
+
+    LinkImage image;
+    image.sections.push_back(std::move(textSection));
+    image.symbols.push_back({.name = "entry", .sectionIndex = 0});
+    image.entrySymbol = "entry";
+
+    ByteArray           peBytes;
+    ByteArray           pdbBytes;
+    Diagnostic          diag;
+    PEWriter            writer;
+    const LinkDebugInfo noDebugInfo;
+    PeSectionView       text;
+    if (!writer.writeImage(peBytes, pdbBytes, diag, image, noDebugInfo, {}) ||
+        !findPeSection(text, peBytes, ".text") || peBytes.readLe64(text.rawOffset) != image.imageBase)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeWriter_AssignsDistinctAddressesToEmptySections)
+{
+    LinkSection textSection;
+    textSection.name  = ".text";
+    textSection.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Execute | LinkSectionFlagsE::Read;
+    textSection.bytes.pushBack(std::byte{0xC3});
+
+    LinkSection emptySection;
+    emptySection.name  = ".empty";
+    emptySection.flags = LinkSectionFlagsE::Read;
+
+    LinkSection dataSection;
+    dataSection.name  = ".data";
+    dataSection.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
+    dataSection.bytes.resize(8);
+
+    LinkImage image;
+    image.sections.push_back(std::move(textSection));
+    image.sections.push_back(std::move(emptySection));
+    image.sections.push_back(std::move(dataSection));
+    image.symbols.push_back({.name = "entry", .sectionIndex = 0});
+    image.entrySymbol = "entry";
+
+    ByteArray           peBytes;
+    ByteArray           pdbBytes;
+    Diagnostic          diag;
+    PEWriter            writer;
+    const LinkDebugInfo noDebugInfo;
+    PeSectionView       empty;
+    PeSectionView       data;
+    if (!writer.writeImage(peBytes, pdbBytes, diag, image, noDebugInfo, {}) ||
+        !findPeSection(empty, peBytes, ".empty") || !findPeSection(data, peBytes, ".data") ||
+        empty.virtualSize != 1 || empty.rawSize != 0 || empty.rva >= data.rva)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeWriter_LinksIndirectImportSymbolsToTheIat)
+{
+    LinkSection textSection;
+    textSection.name         = ".text";
+    textSection.flags        = LinkSectionFlagsE::Code | LinkSectionFlagsE::Execute | LinkSectionFlagsE::Read;
+    constexpr uint8_t call[] = {0xFF, 0x15, 0, 0, 0, 0};
+    textSection.bytes.append(std::as_bytes(std::span(call)));
+    textSection.relocs.push_back({.offset = 2, .kind = LinkRelocKind::Rel32, .symbolName = "__imp_QueryPerformanceCounter"});
+
+    LinkImage image;
+    image.sections.push_back(std::move(textSection));
+    image.symbols.push_back({.name = "entry", .sectionIndex = 0});
+    image.entrySymbol = "entry";
+    image.imports.push_back({.dll = "kernel32.dll", .importName = "QueryPerformanceCounter", .symbolName = "__imp_QueryPerformanceCounter"});
+
+    ByteArray           peBytes;
+    ByteArray           pdbBytes;
+    Diagnostic          diag;
+    PEWriter            writer;
+    const LinkDebugInfo noDebugInfo;
+    PeSectionView       text;
+    PeSectionView       idata;
+    if (!writer.writeImage(peBytes, pdbBytes, diag, image, noDebugInfo, {}) ||
+        !findPeSection(text, peBytes, ".text") || !findPeSection(idata, peBytes, ".idata"))
+        return Result::Error;
+
+    const uint32_t iat    = peBytes.readLe32(idata.rawOffset + offsetof(PE::ImportDescriptor, FirstThunk));
+    const uint32_t target = text.rva + sizeof(call) + peBytes.readLe32(text.rawOffset + 2);
+    if (target != iat || text.virtualSize != sizeof(call))
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeWriter_SortsTheExceptionDirectoryByCodeAddress)
+{
+    LinkSection textSection;
+    textSection.name  = ".text";
+    textSection.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Execute | LinkSectionFlagsE::Read;
+    textSection.bytes.resize(16);
+
+    LinkSection exceptionSection;
+    exceptionSection.name  = ".pdata";
+    exceptionSection.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Exception;
+    const std::array<PE::RuntimeFunction, 2> records{{{0x1008, 0x1010, 0x2008}, {0x1000, 0x1008, 0x2000}}};
+    exceptionSection.bytes.append(std::as_bytes(std::span(records)));
+
+    LinkImage image;
+    image.sections.push_back(std::move(textSection));
+    image.sections.push_back(std::move(exceptionSection));
+    image.symbols.push_back({.name = "entry", .sectionIndex = 0});
+    image.entrySymbol = "entry";
+
+    ByteArray           peBytes;
+    ByteArray           pdbBytes;
+    Diagnostic          diag;
+    PEWriter            writer;
+    const LinkDebugInfo noDebugInfo;
+    PeSectionView       pdata;
+    if (!writer.writeImage(peBytes, pdbBytes, diag, image, noDebugInfo, {}) ||
+        !findPeSection(pdata, peBytes, ".pdata"))
+        return Result::Error;
+    if (peBytes.readLe32(pdata.rawOffset) != 0x1000 ||
+        peBytes.readLe32(pdata.rawOffset + offsetof(PE::RuntimeFunction, UnwindInfoAddress)) != 0x2000 ||
+        peBytes.readLe32(pdata.rawOffset + sizeof(PE::RuntimeFunction)) != 0x1008)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PeWriter_RejectsGotRelativeRelocation)
 {
     LinkSection textSection;

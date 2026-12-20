@@ -2,30 +2,11 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import zipfile
-
-
-def windows_linker():
-    linker = shutil.which('link.exe')
-    if linker:
-        return Path(linker).resolve()
-    program_files = os.environ.get('ProgramFiles(x86)')
-    if program_files:
-        vswhere = Path(program_files) / 'Microsoft Visual Studio/Installer/vswhere.exe'
-        if vswhere.is_file():
-            matches = subprocess.check_output(
-                [str(vswhere), '-latest', '-products', '*', '-requires',
-                 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-find',
-                 r'VC\Tools\MSVC\**\bin\Hostx64\x64\link.exe', '-utf8'],
-                encoding='utf-8-sig').splitlines()
-            if matches:
-                return Path(matches[0]).resolve()
-    raise ValueError('Scope needs the Visual C++ x64 linker')
 
 
 def digest(path):
@@ -82,7 +63,7 @@ def link_options(bin_root, windows):
 
     options = ['--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}']
     if windows:
-        options += ['--tag', f'Swag.NativeLinker: string = {windows_linker().as_posix()}']
+        options += ['--tag', 'Swag.StaticWindowsRuntime']
     else:
         options += linux_runtime_options()
     return options

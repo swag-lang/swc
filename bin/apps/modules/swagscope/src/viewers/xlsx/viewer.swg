@@ -273,15 +273,13 @@ private impl Panel
             return
         }
 
-        // The request may be passed from .pendingSelection, which is cleared before activation.
-        let requested = WorksheetSelection{selection.first, selection.last, selection.named, selection.present}
         let abandoned = .pendingSheet < .workbook.sheets.count and .pendingSheet != index
         .pendingSheet     = Swag.U64.Max
         .pendingSelection = {}
         if not .workbook.sheetReady(index)
         {
             .pendingSheet     = index
-            .pendingSelection = requested
+            .pendingSelection = selection
             if .sheetLoad.started and .sheetLoadIndex != index
             {
                 .sheetLoad.task.cancel()
@@ -301,12 +299,12 @@ private impl Panel
         }
 
         .activateSheet(index)
-        if requested.present and (not requested.named or .namedRangeVisible(ref .workbook.sheets[index], requested.first, requested.last))
+        if selection.present and (not selection.named or .namedRangeVisible(ref .workbook.sheets[index], selection.first, selection.last))
         {
-            .revealCell(requested.first)
-            if requested.first != requested.last
+            .revealCell(selection.first)
+            if selection.first != selection.last
             {
-                .grid?.selectAddress(requested.last, reveal: false, extend: true)
+                .grid?.selectAddress(selection.last, reveal: false, extend: true)
             }
         }
     }
@@ -382,7 +380,8 @@ private impl Panel
 
         if .pendingSheet < .workbook.sheets.count
         {
-            .requestSheet(.pendingSheet, .pendingSelection)
+            // requestSheet clears its pending state before activating the sheet.
+            .requestSheet(.pendingSheet, #copy .pendingSelection)
         }
 
         .evictSheets(index)

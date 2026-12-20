@@ -10,6 +10,9 @@ in the lens, to open a timeline tab in Swag Scope. Opening milestones, frames an
 appear above the CPU threads. Scroll over the timeline to zoom around the pointer, drag to move
 through time, and select an event to inspect its timing. The overview moves the current time
 window through the capture and shows recorded work. Waits are muted on their tracks.
+Frame a selected frame to include its GPU passes. Scope outlines those passes using their frame
+index, even if they ran during submission of a later frame. The inspector shows the arguments
+from the JSON event, including asset type, name, and bytes read when Prism provides them.
 
 Swag Scope recognizes Chrome Trace Event JSON by content, including gzip-compressed
 `timeline.json.gz`. It can also read native `.perfetto-trace` and `.pftrace` files through

@@ -222,6 +222,14 @@ impl ChromeTrace
         let args     = (try reader.objectPropertySource("args")) orelse ""
         if args.count and args[0] == '{'
         {
+            if args.count > 2 and phase != "E" and phase != "e"
+            {
+                let store = ref .builder.document.arguments
+                event.argsOffset = cast(u32, store.count)
+                event.argsSize   = cast(u32, args.count)
+                store.add(args)
+            }
+
             discard try reader.beginElement({name: "args"})
             try reader.beginSection(.Unordered)
             event.frame = catch readNumber(reader, "frame_index", -1_s64) orelse -1_s64

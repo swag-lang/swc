@@ -98,8 +98,20 @@ impl Timeline
         }
 
         let event = .document.event(.selection)
-        let range = Math.clamp(Math.max(0.001, (event.end - event.start) * 2.7), Math.min(.span * 0.10, .document.duration), .document.duration)
-        .setRange(event.start + (event.end - event.start - range) * 0.5, range)
+        var start = event.start
+        var end   = event.end
+        if .document.tracks[.selection.track].isFrame and event.frame >= 0
+        {
+            if let gpu = .document.gpuBounds.tryFind(event.frame)
+            {
+                start = Math.min(start, gpu.value.start)
+                end   = Math.max(end, gpu.value.end)
+            }
+        }
+
+        let duration = end - start
+        let range    = duration > 0 ? duration * 2.7 : .span * 0.10
+        .setRange(start + (end - start - range) * 0.5, range)
     }
 
     mtd select(location: Location, reveal = false)
@@ -475,6 +487,7 @@ impl Timeline
         painter.pushClippingRect(rows)
 
         var linked: Location
+        var selectedFrame = -1_s64
         if .document.contains(.selection)
         {
             let selected = .document.event(.selection)
@@ -497,6 +510,10 @@ impl Timeline
             if let frame = .document.frames.tryFind(selected.frame)
             {
                 linked = frame.value
+                if .document.tracks[.selection.track].isFrame
+                {
+                    selectedFrame = selected.frame
+                }
             }
         }
 
@@ -506,7 +523,7 @@ impl Timeline
             if row.row != NoIndex
             {
                 let y = plot.y + cast(f32, row.top) * unit - .rowOffset
-                .paintEvents(painter, plot, deref row, y, linked)
+                .paintEvents(painter, plot, deref row, y, linked, selectedFrame)
             }
         }
 
@@ -520,7 +537,7 @@ impl Timeline
         painter.drawRoundRect(box, size.corner_Control, size.corner_Control, colors.line)
     }
 
-    private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32, linked: Location)
+    private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32, linked: Location, selectedFrame: s64)
     {
         let colors  = .themeColors()
         let size    = .themeMetrics()
@@ -587,9 +604,18 @@ impl Timeline
                 painter.fillRect(box, color)
             }
 
-            if not selected and row.track == linked.track and index == linked.event and box.width >= 2 * radius
+            let related = (row.track == linked.track and index == linked.event) or
+                          (selectedFrame >= 0 and track.role == .Queue and event.frame == selectedFrame)
+            if not selected and related
             {
-                painter.drawRoundRect(box, radius, radius, colors.arc)
+                if box.width >= 2 * radius
+                {
+                    painter.drawRoundRect(box, radius, radius, colors.arc)
+                }
+                else
+                {
+                    painter.fillRect({box.x, box.y, box.width, 1}, colors.arc)
+                }
             }
 
             if width > 5 * size.keycap_Padding

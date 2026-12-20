@@ -10,6 +10,12 @@ private struct InspectorRow
     heading:      bool
 }
 
+private struct InspectorReadings
+{
+    using wnd: Wnd
+    late inspector: *Inspector
+}
+
 #[Swag.ReflectPublic]
 struct Inspector
 {
@@ -20,6 +26,8 @@ struct Inspector
         timeline: *Timeline
         close:    *IconButton
         frame:    *PushButton
+        scroll:   *ScrollWnd
+        readings: *InspectorReadings
         titleFont, labelFont, monoFont, durationFont: *Font
     }
 
@@ -54,15 +62,27 @@ impl Inspector
             .sigPressed += func|view = result|(_) { view.sendCommandEvent(TraceCommands.Frame) }
         }
 
+        with result.scroll = Wnd.create!{ScrollWnd}(result, "scope.trace.inspector.scroll", {})
+        {
+            .updateFlags(.TransparentBars | .DisableHorizontal)
+        }
+
+        with result.readings = result.scroll.createView!{InspectorReadings}()
+        {
+            .inspector       = result
+            .backgroundStyle = .Transparent
+        }
+
         result.ready = true
         result.hide()
         return result
     }
 
-    mtd refresh()
+    mtd refresh(resetScroll = true)
     {
         .rows.clear()
         .hover = NoIndex
+        .readings.toolTip.clear()
         let location = .timeline.selection
         if not .timeline.document.contains(location)
         {
@@ -71,6 +91,15 @@ impl Inspector
 
         let event = .timeline.document.event(location)
         let track = ref .timeline.document.tracks[location.track]
+        let details = catch .timeline.document.eventArguments(location) orelse Array!{EventArgument}{}
+        for field in ["asset_type", "asset", "read_bytes"]
+        {
+            for ref detail in details where detail.name == field
+            {
+                .rows.add({label: String.from(argumentLabel(field)), value: safeMediaText(detail.value)})
+            }
+        }
+
         .rows.add({label: String.from(texts().ui_Start), value: timeText(event.start)})
         .rows.add({label: String.from(texts().ui_End), value: timeText(event.end)})
         if Math.isFinite(event.value)
@@ -95,13 +124,29 @@ impl Inspector
             .rows.add(#move frame)
         }
 
-        let size = .themeMetrics()
-        let liveRows = cast(u64, Math.max(0, .clientRect().bottom() - .rowsTop() - size.control_InspectorHeight - 2 * size.inspector_RowGap) / .rowHeight())
-        if event.child != NoIndex and liveRows > .rows.count + 1
+        var hasDetails = false
+        for ref detail in details
+        {
+            if detail.name == "asset" or detail.name == "asset_type" or detail.name == "read_bytes" or
+               (detail.name == "frame_index" and event.frame >= 0)
+            {
+                continue
+            }
+
+            if not hasDetails
+            {
+                .rows.add({label: String.from(texts().ui_Arguments), heading: true})
+                hasDetails = true
+            }
+
+            .rows.add({label: safeMediaText(detail.name), value: safeMediaText(detail.value)})
+        }
+
+        if event.child != NoIndex
         {
             .rows.add({label: String.from(texts().ui_Children), heading: true})
             var child = event.child
-            while child != NoIndex and .rows.count < liveRows
+            while child != NoIndex
             {
                 let item = ref track.events[child]
                 .rows.add({label: .timeline.document.names[item.name], value: timeText(item.end - item.start),
@@ -111,7 +156,24 @@ impl Inspector
         }
 
         .positionButtons()
+        if resetScroll
+        {
+            .scroll.setScrollPos(0, 0)
+        }
+
         .invalidate()
+    }
+
+    private func argumentLabel(name: string)->string
+    {
+        let copy = texts()
+        switch name
+        {
+        case "asset":       return copy.ui_Asset
+        case "asset_type":  return copy.ui_AssetType
+        case "read_bytes":  return copy.ui_BytesRead
+        default:           return name
+        }
     }
 
     private mtd refreshFonts()
@@ -145,27 +207,21 @@ impl Inspector
         let bottom = box.bottom() - gap - button
         let y      = Math.min(bottom, .rowsTop() + cast(f32, .rows.count) * .rowHeight() + size.inspector_RowGap)
         .frame.setPosition(box.x + gap, y, width, button)
+        .scroll.setPosition(0, .rowsTop(), box.width, Math.max(0, y - .rowsTop()))
+        .scroll.setScrollSize(0, cast(f32, .rows.count) * .rowHeight())
     }
 
-    private mtd rowBounds(index: u64)->Math.Rectangle
+    private mtd rowAt(point: Math.Point)->u32
     {
-        let box = .clientRect()
+        let box = .readings.clientRect()
         let gap = .themeMetrics().inspector_Padding
-        return {box.x + gap, .rowsTop() + cast(f32, index) * .rowHeight(), Math.max(0, box.width - 2 * gap), .rowHeight()}
-    }
-
-    private mtd linkAt(point: Math.Point)->u32
-    {
-        for ref row, index in .rows where row.target.track != NoIndex
+        if point.x < gap or point.x >= box.width - gap or point.y < 0 or point.y >= box.height
         {
-            let rect = .rowBounds(index)
-            if rect.bottom() <= .frame.position.y and rect.contains(point)
-            {
-                return cast(u32, index)
-            }
+            return NoIndex
         }
 
-        return NoIndex
+        let index = cast(u64, (point.y + .scroll.scrollPosition().y) / .rowHeight())
+        return index < .rows.count and not .rows[index].heading ? cast(u32, index) : NoIndex
     }
 
     private mtd paintDetails(painter: *Painter, location: Location)
@@ -204,16 +260,26 @@ impl Inspector
         painter.drawString(left, durationY, timeText(event.end - event.start), .durationFont, colors.text)
         painter.drawString(left, durationY + .durationFont.height + size.action_Gap, texts().ui_Duration, .labelFont, colors.softText)
         painter.fillRect({left, .rowsTop() - size.action_Gap, width, 1}, colors.line)
+    }
 
-        for ref reading, index in .rows
+    private mtd paintReadings(painter: *Painter)
+    {
+        let colors = .themeColors()
+        let size   = .themeMetrics()
+        let box    = .readings.clientRect()
+        let offset = .scroll.scrollPosition().y
+        let height = .rowHeight()
+        let left   = size.inspector_Padding
+        let width  = Math.max(0, box.width - 2 * left)
+        let first  = cast(u64, offset / height)
+        let last   = Math.min(.rows.count, cast(u64, Math.ceil((offset + box.height) / height)))
+        painter.pushClippingRect({box.x, offset, box.width, box.height})
+        defer painter.popClippingRect()
+        for index in first until last
         {
-            let bounds = .rowBounds(index)
-            if bounds.bottom() > .frame.position.y
-            {
-                break
-            }
-
-            let top = bounds.y + (.rowHeight() - .labelFont.height) * 0.5
+            let reading = ref .rows[index]
+            let bounds  = Math.Rectangle{left, cast(f32, index) * height, width, height}
+            let top     = bounds.y + (height - .labelFont.height) * 0.5
             if reading.heading
             {
                 painter.fillRect({left, bounds.y, width, 1}, colors.line)
@@ -222,15 +288,15 @@ impl Inspector
             }
 
             let linked = reading.target.track != NoIndex
-            if index == .hover
+            if linked and index == .hover
             {
                 painter.fillRoundRect(bounds, size.corner_Chip, size.corner_Chip, colors.selection)
             }
 
-            let value = Painter.elideString(reading.value, .monoFont, bounds.width * 0.46)
+            let value = Painter.elideStringMiddle(reading.value, .monoFont, bounds.width * 0.56)
             let valueWidth = Painter.measureString(value, .monoFont).width
             let field = Painter.elideString(reading.label, .labelFont, Math.max(0, bounds.width - valueWidth - size.action_Gap))
-            let frameLink = linked and reading.target.track != location.track
+            let frameLink = linked and reading.target.track != .timeline.selection.track
             painter.drawString(left, top, field, .labelFont, linked and not frameLink ? colors.link : colors.softText)
             painter.drawString(bounds.right() - valueWidth, top, value, .monoFont, frameLink ? colors.link : colors.text)
         }
@@ -243,7 +309,7 @@ private impl IWnd for Inspector
     {
         if .ready
         {
-            .refresh()
+            .positionButtons()
         }
     }
 
@@ -266,7 +332,7 @@ private impl IWnd for Inspector
             return
         }
 
-        .refresh()
+        .refresh(resetScroll: false)
         evt.accepted = false
     }
 
@@ -278,31 +344,44 @@ private impl IWnd for Inspector
         }
     }
 
+}
+
+private impl IWnd for InspectorReadings
+{
+    mtd impl onPaint(evt: *PaintEvent) => .inspector.paintReadings(evt.paintContext.painter)
+
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        let point = .surfaceToLocal(evt.surfacePos)
+        let view = .inspector
         switch evt.kind
         {
         case .Move:
-            let link = .linkAt(point)
-            if link != .hover
+            let row = view.rowAt(.surfaceToLocal(evt.surfacePos))
+            if row != view.hover
             {
-                .hover = link
+                view.hover = row
+                .toolTip.clear()
+                if row != NoIndex and view.rows[row].target.track == NoIndex
+                {
+                    .toolTip = view.rows[row].value
+                }
+
                 .invalidate()
             }
 
         case .Leave:
-            if .hover != NoIndex
+            if view.hover != NoIndex
             {
-                .hover = NoIndex
+                view.hover = NoIndex
+                .toolTip.clear()
                 .invalidate()
             }
 
         case .Released where evt.button == .Left:
-            let link = .linkAt(point)
-            if link != NoIndex
+            let row = view.rowAt(.surfaceToLocal(evt.surfacePos))
+            if row != NoIndex and view.rows[row].target.track != NoIndex
             {
-                sendSelection(me, .rows[link].target, true)
+                sendSelection(me, view.rows[row].target, true)
                 return
             }
 

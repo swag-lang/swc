@@ -16,6 +16,11 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(trace.tracks[0].role == .Frame and trace.tracks[1].role == .Queue)
     let frame = unwrap trace.frames.tryFind(42)
     Swag.require(trace.eventName(frame.value) == "Frame 42")
+    let gpu = unwrap trace.gpuBounds.tryFind(42)
+    Swag.require(gpu.value.start == 16_100 and gpu.value.end == 19_800)
+    let args = expect trace.eventArguments({1, 0})
+    Swag.require(args.count == 3 and args[1].name == "asset" and args[1].value == "café \"tile\"")
+    Swag.require(args[2].name == "layers" and args[2].value == "[1,2]")
 
     for ref track in trace.tracks where track.label == "Prism Device"
     {
@@ -208,6 +213,14 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 
     Swag.require(window.searchMatches.count == 1)
     Swag.require(timeline.document.eventName(timeline.selection) == "Shadow pass")
+    Swag.require(inspector.scroll.scrollSize.y > 0)
+    var showsAsset = false
+    for ref row in inspector.rows where row.value == "café \"tile\""
+    {
+        showsAsset = true
+    }
+
+    Swag.require(showsAsset)
 }
 
 #test

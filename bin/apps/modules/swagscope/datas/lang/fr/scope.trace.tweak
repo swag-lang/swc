@@ -24,6 +24,10 @@ ui_Self Temps propre
 ui_Frame Image liée
 ui_Value Valeur
 ui_Children Événements imbriqués
+ui_Arguments Détails de l’événement
+ui_Asset Ressource
+ui_AssetType Type de ressource
+ui_BytesRead Octets lus
 ui_Find Rechercher un événement
 cmd_Fit Afficher toute la trace
 cmd_ZoomIn Agrandir le zoom

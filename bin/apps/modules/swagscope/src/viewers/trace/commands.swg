@@ -33,6 +33,7 @@ struct TraceViewState
     selected:       bool
     track, event:   u32
     name:           String
+    details:        Array!{EventArgument}
 }
 
 struct CommandInfo
@@ -200,6 +201,7 @@ impl Panel
                     report.track = view.selection.track
                     report.event = view.selection.event
                     report.name  = view.document.eventName(view.selection)
+                    report.details = catch view.document.eventArguments(view.selection) orelse Array!{EventArgument}{}
                 }
 
                 try receive(report)

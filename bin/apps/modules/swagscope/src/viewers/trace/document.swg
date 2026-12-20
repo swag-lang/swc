@@ -19,7 +19,18 @@ struct Event
     parent:     u32 = NoIndex
     child:      u32 = NoIndex
     sibling:    u32 = NoIndex
+    argsOffset, argsSize: u32
     wait:       bool
+}
+
+struct EventArgument
+{
+    name, value: String
+}
+
+struct FrameBounds
+{
+    start, end: f64
 }
 
 struct Location
@@ -65,6 +76,8 @@ struct Document
     names:    Array!{String}
     tracks:   Array!{Track}
     frames:   HashTable!{s64, Location}
+    gpuBounds: HashTable!{s64, FrameBounds}
+    arguments: Array!{u8}
     rows:     Array!{DisplayRow}
     overview: [OverviewBins] f32
     count:    u64
@@ -207,6 +220,41 @@ impl Document
     mtd const event(location: Location)->*const Event => ref .tracks[location.track].events[location.event]
 
     mtd const eventName(location: Location)->string => .names[.event(location).name]
+
+    mtd const eventArguments(location: Location)->Array!{EventArgument} fail
+    {
+        var result: #returntype
+        let event = .event(location)
+        if not event.argsSize
+        {
+            return result
+        }
+
+        let start = cast(u64, event.argsOffset)
+        let bytes = .arguments[start until start + event.argsSize]
+        var reader: Serialization.Read.Json
+        let nodes = try reader.indexValues(bytes, 4096)
+        for node in nodes where node.parent == 0
+        {
+            try reader.startRead(bytes[node.keyStart until node.keyEnd])
+            let name = try reader.readNative!{String}()
+            let raw = bytes[node.start until node.end]
+            var value: String
+            if node.kind == .String
+            {
+                try reader.startRead(raw)
+                value = try reader.readNative!{String}()
+            }
+            else
+            {
+                value = cast(string, raw)
+            }
+
+            result.add({name: name, value: value})
+        }
+
+        return result
+    }
 
     mtd const rowAt(position: f32)->u64
     {
@@ -373,6 +421,18 @@ impl Document
                 if event.frame >= 0 and track.isFrame and not .frames.tryFind(event.frame)
                 {
                     .frames.add(event.frame, {cast(u32, trackIndex), cast(u32, index)})
+                }
+                else if event.frame >= 0 and track.role == .Queue
+                {
+                    if let bounds = .gpuBounds.tryFind(event.frame)
+                    {
+                        bounds.value.start = Math.min(bounds.value.start, event.start)
+                        bounds.value.end   = Math.max(bounds.value.end, event.end)
+                    }
+                    else
+                    {
+                        .gpuBounds.add(event.frame, {event.start, event.end})
+                    }
                 }
             }
         }

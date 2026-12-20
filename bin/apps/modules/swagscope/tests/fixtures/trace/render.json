@@ -11,7 +11,7 @@
     {"ph":"X","name":"Record commands","cat":"cpu","pid":1,"tid":11,"ts":11000,"dur":11000,"args":{"frame_index":42}},
     {"ph":"B","name":"Prepare shadows","pid":1,"tid":11,"ts":12000},
     {"ph":"E","pid":1,"tid":11,"ts":14500},
-    {"ph":"X","name":"Shadow pass","cat":"gpu","pid":2,"tid":1,"ts":26100,"dur":3700,"args":{"frame_index":42}},
+    {"ph":"X","name":"Shadow pass","cat":"gpu","pid":2,"tid":1,"ts":26100,"dur":3700,"args":{"frame_index":42,"asset":"café \"tile\"","layers":[1,2]}},
     {"ph":"i","name":"Present","pid":2,"tid":1,"ts":29900}
   ]
 }

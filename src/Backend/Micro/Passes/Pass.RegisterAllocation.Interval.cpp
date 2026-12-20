@@ -1482,9 +1482,8 @@ bool MicroRegisterAllocationPass::retryComputedJumpAllocation(IntervalWalkResult
         if (target <= dispatch || loopDepth_[target] != 1 || !label || label->op != MicroInstrOpcode::Label)
             return false;
         const auto live = liveInVirtualBits_.row(target);
-        for (size_t wordIndex = live.firstWord; wordIndex < live.endWord(); ++wordIndex)
+        for (auto [wordIndex, bits] : live)
         {
-            uint64_t bits = live[wordIndex];
             while (bits)
             {
                 const auto denseIndex = static_cast<uint32_t>(wordIndex * 64ull + std::countr_zero(bits));
@@ -1684,9 +1683,8 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
             // edge as a whole.
             edgeMoves.clear();
 
-            for (size_t wordIndex = liveRow.firstWord; wordIndex < liveRow.endWord(); ++wordIndex)
+            for (auto [wordIndex, wordBits] : liveRow)
             {
-                uint64_t wordBits = liveRow[wordIndex];
                 while (wordBits)
                 {
                     const auto denseIndex = static_cast<uint32_t>(wordIndex * 64ull + std::countr_zero(wordBits));
@@ -1782,9 +1780,10 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
                         // Input-slot coverage comes from live-in. Values absent
                         // from this row cannot own the fall-through register.
                         const auto fallThroughLive = liveInVirtualBits_.row(p + 1);
-                        for (size_t wordIndex = fallThroughLive.firstWord; plainOk && wordIndex < fallThroughLive.endWord(); ++wordIndex)
+                        for (auto [wordIndex, wordBits] : fallThroughLive)
                         {
-                            uint64_t wordBits = fallThroughLive[wordIndex];
+                            if (!plainOk)
+                                break;
                             while (plainOk && wordBits)
                             {
                                 const auto other = static_cast<uint32_t>(wordIndex * 64ull + std::countr_zero(wordBits));

@@ -258,6 +258,7 @@ internal struct StreamedMesh
     backing:          maybe Streaming.ISource     // Mounted world pack, when the ranges are relative to its GLB.
     cook:             MeshCook                    // How it is cooked into a pack of levels of detail.
     cookPath:         String                      // File of its pack, once a lookup found it.
+    localCook:        bool                        // The cooked pack is read from the local cache.
     looking:          bool                        // Whether `head` is the lookup of its pack.
     stage:            StreamedMeshStage
     preparingHead:    Streaming.Request     // Identity of a header owned by the preparation worker.
@@ -571,7 +572,7 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName, .Mesh)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -586,7 +587,8 @@ internal impl MeshStreaming
         if lookup.isHit()
         {
             // A cook may have published the pack over a file the source still holds open.
-            streamed.cookPath = lookup.path
+            streamed.cookPath  = lookup.path
+            streamed.localCook = (unwrap .cache).lookupUsesLocalFile(ref lookup)
             .source.reopen(streamed.cookPath)
             .requestHead(index, Streaming.Pack.Alignment)
             return
@@ -633,7 +635,7 @@ internal impl MeshStreaming
                                               resource: streamed.cookPath.toString(),
                                               size: size,
                                               priority: streamed.requested,
-                                              profileAsset: streamed.profileName})
+                                              profileAsset: streamed.profileName, profileType: .Mesh})
         .owners.add(streamed.head.id(), index)
     }
 
@@ -667,7 +669,7 @@ internal impl MeshStreaming
                                         priority: streamed.requested,
                                         key: range.key(),
                                         decode: decode,
-                                        profileAsset: streamed.profileName}))
+                                        profileAsset: streamed.profileName, profileType: .Mesh}))
         }
 
         var build: func||(*Streaming.DecodeContext) fail
@@ -696,7 +698,7 @@ internal impl MeshStreaming
         }
 
         .forget(streamed.request)
-        streamed.request = .loader.request({priority: streamed.requested, after: ranges.toSlice(), decode: build, profileAsset: streamed.profileName})
+        streamed.request = .loader.request({priority: streamed.requested, after: ranges.toSlice(), decode: build, profileAsset: streamed.profileName, profileType: .Mesh})
         streamed.stage   = .Whole
         .owners.add(streamed.request.id(), index)
 
@@ -790,13 +792,13 @@ internal impl MeshStreaming
             .owners.remove(request.id())
             mesh.head = {}
             mesh.preparingHead = request
-            planner.headers.waiting.add({mesh: index, request: request, path: mesh.cookPath,
+            planner.headers.waiting.add({mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
                                          cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)})
             return
         }
 
         let request = mesh.head
-        var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath,
+        var header  = MeshPackHeader{mesh: index, request: request, path: mesh.cookPath, localCook: mesh.localCook,
                                      cook: mesh.cook, indexCount: cast(u32, mesh.file!.indexCount)}
         header.prepare(ref .loader, .source)
         .forget(request)
@@ -1110,7 +1112,7 @@ internal impl MeshStreaming
                                                     offset: slot.part.offset,
                                                     size: slot.part.size,
                                                     priority: priority,
-                                                    profileAsset: streamed.profileName})
+                                                    profileAsset: streamed.profileName, profileType: .Mesh})
                 }
 
                 .owners.add(slot.request.id(), index)
@@ -1150,7 +1152,7 @@ internal impl MeshStreaming
             try ClusterLevel.merge(ref context.output, parts.toSlice())
         }
 
-        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: streamed.profileName})
+        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: streamed.profileName, profileType: .Mesh})
 
         // The merge holds the clusters until it has read them.
         for request in reads

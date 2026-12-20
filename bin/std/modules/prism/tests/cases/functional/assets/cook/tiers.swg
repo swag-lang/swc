@@ -43,6 +43,7 @@ func bakerKey(seed: u64)->Cook.Key
     let found = machineB.lookup(Baker, key)
     Swag.require(found.isHit() and found.tier == 1)
     Swag.require(found.path == Path.combine(directory.file("b"), name))
+    Swag.require(machineB.lookupUsesLocalFile(ref found))
     Swag.require(machineB.lookup(Baker, key).tier == 0)
     Swag.require(machineB.stats().sharedHits == 1 and machineB.stats().localHits == 1)
     let bytes = expect File.readAllBytes(found.path)
@@ -55,6 +56,7 @@ func bakerKey(seed: u64)->Cook.Key
     reader.open({tiers: readTiers, copyShared: false})
     let shared = reader.lookup(Baker, key)
     Swag.require(shared.tier == 1 and shared.path == Path.combine(directory.file("nas"), name))
+    Swag.require(not reader.lookupUsesLocalFile(ref shared))
     Swag.require(not File.exists(Path.combine(directory.file("c"), name)))
 }
 

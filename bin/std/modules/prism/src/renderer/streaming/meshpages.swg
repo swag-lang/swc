@@ -517,7 +517,7 @@ func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source,
                            size: cluster.bytes,
                            priority: priority,
                            key: key,
-                           profileAsset: asset})
+                           profileAsset: asset, profileType: .Mesh})
 }
 
 private impl Renderer

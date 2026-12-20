@@ -68,6 +68,37 @@ private struct SnapshotFrame
     meshes:   Streaming.LoaderStats
 }
 
+enum ProfileAssetType: string
+{
+    Unspecified = ""
+    Texture     = "Texture"
+    Mesh        = "Mesh"
+}
+
+struct ProfileInterval
+{
+    start, end: u64
+}
+
+impl ProfileInterval
+{
+    mtd finish(start: u64)
+    {
+        if start
+        {
+            .start = start
+            .end   = snapshotNow()
+        }
+    }
+}
+
+struct StreamingPhase
+{
+    name:      string = ""
+    interval:  ProfileInterval
+    hashTicks: u64
+}
+
 struct StreamingSpan
 {
     name:       string = ""
@@ -75,6 +106,8 @@ struct StreamingSpan
     start, end: u64
     asset:      String
     bytes:      u64
+    assetType:  ProfileAssetType = .Unspecified
+    phases:     Array!{StreamingPhase}
 }
 
 // A worker holds only the recording it started in. An old operation cannot publish into a later capture.
@@ -88,7 +121,7 @@ struct ProfileWork
 
 impl ProfileWork
 {
-    mtd const finish(asset: string = "", bytes: u64 = 0)
+    mtd const finish(asset: string = "", bytes: u64 = 0, assetType: ProfileAssetType = .Unspecified, phases: [..] const StreamingPhase = [])
     {
         if let snapshot = .capture where snapshot.collecting.load() == .session
         {
@@ -101,7 +134,12 @@ impl ProfileWork
 
             if snapshot.streaming.count < ProfileSnapshot.MaxStreamingSpans
             {
-                var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes}
+                var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType}
+                for phase in phases where phase.interval.end > phase.interval.start
+                {
+                    span.phases.add(phase)
+                }
+
                 snapshot.streaming.add(#move span)
             }
             else
@@ -402,7 +440,7 @@ private func releaseSnapshot()
     g_SnapshotActive = false
 }
 
-private func snapshotNow()->u64 => monotonicTicksToNanoseconds(Time.monotonicTicks())
+func snapshotNow()->u64 => monotonicTicksToNanoseconds(Time.monotonicTicks())
 
 private func snapshotWorker(thread: *const Threading.Thread)
 {

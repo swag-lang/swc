@@ -344,6 +344,12 @@ impl Cache
         return result
     }
 
+    // A hit from a shared tier uses a local file only when the verified copy succeeded.
+    internal mtd lookupUsesLocalFile(lookup: *const Lookup)->bool
+    {
+        return lookup.tier < .tiers.count and (not .tiers[lookup.tier].shared or .copyTarget() != null)
+    }
+
     // Writes `pack`, the result of `cooker` under `key`, to every writable tier.
     //
     // The local tiers are written at once and the shared ones in the background. Failures are
@@ -478,9 +484,9 @@ impl Cache
     // looks it up, a shared tier within its timeout. The recipe must have no named dependencies.
     // `source` and the cache must outlive the request.
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
-        => .requestLookup(loader, source, recipe, priority, "")
+        => .requestLookup(loader, source, recipe, priority, "", .Unspecified)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache = me
@@ -550,7 +556,8 @@ impl Cache
                                        decode: hash,
                                        parameters: job.toSlice(),
                                        profileAsset: asset,
-                                       profileStage: "Hash asset source"}))
+                                       profileStage: "Hash asset source",
+                                       profileType: assetType}))
         }
 
         let find = func|cache|(context: *Streaming.DecodeContext) fail
@@ -559,7 +566,7 @@ impl Cache
         }
 
         let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
-                                     profileAsset: asset, profileStage: "Look up cooked asset"})
+                                     profileAsset: asset, profileStage: "Look up cooked asset", profileType: assetType})
         for request in hashes
         {
             loader.release(request)

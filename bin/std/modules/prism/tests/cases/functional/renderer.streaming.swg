@@ -103,6 +103,71 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// The cooked tail and each finer mip are read into the caller's buffer. Only the shared path
+// hands those bytes to the loader for verification.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+
+    // The tail spans two chunks and the odd-sized fine mips have alignment gaps between them.
+    var image = Pixel.Image.create(515, 515, .RGBA8)
+    for ref byte, index in image.pixels
+    {
+        deref byte = cast(u8, (index * 53 + (index >> 7)) & 255)
+    }
+
+    var cook   = TextureCook.create(true, .Rgba8, linearLight: false)
+    var key    = Cook.KeyBuilder.create(TextureCook.cooker())
+    cook.key   = key.finish()
+    let cooked = expect cook.cook(image)
+    cook.write(cooked, ref cache)
+
+    let path     = cache.localPath(TextureCook.cooker(), cook.key)
+    let bytes    = expect File.readAllBytes(path)
+    let index    = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let resource = index.find(TextureCook.Resource)
+    let levels   = cast(u32, cooked.levels.count)
+    let tail     = ImageStreaming.tailLevel(cooked.width, cooked.height, levels)
+    var file: Streaming.MemorySource
+    file.add(path, bytes.toSlice())
+    for localTexture in [false, true]
+    {
+        var source: Streaming.Pack.Source
+        source.open(index, path, ref file, localTexture)
+        let reader: Streaming.ISource = ref source
+        for level in tail + 1
+        {
+            let part  = index.part(resource, levels - 1 - level)
+            let start = level == tail ? 0 : part.offset
+            let size  = part.offset + part.size - start
+            var buffer: Array!{u8}
+            buffer.resize(size)
+            var read = Streaming.Read{resource: TextureCook.Resource, offset: start, size, outputSize: size, destination: buffer.toSlice(), borrowedDestination: true}
+            var completions: Streaming.CompletionQueue
+            let requests: [1] *Streaming.Read = [ref read]
+            reader.submit(requests, ref completions)
+            Swag.require(completions.reads.count == 1 and not read.failed and read.stored.isEmpty())
+            Swag.require(read.chunks.isEmpty() == localTexture and read.checkInPlace != localTexture)
+            if not localTexture
+            {
+                expect read.unpackChunks()
+            }
+
+            var offset = 0_u64
+            let count = level == tail ? levels - tail : 1
+            for i in count
+            {
+                let mip = cooked.levels[level + count - 1 - i].toSlice()
+                Swag.require(buffer.toSlice()[offset until offset + mip.count] == mip)
+                offset += mip.count
+            }
+        }
+    }
+}
+
 // A red-only use gets BC4, even when the same source file is also used for a different image.
 #test
 {

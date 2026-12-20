@@ -33,11 +33,18 @@ struct ResourceInput
 #[Swag.NoDoc]
 struct WriterResource
 {
-    kind:       u32
-    name:       String
-    descriptor: Array!{u8}
-    parts:      Array!{u64}     // Size of each part.
-    bytes:      Array!{u8}      // The parts, one after the other.
+    kind:           u32
+    name:           String
+    descriptor:     Array!{u8}
+    parts:          Array!{u64}     // Size of each part.
+    bytes:          Array!{u8}      // The parts, one after the other.
+    rawPrefixParts: u64            // Zero for ordinary storage, otherwise the parts read together before the individual raw parts.
+}
+
+private struct ChunkInput
+{
+    bytes: [..] const u8
+    raw:   bool
 }
 
 impl Writer
@@ -57,6 +64,15 @@ impl Writer
     mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
     {
         var resource = prepare(kind, name, parts, descriptor, true)
+        .storeResource(ref resource)
+    }
+
+    // Stores upload-ready bytes. The first parts form one read, and each later part starts its own read.
+    internal mtd addRaw(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8, prefixParts: u64)
+    {
+        Swag.assert(prefixParts > 0 and prefixParts <= parts.count)
+        var resource = prepare(kind, name, parts, descriptor, true)
+        resource.rawPrefixParts = prefixParts
         .storeResource(ref resource)
     }
 
@@ -176,7 +192,7 @@ impl Writer
         var sections: Array!{SectionEntry}
         var entries:  Array!{ResourceEntry}
         var parts:    Array!{Range}
-        var inputs:   Array!{[..] const u8}
+        var inputs:   Array!{ChunkInput}
         var strings:  Array!{u8}
         entries.reserve(.resources.count)
         parts.reserve(partCount)
@@ -201,29 +217,32 @@ impl Writer
             strings.add(resource.name.toSlice())
             strings.add(resource.descriptor.toSlice())
 
-            // Cut the resource in chunks; a part that does not fit in the open chunk starts one.
+            // Raw ranges start on their own chunk; only full chunks can precede another
+            // chunk within the same raw range, keeping its bytes contiguous in the file.
+            let raw        = resource.rawPrefixParts != 0
             var offset     = 0_u64
             var chunkStart = 0_u64
-            for size in resource.parts
+            for size, partIndex in resource.parts
             {
                 parts.add({offset, size})
-                if offset - chunkStart + size > ChunkSize and offset > chunkStart
+                let newRange = raw ? partIndex >= resource.rawPrefixParts : offset - chunkStart + size > ChunkSize
+                if newRange and offset > chunkStart
                 {
-                    inputs.add(resource.bytes.toSlice()[chunkStart until offset])
+                    inputs.add({resource.bytes.toSlice()[chunkStart until offset], raw})
                     chunkStart = offset
                 }
 
                 offset += size
                 while offset - chunkStart > ChunkSize
                 {
-                    inputs.add(resource.bytes.toSlice()[chunkStart until chunkStart + ChunkSize])
+                    inputs.add({resource.bytes.toSlice()[chunkStart until chunkStart + ChunkSize], raw})
                     chunkStart += ChunkSize
                 }
             }
 
             if offset > chunkStart
             {
-                inputs.add(resource.bytes.toSlice()[chunkStart until offset])
+                inputs.add({resource.bytes.toSlice()[chunkStart until offset], raw})
             }
 
             entry.chunkCount = cast(u32, inputs.count) - entry.firstChunk
@@ -241,7 +260,7 @@ impl Writer
         let encoded = payloads.storage()
         parallel for |sources, table, encoded| i in inputs.count
         {
-            compressChunk(ref table[i], ref encoded[i], sources[i])
+            storeChunk(ref table[i], ref encoded[i], sources[i])
         }
 
         // Compute final offsets before copying the tables. Even a pack with
@@ -284,7 +303,7 @@ impl Writer
             for chunk, i in chunks
             {
                 result.resize(chunk.fileOffset)
-                result.add(payloads[i].isEmpty() ? sources[i] : payloads[i].toSlice())
+                result.add(payloads[i].isEmpty() ? sources[i].bytes : payloads[i].toSlice())
             }
 
             return result
@@ -304,7 +323,7 @@ impl Writer
             let start  = i ? table[i - 1].fileOffset + table[i - 1].storedSize : indexSize
             let offset = table[i].fileOffset
             Memory.set(output + start, 0, offset - start)
-            let bytes = encoded[i].isEmpty() ? sources[i] : encoded[i].toSlice()
+            let bytes = encoded[i].isEmpty() ? sources[i].bytes : encoded[i].toSlice()
             Memory.copy(output + offset, bytes.buffer, bytes.count)
         }
 
@@ -341,22 +360,25 @@ private impl Writer
 
     // Keep an encoded buffer only when it saves space. Raw chunks borrow
     // the original resource bytes for both hashing and assembly.
-    func compressChunk(chunk: *ChunkEntry, payload: *Array!{u8}, bytes: [..] const u8)
+    func storeChunk(chunk: *ChunkEntry, payload: *Array!{u8}, input: ChunkInput)
     {
-        var stored = Compress.Zstd.compress(bytes)
+        let bytes = input.bytes
         chunk.outputSize = cast(u32, bytes.count)
-        if stored.count < bytes.count
+        if not input.raw
         {
-            chunk.storedSize = cast(u32, stored.count)
-            chunk.codec      = cast(u32, Codec.Zstd)
-            chunk.hash       = Hash.xxHash64(stored.toSlice())
-            deref payload    = #move stored
+            var stored = Compress.Zstd.compress(bytes)
+            if stored.count < bytes.count
+            {
+                chunk.storedSize = cast(u32, stored.count)
+                chunk.codec      = cast(u32, Codec.Zstd)
+                chunk.hash       = Hash.xxHash64(stored.toSlice())
+                deref payload    = #move stored
+                return
+            }
         }
-        else
-        {
-            chunk.storedSize = chunk.outputSize
-            chunk.codec      = cast(u32, Codec.None)
-            chunk.hash       = Hash.xxHash64(bytes)
-        }
+
+        chunk.storedSize = chunk.outputSize
+        chunk.codec      = cast(u32, Codec.None)
+        chunk.hash       = Hash.xxHash64(bytes)
     }
 }

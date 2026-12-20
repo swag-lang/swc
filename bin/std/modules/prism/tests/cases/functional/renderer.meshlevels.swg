@@ -136,6 +136,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(stats.cooked == 1 and stats.levels == levelCount and stats.residentLevels == 1)
     Swag.require(stats.drawnTriangles == coarsest and stats.loader.bytesRead < streamed.levels[0].bytes)
     Swag.require(streamed.cuts == paged)
+    Swag.require(streamed.pack != null and streamed.pack.localCook)
 
     // Closer, finer levels: each frame draws its finest resident level within the error allowed.
     var previous = cast(u64, coarsest)

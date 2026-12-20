@@ -47,11 +47,34 @@ impl FrameTrace
             return
         }
 
-        let label = Format.toString("% · %", span.name, span.asset)
+        let kind  = cast(string, span.assetType)
+        let label = kind.count ? Format.toString("% · %: %", span.name, kind, span.asset) : Format.toString("% · %", span.name, span.asset)
         var args  = String.from("{\"asset\":")
         appendQuoted(ref args, span.asset)
-        args += Format.toString(",\"read_bytes\":%}", span.bytes)
+        args += Format.toString(",\"read_bytes\":%", span.bytes)
+        if kind.count
+        {
+            args += ",\"asset_type\":"
+            appendQuoted(ref args, kind)
+        }
+
+        args += "}"
         .event(label, "streaming", 1, span.thread, start, end - start, args)
+        for phase in span.phases
+        {
+            let phaseStart = .microseconds(phase.interval.start)
+            let phaseEnd   = .microseconds(phase.interval.end)
+            let phaseLabel = Format.toString("% · %: %", phase.name, kind, span.asset)
+            var phaseArgs  = String.from(args.toString()[0 until args.length - 1])
+            if phase.hashTicks
+            {
+                let hashUs = cast(f64, monotonicTicksToNanoseconds(phase.hashTicks)) / 1000
+                phaseArgs += Format.toString(",\"hash_us\":%{f3}", hashUs)
+            }
+
+            phaseArgs += "}"
+            .event(phaseLabel, "streaming.detail", 1, span.thread, phaseStart, phaseEnd - phaseStart, phaseArgs)
+        }
     }
 
     internal mtd addWaitSpan(span: *const StreamingSpan)
@@ -170,11 +193,7 @@ impl FrameTrace
             result += metadata("process_name", 4, 0, "Opening")
             result += ",\n"
             result += metadata("thread_name", 4, 0, "Opening")
-            for tid, name in threads where not name.isEmpty()
-            {
-                result += ",\n"
-                result += metadata("thread_name", 1, tid, name.toString())
-            }
+            appendCpuThreadMetadata(ref result, threads)
         }
         else
         {
@@ -195,6 +214,45 @@ impl FrameTrace
 
         result += "\n]}\n"
         return result
+    }
+}
+
+private func appendCpuThreadMetadata(output: *String, names: *const HashTable!{u64, String})
+{
+    struct Thread
+    {
+        id:   u64
+        name: string
+    }
+
+    var threads: Array!{Thread}
+    for tid, name in names
+    {
+        threads.add({tid, name.toString()})
+    }
+
+    threads.sort(func(left, right: Thread)->s32
+    {
+        let leftUnnamed  = left.name == ""
+        let rightUnnamed = right.name == ""
+        if leftUnnamed != rightUnnamed
+        {
+            return leftUnnamed ? 1 : -1
+        }
+
+        let byName = Utf8.compare(left.name, right.name, .Latin1NoCase)
+        return byName != 0 ? byName : left.id <=> right.id
+    })
+
+    for thread, index in threads
+    {
+        if thread.name != ""
+        {
+            output.append(",\n")
+            output.append(metadata("thread_name", 1, thread.id, thread.name))
+        }
+
+        output.append(Format.toString(",\n{\"name\":\"thread_sort_index\",\"ph\":\"M\",\"pid\":1,\"tid\":%,\"args\":{\"sort_index\":%}}", thread.id, index))
     }
 }
 

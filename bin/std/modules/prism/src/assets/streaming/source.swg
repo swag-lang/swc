@@ -79,6 +79,7 @@ struct Read
     profileCapture:      maybe *ProfileSnapshot
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
     checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
+    skipChunkHashes:     bool     // The pack source trusts the payload of a regenerable local cook.
 }
 
 impl Read
@@ -100,6 +101,11 @@ impl Read
     // codec is one only a platform storage stack decompresses.
     mtd unpackChunks() fail
     {
+        try .unpackChunks(null)
+    }
+
+    internal mtd unpackChunks(hashTicks: maybe *u64) fail
+    {
         let stored:   [..] const u8 = .checkInPlace ? .destination[0 until .size] : .stored.toSlice()
         var written = 0_u64
         var inflated: Array!{u8}
@@ -115,9 +121,19 @@ impl Read
             }
 
             let bytes = stored[chunk.storedOffset until chunk.storedOffset + chunk.storedSize]
-            if Hash.xxHash64(bytes) != chunk.hash
+            if not .skipChunkHashes
             {
-                fail Errors.InvalidFormatError{"a stored chunk is damaged"}
+                let started = hashTicks ? Time.monotonicTicks() : 0
+                let hash    = Hash.xxHash64(bytes)
+                if hashTicks
+                {
+                    deref hashTicks += Time.monotonicTicks() - started
+                }
+
+                if hash != chunk.hash
+                {
+                    fail Errors.InvalidFormatError{"a stored chunk is damaged"}
+                }
             }
 
             var target = .destination[written until written + chunk.used]
@@ -163,6 +179,7 @@ impl Read
         .stored.free()
         .chunks.free()
         .checkInPlace = false
+        .skipChunkHashes = false
     }
 }
 

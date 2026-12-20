@@ -43,6 +43,9 @@ struct CookedLevels
 
 impl TextureCook
 {
+    // Raw packs keep each upload range contiguous so a cache hit can read straight into its upload buffer.
+    const LayoutVersion = 3_u32
+
     // Name of the resource of a cooked texture in its pack.
     const Resource = "texture"
 
@@ -59,7 +62,7 @@ impl TextureCook
     }
 
     // Returns the cooker of the texture packs.
-    func cooker()->Cook.Cooker => cookerOf("prism-texture")
+    func cooker()->Cook.Cooker => {name: "prism-texture", version: LayoutVersion}
 
     // Returns the recipe for the encoded image's range in `path`.
     mtd const recipe(path: string, size, offset: u64, vulkanBc7 = false)->Cook.Recipe
@@ -236,10 +239,12 @@ impl TextureCook
             parts.add(cooked.levels[cooked.levels.count - 1 - index].toSlice())
         }
 
-        let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, cast(u32, cooked.levels.count)}
+        let levelCount = cast(u32, cooked.levels.count)
+        let tailCount  = levelCount - ImageStreaming.tailLevel(cooked.width, cooked.height, levelCount)
+        let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, levelCount}
         let key        = not cooked.vulkanBc7 and not .cpuKey.isEmpty() ? .cpuKey : .key
         var writer     = Streaming.Pack.Writer.create(cooker().producer(), key.value64())
-        writer.add(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)))
+        writer.addRaw(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)), prefixParts: tailCount)
         let bytes = writer.finish()
         cache.publish(cooker(), key, bytes.toSlice())
     }
@@ -601,7 +606,7 @@ internal impl ImageStreaming
         image.looking = true
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
-        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName)
+        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture)
     }
 
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
@@ -615,6 +620,7 @@ internal impl ImageStreaming
         {
             // A cook may have published the pack over a file the source still holds open.
             image.cookPath = lookup.path
+            image.localCook = (unwrap .cache).lookupUsesLocalFile(ref lookup)
             .source.reopen(image.cookPath)
             .requestCookedHead(image, Streaming.Pack.Alignment)
             return
@@ -650,7 +656,7 @@ internal impl ImageStreaming
     mtd requestCookedHead(image: *StreamedImage, size: u64)
     {
         .loader.release(image.head)
-        image.head = .loader.request({source: .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image), profileAsset: image.profileName})
+        image.head = .loader.request({source: .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image), profileAsset: image.profileName, profileType: .Texture})
     }
 
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
@@ -760,7 +766,7 @@ internal impl ImageStreaming
 
         image.packFormat = format
         image.pack       = Memory.new!{Streaming.Pack.Source}()
-        image.pack.open(index, image.cookPath, .source)
+        image.pack.open(index, image.cookPath, .source, localCook: image.localCook)
         .startLevels(image, levels)
         .loader.release(image.head)
         image.head = {}
@@ -776,7 +782,9 @@ internal impl ImageStreaming
                                          offset: low,
                                          size: high - low,
                                          priority: .levelPriority(image, first, count),
-                                         profileAsset: image.profileName}
+                                         profileAsset: image.profileName,
+                                         profileStage: "Stage cooked texture",
+                                         profileType: .Texture}
         if image.mapped.count
         {
             image.mapped[first] = null
@@ -791,6 +799,11 @@ internal impl ImageStreaming
 
                 let mapped: *ImageUpload = upload
                 image.mapped[first] = mapped
+                if not image.localCook
+                {
+                    desc.profileStage = "Verify cooked texture"
+                }
+
                 return .loader.requestInto(desc, mapped.bytes[0 until desc.size], func|mapped|()
                 {
                     discard mapped.released.raise()

@@ -369,7 +369,7 @@ func streamedSquare(path: string)->Prism.Scene
 // A PNG streamed by a renderer with a cache directory is cooked once, on a worker, into a pack of
 // its levels in the block format the device samples, and drawn whole; a second renderer streams
 // the pack by level, tail first, one change a frame, to the same final frame, which equals the
-// one drawn from the cooked blocks uploaded at once. A damaged pack is cooked again.
+// one drawn from the cooked blocks uploaded at once. A truncated pack is cooked again.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -443,9 +443,9 @@ func streamedSquare(path: string)->Prism.Scene
         }
     }
 
-    // Close the reader before damaging the pack. The next renderer cooks it to the same frame.
+    // Close the reader before truncating the pack. The next renderer cooks it to the same frame.
     var bytes = expect File.readAllBytes(packPath.toString())
-    bytes[index.chunk(0).fileOffset + 10] ^= 0x20
+    bytes.resize(bytes.count - 1)
     discard expect File.writeAllBytes(packPath.toString(), bytes.toSlice())
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
     var damaged  = streamedSquare(path)

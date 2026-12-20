@@ -2,7 +2,7 @@
 
 using Core, Gui, Pixel
 
-// Details show known media durations alongside the file information in Papier and both languages.
+// Details align file information and show local dates and media durations in both languages.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -10,6 +10,7 @@ using Core, Gui, Pixel
     {
         var host: Testing.HeadlessHost
         host.setup(ViewerWindow.MinWidth, 680)
+        defer host.shutdown()
         shipFrame(ref host)
         registerAppStrings(ref host.app.resources)
         host.theme.setLight()
@@ -31,11 +32,10 @@ using Core, Gui, Pixel
         explorer.address.refreshPath()
         explorer.title.setText("Films")
         explorer.entries.add({name: "A Film.mkv", path: "A Film.mkv", size: 2_400_000_000,
-                              duration: 7020, modified: "2026-10-12 14:26", attempted: true})
+                              duration: 7020, when: {2026, 10, 12, 14, 26, 0, 0}, attempted: true})
         explorer.entries.add({name: "A Song.flac", path: "A Song.flac", size: 42_000_000,
-                              duration: 237, modified: "2026-10-10 09:08", attempted: true})
-        explorer.entries.add({name: "notes.txt", path: "notes.txt", size: 12_000,
-                              modified: "2026-10-08 17:42", attempted: true})
+                              duration: 237, when: {2025, 3, 5, 9, 8, 0, 0}, attempted: true})
+        explorer.entries.add({name: "notes.txt", path: "notes.txt", size: 12_000, attempted: true})
         explorer.setMode(.Details)
         explorer.fill()
         explorer.selected = 0
@@ -50,8 +50,19 @@ using Core, Gui, Pixel
         let fillLine = unwrap explorer.list.onFillVirtualLine
         var first:  ListLine
         var second: ListLine
+        var third:  ListLine
         fillLine(explorer.list, ref first, 0)
         fillLine(explorer.list, ref second, 1)
+        fillLine(explorer.list, ref third, 2)
+        for column in 0_u32 until 5
+        {
+            Swag.require(explorer.list.header.itemAt(column).horzAlign == .Left)
+            Swag.require(first.itemAt(column).horzAlign == .Left)
+        }
+
+        Swag.require(first.itemAt(3).name.text == (language == "fr" ? "12/10/2026  14:26" : "10/12/2026  14:26"))
+        Swag.require(second.itemAt(3).name.text == (language == "fr" ? "05/03/2025  09:08" : "03/05/2025  09:08"))
+        Swag.require(third.itemAt(3).name.text.isEmpty())
         Swag.require(first.itemAt(4).name.text == "1:57:00")
         Swag.require(second.itemAt(4).name.text == "3:57")
         let image = host.render(window)

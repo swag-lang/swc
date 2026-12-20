@@ -96,10 +96,8 @@ func explorerColumnWidth(column: ExplorerColumn)->f32
     {
     case .Type:       return 96
     case .Size:       return 88
-    case .Modified:   return 130
+    case .Modified, .Created, .Accessed: return 140
     case .Duration:   return 80
-    case .Created:    return 130
-    case .Accessed:   return 130
     case .Attributes: return 96
     case .Dimensions: return 110
     case .Lines:      return 72
@@ -107,14 +105,21 @@ func explorerColumnWidth(column: ExplorerColumn)->f32
     }
 }
 
-// Reports whether the figures of `column` stand on the right, as its title does.
-func explorerColumnAlignsRight(column: ExplorerColumn)->bool
+// Keeps the date and time in fixed positions on every Details row.
+func explorerDetailTime(time: Time.DateTime, language: string)->String
 {
-    switch column
+    if not time.isValid()
     {
-    case .Size, .Duration, .Dimensions, .Lines: return true
-    default: return false
+        return {}
     }
+
+    let dayFirst = language == "fr"
+    return Format.toString("%{02}/%{02}/%{04}  %{02}:%{02}",
+                           dayFirst ? time.day : time.month,
+                           dayFirst ? time.month : time.day,
+                           time.year,
+                           time.hour,
+                           time.minute)
 }
 
 // Reports whether the listing can be ordered by `column`. A duration is read from the previews

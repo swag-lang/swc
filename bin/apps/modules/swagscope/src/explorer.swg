@@ -2956,7 +2956,7 @@ impl Explorer
         for column in .shownColumns
         {
             let id   = ExplorerColumnValues[column]
-            let item = header.addColumn(explorerColumnTitle(id), .columnWidths[column], align: explorerColumnAlignsRight(id) ? StringHorzAlignment.Right : StringHorzAlignment.Left)
+            let item = header.addColumn(explorerColumnTitle(id), .columnWidths[column])
             item.isClickable = explorerColumnSortable(id)
         }
 
@@ -3042,9 +3042,8 @@ impl Explorer
     // Writes what the Details listing shows of `entry` under each of its columns but the name.
     private mtd fillDetailCells(line: *ListLine, entry: *ExplorerEntry)
     {
-        // The measures read in faint mono, each aligned as its column's title is.
-        let faint = .themeColors().faintText
-        let now   = Time.DateTime.now()
+        let faint    = .themeColors().faintText
+        let language = activeLanguage()
         for column, position in .shownColumns where column != 0
         {
             let id = ExplorerColumnValues[column]
@@ -3053,9 +3052,9 @@ impl Explorer
             {
             case .Type:       text = entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")
             case .Size:       text = entry.directory ? "" : displaySize(entry.size)
-            case .Modified:   text = entry.when.year ? explorerFileTime(entry.when, now, .window.language) : ""
-            case .Created:    text = entry.createdWhen.year ? explorerFileTime(entry.createdWhen, now, .window.language) : ""
-            case .Accessed:   text = entry.accessedWhen.year ? explorerFileTime(entry.accessedWhen, now, .window.language) : ""
+            case .Modified:   text = explorerDetailTime(entry.when, language)
+            case .Created:    text = explorerDetailTime(entry.createdWhen, language)
+            case .Accessed:   text = explorerDetailTime(entry.accessedWhen, language)
             case .Duration:   text = entry.duration ? formatDuration(entry.duration) : ""
             case .Attributes: text = entry.attributesText()
             case .Dimensions: text = entry.width and entry.height ? Format.toString("% × %", entry.width, entry.height) : ""
@@ -3067,10 +3066,6 @@ impl Explorer
             {
                 .colorFg = faint
                 .mono    = id != .Type
-                if explorerColumnAlignsRight(id)
-                {
-                    .horzAlign = .Right
-                }
             }
         }
     }

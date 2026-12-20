@@ -22,6 +22,7 @@ impl ModelCommands
     const FrameTimings          = Prism.ViewCommands.Timings.name
     const ToggleProfile         = Prism.ViewCommands.ToggleProfile.name
     const OpenProfileReport     = "scope.model.openProfileReport"
+    const OpenProfileTimeline   = "scope.model.openProfileTimeline"
     const RevealProfileTimeline = "scope.model.revealProfileTimeline"
     const Animation             = "scope.model.setAnimation"
     const Diagnostic            = "scope.model.setDiagnostic"
@@ -52,7 +53,7 @@ impl IActionUI for ModelCommands
         switch cxt.id
         {
         case .Options, .RenderModes, .Reset, .Recenter, .FrameTimings,
-             .ToggleProfile, .OpenProfileReport, .RevealProfileTimeline,
+             .ToggleProfile, .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline,
              .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
             return true
 
@@ -76,9 +77,10 @@ impl IActionUI for ModelCommands
             return true
         }
 
-        if cxt.id == ModelCommands.OpenProfileReport or cxt.id == ModelCommands.RevealProfileTimeline
+        if cxt.id == ModelCommands.OpenProfileReport or cxt.id == ModelCommands.OpenProfileTimeline or cxt.id == ModelCommands.RevealProfileTimeline
         {
-            let binding = cxt.id == ModelCommands.OpenProfileReport ? view.profileReportBinding() : view.profileTimelineBinding()
+            let binding = cxt.id == ModelCommands.OpenProfileReport ? view.profileReportBinding() :
+                          cxt.id == ModelCommands.OpenProfileTimeline ? view.openProfileTimelineBinding() : view.profileTimelineBinding()
             Gui.describeCommand(evt, binding.spec)
             evt.disabled      = binding.disabled
             evt.icon          = view.theme().icon(.OpenFile, themeRowIconSize(view.themeMetrics()))
@@ -218,7 +220,7 @@ impl IActionUI for ModelCommands
         case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .FrameTimings:                              catch view.showFrameTimings() { return false }
         case .ToggleProfile:                             view.toggleProfile(cxt.arguments)
-        case .OpenProfileReport, .RevealProfileTimeline: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
         case .Animation:                                 catch view.setAnimationCommand(cxt.arguments) { return false }
         case .Diagnostic:                                catch view.setDiagnosticCommand(cxt.arguments) { return false }
         case .Reset, .LoadSky, .ResetSky, .ForgetSkies:  catch view.runViewCommand(cxt.id, cxt.arguments) { return false }

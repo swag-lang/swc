@@ -1356,6 +1356,94 @@ public impl Json
         return true
     }
 
+    // Visits the elements of a root array or of the named array in a root object.
+    //
+    // Each callback reads one value from this reader and returns whether to continue.
+    // Returning false stops immediately, leaving the rest of the input unvalidated.
+    // With no early stop, validates the whole root and returns whether the array was found.
+    // A named property must occur at most once and must be an array.
+    mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
+    {
+        try .startRead(input)
+        .zapBlanks()
+        if .peekByte() == '['
+        {
+            if try .visitSequence(visit)
+            {
+                try .endRoot()
+            }
+
+            return true
+        }
+
+        try .expectByte('{', "JSON document needs an object or array")
+        .zapBlanks()
+        var found = false
+        if .peekByte() != '}'
+        {
+            for
+            {
+                var name: Core.String
+                try .readString(ref name)
+                .zapBlanks()
+                try .expectByte(':', "JSON property is missing a colon after its name")
+                if name == property
+                {
+                    if found
+                    {
+                        fail .getError("JSON array property occurs more than once")
+                    }
+
+                    found = true
+                    if not (try .visitSequence(visit))
+                    {
+                        return true
+                    }
+                }
+                else
+                {
+                    try .skipValue(1)
+                }
+
+                .zapBlanks()
+                if .peekByte() == '}'
+                {
+                    break
+                }
+
+                try .expectByte(',', "JSON object needs a comma between properties")
+                .zapBlanks()
+            }
+        }
+
+        .stream.advance()
+        try .endRoot()
+        return found
+    }
+
+    private mtd visitSequence(visit: func||(*Json)->bool fail)->bool fail
+    {
+        var index: u64
+        discard try .beginSequence(null, null, ref index)
+        while .toNextSequenceElement(ref index)
+        {
+            try .beginValue()
+            let start = .stream.position()
+            if not (try visit(me))
+            {
+                return false
+            }
+
+            if .stream.position() <= start
+            {
+                fail .getError("JSON array visitor did not consume a value")
+            }
+        }
+
+        try .endSequence()
+        return true
+    }
+
     // Begins an array.
     mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
     {

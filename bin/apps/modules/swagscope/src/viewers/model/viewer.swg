@@ -1975,6 +1975,7 @@ impl ModelView
         if .view
         {
             entries.addCommand(ModelCommands.ToggleProfile, me)
+            entries.addCommand(ModelCommands.OpenProfileTimeline, me)
             entries.addCommand(ModelCommands.RevealProfileTimeline, me)
             entries.addCommand(ModelCommands.OpenProfileReport, me)
         }

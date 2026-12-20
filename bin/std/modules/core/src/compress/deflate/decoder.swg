@@ -199,6 +199,7 @@ public struct Inflate
     private outputStart:  u64
     private historyStart: u64
     private computeAdler: bool
+    private keepPrefix:   bool
 
     // Input cursor and running checksum. The container formats built on top of Inflate read
     // them to parse their own trailer once the compressed block is consumed.
@@ -347,6 +348,14 @@ impl Inflate
         }
 
         var count      = dest.count
+        defer #fail
+        {
+            if .keepPrefix
+            {
+                dest.count = count
+            }
+        }
+
         var buf        = dest.buffer
         var cap        = dest.capacity
         var literalEnd = Math.min(cap, outputEnd)
@@ -857,6 +866,15 @@ impl Inflate
         try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false, history: history)
     }
 
+    internal mtd decompressPrefix(buf: [..] const u8, limit: u64)->Array!{u8}
+    {
+        var prefix: #returntype
+        .keepPrefix = true
+        defer .keepPrefix = false
+        catch .decompressBlocks(ref prefix, buf, MaxDistance, limit, computeAdler: false)
+        return prefix
+    }
+
     internal mtd decompressBlocks(result: *Array!{u8}, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
     {
         if not winSize
@@ -915,6 +933,17 @@ impl Inflate
                 }
                 else
                 {
+                    if .keepPrefix
+                    {
+                        let available = Math.min(uncompressedLen, .stream.size() - .stream.curByte)
+                        let take      = Math.min(available, .outputLimit - result.count)
+                        if take < uncompressedLen
+                        {
+                            result.add(Swag.makeSlice(.stream.currentPointer(), take))
+                            return
+                        }
+                    }
+
                     if uncompressedLen > .stream.size() - .stream.curByte
                     {
                         fail InvalidFormatError{"stored block is longer than the remaining input"}

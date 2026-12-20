@@ -61,7 +61,7 @@ struct InPlaceEditWnd
     }
 
     capture:           maybe *Capture
-    copied:            bool
+    clipboard:         CaptureClipboardResult
     lens:              maybe *Lens.View
     recordingControls: RecordingControls
     kindButton:        maybe *IconButton
@@ -116,7 +116,6 @@ impl InPlaceEditWnd
             .createBar()
             .createHintLine()
             .setupCapture(capture)
-            .createInPlaceLens()
             .app().registerFrameEvent(frame)
         }
 
@@ -338,8 +337,24 @@ impl InPlaceEditWnd
         }
 
         .bar.addItem(copy)
+        if .canCopyAndQuit()
+        {
+            with let options = .bar.addButton(.theme().icon(.ChevronDown, size), "capture.inPlace.copyMenuButton", texts.act_InpCopyOptions)
+            {
+                .sigPressed += func|editor = me|(button) { editor.showCopyMenu(button) }
+            }
+        }
+
         .bar.addButton(.theme().icon(.WndClose, size), toolTip: texts.tip_InpClose).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Cancel) }
         .updateEditMode()
+    }
+
+    private mtd showCopyMenu(button: *IconButton)
+    {
+        let menu = MenuCtrl.createPopup(me)
+        menu.addItem(ActionInPlace.Copy)
+        menu.addItem(ActionInPlace.CopyAndQuit)
+        discard menu.doModal(button, autoDestroy: true)
     }
 
     // Opens the kind list from the control beside the size chip.
@@ -562,8 +577,11 @@ impl InPlaceEditWnd
         .placeBar()
     }
 
-    // Copies the zone with what is drawn on it, and closes.
-    mtd copy()
+    mtd const canCopyAndQuit()->bool
+        => ClipboardSurvivesExit and .source.workspace != .Resident and g_CaptureMedia == .Picture
+
+    // Copies the zone with what is drawn on it, then closes the overlay after a successful copy.
+    mtd copy(quitAfterCopy = false)
     {
         let capture = unwrap .capture
         capture.cropToGrab()
@@ -573,7 +591,7 @@ impl InPlaceEditWnd
             return
         }
 
-        .copied = true
+        .clipboard = quitAfterCopy ? .CopiedAndQuit : .Copied
         exitWithResult(false)
     }
 

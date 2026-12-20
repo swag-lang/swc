@@ -942,11 +942,14 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   or the editor's lens. A notice confirms that Capture is still running. The icon opens a
   transient menu with the same capture commands. Opening the capture window or the editor
   removes the icon. Quit at the end of the menu and the work window's close button both exit.
+- On Windows, Copy Area and Quit in the capture window selects a rectangle, copies it and exits.
+  Canceling the selection returns to the capture window. In the in-place editor, a quiet chevron
+  next to Copy offers Copy and Quit after annotating a capture started outside resident mode.
 - Capture temporarily clears its controls from the screen. Canceling brings back the work
   window it started from, and a capture already launched from resident mode stays behind the icon.
   The Editor destination and the in-place editor's Open in Editor action open the full editor.
   Copy from the capture window brings it back with a preview of the last copied screen capture.
-  In resident mode a notice confirms the copy, and the preview appears when the menu opens.
+  In resident mode a three-second notice confirms the copy with the same preview as the menu.
   Copy from the editor returns to the editor.
 
 ![Resident hub, Encre](imgs/capture.hub.png) ![Hub keyboard selection, Papier](imgs/capture.hub.keyboard.paper.png)

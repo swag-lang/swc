@@ -15,11 +15,12 @@ impl ActionInPlace
     const Editor       = "capture.inPlace.editor"
     const Save         = "capture.inPlace.save"
     const Copy         = "capture.inPlace.copy"
+    const CopyAndQuit  = "capture.inPlace.copyAndQuit"
     const Record       = "capture.inPlace.record"
     const Cancel       = "capture.inPlace.cancel"
     const FollowTarget = "capture.inPlace.followTarget"
 
-    const OutputIds = [Color, Pin, Editor, Save, Copy, Record, FollowTarget, Cancel]
+    const OutputIds = [Color, Pin, Editor, Save, Copy, CopyAndQuit, Record, FollowTarget, Cancel]
 }
 
 private struct InPlaceColorOptions { argb: u32 }
@@ -72,6 +73,11 @@ impl IActionUI for ActionInPlace
             evt.name   = texts.act_InpCopy
             icon       = ThemeIcons.Copy
             evt.hidden = recording
+
+        case .CopyAndQuit:
+            evt.name   = texts.act_InpCopyAndQuit
+            icon       = .Quit
+            evt.hidden = not editor.canCopyAndQuit()
 
         case .Record:
             evt.name   = texts.ui_AimRecord
@@ -159,6 +165,9 @@ impl IActionUI for ActionInPlace
 
         case .Copy where not recording:
             editor.copy()
+
+        case .CopyAndQuit where editor.canCopyAndQuit():
+            editor.copy(quitAfterCopy: true)
 
         case .Record where recording:
             editor.record()

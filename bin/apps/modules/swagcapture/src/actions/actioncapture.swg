@@ -11,6 +11,7 @@ impl ActionCapture
     const DoIt               = "capture.screen.doIt"
     const Repeat             = "capture.screen.repeat"
     const Area               = "capture.screen.area"
+    const CopyAreaAndQuit    = "capture.screen.copyAreaAndQuit"
     const Record             = "capture.screen.record"
     const RecordVideo        = "capture.screen.recordVideo"
     const RecordScreen       = "capture.screen.recordScreen"
@@ -173,6 +174,13 @@ impl IActionUI for ActionCapture
             evt.name = appStrings().act_CaptureArea
             evt.icon = main.icon(.CaptureArea)
 
+        case .CopyAreaAndQuit:
+            evt.updatedFields |= .Name | .Icon | .Disabled | .Hidden
+            evt.name          = appStrings().act_CopyAreaAndQuit
+            evt.icon          = main.theme().icon(.Copy)
+            evt.hidden        = not ClipboardSurvivesExit
+            evt.disabled      = evt.hidden or g_Recorder != null
+
         case .Record:
             evt.updatedFields |= .Name | .Icon
             evt.name = g_Recorder ? appStrings().act_StopRecording : appStrings().act_RecordAnimation
@@ -299,6 +307,14 @@ impl IActionUI for ActionCapture
         // The capture control of the top strip follows the last capture taken.
         switch cxt.id
         {
+        case .CopyAreaAndQuit:
+            if ClipboardSurvivesExit and not g_Recorder
+            {
+                main.captureScreen(.Area, quitAfterCopy: true)
+            }
+
+            return true
+
         case .Repeat:
             main.sendCommandEvent(main.lastCaptureCommand())
             return true
@@ -444,10 +460,10 @@ impl MainWnd
     }
 
     // Takes a picture of the screen in `mode`, `monitorIndex` naming the monitor of `.Monitor`.
-    mtd captureScreen(mode: CaptureMode, monitorIndex: u64 = 0)
+    mtd captureScreen(mode: CaptureMode, monitorIndex: u64 = 0, quitAfterCopy = false)
     {
         g_CaptureMedia = .Picture
-        catch screenShot(me, mode, monitorIndex) as e { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedCaptureScreen, e) }
+        catch screenShot(me, mode, monitorIndex, quitAfterCopy) as e { MessageDlg.error(.workspaceSurface(), appStrings().msg_FailedCaptureScreen, e) }
     }
 
     // Records an animation of an area chosen on the screen, or ends the recording in progress:

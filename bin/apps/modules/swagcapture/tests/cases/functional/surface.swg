@@ -749,6 +749,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
     }
 
     let editor = InPlaceEditWnd.create(capture, main, ref host.surfaceWnd)
+    editor.createInPlaceLens()
     editor.setPosition(host.surfaceWnd.clientRect())
     editor.applyLayout()
     host.runFrames(1)

@@ -289,11 +289,21 @@ func performScreenCapture(main: *MainWnd)->{ img: Image, sf: maybe *Surface, tar
     return result
 }
 
+// Windows owns the published image after exit. X11 can lose the selection with its owner.
+const ClipboardSurvivesExit = #os == Swag.TargetOs.Windows
+
+enum CaptureClipboardResult
+{
+    None
+    Copied
+    CopiedAndQuit
+}
+
 // A completed capture goes into the editor, can be copied, or may leave neither result.
 struct CaptureResult
 {
-    capture: maybe *Capture
-    copied:  bool
+    capture:   maybe *Capture
+    clipboard: CaptureClipboardResult
 }
 
 // The in-place editor positions the capture over the frozen virtual desktop.
@@ -317,6 +327,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
 {
     let inPlaceWnd = InPlaceEditWnd.create(capture, main, surface.wnd)
     surface.setView(inPlaceWnd)
+    inPlaceWnd.createInPlaceLens()
     if surface.isHidden
     {
         surface.show()
@@ -335,7 +346,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
 
     // Recording pumps frames and can destroy the overlay before this function returns.
     main.fileDlgStateInPlace = inPlaceWnd.newMain.fileDlgState
-    let copied = inPlaceWnd.copied
+    let clipboard = inPlaceWnd.clipboard
     inPlaceWnd.editWnd.editView.capture = null
     if capture.backTexture.isValid()
     {
@@ -346,7 +357,7 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
     if not accepted
     {
         Memory.delete(capture)
-        return {copied: copied}
+        return {clipboard: clipboard}
     }
 
     if g_CaptureMedia != .Picture
@@ -519,7 +530,7 @@ func setGrabBounds(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64)-
 }
 
 // Runs one capture in `captureMode`, `monitorIndex` naming the monitor of `.Monitor`.
-func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0) fail
+func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0, quitAfterCopy = false) fail
 {
     var platformScope = beginCapturePlatformScope()
     defer platformScope.close()
@@ -555,7 +566,7 @@ func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0)
     g_CaptureAnchored = false
 
     let picture     = g_CaptureMedia == .Picture
-    let destination = main.captureOptions.pictureDestination
+    let destination = quitAfterCopy ? PictureDestination.Clipboard : main.captureOptions.pictureDestination
     var result: CaptureResult
     let interactiveSelection = not setGrabBounds(main, captureMode, monitorIndex)
     if interactiveSelection
@@ -588,15 +599,17 @@ func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0)
 
     if let image = result.capture where picture and destination == .Clipboard
     {
-        result.copied = main.copyScreenshot(image.backImg)
+        let copied = main.copyScreenshot(image.backImg)
         Memory.delete(image)
         result.capture = null
-        if not result.copied
+        if not copied
         {
             restoreCaptureWorkspace(main, restoreEditor)
             MessageDlg.error(main.workspaceSurface(), appStrings().msg_FailedCopyCapture)
             return
         }
+
+        result.clipboard = quitAfterCopy ? .CopiedAndQuit : .Copied
     }
 
     let capture = result.capture
@@ -607,13 +620,19 @@ func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0)
         return
     }
 
+    if result.clipboard == .CopiedAndQuit
+    {
+        main.postCommandEvent(ActionGlobal.Exit)
+        return
+    }
+
     restoreCaptureWorkspace(main, restoreEditor)
-    if result.copied
+    if result.clipboard == .Copied
     {
         let texts = appStrings()
         if main.workspace == .Resident
         {
-            main.showResidentNotice(texts.msg_Copied, texts.msg_ResidentCopyText)
+            main.showResidentNotice(texts.msg_Copied, "", preview: main.clipboardPreview)
         }
         else if main.workspace == .Editor
         {

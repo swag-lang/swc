@@ -134,7 +134,6 @@ msg_FailedCaptureScreen Impossible de capturer l'écran
 msg_TrayUnavailable     Impossible d’afficher l’icône de Swag Capture dans la zone de notification.
 msg_ResidentTitle       Swag Capture est toujours en cours d’exécution.
 msg_ResidentText        Ouvrez le menu de capture depuis l’icône de Swag Capture dans la zone de notification.
-msg_ResidentCopyText    Ouvrez le menu de la zone de notification pour voir la capture.
 msg_FailedRecordScreen L'enregistrement n'a pas pu être écrit
 msg_VideoKeptAfterError Enregistrement arrêté après une erreur ; le fichier vidéo a été conservé
 msg_RecoveredVideo Un enregistrement vidéo interrompu a été restauré dans la bibliothèque
@@ -163,6 +162,7 @@ act_BigView            Grandes vignettes
 act_Callout            Bulle
 act_CaptureActiveWindow Capturer la fenêtre active
 act_CaptureArea        Capturer une zone
+act_CopyAreaAndQuit    Copier une zone et quitter
 act_RecordAnimation    Enregistrer une animation
 act_RecordingScreenChoice Choisir l’écran à enregistrer…
 act_StopRecording      Arrêter l'enregistrement
@@ -584,6 +584,8 @@ act_Pin                Épingler
 act_InpEditor          Éditeur
 act_InpSave            Enregistrer…
 act_InpCopy            Copier
+act_InpCopyAndQuit     Copier et quitter
+act_InpCopyOptions     Options de copie
 hint_CopyClose         copier et fermer
 hint_Save              enregistrer
 hint_CalloutTail       Glisser le point de la queue pour la diriger
@@ -604,6 +606,7 @@ search_Library historique;anciennes captures;galerie
 
 # What each command is for.
 help_ScreenArea  Sélectionner un rectangle à l’écran et le capturer.
+help_ScreenCopyAreaAndQuit  Sélectionner une zone à l’écran, la copier dans le presse-papiers et quitter Swag Capture.
 help_ScreenRecord  Sélectionner une zone de l’écran et l’enregistrer en GIF animé.
 help_ScreenRecordVideo  Sélectionner une zone de l’écran et l’enregistrer en vidéo MP4.
 help_ScreenRecordScreen  Enregistrer en vidéo MP4 l’écran sous le pointeur.
@@ -717,6 +720,7 @@ help_InPlacePin  Garder la zone capturée épinglée à l’écran.
 help_InPlaceEditor  Envoyer la capture vers l’éditeur complet.
 help_InPlaceSave  Enregistrer la capture dans un fichier.
 help_InPlaceCopy  Copier la capture dans le presse-papiers.
+help_InPlaceCopyAndQuit  Copier la capture annotée dans le presse-papiers et quitter Swag Capture.
 help_InPlaceRecord  Démarrer l’enregistrement de la zone.
 help_InPlaceFollowTarget  Faire suivre à la zone la fenêtre sur laquelle elle a été tracée.
 help_InPlaceCancel  Quitter l’éditeur sur place sans garder la capture.

@@ -794,7 +794,8 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     Swag.require(editor.bar.isLocallyVisible())
     Swag.require(editor.bar.position.y >= editor.editWnd.editView.getCaptureRect().bottom())
     var image = host.render(editor)
-    Pixel.Testing.assertImageGolden(ref image, "inplace")
+    let golden = ClipboardSurvivesExit ? "inplace" : "inplace.linux"
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 // A fresh zone shows its kind beside the dimensions and offers the other icon-marked kinds in Papier.
@@ -821,7 +822,8 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         Swag.require(host.capturedPopupMenu() != null)
         host.finishAnimations()
         var image = host.render(ref host.surfaceWnd)
-        Pixel.Testing.assertImageGolden(ref image, "inplace.kind-menu")
+        let golden = ClipboardSurvivesExit ? "inplace.kind-menu" : "inplace.kind-menu.linux"
+        Pixel.Testing.assertImageGolden(ref image, golden)
         Swag.require(host.dismissPopupMenu())
         deref captured = true
     }

@@ -125,6 +125,8 @@ struct AppStrings
     act_InpEditor:                string = "Editor"                          // Opens the capture in the editor, from the in-place editor.
     act_InpSave:                  string = "Save…"                           // Saves the capture as an image file, from the in-place editor.
     act_InpCopy:                  string = "Copy"                            // Copies the capture and closes the in-place editor.
+    act_InpCopyAndQuit:           string = "Copy and Quit"
+    act_InpCopyOptions:           string = "Copy Options"
     hint_CopyClose:               string = "copy and close"                  // What Enter does in the in-place editor.
     hint_Save:                    string = "save"                            // What Ctrl+S does in the in-place editor.
     hint_CalloutTail:             string = "Drag the point of the tail to aim it"     // Hint while the words of a callout are typed in place.
@@ -166,7 +168,6 @@ struct AppStrings
     msg_TrayUnavailable:          string = "The notification area could not show the Swag Capture icon."
     msg_ResidentTitle:            string = "Swag Capture is still running."
     msg_ResidentText:             string = "Open the capture menu from the Swag Capture icon in the notification area."
-    msg_ResidentCopyText:         string = "Open the notification-area menu to see the capture."
     msg_FailedRecordScreen:       string = "The recording could not be written"
     msg_VideoKeptAfterError:      string = "Recording stopped after an error; the video file was kept"
     msg_RecoveredVideo:           string = "An interrupted video recording was restored to the library"
@@ -286,6 +287,7 @@ struct AppStrings
     act_Callout:                  string = "Callout"
     act_CaptureActiveWindow:      string = "Capture Active Window"
     act_CaptureArea:              string = "Capture Area"
+    act_CopyAreaAndQuit:          string = "Copy Area and Quit"
     act_RecordAnimation:          string = "Record an Animation"         // Records a short animated picture of an area.
     act_RecordVideo:              string = "Record Video"                // Records an MP4 of an area, with selected sound tracks.
     act_RecordScreen:             string = "Record Screen"               // Chooses a monitor before recording an MP4.
@@ -621,6 +623,7 @@ struct AppStrings
 
     // What each command is for, shown by the lens under the command line.
     help_ScreenArea:               string = "Select a rectangle on the screen and capture it."
+    help_ScreenCopyAreaAndQuit:     string = "Select a screen area, copy it to the clipboard, and quit Swag Capture."
     help_ScreenRecord:             string = "Select an area of the screen and record it as a short animated GIF."
     help_ScreenRecordVideo:        string = "Select an area of the screen and record it as an MP4 video."
     help_ScreenRecordScreen:       string = "Record the screen under the pointer as an MP4 video."
@@ -734,6 +737,7 @@ struct AppStrings
     help_InPlaceEditor:            string = "Send the capture to the full editor."
     help_InPlaceSave:              string = "Save the capture to a file."
     help_InPlaceCopy:              string = "Copy the capture to the clipboard."
+    help_InPlaceCopyAndQuit:        string = "Copy the annotated capture to the clipboard and quit Swag Capture."
     help_InPlaceRecord:            string = "Start recording the area."
     help_InPlaceFollowTarget:      string = "Make the area follow the window it was drawn over."
     help_InPlaceCancel:            string = "Leave the in-place editor without keeping the capture."

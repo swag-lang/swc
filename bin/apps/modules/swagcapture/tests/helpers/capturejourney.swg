@@ -180,6 +180,8 @@ impl CaptureJourney
 
                 if surface.view() is InPlaceEditWnd as editor
                 {
+                    let options = editor.bar.childById("capture.inPlace.copyMenuButton")
+                    Swag.require((options != null) == (ClipboardSurvivesExit and journey.main.workspace != .Resident))
                     if cancel
                     {
                         var key = KeyEvent{kind: .Pressed, key: .Escape}

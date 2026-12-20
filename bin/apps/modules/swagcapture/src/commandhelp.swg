@@ -10,6 +10,7 @@ func commandHelp(id: string)->string
     switch id
     {
     case "capture.screen.area":               return appStrings().help_ScreenArea
+    case ActionCapture.CopyAreaAndQuit:        return appStrings().help_ScreenCopyAreaAndQuit
     case "capture.screen.record":             return appStrings().help_ScreenRecord
     case "capture.screen.recordVideo":        return appStrings().help_ScreenRecordVideo
     case "capture.screen.recordScreen":       return appStrings().help_ScreenRecordScreen
@@ -123,6 +124,7 @@ func commandHelp(id: string)->string
     case "capture.inPlace.editor":            return appStrings().help_InPlaceEditor
     case "capture.inPlace.save":              return appStrings().help_InPlaceSave
     case "capture.inPlace.copy":              return appStrings().help_InPlaceCopy
+    case ActionInPlace.CopyAndQuit:            return appStrings().help_InPlaceCopyAndQuit
     case "capture.inPlace.record":            return appStrings().help_InPlaceRecord
     case "capture.inPlace.followTarget":      return appStrings().help_InPlaceFollowTarget
     case "capture.inPlace.cancel":            return appStrings().help_InPlaceCancel

@@ -70,6 +70,12 @@ using Swag, Core, Gui, Pixel
     Swag.require(panel.menu.children.count == 2)
     let delays = assume cast(*StackLayoutCtrl, panel.menu.children[1])
     Swag.require(delays.children.count == CaptureDelays.count + 1)
+    for glyph, index in [CaptureIcons.Capture, .Delay3, .Delay5, .Delay10]
+    {
+        let state = main.sendComputeCommandStateEvent(CaptureDelays[index].id)
+        Swag.require(state.icon.isValid() and state.icon == main.icon(glyph))
+    }
+
     panel.choose(ResidentPanel.MoreCaptures)
     for id in [ActionCapture.LastArea, ActionCapture.RecordScreen, ActionCapture.RecordActiveWindow, ActionCapture.Record]
     {

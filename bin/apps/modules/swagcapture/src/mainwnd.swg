@@ -1162,10 +1162,10 @@ impl MainWnd
         .showResidentNotice(texts.msg_ResidentTitle, texts.msg_ResidentText)
     }
 
-    mtd showResidentNotice(title, message: string)
+    mtd showResidentNotice(title, message: string, preview: Image = {})
     {
         .closeResidentNotice()
-        let notice = TrayNotice.open(unwrap .surface, title, message)
+        let notice = TrayNotice.open(unwrap .surface, title, message, lifetime: 3_s, preview: preview)
         if not notice
         {
             return
@@ -2078,16 +2078,8 @@ impl MainWnd
 
         for choice in CaptureDelays
         {
-            var glyph = CaptureIcons.Capture
-            switch choice.seconds
-            {
-            case 3:  glyph = .Delay3
-            case 5:  glyph = .Delay5
-            case 10: glyph = .Delay10
-            }
-
             with let delayButton = IconButton.create(delayChoices,
-                                                     main.icon(glyph, metrics.menuPopup_IconSize),
+                                                     main.icon(choice.icon, metrics.menuPopup_IconSize),
                                                      {0, 0, 0, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines * 0.75},
                                                      flags: .Radio)
             {
@@ -3129,6 +3121,7 @@ impl MainWnd
             })
             .addCommands(func()->string => appStrings().ui_MenuCapture, [ActionMenus.Capture, ActionMenus.UnavailableShortcuts], inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.Area, func()->string => appStrings().search_Capture)
+            .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.CopyAreaAndQuit, inMenu: false)
             .addCommand(func()->string => appStrings().ui_MenuCapture, ActionCapture.DoIt, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureModeIds)
             for idx in me.monitors.count

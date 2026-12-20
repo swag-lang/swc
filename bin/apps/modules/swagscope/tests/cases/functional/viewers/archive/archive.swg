@@ -323,38 +323,34 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     }
 }
 
-// The checked-in archive sample and its `.zip` alias contain only the two generated entries the
-// archive preview tests exercise.
+// The archive fixture contains only the two generated entries the preview tests exercise.
 #test
 {
-    for fileName in ["zip/archive.zip", "zip/sample.zip"]
+    let path    = scopeTestFixturePath("zip/archive.zip")
+    let archive = expect Archive.Zip.load(path)
+    Swag.require(archive.entries.count == 2)
+    var foundReadme = false
+    var foundJson   = false
+    for ref entry in archive.entries
     {
-        let path    = scopeTestFixturePath(fileName)
-        let archive = expect Archive.Zip.load(path)
-        Swag.require(archive.entries.count == 2)
-        var foundReadme = false
-        var foundJson   = false
-        for ref entry in archive.entries
+        let payload = expect Archive.Zip.loadEntry(path, entry)
+        if entry.path == "docs/readme.txt"
         {
-            let payload = expect Archive.Zip.loadEntry(path, entry)
-            if entry.path == "docs/readme.txt"
-            {
-                foundReadme = true
-                Swag.require(cast(string, payload.toSlice()) == "Archive preview through the text viewer.\n")
-            }
-            else if entry.path == "data/sample.json"
-            {
-                foundJson = true
-                Swag.require(cast(string, payload.toSlice()) == "{\"answer\": 42}\n")
-            }
-            else
-            {
-                Swag.require(false, entry.path)
-            }
+            foundReadme = true
+            Swag.require(cast(string, payload.toSlice()) == "Archive preview through the text viewer.\n")
         }
-
-        Swag.require(foundReadme and foundJson, fileName)
+        else if entry.path == "data/sample.json"
+        {
+            foundJson = true
+            Swag.require(cast(string, payload.toSlice()) == "{\"answer\": 42}\n")
+        }
+        else
+        {
+            Swag.require(false, entry.path)
+        }
     }
+
+    Swag.require(foundReadme and foundJson, path)
 }
 
 // ZIP64 size, offset, and end-directory fields resolve through their extra records and trailer.

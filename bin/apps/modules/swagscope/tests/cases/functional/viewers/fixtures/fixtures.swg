@@ -24,7 +24,7 @@ private struct Fixture
 // Every canonical format fixture and named variant selects its intended reading surface.
 #test
 {
-    const Cases: [222] Fixture = [
+    const Cases: [?] Fixture = [
         Fixture{"txt/sample.txt", "text"},
         Fixture{"txt/field-notes.txt", "text"},
         Fixture{"cpp/code-example.cpp", "code"},
@@ -77,7 +77,6 @@ private struct Fixture
         Fixture{"cbz/sample.cbz", "comic"},
         Fixture{"cbz/peppercarrot-ep01.cbz", "comic"},
         Fixture{"cbz/peppercarrot-ep36.cbz", "comic"},
-        Fixture{"zip/sample.zip", "archive"},
         Fixture{"zip/zip64.zip", "archive"},
         Fixture{"zip/zip-descriptor.zip", "archive"},
         Fixture{"zip/zip-unicode-duplicates.zip", "archive"},

@@ -1195,18 +1195,18 @@ the same SIL Open Font License 1.1 terms reproduced in [txt/noto-font-license.tx
 ## Generated CUR, QOI, archive and nested-comic fixtures
 
 `cur/sample.cur`, `qoi/sample.qoi`, `png/archive-icons.png`, `cbz/nested.cbz`, `zip/archive.zip`
-and `zip/sample.zip` are generated from original fixed geometry and fictional file contents. Pillow 12.3.0 draws the PNG/JPEG pixels; the
-standard library writes CUR, QOI, ZIP and CBZ containers. The atlas has folder, JSON and text
-sprites; the nested CBZ has only two original comic pages under `chapter/` plus a notes member;
-the archive ZIP contains the existing fictional README and JSON entries. No external image, font,
-archive or text is used. `zip/archive.zip` and `zip/sample.zip` intentionally have identical bytes.
+are generated from original fixed geometry and fictional file contents. Pillow 12.3.0 draws the
+PNG/JPEG pixels. The standard library writes CUR, QOI, ZIP and CBZ containers. The atlas has
+folder, JSON and text sprites. The nested CBZ has two original comic pages under `chapter/`
+and a notes member. The archive ZIP contains the fictional README and JSON entries. The fixtures
+use original images and text.
 All are covered by this repository's licence.
 
 - `cur/sample.cur`: 4×4 and 2×2 cursor images, two hotspots; SHA-256 `07207b243eb2eeffd8ec2aed10ce81934faa738858df20073915b694ce1c16cb`.
 - `qoi/sample.qoi`: 2×2 RGBA image; SHA-256 `6e5d9c092e34ce6434e655fbb3ce6bcb99aa32654936ebc50cb9bab73508eba1`.
 - `png/archive-icons.png`: three 16×16 sprites; SHA-256 `6a20d810a4c0f8ae1619a8e1255560bfddd6bceddc33f7b3a573b6e1d246afe6`.
 - `cbz/nested.cbz`: SHA-256 `e5e76e72fb6e27451390c69e0dc49f50e60b4053ba4b75bf7cb8a5ae1d7b7e94`.
-- `zip/archive.zip`, `zip/sample.zip`: SHA-256 `463d54db2723be3766e3bf1d2c44dd2543502e2f9b69b2c624a7b1ccfc95c018`.
+- `zip/archive.zip`: SHA-256 `463d54db2723be3766e3bf1d2c44dd2543502e2f9b69b2c624a7b1ccfc95c018`.
 - License: same as this repository.
 
 ## Small compatibility fixtures

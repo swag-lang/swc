@@ -291,7 +291,7 @@ struct ViewerWindow
     smokeDirectory:   String
     smokeSpecIndex:   u64
     smokeWaitSteps:   u32
-    smokeOpened:      bool
+    smokeFile:        String
     smokeSelected:    bool
     smokeRunning:     bool
 }

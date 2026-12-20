@@ -18,7 +18,7 @@ impl ViewerWindow
         .smokeDirectory = #move absolute
         .smokeSpecIndex = 0
         .smokeWaitSteps = 0
-        .smokeOpened    = false
+        .smokeFile.clear()
         .smokeSelected  = false
         .smokeRunning   = true
 
@@ -40,7 +40,7 @@ impl ViewerWindow
         .app().postQuitEvent(exitCode)
     }
 
-    private mtd waitForSmokeViewer(key, fileName: string, limit: u32)
+    private mtd waitForSmokeViewer(key: string, limit: u32)
     {
         .smokeWaitSteps += 1
         if .smokeWaitSteps <= limit
@@ -48,7 +48,7 @@ impl ViewerWindow
             return
         }
 
-        .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' did not finish '%' after % readiness checks", key, fileName, limit))
+        .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' did not finish '%' after % readiness checks", key, .smokeFile, limit))
     }
 
     // Advances the smoke review by one timer step: opens each plugin's fixture, selects that
@@ -68,32 +68,32 @@ impl ViewerWindow
 
         let waitLimit = key == "model" ? SmokeModelFirstFrameStepLimit : SmokeStepLimit
 
-        let fileName = Path.combine(.smokeDirectory, fixture)
-        if not File.exists(fileName)
+        if .smokeFile.isEmpty()
         {
-            .finishSmokeReview(1, Format.toString("Swag Scope smoke fixture is missing: %", fileName))
+            let path = Path.combine(.smokeDirectory, fixture)
+            if not File.exists(path)
+            {
+                .finishSmokeReview(1, Format.toString("Swag Scope smoke fixture is missing: %", path))
+                return
+            }
+
+            var absolute = catch Path.absolute(path)
+            {
+                .finishSmokeReview(1, Format.toString("Swag Scope smoke cannot resolve fixture path: %", path))
+                return
+            }
+
+            .smokeFile = #move absolute
+            .queueFile(.smokeFile, remember: false)
             return
         }
 
-        var absolute = catch Path.absolute(fileName)
-        {
-            .finishSmokeReview(1, Format.toString("Swag Scope smoke cannot resolve fixture path: %", fileName))
-            return
-        }
-
-        if not .smokeOpened
-        {
-            .smokeOpened = true
-            .queueFile(absolute, remember: false)
-            return
-        }
-
-        if .currentFile != absolute
+        if .currentFile != .smokeFile
         {
             if key == "archive" and
                .explorerActive and
                .explorer and
-               .explorer.listing.path == absolute and
+               .explorer.listing.path == .smokeFile and
                not .explorer.load.started
             {
                 .closeFile()
@@ -101,7 +101,7 @@ impl ViewerWindow
                 return
             }
 
-            .waitForSmokeViewer(key, fileName, waitLimit)
+            .waitForSmokeViewer(key, waitLimit)
             return
         }
 
@@ -116,13 +116,13 @@ impl ViewerWindow
 
             if selected == Swag.U32.Max
             {
-                .finishSmokeReview(1, Format.toString("Swag Scope smoke fixture '%' has no '%' viewer", fileName, key))
+                .finishSmokeReview(1, Format.toString("Swag Scope smoke fixture '%' has no '%' viewer", .smokeFile, key))
                 return
             }
 
             if not .activateChoice(selected)
             {
-                .waitForSmokeViewer(key, fileName, waitLimit)
+                .waitForSmokeViewer(key, waitLimit)
                 return
             }
 
@@ -132,14 +132,14 @@ impl ViewerWindow
 
         if .activeChoiceIndex >= .instances.count
         {
-            .waitForSmokeViewer(key, fileName, waitLimit)
+            .waitForSmokeViewer(key, waitLimit)
             return
         }
 
         let instance = ref .instances[.activeChoiceIndex]
         if not instance.failureReason.isEmpty()
         {
-            .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' cannot open '%': %", key, fileName, instance.failureReason))
+            .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' cannot open '%': %", key, .smokeFile, instance.failureReason))
             return
         }
 
@@ -152,7 +152,7 @@ impl ViewerWindow
         // review until ready.
         if .smokeWaitSteps < SmokeMinimumSteps or (loading and (blocking or .smokeWaitSteps < SmokeExposureSteps))
         {
-            .waitForSmokeViewer(key, fileName, waitLimit)
+            .waitForSmokeViewer(key, waitLimit)
             return
         }
 
@@ -164,7 +164,7 @@ impl ViewerWindow
         Console.println("Swag Scope smoke reviewed '", key, "' with '", fixture, "'")
         .smokeSpecIndex += 1
         .smokeWaitSteps = 0
-        .smokeOpened    = false
+        .smokeFile.clear()
         .smokeSelected  = false
     }
 }

@@ -260,9 +260,11 @@ impl ViewerPluginRegistry
         var result:  #returntype
         var matched: Array!{bool}
         matched.resize(.plugins.count)
-        let key = NameKey.from(logicalName.count ? logicalName : fileName)
+        let name = logicalName.count ? logicalName : fileName
+        let key  = NameKey.from(name)
 
-        let size = Viewers.Trace.canTryFile(fileName) ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
+        let traceName = Viewers.Trace.canTryFile(name)
+        let size = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
         let head = readProbeHead(fileName, size)
         var content = Viewer.ProbeContent{fileName: fileName, head: head.toSlice()[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
@@ -316,7 +318,7 @@ impl ViewerPluginRegistry
             result.add(ViewerPluginChoice{index, plugin.key, .Fallback})
         }
 
-        if Viewers.Trace.canTryFile(fileName)
+        if traceName
         {
             for plugin, index in .plugins where not matched[index] and plugin.key == Viewers.Trace.ViewerKey
             {
@@ -329,10 +331,11 @@ impl ViewerPluginRegistry
     }
 
     // Selects the same reader as opening the file. A named match is sufficient unless the
-    // container may actually be audio, or the reader has chosen a different view for this file.
+    // container may actually be audio, a JSON file may be a trace, or a reader was chosen explicitly.
     mtd const previewReader(path, logicalName, preferred: string)->string
     {
-        if not preferred.count and not Path.hasExtension(logicalName, ".mkv") and not Path.hasExtension(logicalName, ".webm")
+        if not preferred.count and not Path.hasExtension(logicalName, ".mkv") and
+           not Path.hasExtension(logicalName, ".webm") and not Viewers.Trace.canTryFile(logicalName)
         {
             let name = NameKey.from(logicalName)
             for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count

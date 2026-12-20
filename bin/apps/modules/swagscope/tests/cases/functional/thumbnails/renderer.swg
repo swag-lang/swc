@@ -57,6 +57,10 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(comic.isValid())
     let archive = expect renderThumbnail(ref registry, scopeTestFixturePath("7z/field-kit.7z"))
     Swag.require(archive.isValid())
+    let tracePath = scopeTestFixturePath("trace/render.json")
+    Swag.require(registry.previewReader(tracePath, tracePath, "") == "trace")
+    let trace = expect renderThumbnail(ref registry, tracePath)
+    Swag.require(trace.width == 320 and trace.height == 240)
     let sound = expect renderThumbnail(ref registry, scopeTestFixturePath("wav/pacman-beginning.wav"))
     Swag.require(sound.width == 320 and sound.height == 240)
     var colors: ThemeColors

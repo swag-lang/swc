@@ -25,6 +25,7 @@ struct Timeline
     dragPoint:    Math.Point
     dragTime:     f64
     moved:        bool
+    thumbnail:    bool
     sigSelection: SigArray!{func||(*Wnd)}
     sigViewport:  SigArray!{func||(*Wnd)}
 
@@ -36,13 +37,14 @@ struct Timeline
 
 impl Timeline
 {
-    func create(parent: *Wnd, document: #move Document)->*Timeline
+    func create(parent: *Wnd, document: #move Document, thumbnail = false)->*Timeline
     {
         with let result = Wnd.create!{Timeline}(parent, "scope.trace.timeline")
         {
             .dockStyle       = .Center
             .backgroundStyle = .View
-            .focusPolicy     = .Tab
+            .focusPolicy     = thumbnail ? .None : .Tab
+            .thumbnail       = thumbnail
             .document        = #move document
             .span            = .document.duration
             .refreshFonts()
@@ -356,7 +358,10 @@ impl Timeline
         let title   = Painter.elideString(texts().ui_Tracks, .headingFont, room)
         let count   = Painter.elideString(Format.toString(texts().ui_TrackCount, .document.tracks.count), .monoFont, room)
         painter.drawString(left, top, title, .headingFont, colors.text)
-        painter.drawString(left, y, count, .monoFont, colors.softText)
+        if not .thumbnail
+        {
+            painter.drawString(left, y, count, .monoFont, colors.softText)
+        }
         painter.fillRect({plot.x - 1, box.y, 1, plot.y - box.y}, colors.line)
         painter.pushClippingRect({plot.x, box.y, plot.width, plot.height + plot.y - box.y})
         painter.drawString(plot.x + gap, top, texts().ui_Elapsed, .headingFont, colors.softText)
@@ -507,7 +512,7 @@ impl Timeline
 
         painter.popClippingRect()
         let thumb = .scrollbar()
-        if thumb.height
+        if not .thumbnail and thumb.height
         {
             painter.fillRoundRect(thumb, size.corner_Chip, size.corner_Chip, .drag == .Scrollbar ? colors.softText : colors.strongLine)
         }

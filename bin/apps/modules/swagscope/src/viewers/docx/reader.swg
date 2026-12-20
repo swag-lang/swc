@@ -1712,7 +1712,8 @@ private impl Reader
                 .document.html += "<hr>"
             }
 
-            let footnotes = renderPageFootnotes(notes, plan.parts[page.noteStart until page.noteEnd], separator)
+            let footnotes = page.noteStart < page.noteEnd ?
+                            renderPageFootnotes(notes, plan.parts[page.noteStart until page.noteEnd], separator) : String{}
             .writeReadingPage(body[page.bodyStart until page.bodyEnd], footnotes)
         }
 

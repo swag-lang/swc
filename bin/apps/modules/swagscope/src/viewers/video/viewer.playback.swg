@@ -696,6 +696,11 @@ impl Panel
     // decode of everything in between.
     mtd updatePlayback()
     {
+        if .retireRequested
+        {
+            return
+        }
+
         if not .openFinished
         {
             catch .completeOpen() as e { .services.failed(me, Viewer.failureText(e)) }

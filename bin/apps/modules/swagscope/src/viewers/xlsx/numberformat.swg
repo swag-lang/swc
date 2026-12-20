@@ -1104,7 +1104,7 @@ impl NumberFormat
 
         if not integerZeros and digits[0] == '0'_u8 and (digits.count == 1 or digits[1] == '.'_u8)
         {
-            digits = String.from(digits[1 to])
+            digits = digits.count > 1 ? String.from(digits[1 to]) : String{}
         }
 
         if masked

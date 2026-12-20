@@ -420,6 +420,11 @@ private impl Panel
 
     mtd retranslate()
     {
+        if .retireRequested
+        {
+            return
+        }
+
         let strings = texts()
         .playButton.toolTip            = .playing ? strings.ui_TipPause : strings.ui_TipPlay
         .timeline.toolTip              = strings.ui_TipSeek
@@ -572,7 +577,7 @@ impl Panel
         }
     }
 
-    mtd frameSeconds(index: u64)->f64 => .video.frameTimestamp(index)
+    mtd frameSeconds(index: u64)->f64 => .retireRequested ? .elapsed : .video.frameTimestamp(index)
 
     // Reports whether the file is still opening or a requested picture has not reached the screen.
     mtd isLoading()->bool => not .openFinished or .awaitingFrame
@@ -746,6 +751,12 @@ impl Panel
     // while the user drags it.
     mtd refreshTime()
     {
+        // The decode worker can release the reader as soon as retirement is requested.
+        if .retireRequested
+        {
+            return
+        }
+
         let duration = cast(f64, .video.durationInSeconds())
         let seconds  = Math.clamp(.currentSeconds(), 0, duration)
 
@@ -1004,7 +1015,7 @@ private impl IWnd for Panel
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
-        if evt.timer != .timer
+        if .retireRequested or evt.timer != .timer
         {
             evt.accepted = false
             return
@@ -1015,7 +1026,7 @@ private impl IWnd for Panel
             .updatePlayback()
         }
 
-        if not .isPendingDestroy
+        if not .retireRequested and not .isPendingDestroy
         {
             if not .pendingSubtitle.isEmpty() and not .subtitleLoad.started
             {

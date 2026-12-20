@@ -34,7 +34,7 @@ impl ScenePlayer
     {
         switch document?.currentView
         {
-        case Viewers.Film.Panel as film:   return {film: film}
+        case Viewers.Film.Panel as film:   return film.retireRequested ? ScenePlayer{} : ScenePlayer{film: film}
         case Viewers.Sound.Panel as sound: return {sound: sound}
         default: return {}
         }

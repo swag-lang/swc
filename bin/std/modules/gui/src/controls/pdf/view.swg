@@ -1890,7 +1890,7 @@ impl PdfView
             let entry = .cache.insert(0, page)
             if not entry.page.omissions.isEmpty()
             {
-                .sigPageOmitted.call(me, 0)
+                .sigPageOmitted.call(me, 0_u64)
             }
         }
 

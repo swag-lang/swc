@@ -150,7 +150,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
     let window = homeWindow(ref host, false, height: 760)
     let datas  = scopeTestFixtureDirectory()
     let zip    = homeFixture("zip/archive.zip")
-    let cbz    = homeFixture("cbz/comic.cbz")
+    let cbz    = homeFixture("cbz/sample.cbz")
     let epub   = homeFixture("epub/sample.epub")
 
     window.exploredFolders.clear()

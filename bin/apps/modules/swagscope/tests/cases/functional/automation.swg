@@ -61,7 +61,7 @@ using Core, Gui, Viewers
                                        "xml/sample.xml", "gif/imageset-animation.gif", "jpg/icc-profile.jpg", "mid/groove.mid",
                                        "mp3/sample.mp3", "srt/sample.srt", "xlsx/chart-groups.xlsx", "pdf/document-outline.pdf",
                                        "gltf/cube.gltf", "ttf/arabic.ttf", "pptx/area-chart.pptx", "zip/archive.zip",
-                                       "hex/sample.hex", "docx/anchored-text-box.docx", "cbz/comic.cbz", "epub/christmas-carol.epub",
+                                       "hex/sample.hex", "docx/anchored-text-box.docx", "cbz/sample.cbz", "epub/christmas-carol.epub",
                                        "exe/console.exe", "ipynb/field-display.ipynb", "eml/sample.eml", "dcm/deflated.dcm",
                                        "glb/avocado.glb", "mp4/ffmpeg-h264-baseline.mp4", "ass/sample.ass", "lrc/sample.lrc",
                                        "dxf/north-basin.dxf", "djvu/survey-bundle.djvu", "dds/imageset-array.dds", "svg/dense-solid.svg",

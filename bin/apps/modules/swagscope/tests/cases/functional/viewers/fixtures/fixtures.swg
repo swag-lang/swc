@@ -240,7 +240,7 @@ private struct Fixture
         Fixture{"pdf/openmp-reference.pdf", "pdf"},
         Fixture{"png/archive-icons.png", "image"},
         Fixture{"zip/archive.zip", "archive"},
-        Fixture{"cbz/comic.cbz", "comic"},
+        Fixture{"comic.cbz", "comic", "cbz/sample.cbz"},
         Fixture{"mid/groove.mid", "midi"},
         Fixture{"hex/sample.hex", "text"},
         Fixture{"html/page.html", "html"},

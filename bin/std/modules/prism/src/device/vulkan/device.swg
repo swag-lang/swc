@@ -148,6 +148,7 @@ struct VulkanDevice
     externalImages:             bool     // Platform memory and semaphore exports are available.
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
+    softwareAdapter:            bool     // This adapter compiles and executes shaders on the host CPU.
     warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted:  bool
     accelerationWarmupBottoms:  bool
@@ -513,6 +514,7 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits          = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
+        .softwareAdapter = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_CPU
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
         #static if #os == Swag.TargetOs.Windows

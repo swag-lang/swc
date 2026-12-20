@@ -74,7 +74,7 @@ using Swag, Core
 // deliberately outside this comparison, as are contextual identifiers handled by the parser.
 #test
 {
-    const TokenDefinitions = #include("../../../../../../../src/Compiler/Lexer/Tokens.Def.inc")
+    const TokenDefinitions = #include("../../../../../../../../src/Compiler/Lexer/Tokens.Def.inc")
     var tokens: Array!{string}
     var source: String
     for row in Tokenize.splitLines(cast(string, TokenDefinitions)) where Utf8.startsWith(row, "SWC_TOKEN_DEF(")

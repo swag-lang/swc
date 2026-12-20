@@ -14,6 +14,19 @@ internal struct FrameRequest
     picking:    bool
 }
 
+// Software Vulkan performs both the shader JIT and rendering on the host. For an
+// interactive view, keep the raster lighting and avoid the traced-lighting passes.
+private func softwareInteractiveSettings(settings: RenderSettings)->RenderSettings
+{
+    var result = settings
+    result.globalIllumination.enabled      = false
+    result.emissiveLights                  = false
+    result.tracedReflections.enabled       = false
+    result.shadows.traced.enabled          = false
+    result.screenSpace.diffuse.finalGather = .Off
+    return result
+}
+
 internal struct PickRequest
 {
     serial: u64
@@ -153,8 +166,9 @@ impl View
     // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
     // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
     // `shaderFallbacks`, interactive frames omit draws whose material pipelines are still
-    // cooking. The draws appear in later frames as the pipelines become available. Turn
-    // `shaderFallbacks` off to wait for exact material shaders when a caller needs every draw.
+    // cooking. The draws appear in later frames as the pipelines become available. Interactive
+    // views on software Vulkan also use raster lighting to keep requests responsive. Turn
+    // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
     // `shaderCompiler` is borrowed until the view closes and may be called on worker threads.
     //
     // The returned view accepts scenes and frame requests immediately. Poll
@@ -791,6 +805,7 @@ internal impl View
             renderer.dropRetainedShadows = true
         }
 
+        let softwareInteractive = view.fallbacks and vulkan.softwareAdapter
         var servicing = false
         while true
         {
@@ -861,6 +876,12 @@ internal impl View
                 view.scene     = null
                 uploadSettings = view.settings
                 request        = view.wanted
+                if softwareInteractive
+                {
+                    uploadSettings   = softwareInteractiveSettings(uploadSettings)
+                    request.settings = softwareInteractiveSettings(request.settings)
+                }
+
                 pickRequests.clear()
                 for pending in view.picks where not pending.ready
                 {
@@ -883,7 +904,7 @@ internal impl View
                 if newScene
                 {
                     replacingScene     = view.sceneUploaded
-                    view.uploaded      = view.settings
+                    view.uploaded      = uploadSettings
                     view.sceneUploaded = true
                 }
 

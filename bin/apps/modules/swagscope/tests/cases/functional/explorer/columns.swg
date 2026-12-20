@@ -59,7 +59,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     Swag.require(header.itemAt(0).name.text == text.explore_Name and header.itemWidthAt(0) == 320)
     Swag.require(header.itemAt(1).name.text == text.explore_Type and header.itemWidthAt(1) == 96)
     Swag.require(header.itemAt(2).name.text == text.explore_Size and header.itemWidthAt(2) == 88)
-    Swag.require(header.itemAt(3).name.text == text.explore_Modified and header.itemWidthAt(3) == 130)
+    Swag.require(header.itemAt(3).name.text == text.explore_Modified and header.itemWidthAt(3) == 140)
     Swag.require(header.itemAt(4).name.text == text.explore_Duration and header.itemWidthAt(4) == 80)
     Swag.require(not header.itemAt(4).isClickable)
     Swag.require(explorer.shownColumns.count == 5 and explorer.sortColumn == 0)
@@ -88,7 +88,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
     explorer.showColumn(.Created, true)
     Swag.require(header.items.count == 7)
     Swag.require(header.itemAt(5).name.text == text.explore_Created)
-    Swag.require(header.itemAt(6).name.text == text.explore_LinesColumn and header.itemAt(6).horzAlign == .Right)
+    Swag.require(header.itemAt(6).name.text == text.explore_LinesColumn and header.itemAt(6).horzAlign == .Left)
 
     explorer.showColumn(.Size, false)
     explorer.showColumn(.Name, false)
@@ -128,7 +128,7 @@ func shownNames(explorer: *Explorer)->Array!{String}
 
     window.sendCommandEvent(ViewerCommands.ColumnsReset)
     Swag.require(explorer.columns.mask == ExplorerColumns.Default and header.items.count == 5)
-    Swag.require(header.itemWidthAt(3) == 130)
+    Swag.require(header.itemWidthAt(3) == 140)
 
     // The columns are a choice of the Details listing alone.
     explorer.setMode(.Medium)

@@ -23,8 +23,10 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// Prefer its declared cover, then show parsed text from the book's first reading document.
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+// Prefer the declared cover, then render the first reading document.
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
     if not maxSide or Swag.isCancelled()
     {
@@ -48,16 +50,8 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
             return {}
         }
 
-        let html    = Text.decode(bytes[bom to], encoding)
-        var content = HtmlView.extractText(html)
-        content.trim()
-        if content.isEmpty() or Swag.isCancelled()
-        {
-            return {}
-        }
-
-        var renderer = try ThumbnailRenderer.create()
-        image = try renderer.renderContent("EPUB", content)
+        let html = Text.decode(bytes[bom to], encoding)
+        return try renderRichDocumentThumbnail(html, maxSide, colors: colors)
     }
     else if Path.lowercaseExtension(source.coverPath) == ".svg"
     {

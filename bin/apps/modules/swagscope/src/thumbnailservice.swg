@@ -8,9 +8,9 @@ private const ThumbnailMaxSize: u32 = 320
 struct ThumbnailService
 {
     registry: ViewerPluginRegistry
-    renderer: ThumbnailRenderer
     models:   maybe *Viewers.Model.ThumbnailWorker
     ready:    bool
+    palette:  ThumbnailPalette
 }
 
 impl ThumbnailService
@@ -23,11 +23,11 @@ impl ThumbnailService
         return .registry.namePlugin(path, ref pluginIndex) and .registry.plugins[pluginIndex].key == "image"
     }
 
-    mtd render(path: string)->Image fail
+    mtd render(path: string, selected: string = "")->Image fail
     {
         .prepare()
 
-        var image   = try renderThumbnail(ref .registry, ref .renderer, path, .models)
+        var image   = try renderThumbnail(ref .registry, path, .models, .palette, selected)
         let largest = Math.max(image.width, image.height)
         if largest > ThumbnailMaxSize
         {
@@ -50,32 +50,92 @@ impl ThumbnailService
     }
 }
 
-// Uses a plugin decoder when it has one, otherwise renders a bounded source sample.
+// Uses the chosen reader's renderer, keeping its colors all the way to the tile.
 func renderThumbnail(registry: *const ViewerPluginRegistry,
-                     renderer: *ThumbnailRenderer,
                      path: string,
-                     models: maybe *Viewers.Model.ThumbnailWorker = null)->Image fail
+                     models: maybe *Viewers.Model.ThumbnailWorker = null,
+                     palette = ThumbnailPalette.Neutral, selected: string = "")->Image fail
 {
-    var pluginIndex: u64
-    let knownPlugin = registry.namePlugin(path, ref pluginIndex)
-    if knownPlugin and registry.plugins[pluginIndex].thumbnail
+    let key = not selected.count ? registry.previewReader(path, path, "") : selected
+    for ref plugin in registry.plugins where plugin.key == key
     {
-        let plugin = ref registry.plugins[pluginIndex]
-        let image  = models and plugin.key == "model" ?
-                     try models.render(path, ThumbnailMaxSize) :
-                     try plugin.thumbnail!(path, ThumbnailMaxSize)
-        if image.isValid() or Swag.isCancelled()
+        if thumbnailKindUsesTheme(key)
         {
-            return image
+            var colors: ThemeColors
+            if palette == .Encre
+            {
+                colors.setDark()
+            }
+            else
+            {
+                colors.setLight()
+            }
+
+            return try renderThemedThumbnail(key, path, ThumbnailMaxSize, ref colors)
         }
+
+        if models and key == "model"
+        {
+            return try models.render(path, ThumbnailMaxSize)
+        }
+
+        if plugin.thumbnail
+        {
+            return try plugin.thumbnail(path, ThumbnailMaxSize)
+        }
+
+        break
     }
 
-    let viewerName = knownPlugin ? registry.plugins[pluginIndex].staticName : "File"
-    let textual    = knownPlugin and registry.plugins[pluginIndex].textual
-    if not renderer.bodyFont
+    return {}
+}
+
+func thumbnailUsesTheme(registry: *const ViewerPluginRegistry, path: string)->bool
+{
+    var index: u64
+    return registry.namePlugin(path, ref index) and thumbnailKindUsesTheme(registry.plugins[index].key)
+}
+
+func thumbnailKindUsesTheme(key: string)->bool
+{
+    switch key
     {
-        deref renderer = try ThumbnailRenderer.create()
-    }
+    case "code", "text", "hex", "binary", "json", "xml", "ini", "toml", "docx", "rtf", "html", "epub",
+         "markdown", "notebook", "subtitle", "midi", "archive", "pptx", "odp", "odg", "xlsx", "ods", "table", "sound", "font", "trace":
+        return true
 
-    return try renderer.render(path, viewerName, textual)
+    default:
+        return false
+    }
+}
+
+private func renderThemedThumbnail(key, path: string, side: u32, colors: *const ThemeColors)->Image fail
+{
+    using Viewers
+    switch key
+    {
+    case "code", "text", "json", "xml", "ini", "toml":
+        return try renderSourceThumbnail(path, side, colors, highlight: key != "text")
+    case "hex":      return try Hex.renderThumbnail(path, side, colors)
+    case "binary":   return try Binary.renderThumbnail(path, side, colors)
+    case "docx":     return try Docx.renderThumbnail(path, side, colors)
+    case "rtf":      return try Rtf.renderThumbnail(path, side, colors)
+    case "html":     return try Html.renderThumbnail(path, side, colors)
+    case "epub":     return try Epub.renderThumbnail(path, side, colors)
+    case "markdown": return try MarkdownText.renderThumbnail(path, side, colors)
+    case "notebook": return try Notebook.renderThumbnail(path, side, colors)
+    case "subtitle": return try Captions.renderThumbnail(path, side, colors)
+    case "midi":     return try Midi.renderThumbnail(path, side, colors)
+    case "trace":    return try Trace.renderThumbnail(path, side, colors)
+    case "archive":  return try Archive.renderThumbnail(path, side, colors)
+    case "pptx":     return try Pptx.renderThumbnail(path, side, colors)
+    case "odp":      return try Odp.renderThumbnail(path, side, colors)
+    case "odg":      return try Odg.renderThumbnail(path, side, colors)
+    case "xlsx":     return try Xlsx.renderThumbnail(path, side, colors)
+    case "ods":      return try Ods.renderThumbnail(path, side, colors)
+    case "sound":    return try Sound.renderThumbnail(path, side, colors)
+    case "font":     return try Typeface.renderThumbnail(path, side, colors)
+    case "table":    return try Table.renderThumbnail(path, side, colors)
+    default:         return {}
+    }
 }

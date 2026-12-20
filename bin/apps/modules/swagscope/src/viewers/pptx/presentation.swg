@@ -287,7 +287,7 @@ func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->Sli
 impl Presentation
 {
     // Reads slide canvases without evaluating actions, links or embedded objects.
-    func load(fileName: string)->Presentation fail
+    func load(fileName: string, preview = false)->Presentation fail
     {
         if Swag.isCancelled()
         {
@@ -319,11 +319,16 @@ impl Presentation
 
         var textBytes = 0_u64
         var backgrounds: ThemeBackgroundCache
-        for slide in order
+        for slide, index in order
         {
             if Swag.isCancelled()
             {
                 return {}
+            }
+
+            if preview and index >= 8
+            {
+                return result
             }
 
             let page = try SlidePage.load(ref parts, slide.path, result.width, ref backgrounds)
@@ -341,6 +346,10 @@ impl Presentation
             else
             {
                 result.slides.add(page)
+                if preview
+                {
+                    return result
+                }
             }
 
             if textBytes > 32 * 1024 * 1024

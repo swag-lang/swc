@@ -766,7 +766,7 @@ private impl Application
         }
     }
 
-    mtd sendDestroyEvents()
+    internal mtd sendDestroyEvents()
     {
         if .inModalLoop
         {
@@ -946,7 +946,7 @@ private impl Application
         }
     }
 
-    mtd deletePointers()
+    internal mtd deletePointers()
     {
         if .inModalLoop
         {

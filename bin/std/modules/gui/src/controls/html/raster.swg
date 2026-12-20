@@ -10,12 +10,14 @@ public impl HtmlView
     // pixel. The region is clipped to the viewport. The returned image owns its pixels.
     //
     // Each call uses a separate CPU renderer with light paper defaults and a selectable canvas
-    // ground. Inline styles and data
-    // images are supported, and external resources are ignored. The source limit is 48 MiB.
+    // ground. With `colors`, unstyled content inherits those theme colors and the canvas uses
+    // the theme's view ground. Inline styles and embedded images are supported. External
+    // resources are ignored. The source limit is 48 MiB.
     // Each viewport dimension is limited to 16,384 CSS pixels. The output limit is 24 million
     // pixels and 8,192 pixels per axis. Invalid geometry fails with [[Core.Errors.BadParameterError]].
     // Resource limits fail with [[Core.Errors.OverflowError]]. Cancellation returns an empty image.
-    func renderFixedImage(source: string, viewport: Math.Point, region: Math.Rectangle, scale: f32, paper = Color.fromArgb(Argb.White))->Image fail
+    func renderFixedImage(source: string, viewport: Math.Point, region: Math.Rectangle, scale: f32, paper = Color.fromArgb(Argb.White),
+                          colors: maybe *const ThemeColors = null)->Image fail
     {
         if not Math.isFinite(viewport.x) or
            not Math.isFinite(viewport.y) or
@@ -73,14 +75,15 @@ public impl HtmlView
         }
 
         var canvas = try ImageCanvas.create(cast(s32, width), cast(s32, height))
-        canvas.clear(paper)
+        let ground = colors ? colors.view_Bk : paper
+        canvas.clear(ground)
         let painter  = ref canvas.painter
         let renderer = painter.renderer()
 
         var theme: Theme
         theme.setupDocumentFonts(renderer)
-        var defaults = htmlStyleDefaults(ref theme, ref theme.colors, {})
-        defaults.background = paper
+        var defaults = htmlStyleDefaults(ref theme, colors ? colors : ref theme.colors, {})
+        defaults.background = ground
         var pool:     HtmlValuePool
         var resolver: HtmlStyleResolver
         resolver.resolve(ref document, ref sheet, ref pool, defaults, viewport, false, parser.htmlElement)

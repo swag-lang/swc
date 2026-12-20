@@ -157,6 +157,19 @@ public impl TypeFace
     func createFromSource(fullName: string, source: *const FontSource, faceIndex: u32 = 0)->*TypeFace fail =>
         try createCached(fullName, faceIndex, "", source)
 
+    // Renders an image using one uncached face of an immutable font source.
+    //
+    // The face belongs to this call. The callback must release any cache that borrows it before
+    // returning. The face index is zero-based, and invalid input propagates the font load error.
+    func renderImage(source: *const FontSource, faceIndex: u32, paint: func||(*TypeFace)->Image fail)->Image fail
+    {
+        var face: TypeFace
+        face.face = try source.loadFace(faceIndex)
+        face.faceLoaded = true
+        face.fullName = face.familyName()
+        return try paint(ref face)
+    }
+
     // Reports whether [[Pixel.TypeFace.load]] has a font to load for `fullName`.
     //
     // A caller choosing among several families needs a miss to be an answer rather than a

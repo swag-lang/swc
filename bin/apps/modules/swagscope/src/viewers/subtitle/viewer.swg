@@ -93,7 +93,7 @@ private func collectCueOverlapGroups(track: *const Subtitle.Track)->Array!{CueOv
 }
 
 // Formats a cue time as HH:MM:SS,mmm, the way a subtitle file writes it.
-private func clockText(seconds: f64)->String
+func clockText(seconds: f64)->String
 {
     let millis   = cast(u64, Math.max(Math.round(seconds * 1_000), 0.0))
     let hours    = millis / 3_600_000

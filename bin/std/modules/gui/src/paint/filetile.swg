@@ -3,7 +3,8 @@
 
 using Core, Pixel
 
-private const NameScrollPauseTicks = 20_u64
+private const NameScrollPauseTicks  = 20_u64
+private const FolderContentsOpacity = 0.62_f32
 
 // How a file preview fits its image area without changing the source texture.
 enum Fit
@@ -297,9 +298,18 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
         return
     }
 
-    let gap   = metrics.fileTile_FolderGap
-    let halfW = Math.round((body.width - gap) * 0.5)
-    let halfH = Math.round((body.height - gap) * 0.5)
+    var pictures: u64
+    for ref item in content.inside[0 until shown] where item.texture.isValid() and not item.folder
+    {
+        pictures += 1
+    }
+
+    let ground = Color.lerpRgb(colors.fileTile_FolderBk, colors.ground, FolderContentsOpacity)
+    let gap    = metrics.fileTile_FolderGap
+    let halfW  = Math.round((body.width - gap) * 0.5)
+    let halfH  = Math.round((body.height - gap) * 0.5)
+    let fit: Fit = pictures == 1 ? .Contain : .Cover
+    let pictureInset = slots == 1 ? metrics.fileTile_Inset : gap
     for slot in slots
     {
         var cell: Math.Rectangle
@@ -328,32 +338,35 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
             cell = Math.Rectangle{body.x + cast(f32, slot % 2) * (halfW + gap), body.y + cast(f32, slot / 2) * (halfH + gap), halfW, halfH}
         }
 
+        painter.fillRoundRect(cell, metrics.corner_Chip, metrics.corner_Chip, ground)
         if slot >= shown
         {
-            painter.fillRoundRect(cell, metrics.corner_Chip, metrics.corner_Chip, colors.ground)
             let label = Format.toString("+%", content.held - shown)
             let width = Painter.measureStringSnapped(label, mono, deviceScale: host.deviceScale())
-            painter.drawString(Math.round(cell.horzCenter() - width * 0.5), mono.opticalLineTop(cell.vertCenter()), label, mono, colors.softText)
+            let ink   = colors.softText.withAlphaF32(FolderContentsOpacity)
+            painter.drawString(Math.round(cell.horzCenter() - width * 0.5),
+                               mono.opticalLineTop(cell.vertCenter()), label, mono, ink)
             continue
         }
 
-        paintFolderItem(host, painter, cell, content.inside[slot])
+        paintFolderItem(host, painter, cell, content.inside[slot], fit, pictureInset)
     }
 }
 
 // Paints one item a folder holds in its slot.
-private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle, item: FolderItem)
+private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle,
+                             item: FolderItem, fit: Fit, pictureInset: f32)
 {
     let colors  = host.themeColors()
     let metrics = host.themeMetrics()
     let radius  = metrics.corner_Chip
     if item.texture.isValid() and not item.folder
     {
-        paintImage(host, painter, cell, item.texture, .Cover, radius, item.source)
+        paintImage(host, painter, cell, item.texture, fit, radius, item.source,
+                   FolderContentsOpacity, inset: pictureInset)
         return
     }
 
-    painter.fillRoundRect(cell, radius, radius, colors.ground)
     if item.folder
     {
         // A smaller silhouette of the same cut stands for a folder within.
@@ -367,18 +380,21 @@ private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle
         let small = Math.Rectangle{Math.round(cell.horzCenter() - width * 0.5), Math.round(cell.vertCenter() - height * 0.5), width, height}
         var path: LinePath
         folderPath(ref path, small, Math.round(height * 0.16), metrics.fileTile_FolderShare + 0.05, radius * 0.5, radius * 0.5)
-        painter.fillPath(ref path, colors.fileKind_Folder)
+        painter.fillPath(ref path, colors.fileKind_Folder.withAlphaF32(FolderContentsOpacity))
         return
     }
 
     if item.icon.isValid() and item.icon.sizeX <= cell.width and item.icon.sizeY <= cell.height
     {
         let glyph = item.icon
-        glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5), Math.round(cell.vertCenter() - glyph.sizeY * 0.5), colors.faintText)
+        let ink = colors.faintText.withAlphaF32(FolderContentsOpacity)
+        glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5),
+                    Math.round(cell.vertCenter() - glyph.sizeY * 0.5), ink)
     }
 }
 
-private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, texture: Texture, fit: Fit, corner = -1.0, source: Math.Rectangle = {})
+private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, texture: Texture,
+                        fit: Fit, corner = -1.0, source: Math.Rectangle = {}, opacity = 1.0, inset = -1.0)
 {
     let radius = corner < 0 ? host.themeMetrics().corner_Control : corner
     let whole  = source.width <= 0 or source.height <= 0
@@ -395,6 +411,7 @@ private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, tex
     let sw    = rect.width / scale
     let sh    = rect.height / scale
     var brush = Brush.createTexture(texture)
+    brush.setOpacityF32(opacity)
     brush.uvMode = .FillSubRect
     brush.uvRect = Math.Rectangle{sx + (tw - sw) * 0.5, sy + (th - sh) * 0.5, sw, sh}
     if fit == .Poster and tw > th
@@ -410,12 +427,15 @@ private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, tex
     else if fit == .Contain
     {
         var room = rect
-        room.inflate(-Math.min(host.themeMetrics().fileTile_Inset, Math.min(rect.width, rect.height) * 0.5))
+        let padding = inset < 0 ? host.themeMetrics().fileTile_Inset : inset
+        room.inflate(-Math.min(padding, Math.min(rect.width, rect.height) * 0.5))
         let zoom   = Math.min(room.width / tw, room.height / th)
         let width  = Math.round(tw * zoom)
         let height = Math.round(th * zoom)
         let frame  = Math.Rectangle{Math.round(room.horzCenter() - width * 0.5), Math.round(room.vertCenter() - height * 0.5), width, height}
-        painter.fillRoundRect(frame, radius, radius, Brush.createTexture(texture))
+        brush.uvMode = whole ? .Fill : .FillSubRect
+        brush.uvRect = {sx, sy, tw, th}
+        painter.fillRoundRect(frame, radius, radius, brush)
     }
     else
     {

@@ -340,8 +340,7 @@ internal func joinLines(lines: Array!{String})->String
     return result
 }
 
-// Reads the first cell with meaningful text from a small, complete notebook.
-func loadPreviewText(fileName: string)->String fail
+private func loadPreviewDocument(fileName: string)->Document fail
 {
     if Swag.isCancelled()
     {
@@ -361,50 +360,27 @@ func loadPreviewText(fileName: string)->String fail
         return {}
     }
 
-    let json     = Utf8.startsWith(input, "\uFEFF") ? input.toString()[3 to] : input.toString()
-    let document = try parseNotebook(json)
-    for ref cell in document.cells where cell.cellType == "markdown" or cell.cellType == "code" or cell.cellType == "raw"
-    {
-        if Swag.isCancelled()
-        {
-            return {}
-        }
-
-        let source = joinLines(cell.source)
-        var end    = Math.min(source.count, ThumbnailSourceSize)
-        while end and end < source.count and (source[end] & 0xC0) == 0x80
-        {
-            end -= 1
-        }
-
-        let prefix  = source.toString()[until end]
-        var content = cell.cellType == "markdown" ? Gui.Markdown.extractText(prefix) : String.from(prefix)
-        content.trim()
-        if not content.isEmpty()
-        {
-            return content
-        }
-    }
-
-    return {}
+    let json = Utf8.startsWith(input, "\uFEFF") ? input.toString()[3 to] : input.toString()
+    return try parseNotebook(json)
 }
 
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    if not maxSide
+    if not maxSide or Swag.isCancelled()
     {
         return {}
     }
 
-    let text = catch loadPreviewText(fileName) { return {} }
-    if text.isEmpty() or Swag.isCancelled()
+    let doc = catch loadPreviewDocument(fileName) { return {} }
+    if doc.cells.isEmpty()
     {
         return {}
     }
 
-    var renderer = try ThumbnailRenderer.create()
-    var image    = try renderer.renderContent("Notebook", text, maxSide)
-    return Swag.isCancelled() ? Image{} : #move image
+    let markdown = renderMarkdown(ref doc)
+    return try MarkdownText.renderMarkdownThumbnail(markdown, maxSide, colors)
 }
 
 // Keeps Markdown shaping and the document model bounded even when a single cell/output is huge.

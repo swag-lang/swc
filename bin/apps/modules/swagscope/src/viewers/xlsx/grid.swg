@@ -42,6 +42,7 @@ struct Grid
     activeRight:          bool                    = true
     activeBottom:         bool                    = true
     cursorShown:          bool                    = true     // False while a pane that does not hold the cursor paints.
+    thumbnail:            bool
     selected:             Address
     selectionAnchor:      Address
     selection:            MergedCells
@@ -70,10 +71,15 @@ struct Grid
 
 impl Grid
 {
-    func create(parent: *Wnd, sheet: *Sheet, styles: *CellStyles, formats: *const CellFormats, showHidden: bool)->*Grid
+    func create(parent: *Wnd, sheet: *Sheet, styles: *CellStyles, formats: *const CellFormats, showHidden: bool, thumbnail = false)->*Grid
     {
         let scroll = Wnd.create!{ScrollWnd}(parent, "", {})
         scroll.dockStyle = .Center
+        if thumbnail
+        {
+            scroll.updateFlags(.HideBars)
+        }
+
         with let result = scroll.createView!{Grid}()
         {
             .scroll          = scroll
@@ -82,6 +88,7 @@ impl Grid
             .styles          = styles
             .formats         = formats
             .showHidden      = showHidden
+            .thumbnail       = thumbnail
             .focusPolicy     = .Tab
             .wndFlags        |= .NoScroll | .NoFocusRing | .ClipChildren
             .backgroundStyle = .View
@@ -250,7 +257,7 @@ impl Grid
 
     mtd totalHeight()->f64        => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
     mtd totalWidth()->f32         => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
-    mtd const hasHeaders()->bool  => not .sheet or not .sheet.chartSheet
+    mtd const hasHeaders()->bool  => not .thumbnail and (not .sheet or not .sheet.chartSheet)
     mtd const headerWidth()->f32  => .hasHeaders() ? HeaderWidth * .zoom : 0
     mtd const headerHeight()->f32 => .hasHeaders() ? HeaderHeight * .zoom : 0
     mtd bodyHeight()->f64         => Math.max(cast(f64, .clientRect().height - .headerHeight() - .splitY()) - .frozenOffset(), 0)
@@ -260,7 +267,7 @@ impl Grid
     // side of a bar scrolls on its own origin, and the bottom-right pane owns `originX` and `originY`.
     mtd hasFreeSplit()->bool
     {
-        if not .sheet or .sheet.chartSheet
+        if .thumbnail or not .sheet or .sheet.chartSheet
         {
             return false
         }
@@ -714,6 +721,11 @@ impl Grid
             .originX = .columnOffsets[view.topLeft.column]
             .originY = .rowOffsets[view.topLeft.row]
             .syncScroll()
+        }
+
+        if .thumbnail
+        {
+            .hasSelection = false
         }
     }
 
@@ -1202,7 +1214,7 @@ impl Grid
             }
         }
 
-        let reserved = filterHeader or (row and .hasFilterControl({row.index, cell.column}))
+        let reserved = not .thumbnail and (filterHeader or (row and .hasFilterControl({row.index, cell.column})))
         if reserved
         {
             if rect.height >= FilterControlWidth * 2
@@ -1862,32 +1874,12 @@ impl Grid
                 {
                     let rect      = .cellRect({row, cell.column}, {row, cell.column})
                     var available = rect.width
-                    let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
-                    if not cell.numeric and
-                       cell.text.count and
-                       not look.alignment.wrap and
-                       not look.alignment.rotation and
-                       (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
-                       not look.fill and
-                       not look.hasBorder()
+                    let look = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
+                    if canSpillRight(cell, ref look)
                     {
-                        var right = Math.max(.totalWidth(), .originX + client.width - .headerWidth())
-                        var next  = position + 1
-                        while next < cells.count
-                        {
-                            let nextLook = sheet.namedLook({row, cells[next].column}, cells[next].style, .styles, includeFont: false)
-                            if cells[next].text.count or
-                               cells[next].merge != Swag.U32.Max or
-                               nextLook.fill or
-                               nextLook.hasBorder()
-                            {
-                                right = .columnOffsets[cells[next].column]
-                                break
-                            }
-
-                            next += 1
-                        }
-
+                        let size  = Math.max(.totalWidth(), .originX + client.width - .headerWidth())
+                        let stop  = spillStop(sheet, .styles, row, cells.toSlice()[position + 1 to])
+                        let right = stop < sheet.columns.count ? .columnOffsets[stop] : size
                         available = Math.max(right - .columnOffsets[cell.column], rect.width)
                     }
 
@@ -2096,6 +2088,12 @@ impl Grid
         }
 
         .pictures.paint(me, painter, data)
+        if .thumbnail
+        {
+            painter.popClippingRect()
+            return
+        }
+
         .paintFilterHeaders(painter, data)
         if .cursorShown
         {

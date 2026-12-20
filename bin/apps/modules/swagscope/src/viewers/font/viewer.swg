@@ -236,7 +236,7 @@ impl ViewerContent
 
 // Loads a font file for the viewer: its first face, a type face cached under the path and content
 // checksum, and the details line, which counts the faces of a collection.
-private func loadViewerContent(fileName: string)->ViewerContent fail
+func loadViewerContent(fileName: string, snapshot = false)->ViewerContent fail
 {
     var result: #returntype
 
@@ -318,7 +318,10 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
         result.cacheKey = Format.toString("%|scope-font|%{X08}", fileName, Hash.Crc32.compute(bytes))
     }
 
-    result.typeFace = try TypeFace.createFromSource(result.cacheKey, ref result.source, selectedMember)
+    if not snapshot
+    {
+        result.typeFace = try TypeFace.createFromSource(result.cacheKey, ref result.source, selectedMember)
+    }
 
     let face = unwrap result.face
     buildGlyphNameIndex(face, ref result.glyphNames)
@@ -983,29 +986,7 @@ private impl IWnd for Panel
             return
         }
 
-        .document = DocumentView.create(me, unwrap content.face, unwrap content.typeFace, #move content.source, .sampleEdit)
-        .document.pageStarts      = #move content.pageStarts
-        .document.glyphCharacters = #move content.glyphCharacters
-        .document.glyphNames      = #move content.glyphNames
-        .document.prepareSpecimen()
-        .updateSample()
-        .document.sigMarked += func|view = me|(_) { view.services.informationChanged(view) }
-        content.face        = null
-        .collectionCount    = content.collectionCount
-        .facts              = #move content.facts
-        .faceCount          = content.faceCount
-        .faceNames          = #move content.faceNames
-        .faceIndices        = #move content.faceIndices
-        .cacheKey           = #move content.cacheKey
-        .selectionIdentity  = #move content.selectionIdentity
-        .faceIndex          = content.selectedFaceIndex
-        .faceButton.enable(.faceCount > 1)
-        .faceButton.show(.faceCount > 1)
-        .faceButton.setText(.faceNames[.faceIndex])
-        .refreshPageCommands()
-        .applyLayout()
-
-        .refreshDetails()
+        .publishFont(ref content)
         .services.loadingChanged(me)
     }
 
@@ -1027,6 +1008,28 @@ impl Panel
     mtd retire()->bool
     {
         return .load.retire()
+    }
+
+    mtd publishFont(content: *ViewerContent)
+    {
+        .document = createFontDocument(me, content, .sampleEdit)
+        .updateSample()
+        .document.sigMarked += func|view = me|(_) { view.services.informationChanged(view) }
+        .collectionCount    = content.collectionCount
+        .facts              = #move content.facts
+        .faceCount          = content.faceCount
+        .faceNames          = #move content.faceNames
+        .faceIndices        = #move content.faceIndices
+        .cacheKey           = #move content.cacheKey
+        .selectionIdentity  = #move content.selectionIdentity
+        .faceIndex          = content.selectedFaceIndex
+        .faceButton.enable(.faceCount > 1)
+        .faceButton.show(.faceCount > 1)
+        .faceButton.setText(.faceNames[.faceIndex])
+        .refreshPageCommands()
+        .applyLayout()
+
+        .refreshDetails()
     }
 
     // Creates the specimen view of `fileName`, with its sample field and character-page controls
@@ -1054,7 +1057,7 @@ impl Panel
         }
 
         result.applyLayout()
-        result.load.start(fileName, ref loadViewerContent, result)
+        result.load.start(fileName, func(path: string)->ViewerContent fail => try loadViewerContent(path), result)
         return result
     }
 
@@ -1248,6 +1251,17 @@ func embeddingText(fsType: u16)->String
 }
 
 // Creates the integrated TrueType specimen and character-map view.
+func createFontDocument(parent: *Wnd, content: *ViewerContent, sampleEdit: maybe *EditBox = null)->*DocumentView
+{
+    let document = DocumentView.create(parent, unwrap content.face, unwrap content.typeFace, #move content.source, sampleEdit)
+    content.face = null
+    document.pageStarts      = #move content.pageStarts
+    document.glyphCharacters = #move content.glyphCharacters
+    document.glyphNames      = #move content.glyphNames
+    document.prepareSpecimen()
+    return document
+}
+
 func createViewer(host: Viewer.Host)
 {
     let services = host.services()

@@ -58,33 +58,6 @@ private struct ExplorerListingSummary
     oneAlbum:      bool
 }
 
-// Writes `bytes` as a specimen shows them: rows of six in hexadecimal, each after its offset,
-// narrow enough for the smallest tile.
-func byteRows(bytes: [..] const u8)->String
-{
-    var result: #returntype
-    for value, index in bytes
-    {
-        if index % 6 == 0
-        {
-            if index
-            {
-                result += "\n"
-            }
-
-            result += Format.toString("%{X04}", index)
-        }
-
-        result += Format.toString(" %{X02}", value)
-    }
-
-    return result
-}
-
-// Words a line of code starts with that a specimen draws in the hue of code.
-const SpecimenKeywords = ["impl", "mtd", "func", "let", "var", "const", "for", "if", "while", "struct", "enum", "using", "return",
-                          "fn", "def", "class", "import", "public", "private", "static", "void", "int", "pub", "use"]
-
 // Returns the title of a track from its file name: without its extension and without the
 // number and separator a ripper writes before it.
 func trackTitle(name: string)->String
@@ -296,6 +269,7 @@ struct Explorer
     menuPaths:             Array!{String}
     previewSettings:       String
     previewEpoch:          u64
+    previewPalette:        ThumbnailPalette
     previewAspect:         f32                   = ExplorerTilePreviewAspect     // Shape of the tiles, chosen from what the listing holds.
     listingBoardValue:     ExplorerBoard         = .Grid
     extraction:            ArchiveExtraction
@@ -933,6 +907,7 @@ impl Explorer
     // folder holds.
     mtd forceBoard(forced: bool, board = ExplorerBoard.Grid)
     {
+        let musicArtwork = .showsMusicArtwork()
         .forced      = forced
         .forcedBoard = board
         if .mode == .Names or .mode == .Details
@@ -941,7 +916,28 @@ impl Explorer
         }
         else
         {
+            .refreshMusicArtwork(musicArtwork)
             .fill()
+        }
+    }
+
+    private mtd showsMusicArtwork()->bool
+    {
+        let board = .listingBoard()
+        return .mode == .Names or .mode == .Details or board == .Covers or board == .Album
+    }
+
+    private mtd refreshMusicArtwork(previous: bool)
+    {
+        if previous == .showsMusicArtwork() or .previewSettings.isEmpty()
+        {
+            return
+        }
+
+        for ref entry in .entries where albumAudio(entry.viewerFileName())
+        {
+            .retirePreviews()
+            break
         }
     }
 
@@ -2397,6 +2393,7 @@ impl Explorer
             entry.texture        = #move old.texture
             old.texture          = {}
             entry.framing        = #move old.framing
+            entry.previewReader  = #move old.previewReader
             entry.previewFailure = old.previewFailure
             entry.mosaic         = #move old.mosaic
             entry.children       = old.children
@@ -3141,7 +3138,9 @@ impl Explorer
             .grid.selectionAnchor = Swag.U64.Max
         }
 
+        let musicArtwork = .showsMusicArtwork()
         .mode = mode
+        .refreshMusicArtwork(musicArtwork)
         let namesOnly = .list.scrollWnd.flags.has(.DisableHorizontal)
         if mode == .Names and not namesOnly
         {
@@ -3622,6 +3621,7 @@ impl Explorer
             }
         }
 
+        .refreshPreviewTheme()
         .refreshPreviewSettings()
 
         for preview in .previews where not preview.started
@@ -3643,11 +3643,55 @@ impl Explorer
         }
     }
 
+    private mtd refreshPreviewTheme()
+    {
+        let palette = thumbnailPalette(.window.themeColors())
+        if .previewPalette == .Neutral
+        {
+            .previewPalette = palette
+            return
+        }
+
+        if palette == .previewPalette
+        {
+            return
+        }
+
+        for preview in .previews where preview.started and not preview.opening and
+                                        thumbnailUsesTheme(ref .window.index, preview.path)
+        {
+            preview.task.cancel()
+            if preview.generation == .generation and preview.index < .entries.count
+            {
+                .entries[preview.index].attempted = false
+            }
+        }
+
+        for position in reversed(.cached.count)
+        {
+            let entry = ref .entries[.cached[position]]
+            let themed = entry.previewReader.isEmpty() ? thumbnailUsesTheme(ref .window.index, entry.viewerFileName()) :
+                         thumbnailKindUsesTheme(entry.previewReader)
+            if not entry.directory and themed
+            {
+                .app().renderer.removeTexture(ref entry.texture)
+                entry.texture        = {}
+                entry.framing        = {}
+                entry.attempted      = false
+                entry.previewFailure = .None
+                .cached.removeAtOrdered(position)
+            }
+        }
+
+        .previewPalette = palette
+        .grid.invalidate()
+    }
+
     mtd refreshPreviewSettings()
     {
         let settings = ThumbnailSettings.capture(.window,
                                                  localArtworkOnly: .artworkSource == .Local,
-                                                 previewEpoch: .previewEpoch)
+                                                 previewEpoch: .previewEpoch, includeTheme: false)
         if .previewSettings == settings
         {
             return
@@ -3834,6 +3878,7 @@ impl Explorer
         .pendingOpen        = Swag.U64.Max
         preview.path        = entry.path
         preview.mediaFile   = entry.albumTrack
+        preview.musicArtwork = .showsMusicArtwork() or not entry.albumTrack.isEmpty()
         preview.index       = wanted
         preview.generation  = .generation
         preview.opening     = opening
@@ -4052,12 +4097,20 @@ impl IWnd for Explorer
             for preview in .previews where preview.claim(evt)
             {
                 preview.wait()
+                .refreshPreviewTheme()
                 .refreshPreviewSettings()
                 .grid.invalidate()
-                let current = preview.generation == .generation and not preview.task.isCancelled()
+                let stalePalette = not preview.opening and preview.service.palette != .Neutral and
+                                   preview.service.palette != .previewPalette and
+                                   preview.themeSensitive
+                let current = preview.generation == .generation and not preview.task.isCancelled() and not stalePalette
                 if not current
                 {
                     preview.clearTemporary()
+                    if stalePalette and preview.generation == .generation and preview.index < .entries.count
+                    {
+                        .entries[preview.index].attempted = false
+                    }
                 }
 
                 let extracted = not preview.temporary.isEmpty()
@@ -4143,7 +4196,8 @@ impl IWnd for Explorer
                         }
 
                         .entries[preview.index].texture = uploaded
-                        .entries[preview.index].framing = ThumbnailFraming.fromImage(ref preview.image)
+                        .entries[preview.index].framing = preview.framing
+                        .entries[preview.index].previewReader = preview.readerKey
                         .entries[preview.index].mosaic  = folderMosaic(ref preview.image)
                         if .entries[preview.index].mosaic.held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
                         {
@@ -4249,7 +4303,12 @@ impl IWnd for Explorer
         }
         else if evt.kind == .ThemeChanged
         {
+            .refreshPreviewTheme()
             .recoverLostPreviews()
+            if .isVisible()
+            {
+                .requestPreview()
+            }
         }
 
         .wnd.IWnd.onNotifyEvent(evt)
@@ -4604,7 +4663,6 @@ impl ExplorerGrid
         let size    = .sizeText(entry)
         let hovered = .hovered == row
         let badge   = hovered and entry.duration and not .explorer.showTileCaption and not .posters ? formatDuration(entry.duration) : String{}
-        let ext     = entry.directory or entry.archiveLink ? "" : (Path.extension(entry.name) orelse "")
         var content: FileTile.Content
         content.texture = entry.texture
         content.icon    = glyph
@@ -4628,7 +4686,10 @@ impl ExplorerGrid
                     {
                     case .Image:
                         item.texture = entry.texture
-                        item.source  = Math.Rectangle{cast(f32, slot % 2) * side, cast(f32, slot / 2) * side, side, side}
+                        if not mosaic.wholePicture
+                        {
+                            item.source = {cast(f32, slot % 2) * side, cast(f32, slot / 2) * side, side, side}
+                        }
 
                     case .Folder:
                         item.folder = true
@@ -4663,16 +4724,7 @@ impl ExplorerGrid
         }
 
         content.badge       = badge
-        content.placeholder = entry.previewFailure == .None ? ext : thumbnailFailureLabel(entry.previewFailure)
-
-        // A file without a picture draws the shape of its kind, filled with what was read of it.
-        // An album cover keeps its blank sleeve.
-        var datum, quote: String
-        if not content.folder and not .hasPicture(entry) and .board != .Covers
-        {
-            content.texture  = {}
-            content.specimen = .specimen(entry, ref datum, ref quote)
-        }
+        content.placeholder = thumbnailFailureLabel(entry.previewFailure)
 
         var options: FileTile.Options
         options.fit         = .Contain
@@ -4698,7 +4750,7 @@ impl ExplorerGrid
                 let shape: ThumbnailShape = grid.posters ? .Poster :
                                             (grid.board == .Covers ? .Square :
                                              (grid.explorer.previewAspect == ExplorerFilmPreviewAspect ? .Wide : .Grid))
-                entry.framing.paint(grid, painter, entry.texture, tile, shape)
+                entry.framing.paint(grid, painter, entry.texture, tile, shape, grid.thumbnailPresentation(entry))
                 return true
             }
 
@@ -4733,6 +4785,50 @@ impl ExplorerGrid
         }
     }
 
+    // Keep document pages and cover artwork whole, including in a mixed grid.
+    private mtd thumbnailPresentation(entry: *const ExplorerEntry)->ThumbnailPresentation
+    {
+        var index: u64
+        if .board == .Covers or .board == .Album or entry.movie.usesPoster()
+        {
+            return .Whole
+        }
+
+        if entry.directory or entry.archiveLink or
+           (entry.previewReader.isEmpty() and not .explorer.window.index.namePlugin(entry.viewerFileName(), ref index))
+        {
+            return .board == .Grid ? .Fill : .Whole
+        }
+
+        let kind = entry.previewReader.isEmpty() ? .explorer.window.index.plugins[index].key.toString() :
+                                                  entry.previewReader.toString()
+        if kind == "image" or kind == "video"
+        {
+            return .Cover
+        }
+
+        if .board != .Grid or kind == "model"
+        {
+            return .Whole
+        }
+
+        switch kind
+        {
+        case "code", "text", "json", "xml", "ini", "toml":
+            return .Fill
+
+        case "archive", "binary", "hex", "subtitle":
+            return .Whole
+
+        case "pdf", "docx", "odt", "rtf", "html", "markdown", "notebook", "epub", "comic",
+             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi":
+            return .Whole
+
+        default:
+            return .Fill
+        }
+    }
+
     private mtd positionTileSpinner(index: u64, tile: Math.Rectangle)
     {
         let entry = ref .explorer.entries[index]
@@ -4757,123 +4853,6 @@ impl ExplorerGrid
             .busy[.spinnerUse] = true
             .spinnerUse        += 1
         }
-    }
-
-    // Reports whether the picture of `entry` is one: the one-texel mark stands for a picture that
-    // could not be made, unless the file is itself that small.
-    mtd hasPicture(entry: *const ExplorerEntry)->bool =>
-        entry.texture.isValid() and
-        (entry.texture.width > 1 or
-         entry.texture.height > 1 or
-         (entry.width == 1 and entry.height == 1))
-
-    // Returns the specimen a tile draws of `entry` while it has no picture: the shape the viewer
-    // that opens it gives its kind, filled with what the listing read. `datum` and `quote` hold
-    // the text it borrows for the paint.
-    mtd specimen(entry: *const ExplorerEntry, datum, quote: *String)->FileTile.Specimen
-    {
-        var result:      #returntype
-        var pluginIndex: u64
-        if entry.directory or
-           entry.archiveLink or
-           not .explorer.window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
-        {
-            return result
-        }
-
-        let key = .explorer.window.index.plugins[pluginIndex].key.toString()
-        result.text   = entry.excerpt
-        result.title  = entry.title
-        result.byline = entry.byline
-        result.remark = thumbnailFailureLabel(entry.previewFailure)
-        result.faded  = result.remark.count != 0
-        switch key
-        {
-        case "image":
-            result.kind   = .Picture
-            result.aspect = entry.height ? cast(f32, entry.width) / cast(f32, entry.height) : 0
-
-        case "video":
-            result.kind = .Film
-
-        case "sound":
-            result.kind    = .Sound
-            deref quote    = entry.music.track.length ? entry.music.track : trackTitle(entry.name)
-            result.title   = deref quote
-            result.byline  = entry.music.artist
-            result.aside   = entry.music.title
-            result.seconds = cast(f32, entry.duration)
-
-        case "midi":
-            result.kind  = .Score
-            result.notes = entry.notes.toSlice()
-
-        case "model":
-            result.kind = .Model
-
-        case "font":
-            result.kind = .Typeface
-            result.text = ""
-
-        case "pdf":
-            result.kind  = .Pages
-            result.count = entry.pages
-
-        case "docx", "odt", "rtf":
-            result.kind = .Document
-
-        case "epub":
-            result.kind = .Book
-
-        case "comic":
-            result.kind  = .Comic
-            result.count = entry.pages
-
-        case "xlsx", "ods":
-            result.kind = .Sheet
-
-        case "table":
-            result.kind = .Table
-
-        case "pptx", "odp":
-            result.kind  = .Slides
-            result.count = entry.slides
-
-        case "odg":
-            result.kind = .Drawing
-
-        case "code", "json", "xml", "ini", "toml", "text":
-            result.kind     = entry.excerpt.isEmpty() ? .None : .Code
-            result.keywords = SpecimenKeywords
-
-        case "markdown":
-            result.kind = entry.excerpt.isEmpty() ? .None : .Markdown
-
-        case "html":
-            result.kind = .Web
-
-        case "notebook":
-            result.kind = .Notebook
-
-        case "subtitle":
-            result.kind = .Captions
-
-        case "archive":
-            result.kind = entry.excerpt.isEmpty() ? .None : .Archive
-            let shown = Tokenize.splitLines(entry.excerpt).count
-            if entry.members > shown
-            {
-                deref datum  = Format.toString(appStrings().explore_MoreMembers, entry.members - shown)
-                result.datum = deref datum
-            }
-
-        case "binary", "hex":
-            result.kind = entry.head.isEmpty() ? .None : .Bytes
-            deref quote = byteRows(entry.head.toSlice())
-            result.text = deref quote
-        }
-
-        return result
     }
 
     // A missing album image stays a neutral sleeve, never a byte-map page masquerading as art.
@@ -4943,7 +4922,7 @@ impl ExplorerGrid
         painter.fillRoundRect(coverRect, radius, radius, colors.raised)
         if cover and cover.texture.width > 1
         {
-            cover.framing.paint(me, painter, cover.texture, coverRect, .Square)
+            cover.framing.paint(me, painter, cover.texture, coverRect, .Square, .Whole)
         }
         else
         {

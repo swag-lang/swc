@@ -770,14 +770,15 @@ the screen to its work.
   - **Loading.** The listing shows the centered Swag spinner after 200 ms of waiting. Once it
     appears, it stays for at least 500 ms. File details can continue to arrive after the listing.
 - The cell takes the shape of what the folder holds, as a media player would show it:
-  - **A mixed folder**: one even grid of 4:3 cells on the raised ground. Each cell shows what its
-    file is: a picture its picture, a PDF its first page on a paper card, code a few lines in
-    mono, Markdown its heading and lines, a sound its waveform, a film a frame with its duration
-    in a mono chip, a font "Aa" in its face, a folder its own silhouette in place of the picture ground, one
-    hairline around a low tab cut at 45 degrees and its body, holding the previews of its first
-    items: one, two or three cells for that many items, four
-    cells up to four, three and a mono "+N" beyond, a quiet "empty" when it holds nothing and
-    a small folder silhouette for a subfolder, anything else the page glyph of its kind with its extension in faint mono.
+  - **A mixed folder** uses an even grid of 4:3 cells on the raised ground. Each preview presents
+    the file as its reader shows it. Sound shows the waveform and any supplied cover. Fonts
+    show their specimen and glyphs. Worksheets show the opening grid and its visible charts.
+    Preview views leave out interactive controls, panels, selection marks and status lines.
+    When a file has no preview, the tile shows its kind glyph.
+    A folder uses its own silhouette, with a low tab cut at 45 degrees and a hairline around the
+    body. It shows one, two or three cells for that many items, four cells for four items, and
+    three cells with a mono "+N" for more. An empty folder shows a quiet "empty" and a subfolder
+    uses a small folder silhouette.
     Under it: the name, elided in its middle so its extension stays, then one mono line of facts
     in soft ink (dimensions or pages or duration, then the size or a folder's item count, always
     at the same side). A type glyph stands beside the name only when the cell shows no preview.
@@ -793,8 +794,14 @@ the screen to its work.
     the name and the size in mono; the one under the pointer ringed.
   The kind is read from what most of the folder holds; the View sheet can always force grid,
   covers, posters or details.
-  Thumbnail framing is automatic. A cover crop keeps the subject in view when it fits with a
-  modest trim. Composed previews and images that would lose more than a third fit whole in their tile.
+  In a folder silhouette, a solitary picture keeps its bounds. The contents use a softer tone
+  against the folder ground.
+  Photos and video frames fill the rounded tile. The crop favors strong contours and avoids
+  cutting across them when possible. Framed 3D subjects keep an inset on the theme ground.
+  Posters and album covers keep their aspect and the whole artwork. In the grid, reader previews
+  keep the surface and document colors they render in the active theme. A theme change refreshes
+  those previews that use it. Photos, film frames and catalog artwork keep their own colors.
+  Framed 3D previews fit their subject after the transparent margins are removed.
   - **Details** is a list of rows whose columns the reader chooses under **Columns** in the
     View sheet (Type, Size, Modified, Duration, Created, Accessed, Attributes, Dimensions,
     Lines; the name always stays), with fit to the width and reset beside them.

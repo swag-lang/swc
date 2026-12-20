@@ -27,7 +27,9 @@ func recognizes(head: [..] const u8)->bool
     return isTraceJson(head)
 }
 
-func loadDocument(fileName: string)->Document fail
+func loadDocument(fileName: string)->Document fail => try loadBoundedDocument(fileName, FileLimit)
+
+private func loadBoundedDocument(fileName: string, limit: u64)->Document fail
 {
     try checkCancelled()
     if isPerfettoPath(fileName)
@@ -38,7 +40,7 @@ func loadDocument(fileName: string)->Document fail
     var file    = try File.openReadRegular(fileName)
     let version = try file.version()
     let size    = try file.size()
-    if size > FileLimit
+    if size > limit
     {
         fail UnsupportedFormatError{texts().err_TooLarge}
     }
@@ -68,11 +70,31 @@ func loadDocument(fileName: string)->Document fail
     {
         var gzip:    Compress.Gzip
         var decoded: Array!{u8}
-        try gzip.decompress(ref decoded, bytes, maxOutputSize: FileLimit)
+        try gzip.decompress(ref decoded, bytes, maxOutputSize: limit)
         return try loadChrome(decoded.toSlice())
     }
 
     return try loadChrome(bytes)
+}
+
+func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->Image fail
+{
+    const Limit = 16 * 1024 * 1024_u64
+    if not side or Swag.isCancelled() or (try File.info(fileName)).size > Limit
+    {
+        return {}
+    }
+
+    var document = try loadBoundedDocument(fileName, Limit)
+    if not document.count or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    return try renderViewerThumbnail(side, colors, func|ref document|(root)
+    {
+        discard Timeline.create(root, #move document, thumbnail: true)
+    })
 }
 
 func viewerPlugin()->Viewer.Plugin

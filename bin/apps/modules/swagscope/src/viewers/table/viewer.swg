@@ -25,7 +25,9 @@ func viewerPlugin()->Viewer.Plugin
 }
 
 // Draws a small sample of the parsed rows without reading the rest of a large table.
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
     const SourceLimit = 16 * 1024_u64
     const MaxColumns  = 5_u64
@@ -35,7 +37,11 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     let width  = cast(s32, Math.max(Math.min(maxSide, 256_u32), 64_u32))
     let height = Math.max(width * 3 / 4, 64)
     var canvas = try ImageCanvas.create(width, height)
-    canvas.clear(Color.fromRgb(248, 249, 250))
+    let ground = colors ? colors.view_Bk : Color.fromRgb(248, 249, 250)
+    let header = colors ? colors.edit_Bk : Color.fromRgb(232, 235, 238)
+    let rule   = colors ? colors.edit_Border : Color.fromRgb(224, 227, 230)
+    let ink    = colors ? colors.text : Color.fromRgb(45, 52, 59)
+    canvas.clear(ground)
 
     var stream = catch File.openReadLive(fileName) { return {} }
     let sample = catch stream.readUtf8Chunk(SourceLimit) { return {} }
@@ -53,7 +59,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     let rowHeight   = cast(f32, height - cast(s32, Margin * 2)) / cast(f32, shownRows + 1)
     let columnWidth = tableWidth / cast(f32, columns)
     let painter     = ref canvas.painter
-    painter.fillRect({left, top, tableWidth, rowHeight}, Color.fromRgb(232, 235, 238))
+    painter.fillRect({left, top, tableWidth, rowHeight}, header)
 
     let face = try Gui.embeddedTypeFace(false, .Regular)
     let font = painter.renderer().fontCache().createFont(face, 10, .Bitmap)
@@ -63,7 +69,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         let y      = top + cast(f32, rowIndex) * rowHeight
         if rowIndex > 0 and rowIndex % 2 == 0
         {
-            painter.fillRect({left, y, tableWidth, rowHeight}, Color.fromRgb(248, 249, 250))
+            painter.fillRect({left, y, tableWidth, rowHeight}, ground)
         }
 
         for column in columns
@@ -77,8 +83,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
             var text:   RichString = String.from(value)
             var format: RichStringFormat
             format.font.regular = font
-            format.palette      = [Color.fromRgb(45, 52, 59), Color.fromRgb(45, 52, 59),
-                                   Color.fromRgb(45, 52, 59), Color.fromRgb(45, 52, 59)]
+            format.palette      = [ink, ink, ink, ink]
             format.minLineHeight = format.font.regular.height
             format.maxLines      = 1
             format.flags         = .Clip
@@ -89,10 +94,10 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
                                    ref text,
                                    format)
             painter.fillRect({left + cast(f32, column + 1) * columnWidth - 1, y, 1, rowHeight},
-                             Color.fromRgb(224, 227, 230))
+                             rule)
         }
 
-        painter.fillRect({left, y + rowHeight - 1, tableWidth, 1}, Color.fromRgb(224, 227, 230))
+        painter.fillRect({left, y + rowHeight - 1, tableWidth, 1}, rule)
     }
 
     return try canvas.toImage()

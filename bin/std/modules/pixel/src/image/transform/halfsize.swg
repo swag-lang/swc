@@ -92,8 +92,15 @@ impl Image
             var filtered = Image.create(dstImage.width, dstImage.height, .RGBAF32, alphaMode: .Premultiplied)
             premultipliedSource.doHalfSize(ref filtered)
             filtered.convertAlphaTo(.Straight)
-            let result = filtered.convertedTo(dstImage.pixelFormat)
-            Memory.copy(dstImage.pixels.storage(), result.pixels.storage(), dstImage.byteCount)
+            if dstImage.pixelFormat == filtered.pixelFormat
+            {
+                Memory.copy(dstImage.pixels.storage(), filtered.pixels.storage(), dstImage.byteCount)
+            }
+            else
+            {
+                filtered.doChangePf(dstImage)
+            }
+
             return
         }
 

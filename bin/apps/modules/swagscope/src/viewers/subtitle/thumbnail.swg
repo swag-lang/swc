@@ -1,13 +1,12 @@
 #global internal
 #global namespace Viewers.Captions
 
-using Core, Pixel, Video
+using Core, Gui, Pixel, Video
 
 const PreviewSourceLimit       = 64 * 1024_u64
-private const PreviewTextLimit = 4096_u64
 
 // Reads complete leading records and uses the same timed-cue decoder as the reader.
-func loadPreviewCue(fileName: string)->String fail
+func loadPreviewTrack(fileName: string)->Subtitle.Track fail
 {
     if Swag.isCancelled()
     {
@@ -44,39 +43,50 @@ func loadPreviewCue(fileName: string)->String fail
         return {}
     }
 
-    let cue = Latin1.trim(track.cueContent(0))
-    var end = Math.min(cue.count, PreviewTextLimit)
-    while end and end < cue.count and (cue[end] & 0xC0) == 0x80
-    {
-        end -= 1
-    }
-
-    return String.from(cue[until end])
+    return track
 }
 
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
-    if not maxSide or Swag.isCancelled()
+    var colors: ThemeColors
+    colors.setLight()
+    return try renderThumbnail(fileName, maxSide, ref colors)
+}
+
+// Shows timed rows from the same cue track as the subtitle reader.
+func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->Image fail
+{
+    let track = catch loadPreviewTrack(fileName) { return {} }
+    if not side or not track.cueCount() or Swag.isCancelled()
     {
         return {}
     }
 
-    let cue = catch loadPreviewCue(fileName) { return {} }
-    if cue.isEmpty()
+    const Width  = 480
+    const Height = 360
+    const Row    = 80.0
+    var canvas   = try ImageCanvas.create(Width, Height)
+    canvas.clear(colors.view_Bk)
+    let painter  = ref canvas.painter
+    let fonts    = painter.renderer().fontCache()
+    let mono     = fonts.createFont(try embeddedTypeFace(true, .Regular), 13, .Bitmap)
+    let words    = fonts.createFont(try embeddedTypeFace(false, .Regular), 17, .Bitmap)
+    var format: RichStringFormat
+    format.font.regular  = words
+    format.palette       = [colors.text, colors.text, colors.text, colors.text]
+    format.minLineHeight = 21
+    format.maxLines      = 3
+    format.flags         = .WordWrap | .Clip
+    for index in Math.min(track.cueCount(), 4)
     {
-        return {}
+        let y = 12 + cast(f32, index) * Row
+        painter.drawString(12, y + 6, Format.toString("%", index + 1), mono, colors.faintText)
+        painter.drawString(38, y + 6, clockText(track.cueStartTime(index)), mono, colors.softText)
+        painter.drawString(38, y + 26, clockText(track.cueEndTime(index)), mono, colors.faintText)
+        var cue: RichString = String.from(track.cueContent(index))
+        painter.drawRichString({150, y + 4, Width - 162, Row - 10}, ref cue, format)
+        painter.fillRect({12, y + Row - 1, Width - 24, 1}, colors.line)
     }
 
-    var renderer = try ThumbnailRenderer.create()
-    var image    = try renderer.renderContent("Subtitles", cue)
-    let largest  = Math.max(image.width, image.height)
-    if largest > maxSide
-    {
-        let scale = cast(f32, maxSide) / cast(f32, largest)
-        image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
-                     Math.max(1, cast(s32, cast(f32, image.height) * scale)),
-                     .Bilinear)
-    }
-
-    return Swag.isCancelled() ? Image{} : #move image
+    return try finishReaderThumbnail(ref canvas, side)
 }

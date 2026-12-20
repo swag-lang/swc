@@ -819,20 +819,30 @@ func genericSyntaxColors()->[GenericLexer.Style.count] Color
             Color.fromArgb(0xFF569CD6), Color.fromArgb(0xFFC586C0), Color{}, Color{}]
 }
 
+func sourceSyntaxColors(theme: *const ThemeColors)->[GenericLexer.Style.count] Color
+{
+    var colors = genericSyntaxColors()
+    colors[cast(u64, GenericLexer.Style.Default)]      = theme.richEdit_Text
+    colors[cast(u64, GenericLexer.Style.PatchAdded)]   = theme.added
+    colors[cast(u64, GenericLexer.Style.PatchRemoved)] = theme.removed
+    for ref color, style in colors where style != cast(u64, GenericLexer.Style.Default)
+    {
+        color.ensureContrast(theme.richEdit_Bk, 4.5)
+    }
+
+    return colors
+}
+
 impl IRichEditLexer for GenericLexer
 {
     mtd impl setup(_: *RichEditCtrl) {}
 
     mtd impl setupTheme(ed: *RichEditCtrl)
     {
-        let theme  = ed.themeColors()
-        var colors = genericSyntaxColors()
-        colors[cast(u64, Style.PatchAdded)]   = theme.added
-        colors[cast(u64, Style.PatchRemoved)] = theme.removed
-        for ref color, style in colors where style != cast(u64, Style.Default)
+        let colors = sourceSyntaxColors(ed.themeColors())
+        for color, style in colors where style != cast(u64, Style.Default)
         {
-            color.ensureContrast(theme.richEdit_Bk, 4.5)
-            ed.styles[style].colFg = deref color
+            ed.styles[style].colFg = color
         }
     }
 

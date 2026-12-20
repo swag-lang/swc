@@ -255,14 +255,16 @@ impl ViewerPluginRegistry
     // A movie container with playable sound alone goes to the sound viewer. For other files the
     // name is asked first, then the content, then the fallbacks. Reading the head is what makes
     // an extensionless note, a renamed archive or a Markdown page reach the viewer that can show it.
-    mtd const choices(fileName: string, readLateMatroskaTracks = false)->Array!{ViewerPluginChoice}
+    mtd const choices(fileName: string, readLateMatroskaTracks = false, logicalName: string = "")->Array!{ViewerPluginChoice}
     {
         var result:  #returntype
         var matched: Array!{bool}
         matched.resize(.plugins.count)
-        let key = NameKey.from(fileName)
+        let name = logicalName.count ? logicalName : fileName
+        let key  = NameKey.from(name)
 
-        let size = Viewers.Trace.canTryFile(fileName) ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
+        let traceName = Viewers.Trace.canTryFile(name)
+        let size = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
         let head = readProbeHead(fileName, size)
         var content = Viewer.ProbeContent{fileName: fileName, head: head.toSlice()[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
@@ -316,7 +318,7 @@ impl ViewerPluginRegistry
             result.add(ViewerPluginChoice{index, plugin.key, .Fallback})
         }
 
-        if Viewers.Trace.canTryFile(fileName)
+        if traceName
         {
             for plugin, index in .plugins where not matched[index] and plugin.key == Viewers.Trace.ViewerKey
             {
@@ -326,6 +328,29 @@ impl ViewerPluginRegistry
         }
 
         return result
+    }
+
+    // Selects the same reader as opening the file. A named match is sufficient unless the
+    // container may actually be audio, a JSON file may be a trace, or a reader was chosen explicitly.
+    mtd const previewReader(path, logicalName, preferred: string)->string
+    {
+        if not preferred.count and not Path.hasExtension(logicalName, ".mkv") and
+           not Path.hasExtension(logicalName, ".webm") and not Viewers.Trace.canTryFile(logicalName)
+        {
+            let name = NameKey.from(logicalName)
+            for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count
+            {
+                return plugin.key
+            }
+        }
+
+        let offered = .choices(path, readLateMatroskaTracks: true, logicalName: logicalName)
+        for ref choice in offered where choice.key == preferred
+        {
+            return .plugins[choice.pluginIndex].key
+        }
+
+        return offered.isEmpty() ? "" : .plugins[offered[0].pluginIndex].key.toString()
     }
 
     // Checks whether one viewer is offered without reading the file when its name suffices.

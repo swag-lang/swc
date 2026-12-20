@@ -518,12 +518,12 @@ func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDi
     Swag.require(Utf8.contains(text, "channel 1 · Acoustic Guitar (nylon) · 2 notes"), text)
 }
 
-// The Explorer preview of a MIDI file is its notes as a small piano roll on a light ground.
+// The Explorer preview of a MIDI file is its opening track lanes on a light ground.
 #test
 {
     let plugin = Midi.viewerPlugin()
     let image  = expect plugin.thumbnail!(midiViewerFixturePath(), 128)
-    Swag.require(image.width == 128 and image.height == 64)
+    Swag.require(image.width == 128 and image.height == 96)
 
     // Some pixels carry the ink of the notes, the rest the ground.
     var ink = 0_u32
@@ -539,5 +539,5 @@ func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDi
         }
     }
 
-    Swag.require(ink > 20 and ink < 128 * 64 / 2, Format.toString("%", ink))
+    Swag.require(ink > 20 and ink < image.width * image.height / 2, Format.toString("%", ink))
 }

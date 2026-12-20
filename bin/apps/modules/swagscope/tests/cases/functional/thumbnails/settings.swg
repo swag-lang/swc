@@ -106,7 +106,7 @@ using Core, Gui, Pixel, Viewers
     Swag.require(explorer.entries[0].attempted and explorer.entries[0].texture.isValid())
     Swag.require(explorer.previewSettings == originalSettings)
     Swag.require(originalKey == (expect ThumbnailCache.key(source, settings: ThumbnailSettings.cacheIdentity(explorer.previewSettings, source))))
-    Swag.require(ThumbnailSettings.capture(window) == explorer.previewSettings)
+    Swag.require(ThumbnailSettings.capture(window, includeTheme: false) == explorer.previewSettings)
 
     window.setFileViewer(source, "markdown", "text")
     explorer.refreshPreviewSettings()

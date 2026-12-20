@@ -10,18 +10,22 @@ enum ThumbnailShape
     HomeHero
 }
 
+// Ordinary photos and frames cover the tile. Other previews can use a themed inset.
+enum ThumbnailPresentation { Default, Fill, Page, Whole, Cover }
+
 // Relative placement along the trim axis, encoded once for the shapes Scope can display.
 struct ThumbnailFraming
 {
-    private offsets: [5] u8
-    private valid:   bool
-    specimen:        bool
-    contain:         bool
+    private offsets:  [5] u8
+    private valid:    bool
+    private artwork: Math.Rectangle
+    contain:          bool
 }
 
 impl ThumbnailFraming
 {
     private const Tag     = "scope.thumbnail.crop"
+    private const Version = "2:"
     private const Aspects = [1.0 / ExplorerGrid.TileAspect, 1.0 / ExplorerFilmTileAspect,
                              1.0 / ExplorerGrid.PosterAspect, 1.0_f32, ViewerHome.HeroWidth / ViewerHome.HeroHeight]
 
@@ -32,6 +36,37 @@ impl ThumbnailFraming
     {
         let relativeAspect = width / (height * aspect)
         return Math.min(relativeAspect, 1 / relativeAspect)
+    }
+
+    // A model frame can fit around its subject, leaving the theme visible through its alpha.
+    private func artworkBounds(image: *const Image)->Math.Rectangle
+    {
+        if not image.pixelFormat.hasAlpha()
+        {
+            return {}
+        }
+
+        var left = image.width
+        var top  = image.height
+        var right, bottom: s32
+        for y in image.height
+        {
+            for x in image.width where image.pixelColor(x, y).a != 0
+            {
+                left   = Math.min(left, x)
+                top    = Math.min(top, y)
+                right  = Math.max(right, x + 1)
+                bottom = Math.max(bottom, y + 1)
+            }
+        }
+
+        if right <= left or bottom <= top or
+           (left == 0 and top == 0 and right == image.width and bottom == image.height)
+        {
+            return {}
+        }
+
+        return {cast(f32, left), cast(f32, top), cast(f32, right - left), cast(f32, bottom - top)}
     }
 
     private func hasLabel(image: *const Image, tag: string)->bool
@@ -46,19 +81,16 @@ impl ThumbnailFraming
 
     func analyze(image: *const Image)->ThumbnailFraming
     {
+        let sourceAspect = cast(f32, image.width) / image.height
+        let sample       = thumbnailCropSample(image)
+        let columns      = sample.measure(across: true)
+        let rows         = sample.measure(across: false)
         var result: #returntype
-        let width  = cast(f32, image.width)
-        let height = cast(f32, image.height)
         for aspect, shape in Aspects
         {
-            result.offsets[shape] = 128
-            if coverFraction(width, height, aspect) >= MinCoverFraction
-            {
-                let rect = image.smartCropRect(aspect)
-                let room = Math.max(width - rect.width, height - rect.height)
-                let at   = room > 0 ? (rect.x + rect.y) / room : 0.5
-                result.offsets[shape] = cast(u8, Math.round(Math.saturate(at) * 255))
-            }
+            let ratio  = sourceAspect / aspect
+            let offset = ratio > 1 ? columns.offset(1 / ratio) : rows.offset(ratio)
+            result.offsets[shape] = cast(u8, Math.round(offset * 255))
         }
 
         result.valid = true
@@ -70,7 +102,6 @@ impl ThumbnailFraming
         if not image.isValid() or
            (image.width == 1 and image.height == 1) or
            Swag.isCancelled() or
-           hasLabel(image, Viewers.Typeface.SpecimenThumbnailTag) or
            hasLabel(image, Viewers.Model.FramedThumbnailTag)
         {
             return
@@ -78,7 +109,7 @@ impl ThumbnailFraming
 
         let framing = analyze(image)
         var record: ImageMetadata
-        var text:   String
+        var text = String.from(Version)
         for offset in framing.offsets
         {
             text += Format.toString("%{X02}", offset)
@@ -99,32 +130,34 @@ impl ThumbnailFraming
     {
         func digit(value: u8)->u8 => value <= '9' ? value - '0'_u8 : value - 'A'_u8 + 10
 
-        if hasLabel(image, Viewers.Typeface.SpecimenThumbnailTag)
+        var result: #returntype
+        if not image.isValid()
         {
-            return {specimen: true}
+            return result
         }
 
-        if hasLabel(image, Viewers.Model.FramedThumbnailTag)
+        result.contain  = hasLabel(image, Viewers.Model.FramedThumbnailTag)
+        if result.contain
         {
-            return {contain: true}
+            result.artwork = artworkBounds(image)
+            return result
         }
 
         for ref record in image.metadata where record.isTag(cast([..] const u8, Tag))
         {
-            const Length = 2 * Aspects.count
-            let text = cast(string, record.toSlice())
-            if text.count != Length and text.count != 2 * Length
+            let tag = cast(string, record.toSlice())
+            if tag.count != Version.count + 2 * Aspects.count or not Utf8.startsWith(tag, Version)
             {
-                continue
+                // Older caches still contain the original pixels.
+                return analyze(image)
             }
 
-            // Older caches wrote the attention offsets first, followed by the entropy offsets.
-            for byte in text[0 until Length] where not Latin1.isDigit(byte) and (byte < 'A' or byte > 'F')
+            let text = tag[Version.count to]
+            for byte in text where not Latin1.isDigit(byte) and (byte < 'A' or byte > 'F')
             {
-                return {}
+                return analyze(image)
             }
 
-            var result: #returntype
             for shape in Aspects.count
             {
                 let index = shape * 2
@@ -135,44 +168,95 @@ impl ThumbnailFraming
             return result
         }
 
-        return {}
+        return result
     }
 
-    mtd const fitsWhole(width, height, aspect: f32)->bool
-        => .specimen or .contain or coverFraction(width, height, aspect) < MinCoverFraction
-
-    mtd const crop(width, height, aspect: f32, shape: ThumbnailShape)->Math.Rectangle
+    private mtd const fitsWhole(width, height, aspect: f32, shape: ThumbnailShape,
+                                presentation: ThumbnailPresentation)->bool
     {
-        if .fitsWhole(width, height, aspect)
+        if .contain
+        {
+            return true
+        }
+
+        if presentation == .Whole
+        {
+            return width != height * aspect
+        }
+
+        if presentation == .Cover
+        {
+            return false
+        }
+
+        if presentation == .Page
+        {
+            // A page excerpt keeps the full line width. A wider page fits whole.
+            return width > height * aspect
+        }
+
+        if presentation == .Fill and coverFraction(width, height, Aspects[cast(u64, shape)]) >= MinCoverFraction
+        {
+            // The common inset changes the aspect slightly. Keep the crop chosen for the tile.
+            return false
+        }
+
+        return coverFraction(width, height, aspect) < MinCoverFraction
+    }
+
+    mtd const crop(width, height, aspect: f32, shape: ThumbnailShape, presentation = ThumbnailPresentation.Default)->Math.Rectangle
+    {
+        if .fitsWhole(width, height, aspect, shape, presentation)
         {
             return {0, 0, width, height}
         }
 
         let cropWidth  = Math.min(width, height * aspect)
         let cropHeight = Math.min(height, width / aspect)
-        let offset     = .valid ? cast(f32, .offsets[cast(u64, shape)]) / 255 : 0.5
+        let offset     = presentation == .Page ? 0 : (.valid ? cast(f32, .offsets[cast(u64, shape)]) / 255 : 0.5)
         return {(width - cropWidth) * offset, (height - cropHeight) * offset, cropWidth, cropHeight}
     }
 
-    mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape)
+    mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape,
+                    presentation = ThumbnailPresentation.Default)
     {
-        let width  = cast(f32, texture.width)
-        let height = cast(f32, texture.height)
-        let aspect = tile.width / tile.height
-        if .fitsWhole(width, height, aspect)
+        let explorer  = presentation != .Default
+        let fullBleed = presentation == .Cover and not .contain
+        let metrics   = host.themeMetrics()
+        var room = tile
+        if explorer and not fullBleed
         {
-            let scale = Math.min(tile.width / width, tile.height / height)
-            let frame = Math.Rectangle{tile.horzCenter() - width * scale / 2, tile.vertCenter() - height * scale / 2,
-                                       width * scale, height * scale}
-            let tint = .specimen ? host.themeColors().softText : Color.fromArgb(Argb.White)
-            painter.drawTexture(frame, texture, tint)
-            return
+            room.inflate(-Math.min(metrics.fileTile_Inset, Math.min(tile.width, tile.height) * 0.09))
         }
 
-        var brush = Brush.createTexture(texture)
-        brush.uvMode = .FillSubRect
-        brush.uvRect = .crop(width, height, aspect, shape)
-        let radius = host.themeMetrics().corner_Control
-        painter.fillRoundRect(tile, radius, radius, brush)
+        let width  = cast(f32, texture.width)
+        let height = cast(f32, texture.height)
+        let aspect = room.width / room.height
+        let tint = Color.fromArgb(Argb.White)
+        var frame = room
+        var source: Math.Rectangle
+        if .fitsWhole(width, height, aspect, shape, presentation)
+        {
+            let trimmed = explorer and not .artwork.isEmpty()
+            source = trimmed ? .artwork : Math.Rectangle{0, 0, width, height}
+            let scale = Math.min(room.width / source.width, room.height / source.height)
+            frame = {room.horzCenter() - source.width * scale * 0.5,
+                     room.vertCenter() - source.height * scale * 0.5,
+                     source.width * scale, source.height * scale}
+
+            if not explorer
+            {
+                painter.drawTexture(frame, source, texture, tint)
+                return
+            }
+        }
+        else
+        {
+            source = .crop(width, height, aspect, shape, presentation)
+        }
+
+        let brush = Brush{type: .Texture, texture: texture, color: tint, uvMode: .FillSubRect, uvRect: source}
+        let radius = explorer and not fullBleed ? metrics.corner_Chip : metrics.corner_Control
+        painter.fillRoundRect(frame, radius, radius, brush)
     }
 }

@@ -4,21 +4,18 @@
 using Core, Gui, Pixel
 
 private var g_ZoomPercent: u32 = 100
-private const ThumbnailSourceSize = 16 * 1024_u64
 
-// Reads the visible text from a bounded HTML prefix for the Explorer preview.
-private func loadThumbnail(fileName: string, _: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    var stream  = catch File.openReadLive(fileName) { return {} }
-    let source  = catch stream.readUtf8Chunk(ThumbnailSourceSize) { return {} }
-    let content = HtmlView.extractText(source.toString())
-    if not content.count
+    if not maxSide or Swag.isCancelled()
     {
         return {}
     }
 
-    var renderer = try ThumbnailRenderer.create()
-    return try renderer.renderContent("HTML", content.toString())
+    let source = catch Viewer.readTextPrefix(fileName, RichThumbnailHtmlLimit) { return {} }
+    return try renderRichDocumentThumbnail(source, maxSide, {ReadingColumn, ReadingColumn * 1.25}, colors)
 }
 
 // Offers the rendered surface for a page that announces itself, whatever the file is called.

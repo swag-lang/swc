@@ -7,7 +7,8 @@ using Core, Pixel
 struct Document
 {
     html:         String
-    readingWidth: f32 = 680
+    readingWidth:  f32 = 680
+    readingHeight: f32 = 850
     paragraphs:   u64
     tables:       u64
     images:       u64
@@ -2338,7 +2339,11 @@ private impl Reader
             return #move .document
         }
 
-        .document.readingWidth = .styles.page.pageWidthCssPixels()
+        let page                = ref .styles.page
+        .document.readingWidth  = page.pageWidthCssPixels()
+        .document.readingHeight = page.valid and page.height > 0 ?
+                                  cast(f32, Math.clamp(page.height * 4 / 3, 320, 1600)) :
+                                  .document.readingWidth * 1.25
         .document.simplified   = .document.simplified or .styles.page.limited
         .document.html         = .paperHtml(.document.html)
         return #move .document

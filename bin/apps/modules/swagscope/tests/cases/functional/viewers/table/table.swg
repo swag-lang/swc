@@ -48,13 +48,14 @@ using Core, Pixel, Gui, Viewers
 {
     let file     = scopeTestFixturePath("csv/field-observations.csv")
     let registry = createViewerPluginRegistry()
-    var renderer = expect ThumbnailRenderer.create()
-    let image    = expect renderThumbnail(ref registry, ref renderer, file)
+    let image    = expect renderThumbnail(ref registry, file)
 
     Swag.require(image.isValid() and Math.max(image.width, image.height) <= 256)
     Swag.require(image.width > image.height)
-    Swag.require(image.pixelColor(4, 4).argb == Color.fromRgb(248, 249, 250).argb)
-    Swag.require(image.pixelColor(50, 10).argb == Color.fromRgb(232, 235, 238).argb)
+    var colors: ThemeColors
+    colors.setLight()
+    Swag.require(image.pixelColor(4, 4) == colors.view_Bk)
+    Swag.require(image.pixelColor(50, 10) == colors.edit_Bk)
 }
 
 // Bytes beyond the preview budget cannot delay or invalidate the first rows.
@@ -77,7 +78,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(image.isValid() and image.width == 256)
 }
 
-// A damaged text encoding leaves the shared file card available.
+// A damaged text encoding has no table preview.
 #test
 {
     let fileName = Gui.Testing.tempFilePath("scope-table-invalid-", ".csv")
@@ -86,7 +87,7 @@ using Core, Pixel, Gui, Viewers
 
     var service: ThumbnailService
     let image = expect service.render(fileName)
-    Swag.require(image.isValid() and image.width == 256)
+    Swag.require(not image.isValid())
 }
 
 #test

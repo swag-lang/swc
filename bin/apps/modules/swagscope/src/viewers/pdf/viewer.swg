@@ -35,11 +35,11 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         fail Errors.InvalidFormatError{texts().err_NoPage}
     }
 
-    return try renderPreviewPage(ref reader, 0, maxSide)
+    return try renderPreviewPage(ref reader, 0, maxSide, tile: true)
 }
 
 // Renders a page with the same pixel bound for a tile or a selection preview.
-func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32)->Image fail
+func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32, tile = false)->Image fail
 {
     var page = try reader.loadPage(index, allowPartial: true)
     if Swag.isCancelled()
@@ -47,11 +47,26 @@ func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32)->Image fai
         return {}
     }
 
-    let largest = Math.max(page.width, page.height, 1)
+    var region = Math.Rectangle{0, 0, page.width, page.height}
+
+    // A long receipt rendered whole leaves too few pixels across the first lines of a tile.
+    if tile and page.height > 2 * page.width
+    {
+        region.height = page.width
+    }
+
+    let largest = Math.max(region.width, region.height, 1)
     let side    = Math.max(maxSide, 1_u32)
-    return try page.render({scale: cast(f32, side) / largest,
+    var scale   = cast(f32, side) / largest
+    if Math.ceil(largest * scale) > cast(f32, side)
+    {
+        scale *= 1 - Math.ConstF32.Epsilon
+    }
+
+    return try page.render({scale: scale,
                             maxDimension: cast(s32, side),
-                            maxPixels: cast(u64, side) * side})
+                            maxPixels: cast(u64, side) * side,
+                            sourceRect: region})
 }
 
 // What the details line says about a document: its length, the size of its first page, and the

@@ -156,20 +156,19 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(image.isValid() and image.height == 128 and image.width < image.height)
 }
 
-// Without a cover, the Explorer shows parsed text from the first spine page, independent of
+// Without a cover, the Explorer renders the first spine page, independent of
 // manifest order. The plugin also honors smaller thumbnail sizes on this path.
 #test
 {
     let path  = scopeTestFixturePath("epub/sample.epub")
     var service: ThumbnailService
     let image = expect service.render(path)
-    Swag.require(image.width == 256 and image.height == 320 and service.renderer.bodyFont == null)
+    Swag.require(image.width < image.height and image.height == 320)
 
     const Chapter = "<html><body><h1>First chapter</h1><p>A readable EPUB page.</p></body></html>"
-    var content = HtmlView.extractText(Chapter)
-    content.trim()
-    var renderer = expect ThumbnailRenderer.create()
-    let expected = expect renderer.renderContent("EPUB", content)
+    var colors: ThemeColors
+    colors.setLight()
+    let expected = expect renderRichDocumentThumbnail(Chapter, 320, colors: ref colors)
     Swag.require(Slice.equals(image.pixels.toSlice(), expected.pixels.toSlice()))
 
     let plugin = Epub.viewerPlugin()
@@ -177,7 +176,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(small.isValid() and small.height == 128 and small.width < small.height)
 }
 
-// A damaged EPUB declines the plugin image and keeps the shared neutral card.
+// A damaged EPUB produces no preview.
 #test
 {
     let path   = scopeTestFixturePath("epub/damaged.epub")
@@ -186,7 +185,7 @@ using Core, Gui, Gui.Testing, Viewers
 
     var service: ThumbnailService
     let image = expect service.render(path)
-    Swag.require(image.isValid() and service.renderer.bodyFont != null)
+    Swag.require(not image.isValid())
 }
 
 // A retired preview does not decode a valid book after cancellation.

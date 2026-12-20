@@ -4,7 +4,19 @@ using Core, Gui
 
 private func thumbnailSettingsSchema()->Guid128 => expect Guid128.parse("f070a623-98aa-49b6-bf86-75ed73f0ab81")
 
-// The preview cache distinguishes the source of media artwork.
+enum ThumbnailPalette
+{
+    Neutral
+    Encre
+    Papier
+}
+
+func thumbnailPalette(colors: *const ThemeColors)->ThumbnailPalette
+{
+    return colors.view_Bk.relativeLuminance() > 0.5 ? .Papier : .Encre
+}
+
+// The preview cache distinguishes media artwork and the palette of reader-rendered previews.
 struct ThumbnailSettings
 {
     onlineMovies:        bool
@@ -18,6 +30,7 @@ struct ThumbnailSettings
     choiceCreationStamp: u64
     choiceModifiedStamp: u64
     previewEpoch:        u64
+    palette:             ThumbnailPalette
 }
 
 impl ThumbnailSettings
@@ -25,7 +38,7 @@ impl ThumbnailSettings
     func capture(window: *ViewerWindow,
                  entry: maybe *const ExplorerEntry = null,
                  localArtworkOnly = false,
-                 previewEpoch: u64 = 0)->String
+                 previewEpoch: u64 = 0, includeTheme = true)->String
     {
         var settings: ThumbnailSettings
         settings.onlineMovies     = window.onlineMovies
@@ -33,6 +46,7 @@ impl ThumbnailSettings
         settings.localArtworkOnly = localArtworkOnly
         settings.onlineMusic      = window.onlineMusic
         settings.previewEpoch     = previewEpoch
+        settings.palette          = includeTheme ? thumbnailPalette(window.themeColors()) : .Neutral
         if window.onlineMovies
         {
             settings.movieLanguage      = window.app().language()
@@ -56,11 +70,12 @@ impl ThumbnailSettings
     // Returns the part of `settings` that changes the preview of `media`, the file a preview is
     // drawn from. Only a sound or a video can take catalog artwork, so a document, a picture or a
     // model keeps its cached preview when online artwork, its language or its credentials change.
-    func cacheIdentity(settings: string, media: string)->String
+    func cacheIdentity(settings: string, media: string, themed = false)->String
     {
         var full = catch decode(settings) { return String.from(settings) }
         var kept: ThumbnailSettings
         kept.previewEpoch = full.previewEpoch
+        kept.palette      = themed ? full.palette : .Neutral
         if albumAudio(media)
         {
             kept.onlineMusic         = full.onlineMusic
@@ -90,6 +105,14 @@ impl ThumbnailSettings
         if Prism.Scene.canLoad(media)
         {
             identity += "\nprism-studio-2"
+        }
+        else if Path.hasExtension(media, ".pdf")
+        {
+            identity += "\npdf-page-preview-2"
+        }
+        else if albumAudio(media)
+        {
+            identity += "\naudio-waveform-2"
         }
 
         return identity

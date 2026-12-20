@@ -25,7 +25,7 @@ impl ViewerHomeRow
 {
     mtd cropPainter(shape: ThumbnailShape)->maybe func||(*Wnd, *Painter, Math.Rectangle)->bool
     {
-        if not .texture.isValid() or (.fit != .Cover and not .framing.specimen)
+        if not .texture.isValid() or .fit != .Cover
         {
             return null
         }
@@ -367,6 +367,7 @@ struct ViewerHome
     now:              u64     // Local ticks the times are written against; zero for the clock.
     preview:          ExplorerPreview
     previewExecutor:  Swag.Executor
+    previewPalette:   ThumbnailPalette
     folders:          ViewerHomeFolders
     placesGeneration: u64
     useSystemPlaces:  bool
@@ -530,6 +531,14 @@ impl ViewerHome
         }
 
         let window = .window.historyWindow()
+        let palette = thumbnailPalette(.window.themeColors())
+        let recolor = palette != .previewPalette
+        if recolor and .preview.started and thumbnailUsesTheme(ref window.index, .preview.path)
+        {
+            .preview.task.cancel()
+        }
+
+        .previewPalette = palette
         var rows: Array!{ViewerHomeRow}
         for index in Math.min(window.recent.count, MaxRows)
         {
@@ -545,11 +554,13 @@ impl ViewerHome
             if window.index.namePlugin(file, ref plugin)
             {
                 let descriptor = ref window.index.plugins[plugin]
-                row.previewable = descriptor.thumbnail != null or descriptor.textual
+                row.previewable = descriptor.thumbnail != null or descriptor.textual or
+                                  thumbnailUsesTheme(ref window.index, file) or descriptor.key == "archive"
                 row.fit         = descriptor.thumbnail != null and (descriptor.key == "image" or descriptor.key == "video") ? .Cover : .Contain
             }
 
-            for ref old in .rows where old.file == file
+            for ref old in .rows where old.file == file and
+                                       (not recolor or not thumbnailUsesTheme(ref window.index, file))
             {
                 row.texture      = old.texture
                 row.framing      = old.framing
@@ -1272,7 +1283,7 @@ impl ViewerHome
         .preview.path       = .rows[index].file
         .preview.recentFile = true
         .preview.cachedOnly = cachedOnly
-        .preview.settings   = cachedOnly ? String{} : ThumbnailSettings.capture(.window, localArtworkOnly: true)
+        .preview.settings   = ThumbnailSettings.capture(.window, localArtworkOnly: true)
         if not .previewExecutor.isStarted()
         {
             .previewExecutor.start(.Background)
@@ -1580,11 +1591,6 @@ impl ViewerHome
         content.name    = Path.fileName(file) orelse file
         content.facts   = when
         content.detail  = detail
-        if not row.texture.isValid()
-        {
-            content.placeholder = Path.extension(file) orelse ""
-        }
-
         var options: FileTile.Options
         options.fit            = row.fit
         options.previewPainter = row.cropPainter(.Grid)
@@ -1865,7 +1871,10 @@ impl IWnd for ViewerHome
             return
         }
 
-        for ref row in .rows where row.file == .preview.path
+        let stalePalette = .preview.service.palette != .Neutral and
+                           .preview.service.palette != thumbnailPalette(.window.themeColors()) and
+                           .preview.themeSensitive
+        for ref row in .rows where row.file == .preview.path and not .preview.task.isCancelled() and not stalePalette
         {
             if .preview.image.isValid()
             {
@@ -1878,7 +1887,7 @@ impl IWnd for ViewerHome
                     }
 
                     row.texture = uploaded
-                    row.framing = ThumbnailFraming.fromImage(ref .preview.image)
+                    row.framing = .preview.framing
                 }
             }
             else if .preview.failure != .None and row.texture.isValid()

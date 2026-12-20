@@ -30,6 +30,7 @@ struct ExplorerEntry
     archiveIndex:   u64 = Swag.U64.Max
     texture:        Texture
     framing:        ThumbnailFraming
+    previewReader:  String
     previewFailure: ThumbnailFailure
     duration:       u64                    // Seconds of a time-based medium, from its thumbnail; zero for anything else.
     children:       u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
@@ -48,20 +49,15 @@ struct ExplorerEntry
     sections: u64
     members:  u64
     face:     String
-    excerpt:  String
 
     // What the specimen of a file without a picture is filled with, read the same way: the title
     // and author a document, book or page gives itself, a presentation's slides, a notebook's
     // cells, a score's tracks and first notes, and the first bytes of a file nothing else reads.
     // `excerpt` carries the lines a specimen quotes: rows of a table split by tabs, the names an
     // archive holds, the sheets of a workbook, a first caption.
-    title:         String
-    byline:        String
     slides:        u64
     cells:         u64
     tracks:        u64
-    notes:         Array!{FileTile.SpecimenNote}
-    head:          Array!{u8}
     movie:         MovieSummary
     music:         MusicSummary
     technical:     MediaInfoData     // Readings carried by a decoded thumbnail, when available.
@@ -198,18 +194,15 @@ private const ProbeImageExtensions    = [".png", ".jpg", ".jpeg", ".gif", ".bmp"
 private const ProbeMarkdownExtensions = [".md", ".markdown"]
 private const ProbeFontExtensions     = [".ttf", ".otf"]
 private const ProbeOfficeExtensions   = [".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".odg"]
-private const ProbeCaptionExtensions  = [".srt", ".vtt", ".ass", ".ssa", ".lrc", ".sub"]
-private const ProbeWebExtensions      = [".htm", ".html", ".shtml", ".xht", ".xhtml"]
 private const ProbeTableExtensions    = [".csv", ".tsv", ".tab"]
+private const ProbeArchiveExtensions  = [".tar", ".7z", ".rar", ".cab", ".iso", ".cpio", ".deb"]
 
 // The most a probe reads of a file it reads whole, such as a score or a notebook.
 private const ProbeWholeLimit = 8 * 1024 * 1024_u64
 
 // The first bytes the specimen of an unread file shows.
-private const ProbeHeadBytes = 24_u64
 
 // The names an archive's specimen shows, folders first.
-private const ProbeArchiveNames = 5_u64
 
 // Reports whether `extension` matches one of `list`, ignoring ASCII case.
 private func probeKind(extension: string, list: [..] const string)->bool
@@ -295,7 +288,6 @@ func probeEntry(entry: *ExplorerEntry)->bool
             let text    = excerpt.toString()
             var lines, sections: u64
             var start   = 0_u64
-            var kept    = 0_u64
             for at in text.count + 1
             {
                 if at < text.count and text[at] != '\n'
@@ -313,19 +305,6 @@ func probeEntry(entry: *ExplorerEntry)->bool
                 if markdown and line.count and line[0] == '#'
                 {
                     sections += 1
-                }
-
-                if kept < 8
-                {
-                    var end = Math.min(line.count, 80_u64)
-                    while end < line.count and (line[end] & 0xC0) == 0x80
-                    {
-                        end -= 1
-                    }
-
-                    entry.excerpt += line[0 until end]
-                    entry.excerpt += "\n"
-                    kept += 1
                 }
 
                 start = at + 1
@@ -346,7 +325,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
     let extension = Path.lowercaseExtension(name)
 
     // An archive holds files; its directory says how many without unpacking any.
-    if extension == ".zip"
+    if extension == ".zip" or (entry.size <= ProbeWholeLimit and probeKind(extension, ProbeArchiveExtensions))
     {
         catch
         {
@@ -355,8 +334,6 @@ func probeEntry(entry: *ExplorerEntry)->bool
             {
                 entry.members += 1
             }
-
-            entry.excerpt = archiveNames(ref zip)
         }
 
         return true
@@ -364,15 +341,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
 
     if probeKind(extension, ProbeOfficeExtensions)
     {
-        probeOffice(entry, extension)
-        return true
-    }
-
-    if extension == ".epub"
-    {
-        let book = Viewers.Package.DocumentProperties.readBook(entry.path)
-        entry.title  = book.title
-        entry.byline = book.author
+        probeOffice(entry)
         return true
     }
 
@@ -394,24 +363,6 @@ func probeEntry(entry: *ExplorerEntry)->bool
     if extension == ".mid" or extension == ".midi"
     {
         probeScore(entry)
-        return true
-    }
-
-    if probeKind(extension, ProbeCaptionExtensions)
-    {
-        entry.excerpt = catch Viewers.Captions.loadPreviewCue(entry.path) orelse {}
-        return true
-    }
-
-    if probeKind(extension, ProbeWebExtensions)
-    {
-        catch
-        {
-            let text = try Viewer.readTextPrefix(entry.path, 256 * 1024)
-            entry.title  = elementText(text, "title")
-            entry.byline = elementText(text, "h1")
-        }
-
         return true
     }
 
@@ -443,18 +394,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
 
     if probeKind(extension, ProbeTableExtensions)
     {
-        probeTable(entry, extension)
-        return true
-    }
-
-    if extension == ".rtf"
-    {
-        catch
-        {
-            let text = try Viewer.readTextPrefix(entry.path, 64 * 1024)
-            entry.title = rtfFirstLine(text)
-        }
-
+        probeTable(entry)
         return true
     }
 
@@ -475,59 +415,19 @@ func probeEntry(entry: *ExplorerEntry)->bool
         return true
     }
 
-    // Any other file shows its first bytes; reading them costs one small read.
-    if entry.size
-    {
-        entry.head = catch readHead(entry.path, ProbeHeadBytes) orelse {}
-        return true
-    }
-
     return false
 }
 
-// Reads what an office package says of itself: its title and author, its pages, words or slides,
-// and the names of a workbook's sheets.
-private func probeOffice(entry: *ExplorerEntry, extension: string)
+// Reads the page or slide count recorded in an office package.
+private func probeOffice(entry: *ExplorerEntry)
 {
     let zip        = catch Viewers.Archive.Zip.load(entry.path) { return; }
     let properties = Viewers.Package.DocumentProperties.read(entry.path, ref zip)
-    entry.title  = properties.title
-    entry.byline = properties.author
     entry.pages  = properties.pages
     entry.slides = properties.slides
-
-    // A workbook lists its sheets in its own part; an OpenDocument one in its content.
-    let workbook = extension == ".xlsx"
-    if not workbook and extension != ".ods"
-    {
-        return
-    }
-
-    let part = zip.tryFindEntry(workbook ? "xl/workbook.xml" : "content.xml")
-    if not part or part.uncompressedSize > 4 * 1024 * 1024
-    {
-        return
-    }
-
-    let bytes   = catch Viewers.Archive.Zip.loadEntry(entry.path, part) { return; }
-    var scanner = Viewers.Package.Scanner.create(cast(string, bytes.toSlice()))
-    var token: Viewers.Package.Token
-    var sheets  = 0_u64
-    while sheets < 8 and scanner.next(ref token)
-    {
-        if token.kind == .Start and token.isElement(workbook ? "sheet" : "table")
-        {
-            if let name = token.attribute("name")
-            {
-                entry.excerpt += name
-                entry.excerpt += "\n"
-                sheets        += 1
-            }
-        }
-    }
 }
 
-// Reads the first notes of a score, at most eight bars, and how many tracks and seconds it holds.
+// Reads the track count and duration of a score.
 private func probeScore(entry: *ExplorerEntry)
 {
     if entry.size > 256 * 1024
@@ -538,250 +438,16 @@ private func probeScore(entry: *ExplorerEntry)
     let score = catch Viewers.Midi.loadDocument(entry.path) { return; }
     entry.tracks   = score.tracks.count
     entry.duration = cast(u64, score.durationSeconds + 0.5)
-    let span = Math.min(score.durationTicks, cast(u64, Math.max(score.division, 1)) * 32)
-    if span == 0
-    {
-        return
-    }
-
-    // Notes are ordered by start time, so stop once the specimen's span or note cap is reached.
-    for ref note in score.notes
-    {
-        if note.startTick >= span or entry.notes.count == 64
-        {
-            break
-        }
-
-        if note.isHit()
-        {
-            continue
-        }
-
-        let end = Math.min(note.endTick, span)
-        entry.notes.add(FileTile.SpecimenNote{cast(f32, note.startTick) / cast(f32, span), cast(f32, end - note.startTick) / cast(f32, span), note.key})
-    }
 }
 
-// Reads the first rows of a table as cells split by tabs, and how many lines it holds.
-private func probeTable(entry: *ExplorerEntry, extension: string)
+// Counts the line breaks in the resident table prefix.
+private func probeTable(entry: *ExplorerEntry)
 {
-    let text   = catch Viewer.readTextPrefix(entry.path, 1024 * 1024) { return; }
-    let source = text.toString()
-
-    // A comma-separated file may use semicolons where a comma writes decimals.
-    var separator = extension == ".csv" ? ','_u8 : '\t'_u8
-    let firstLine = source[until Math.min(Utf8.indexOf(source, '\n'_rune), source.count)]
-    var commas, semicolons = 0_u64
-    for value in firstLine
+    let source = catch Viewer.readTextPrefix(entry.path, 1024 * 1024) { return; }
+    for value in source.toString() where value == '\n'
     {
-        commas     += value == ',' ? 1 : 0
-        semicolons += value == ';' ? 1 : 0
+        entry.lines += 1
     }
-
-    if separator == ',' and semicolons > commas
-    {
-        separator = ';'
-    }
-
-    var rows   = 0_u64
-    var quoted = false
-    for value in source
-    {
-        if value == '\n'
-        {
-            entry.lines += 1
-            if rows < 6
-            {
-                entry.excerpt += "\n"
-            }
-
-            rows += 1
-            continue
-        }
-
-        if rows >= 6 or value == '\r'
-        {
-            continue
-        }
-
-        if value == '"'
-        {
-            quoted = not quoted
-        }
-        else if value == separator and not quoted
-        {
-            entry.excerpt += "\t"
-        }
-        else
-        {
-            entry.excerpt += value
-        }
-    }
-}
-
-// Returns the names an archive's specimen shows: its first top-level entries, folders first, a
-// folder ending with a slash.
-private func archiveNames(zip: *const Viewers.Archive.Zip)->String
-{
-    var folders, files: Array!{String}
-    for ref member in zip.entries
-    {
-        let path  = member.path.toString()
-        let slash = Utf8.indexOf(path, '/'_rune)
-        if slash == Swag.U64.Max and not member.isDirectory
-        {
-            if files.count < ProbeArchiveNames
-            {
-                files.add(String.from(path))
-            }
-        }
-        else
-        {
-            let top = slash == Swag.U64.Max ? path : path[until slash + 1]
-            if folders.count < ProbeArchiveNames and not folders.contains(top)
-            {
-                folders.add(String.from(top))
-            }
-        }
-
-        if folders.count == ProbeArchiveNames
-        {
-            break
-        }
-    }
-
-    var result: #returntype
-    for name in folders
-    {
-        result += deref name
-        result += "\n"
-    }
-
-    for name, index in files where folders.count + index < ProbeArchiveNames
-    {
-        result += deref name
-        result += "\n"
-    }
-
-    return result
-}
-
-// Returns the text of the first `tag` element of an HTML page, tags inside it removed.
-private func elementText(text: String, tag: string)->String
-{
-    var result: #returntype
-    let source = text.toString()
-    let open   = Utf8.indexOf(source, Format.toString("<%", tag), comparisonType: .Latin1NoCase)
-    if open == Swag.U64.Max
-    {
-        return result
-    }
-
-    let start = Utf8.indexOf(source, '>'_rune, open)
-    let close = Utf8.indexOf(source, Format.toString("</%", tag), start, comparisonType: .Latin1NoCase)
-    if start == Swag.U64.Max or close == Swag.U64.Max
-    {
-        return result
-    }
-
-    var inside = false
-    for value in source[start + 1 until close]
-    {
-        if value == '<' or value == '>'
-        {
-            inside = value == '<'
-        }
-        else if not inside
-        {
-            result += Latin1.isSpace(value) ? ' '_u8 : value
-        }
-    }
-
-    return String.from(Latin1.trim(result.toString()))
-}
-
-// Returns the first line of text of an RTF document: its header groups skipped, its control
-// words removed, up to its first paragraph mark.
-private func rtfFirstLine(text: String)->String
-{
-    var result: #returntype
-    let source = text.toString()
-    var depth, skipFrom = 0_u64
-    var at     = 0_u64
-    while at < source.count
-    {
-        let value = source[at]
-        if value == '{'
-        {
-            // The header groups name fonts, colours, styles and properties, none of them text.
-            depth += 1
-            let group = source[at + 1 to]
-            if not skipFrom and
-               (Utf8.startsWith(group, "\\*") or
-                Utf8.startsWith(group, "\\fonttbl") or
-                Utf8.startsWith(group, "\\colortbl") or
-                Utf8.startsWith(group, "\\stylesheet") or
-                Utf8.startsWith(group, "\\info"))
-            {
-                skipFrom = depth
-            }
-
-            at += 1
-            continue
-        }
-
-        if value == '}'
-        {
-            if skipFrom == depth
-            {
-                skipFrom = 0
-            }
-
-            depth -= depth ? 1 : 0
-            at    += 1
-            continue
-        }
-
-        if value == '\\'
-        {
-            // A control word ends at its first character that is neither a letter nor a digit,
-            // and a space after it belongs to it.
-            var end = at + 1
-            while end < source.count and (Latin1.isLetter(source[end]) or Latin1.isDigit(source[end]) or source[end] == '-')
-            {
-                end += 1
-            }
-
-            let word = source[at + 1 until end]
-            if not skipFrom and
-               (word == "par" or word == "line") and
-               Latin1.trim(result.toString()).count
-            {
-                break
-            }
-
-            if end == at + 1 and end < source.count
-            {
-                end += 1
-            }
-            else if end < source.count and source[end] == ' '
-            {
-                end += 1
-            }
-
-            at = end
-            continue
-        }
-
-        if not skipFrom and value != '\r' and value != '\n'
-        {
-            result += value
-        }
-
-        at += 1
-    }
-
-    return String.from(Latin1.trim(result.toString()))
 }
 
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.

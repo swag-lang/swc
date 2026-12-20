@@ -25,45 +25,18 @@ func viewerPlugin()->Viewer.Plugin
 
 private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
-    if not maxSide or Swag.isCancelled()
+    if not maxSide or Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
     {
         return {}
     }
 
-    let preview = catch loadPreview(fileName) { return {} }
-    var image   = catch renderStyledThumbnail(ref preview, maxSide) orelse {}
-    if image.isValid()
+    let doc = catch Document.load(fileName)
     {
-        return #move image
+        let preview = catch loadPreview(fileName) { return {} }
+        return try renderRichDocumentThumbnail(preview.html, maxSide)
     }
 
-    return try renderRichDocumentThumbnail("ODT", preview.html, maxSide)
-}
-
-// The reader's authored measure and paragraph styles fit a bounded portrait viewport.
-private func renderStyledThumbnail(preview: *const Preview, maxSide: u32)->Image fail
-{
-    if preview.layoutWidth <= 0 or Swag.isCancelled()
-    {
-        return {}
-    }
-
-    let text = HtmlView.extractText(preview.html)
-    if not Latin1.trim(text).count
-    {
-        return {}
-    }
-
-    let viewport = Math.Point{preview.layoutWidth, preview.layoutWidth * 1.25}
-    let side     = cast(s32, Math.min(maxSide, 320))
-    let scale    = cast(f32, side) / viewport.y
-    var image    = try HtmlView.renderFixedImage(preview.html, viewport, {0, 0, viewport.x, viewport.y}, scale)
-    if image.width > side or image.height > side
-    {
-        image.resize(Math.min(image.width, side), Math.min(image.height, side), .Bilinear)
-    }
-
-    return Swag.isCancelled() ? Image{} : #move image
+    return try renderRichDocumentThumbnail(doc.html, maxSide, {doc.readingWidth, doc.readingHeight})
 }
 
 alias Panel = RichDocumentPage!{Document}

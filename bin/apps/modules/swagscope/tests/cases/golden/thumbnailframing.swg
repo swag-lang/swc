@@ -58,3 +58,40 @@ func attentionBoard(host: *Testing.HeadlessHost, posters: bool)->*ViewerWindow
     let image  = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "framing.posters.encre")
 }
+
+// The same grid renders decoded pictures, a video frame and the authored openings of documents.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, false, films: false, width: 1070, height: 330)
+    let explorer = unwrap window.explorer
+    let samples: [6] {name, file: string} = [
+        {"Map.jpg", "jpg/progressive.jpg"},
+        {"Wide title.png", "png/title.png"},
+        {"Recording.y4m", "y4m/sample.y4m"},
+        {"Field report.pdf", "pdf/mixed-text-scan.pdf"},
+        {"Field notes.odt", "odt/sample.odt"},
+        {"Long report.docx", "docx/internet-governance.docx"},
+    ]
+
+    var service: ThumbnailService
+    for sample in samples
+    {
+        let path  = scopeTestFixturePath(sample.file)
+        var image = expect service.render(path)
+        Swag.require(image.isValid())
+        ThumbnailFraming.labelImage(ref image)
+        let framing = ThumbnailFraming.fromImage(ref image)
+        explorer.entries.add({name: sample.name, path: path, attempted: true,
+                              size: (expect File.info(path)).size,
+                              duration: thumbnailDuration(ref image),
+                              texture: host.app.renderer.addImage(ref image),
+                              framing: framing})
+    }
+
+    explorer.forceBoard(true, .Grid)
+    showBoard(ref host, window, "Examples", "Mixed thumbnails")
+    let image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "framing.mixed.encre")
+}

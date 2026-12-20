@@ -6,37 +6,43 @@ using Core, Pixel, Gui
 // Offers the score surface for a Standard MIDI File, whatever it is called.
 private func pluginProbe(content: Viewer.ProbeContent)->bool => content.startsWith("MThd")
 
-// Draws the notes of a MIDI file as a small piano roll, time across and pitch up, its drums apart
-// in a softer tone, within `maxSide`.
 private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
-    let document = try loadDocument(fileName)
-    let width    = cast(s32, Math.max(Math.min(maxSide, 256_u32), 64_u32))
-    let height   = width / 2
-    var canvas   = try ImageCanvas.create(width, height)
-    canvas.clear(Color.fromRgb(248, 249, 250))
-    if document.notes.isEmpty() or not document.durationTicks
+    var colors: ThemeColors
+    colors.setLight()
+    return try renderThumbnail(fileName, maxSide, ref colors)
+}
+
+// Draws the reader's opening track lanes fitted to the thumbnail.
+func renderThumbnail(fileName: string, maxSide: u32, colors: *const ThemeColors)->Image fail
+{
+    var document = try loadDocument(fileName)
+    if not maxSide or document.notes.isEmpty() or not document.durationTicks or Swag.isCancelled()
     {
-        return try canvas.toImage()
+        return {}
     }
 
-    const Margin = 8.0
+    const Width  = 480
+    const Height = 360
+    const Left   = 128.0
+    const Room   = Math.Rectangle{0, 44, Width, Height - 60}
+    var roll: RollView
+    roll.document = #move document
+    roll.beatTicks = documentBeatTicks(ref roll.document)
+    roll.pixelsPerTick = (Room.width - Left - 18) / cast(f32, roll.document.durationTicks)
+    roll.collectLanes()
+
+    var canvas = try ImageCanvas.create(Width, Height)
+    canvas.clear(colors.ground)
     let painter = ref canvas.painter
-    let span    = cast(f32, document.durationTicks)
-    let keys    = cast(f32, document.maxKey - document.minKey + 1)
-    let room    = Math.Rectangle{Margin, Margin, cast(f32, width) - Margin * 2, cast(f32, height) - Margin * 2}
-    let pitch   = Math.max(room.height / keys, 1)
-    for ref note in document.notes
-    {
-        let end = note.endTick == Swag.U64.Max ? document.durationTicks : note.endTick
-        let x   = room.x + room.width * cast(f32, note.startTick) / span
-        let w   = Math.max(room.width * cast(f32, end - note.startTick) / span, 1)
-        let y   = room.bottom() - cast(f32, note.key - document.minKey + 1) * room.height / keys
-        let ink = note.channel == 9 ? Color.fromRgb(150, 165, 177) : Color.fromRgb(48, 80, 104)
-        painter.fillRect({x, y, w, Math.min(pitch, 3)}, ink)
-    }
+    painter.setParams(.Antialiased)
+    let fonts = painter.renderer().fontCache()
+    let mono  = try embeddedTypeFace(true, .Regular)
+    let face  = try embeddedTypeFace(false, .Regular)
+    roll.paintTrackLanes(painter, colors, fonts.createFont(face, 16, .Bitmap),
+                         fonts.createFont(mono, 12, .Bitmap), Room, Left, 25, compact: true)
 
-    return try canvas.toImage()
+    return try finishReaderThumbnail(ref canvas, maxSide)
 }
 
 // Describes the MIDI viewer to the host.

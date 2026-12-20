@@ -235,6 +235,19 @@ func freeSpace(dirName: string)->u64 fail
     return available
 }
 
+// Reports the capacity and available space of the filesystem containing `dirName`.
+func volumeSpace(dirName: string)->VolumeSpace fail
+{
+    let winPath = Utf16.toZeroTerminated(dirName)
+    var available, capacity, free: ULARGE_INTEGER
+    catch GetDiskFreeSpaceExW(winPath.buffer, ref available, ref capacity, ref free) as error
+    {
+        try Errors.transformWinErrors(error, dirName)
+    }
+
+    return {capacity, free, available}
+}
+
 // Returns the first mount point of every mounted volume, with normalized separators.
 //
 // A volume without a mount point is skipped.

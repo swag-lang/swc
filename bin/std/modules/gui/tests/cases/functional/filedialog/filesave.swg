@@ -5,7 +5,7 @@ using Swag, Core, File
 // Enter navigates into the selected folder and keeps the filename for the save.
 #test
 {
-    let root     = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-file-save-%", Guid64.random().toString()))
+    let root     = Testing.tempFilePath("swag-file-save-", "")
     let folder   = Path.combine(root, "sub")
     let fileName = "draft.txt"
     expect Directory.create(folder, recurse: true)

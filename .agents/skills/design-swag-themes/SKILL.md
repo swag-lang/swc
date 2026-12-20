@@ -48,7 +48,7 @@ The charter's token table maps onto the code like this:
 | Chosen segment, tool tip | `segment`, `tip` | segment and tool-tip parts |
 | Floating shadow, dim, veils | `shadow`, `veil` | `floating_Shadow`, `lens_Dim`, `veilSoft`/`Medium`/`Strong` |
 
-[`theme.colors.swg`](../../../bin/std/modules/gui/tests/cases/functional/theme.colors.swg) pins the
+[`theme.colors.swg`](../../../bin/std/modules/gui/tests/cases/functional/theme/theme.colors.swg) pins the
 charter values. If a derivation lands one step away from the table, the derivation has a defect;
 it is not a new value. Information notices use Arc: there is no separate information hue.
 
@@ -238,7 +238,7 @@ btnPush_Normal.radius   3
 ```
 
 A whole theme is the first folder and nothing else. Copy
-[`bin/examples/modules/gui10/src/sepia.tweak`](../../../bin/examples/modules/gui10/src/sepia.tweak)
+[`bin/examples/modules/gui10/datas/themes/sepia.tweak`](../../../bin/examples/modules/gui10/datas/themes/sepia.tweak)
 to start one. Sheets are the only way an application or a user adds a third look.
 `Application.loadTheme(name)` resolves `themes/<name>.tweak` through the resource bundle. An
 application theme starts from Encre or Papier and changes tokens. It does not reopen the roles:

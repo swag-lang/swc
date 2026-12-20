@@ -119,6 +119,10 @@ struct ViewerWindow
     explorerActive:     bool
     explorerTransition: bool     // Keep the folder visible until the file viewer can replace it.
     explorer:           maybe *Explorer
+    locationClosing:    bool
+    locationView:       Viewer.LocationView
+    locationRequest:    LocationViewRequest
+    pendingLocation:    LocationViewRequest
     archivePreviews:    Viewers.Archive.PreviewPool
     modelPreviews:      Viewers.Model.ThumbnailWorker
 
@@ -1413,10 +1417,11 @@ impl ViewerWindow
     }
 
     // The explorer remains the place to return to while a file opened from it is being read.
-    mtd canReturnToExplorer()->bool => .explorerActive and
-                                       .explorer != null and
-                                       not .currentFile.isEmpty() and
-                                       not .explorer.isLocallyVisible()
+    mtd canReturnToExplorer()->bool => .isLocationViewer() or
+                                       (.explorerActive and
+                                        .explorer != null and
+                                        not .currentFile.isEmpty() and
+                                        not .explorer.isLocallyVisible())
 
     // Shows the viewer's commands for as long as the pointer keeps moving.
     mtd revealViewerBar()
@@ -2366,6 +2371,12 @@ impl ViewerWindow
             return
         }
 
+        if .isLocationViewer()
+        {
+            surface.setTitle(.index.locationPlugin(.locationRequest.key)!.plugin.name())
+            return
+        }
+
         if .currentFile.isEmpty()
         {
             surface.setTitle(ProductName)
@@ -2441,7 +2452,7 @@ impl ViewerWindow
         return dialog.selectedPath()
     }
 
-    mtd openExplorer(path: string, restore: maybe *const ExplorerFolderState = null, history: maybe *const NavigationHistory = null)
+    mtd openExplorer(path: string, restore: maybe *const ExplorerFolderState = null, history: maybe *const NavigationHistory = null, keepLocation = false)
     {
         // Own the path before retiring the viewer whose currentFile may have supplied it.
         let source = String.from(path)
@@ -2468,7 +2479,11 @@ impl ViewerWindow
 
         .explorerActive = true
         .privacy.track(source)
-        .closeFile(forExplorer: true)
+        if not keepLocation
+        {
+            .closeFile(forExplorer: true)
+        }
+
         .home.hide(keepActivities: true)
         .searchBox.setText(.explorer.filter.text(), notify: false)
         .explorer.setShown(true)

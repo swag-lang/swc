@@ -7,8 +7,7 @@ using Core, Pixel
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_html_stream_%.html", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_html_stream_", ".html")
     defer discard catch File.delete(fileName)
 
     let fixture       = expect File.readAllText(htmlFixturePath())
@@ -68,8 +67,7 @@ using Core, Pixel
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_html_refresh_%.html", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_html_refresh_", ".html")
     defer discard catch File.delete(fileName)
 
     var source: String = "<style>pre { color: #102030 }</style><pre>"
@@ -273,8 +271,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_html_large_window_%.html", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_html_large_window_", ".html")
     defer discard catch File.delete(fileName)
 
     var source: String = "<html><head><style>p { margin: 4px }</style></head><body>"
@@ -315,8 +312,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_html_virtual_scrub_%.html", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_html_virtual_scrub_", ".html")
     defer discard catch File.delete(fileName)
 
     var source: String = "<html><body><style>p { margin: 4px } h2 { color: #2255aa }</style>"

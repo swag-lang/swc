@@ -36,38 +36,18 @@ impl CatalogCursor
         return value
     }
 
-    private mtd readU32()->u32 fail
+    private mtd readLittleEndian!{T}()->T fail
     {
-        if .bytes.count - .position < 4
+        const Size = #sizeof(T)
+        if .bytes.count - .position < Size
         {
             fail InvalidFormatError{"File Store catalogue record is truncated"}
         }
 
-        var value: u32
-        for index in 4
-        {
-            value |= cast(u32, .bytes[.position + index]) << (index * 8)
-        }
-
-        .position += 4
-        return value
-    }
-
-    private mtd readU64()->u64 fail
-    {
-        if .bytes.count - .position < 8
-        {
-            fail InvalidFormatError{"File Store catalogue record is truncated"}
-        }
-
-        var value: u64
-        for index in 8
-        {
-            value |= cast(u64, .bytes[.position + index]) << (index * 8)
-        }
-
-        .position += 8
-        return value
+        var value: T
+        Memory.copy(ref value, .bytes.buffer + .position, Size)
+        .position += Size
+        return Math.littleEndianToNative(value)
     }
 
     private mtd readGuid()->Guid128 fail
@@ -101,7 +81,7 @@ impl CatalogCursor
 
     private mtd readString()->String fail
     {
-        let size = try .readU32()
+        let size = try .readLittleEndian!{u32}()
         if size > 16 * 1024 * 1024
         {
             fail OverflowError{"File Store catalogue string exceeds its size limit"}
@@ -117,20 +97,10 @@ impl CatalogCursor
     }
 }
 
-private func catalogWriteU32(bytes: *Array!{u8}, value: u32)
+private func catalogWriteLittleEndian!{T}(bytes: *Array!{u8}, value: T)
 {
-    for index in 4
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
-}
-
-private func catalogWriteU64(bytes: *Array!{u8}, value: u64)
-{
-    for index in 8
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
+    let encoded = Math.nativeToLittleEndian(value)
+    bytes.add(Swag.makeSlice(cast([*] const u8, ref encoded), #sizeof(T)))
 }
 
 private func catalogWriteString(bytes: *Array!{u8}, value: string) fail
@@ -140,7 +110,7 @@ private func catalogWriteString(bytes: *Array!{u8}, value: string) fail
         fail OverflowError{"File Store catalogue string exceeds its size limit"}
     }
 
-    catalogWriteU32(bytes, cast(u32, value.count))
+    catalogWriteLittleEndian!{u32}(bytes, cast(u32, value.count))
     bytes.add(cast([..] const u8, value))
 }
 
@@ -160,7 +130,7 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         fail OverflowError{"File Store catalogue collection exceeds its size limit"}
     }
 
-    catalogWriteU32(ref bytes, cast(u32, entry.info.tags.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.tags.count))
     for tag in entry.info.tags
     {
         try catalogWriteString(ref bytes, tag.toString())
@@ -171,7 +141,7 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         fail OverflowError{"File Store catalogue property count exceeds its size limit"}
     }
 
-    catalogWriteU32(ref bytes, cast(u32, entry.info.properties.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.properties.count))
     for ref property in entry.info.properties
     {
         try catalogWriteString(ref bytes, property.name.toString())
@@ -179,23 +149,23 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         switch property.kind
         {
         case PropertyText:     try catalogWriteString(ref bytes, property.textValue.toString())
-        case PropertySigned:   catalogWriteU64(ref bytes, cast #bit (u64, property.signedValue))
-        case PropertyUnsigned: catalogWriteU64(ref bytes, property.unsignedValue)
-        case PropertyFloat:    catalogWriteU64(ref bytes, cast #bit (u64, property.floatValue))
+        case PropertySigned:   catalogWriteLittleEndian!{u64}(ref bytes, cast #bit (u64, property.signedValue))
+        case PropertyUnsigned: catalogWriteLittleEndian!{u64}(ref bytes, property.unsignedValue)
+        case PropertyFloat:    catalogWriteLittleEndian!{u64}(ref bytes, cast #bit (u64, property.floatValue))
         case PropertyBoolean:  bytes.add(property.booleanValue ? 1_u8 : 0_u8)
         default: fail BadParameterError{"File Store property kind is invalid"}
         }
     }
 
-    catalogWriteU32(ref bytes, cast(u32, entry.info.indexData.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.indexData.count))
     bytes.add(entry.info.indexData.toSlice())
 
-    catalogWriteU32(ref bytes, cast(u32, entry.references.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.references.count))
     for reference in entry.references
     {
         bytes.add(cast([..] const u8, reference.targetId.bytes))
         bytes.add(cast([..] const u8, reference.chunkId.bytes))
-        catalogWriteU64(ref bytes, reference.byteOffset)
+        catalogWriteLittleEndian!{u64}(ref bytes, reference.byteOffset)
     }
 
     try catalogWriteString(ref bytes, entry.versionToken.toString())
@@ -227,7 +197,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
 
     entry.info.isFolder = isFolder != 0
 
-    let tagCount = try cursor.readU32()
+    let tagCount = try cursor.readLittleEndian!{u32}()
     if tagCount > 1_000_000
     {
         fail OverflowError{"File Store catalogue tag count exceeds its size limit"}
@@ -239,7 +209,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
         entry.info.tags.add(try cursor.readString())
     }
 
-    let propertyCount = try cursor.readU32()
+    let propertyCount = try cursor.readLittleEndian!{u32}()
     if propertyCount > 1_000_000
     {
         fail OverflowError{"File Store catalogue property count exceeds its size limit"}
@@ -257,13 +227,13 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
             property.textValue = try cursor.readString()
 
         case PropertySigned:
-            property.signedValue = cast #bit (s64, try cursor.readU64())
+            property.signedValue = cast #bit (s64, try cursor.readLittleEndian!{u64}())
 
         case PropertyUnsigned:
-            property.unsignedValue = try cursor.readU64()
+            property.unsignedValue = try cursor.readLittleEndian!{u64}()
 
         case PropertyFloat:
-            property.floatValue = cast #bit (f64, try cursor.readU64())
+            property.floatValue = cast #bit (f64, try cursor.readLittleEndian!{u64}())
 
         case PropertyBoolean:
             let value = try cursor.readByte()
@@ -281,7 +251,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
         entry.info.properties.add(property)
     }
 
-    let indexDataCount = try cursor.readU32()
+    let indexDataCount = try cursor.readLittleEndian!{u32}()
     if indexDataCount > CatalogMaxEventSize
     {
         fail OverflowError{"File Store catalogue type data exceeds its size limit"}
@@ -289,7 +259,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
 
     entry.info.indexData.add(try cursor.readSlice(indexDataCount))
 
-    let referenceCount = try cursor.readU32()
+    let referenceCount = try cursor.readLittleEndian!{u32}()
     if referenceCount > 1_000_000
     {
         fail OverflowError{"File Store catalogue reference count exceeds its size limit"}
@@ -301,7 +271,7 @@ private func catalogDecodeEntry(bytes: [..] const u8)->CatalogEntry fail
         var reference: Reference
         reference.targetId   = try cursor.readGuid()
         reference.chunkId    = try cursor.readGuid()
-        reference.byteOffset = try cursor.readU64()
+        reference.byteOffset = try cursor.readLittleEndian!{u64}()
         entry.references.add(reference)
     }
 
@@ -318,9 +288,9 @@ private func catalogHeader(checkpointOffset: u64 = CatalogHeaderSize)->Array!{u8
 {
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, CatalogMagic))
-    catalogWriteU32(ref bytes, CatalogVersion)
-    catalogWriteU64(ref bytes, checkpointOffset)
-    catalogWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    catalogWriteLittleEndian!{u32}(ref bytes, CatalogVersion)
+    catalogWriteLittleEndian!{u64}(ref bytes, checkpointOffset)
+    catalogWriteLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
     return bytes
 }
 
@@ -1393,7 +1363,7 @@ impl Catalog
                 break
             }
 
-            let payloadSize = try records.readU32()
+            let payloadSize = try records.readLittleEndian!{u32}()
             if not payloadSize or payloadSize > CatalogMaxEventSize
             {
                 fail InvalidFormatError{"File Store catalogue event length is invalid"}
@@ -1416,7 +1386,7 @@ impl Catalog
             }
 
             let payload   = try records.readSlice(payloadSize)
-            let storedCrc = try records.readU32()
+            let storedCrc = try records.readLittleEndian!{u32}()
             if storedCrc != Hash.Crc32.compute(payload)
             {
                 if recordSize == remaining and recordStart >= checkpointOffset

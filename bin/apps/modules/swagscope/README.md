@@ -94,6 +94,27 @@ Obsolete requests are cancelled, and at most 128 thumbnails are retained in the 
 decoder failure leaves the file's type icon available for opening it normally. Visible previews
 are restored automatically after a graphics device reset.
 
+## Analyze disk usage
+
+In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.
+**Analyze Disk Space…** in the lens accepts folders and volume roots together. The same viewer
+can be opened with `swagscope --location-viewer=diskusage FOLDER [FOLDER ...]` or the command
+`scope.location.openDiskusage --paths FOLDER [FOLDER ...]`.
+
+The viewer scans in the background and publishes results as directories finish. Pause, resume,
+stop and refresh act on the scan. The disk reads, aggregation, result sorting and report writes
+run on a low-priority worker dedicated to the viewer. The visible results stay available
+while it builds the next projection. The directory tree, file types and space map share the
+selection. The results can show logical or allocated bytes, the largest files, or groups of
+duplicates found on demand. A stopped scan keeps its partial results. The report exports to CSV
+or JSON. Explorer returns to its prior layout and selection when the analysis began in that cell.
+
+A location viewer registers a `Viewer.LocationPlugin` beside the file plugins in the integrated
+registry. Its descriptor supplies its names, glyph and factory. The host generates its open and
+selection commands and passes the chosen absolute directories to the factory. The view owns its
+results and exposes any refresh and retirement callbacks, plus its own commands. Location
+viewers use the same scene cells and are discovered from their descriptors.
+
 ## Integrated viewer registry
 
 `src/viewerpluginregistry.swg` is the only registry, and it holds no format knowledge: an ordered

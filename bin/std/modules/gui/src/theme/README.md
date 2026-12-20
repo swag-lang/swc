@@ -24,8 +24,9 @@ bin/swc.dm.exe run -f tools/std/gui/compress-theme-fonts.swgs
 disk overrides, and the `TypeFace` input remain ordinary `.ttf` bytes.
 
 This is an asset-maintenance operation, not a compilation step. Normal builds include the
-checked-in PNG bytes directly. Keep the generated sizes and `paint/theme.rasters.swg` in
-sync, and measure executable growth before expanding the set. DevMode tests compare every
+checked-in PNG bytes directly. Keep the generated sizes and
+[`theme.rasters.swg`](../../tests/cases/functional/theme/theme.rasters.swg) in sync, and measure
+executable growth before expanding the set. DevMode tests compare every
 decoded byte against the current SVG renderer and preserve the GUI goldens. Release allows one
 coverage quantization level for its different floating-point policy; neither test accepts
 displaced or resized geometry.

@@ -22,7 +22,8 @@ struct ViewerPluginChoice
 // Viewer plugins available to Swag Scope, in selection order.
 struct ViewerPluginRegistry
 {
-    plugins: Array!{Viewer.Plugin}
+    plugins:   Array!{Viewer.Plugin}
+    locations: Array!{LocationViewerEntry}
 }
 
 // The parts of a file name that select a viewer, lowered once: selectors are written in lower case.
@@ -143,6 +144,7 @@ func createViewerPluginRegistry()->ViewerPluginRegistry
     expect result.register(Viewers.PlainText.viewerPlugin())
     expect result.register(Viewers.Binary.viewerPlugin())
     expect result.register(Viewers.Hex.viewerPlugin())
+    expect result.register(Viewers.DiskUsage.locationPlugin())
     return result
 }
 
@@ -213,6 +215,11 @@ impl ViewerPluginRegistry
         for plugin in .plugins where plugin.attach
         {
             plugin.attach(app)
+        }
+
+        for entry in .locations where entry.plugin.attach
+        {
+            entry.plugin.attach(app)
         }
     }
 

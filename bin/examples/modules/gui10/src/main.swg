@@ -68,7 +68,7 @@ func nextThemeVariant(variant: ThemeVariant)->ThemeVariant
 // application writes one. Reading it beside the palettes above is the point of having it
 // here: the same thirty-five tokens, the same three hundred parts derived from them, and
 // nothing in the toolkit that knows the difference.
-const SheetTheme = #include("sepia.tweak")
+const SheetTheme = #include("../datas/themes/sepia.tweak")
 
 func variantName(variant: ThemeVariant)->string
 {

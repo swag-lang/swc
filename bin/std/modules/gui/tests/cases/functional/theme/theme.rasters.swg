@@ -39,7 +39,7 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
 
 #test
 {
-    const Source = #include("../../../src/theme/icons.svg")
+    const Source = #include("../../../../src/theme/icons.svg")
     for size in [16, 20, 24, 28, 32, 40, 48]
     {
         checkThemeRaster(Source, unwrap themeIconRaster(size), size, 24, 8192)
@@ -50,7 +50,7 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
 
 #test
 {
-    const Source = #include("../../../src/theme/widgets.svg")
+    const Source = #include("../../../../src/theme/widgets.svg")
     for scale in [1, 2]
     {
         checkThemeRaster(Source, unwrap themeWidgetRaster(scale), scale, 1, 4096)
@@ -74,7 +74,7 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
 
     var custom: IconAtlas
     custom.embedded = true
-    const Source = #include("../../../src/theme/icons.svg")
+    const Source = #include("../../../../src/theme/icons.svg")
     custom.pendingSource = Swag.makeString(Source.buffer, Source.count)
     Swag.require(custom.image(32).width == 8 * 32)
     expect custom.setup("<svg width='24' height='24'><rect width='24' height='24' fill='red'/></svg>")

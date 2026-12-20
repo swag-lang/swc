@@ -64,7 +64,7 @@ using Core, Gui, Pixel, Viewers
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
-    let source = Path.combine(testSourceRoot(#curlocation), "fixtures", "txt/comprehensive.txt")
+    let source = scopeTestFixturePath("txt/comprehensive.txt")
     explorer.navigate(unwrap Path.directoryName(source))
     completeExplorer(ref host, explorer)
     explorer.refreshPreviewSettings()
@@ -90,7 +90,7 @@ using Core, Gui, Pixel, Viewers
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
-    let source = Path.combine(testSourceRoot(#curlocation), "fixtures", "md/comprehensive.md")
+    let source = scopeTestFixturePath("md/comprehensive.md")
     MarkdownText.g_ViewerSettings = {themeIndex: 1, widthIndex: 2, zoomPercent: 125}
     explorer.refreshPreviewSettings()
     let originalSettings = String.from(explorer.previewSettings)
@@ -120,7 +120,7 @@ using Core, Gui, Pixel, Viewers
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-choices-%.scc", Guid64.random()))
+    let path = Testing.tempFilePath("scope-choices-", ".scc")
     defer catch File.delete(path)
     host.app.setStatePath(path)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())

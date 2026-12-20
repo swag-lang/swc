@@ -12,6 +12,7 @@ private const ViewerCommandHelp = """
 Swag Scope
   swagscope [FILE_OR_FOLDER ...]
   swagscope --mcp
+  swagscope --location-viewer=KEY FOLDER [FOLDER ...]
 
   --help  Show this help.
 """
@@ -152,9 +153,22 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     }
     else
     {
+        let locations = viewerStartupLocation(Env.arguments())
         workspace.startupFiles = viewerStartupFiles(Env.arguments())
-        let count = workspace.startupFiles.count
-        workspace.startupLayout = count == 2 ? SceneLayout.SideBySide : SceneLayout.Auto
+        if not locations.isEmpty()
+        {
+            if not workspace.primary.openLocationViewer(locations, workspace.startupFiles.toSlice())
+            {
+                fail Swag.SystemError{"The location viewer key or paths are invalid"}
+            }
+
+            workspace.startupFiles.clear()
+        }
+        else
+        {
+            let count = workspace.startupFiles.count
+            workspace.startupLayout = count == 2 ? SceneLayout.SideBySide : SceneLayout.Auto
+        }
     }
 
     workspace.surface!.show()

@@ -5,7 +5,7 @@ using Swag, Core, File
 // Folder selection keeps a stable action and puts the chosen path in the leading slot.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-dialog-polish-%", Guid64.random().toString()))
+    let root = Testing.tempFilePath("swag-dialog-polish-", "")
     expect Directory.create(root, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
     expect Directory.create(Path.combine(root, "Short"))
@@ -58,7 +58,7 @@ using Swag, Core, File
 // A breadcrumb popup sorts folder names naturally, marks the current branch, and navigates.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-path-menu-%", Guid64.random().toString()))
+    let root = Testing.tempFilePath("swag-path-menu-", "")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
     for name in ["Folder 10", "Folder 2", "Folder 1"]
@@ -205,7 +205,7 @@ using Swag, Core, File
 // Recent-folder identity follows the target's path case policy.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-recent-case-%", Guid64.random().toString()))
+    let root = Testing.tempFilePath("swag-recent-case-", "")
     expect Directory.create(root, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
 
@@ -334,8 +334,7 @@ using Swag, Core, File
 // Enter, and climbs to the parent on Backspace when nothing is typed.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-filebrowser-field")
-    discard catch Directory.delete(root.toString(), recurse: true)
+    let root = Testing.tempFilePath("swag-filebrowser-field-", "")
     let sub = Path.combine(root.toString(), "sub")
     expect Directory.create(sub.toString(), recurse: true)
     defer discard catch Directory.delete(root.toString(), recurse: true)
@@ -364,8 +363,7 @@ using Swag, Core, File
 // Preferred places stay first on the row, and built-in folders remain reachable in the overflow menu.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-filebrowser-places")
-    discard catch Directory.delete(root.toString(), recurse: true)
+    let root = Testing.tempFilePath("swag-filebrowser-places-", "")
     expect Directory.create(root.toString(), recurse: true)
     defer discard catch Directory.delete(root.toString(), recurse: true)
 
@@ -413,7 +411,7 @@ using Swag, Core, File
 // Place membership follows target path case rules without confusing case-only siblings.
 #test
 {
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-place-case-%", Guid64.random().toString()))
+    let root   = Testing.tempFilePath("swag-place-case-", "")
     let place  = Path.combine(root, "Case")
     let lower  = Path.combine(root, "case")
     let folder = Path.combine(lower, "child")
@@ -514,8 +512,7 @@ using Swag, Core, File
 // embedded browser. Enter changes the folder; choosing a row then returns that file's full path.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-filedlg-navigation")
-    discard catch Directory.delete(root.toString(), recurse: true)
+    let root = Testing.tempFilePath("swag-filedlg-navigation-", "")
     let folder = Path.combine(root.toString(), "sub")
     expect Directory.create(folder.toString(), recurse: true)
     defer discard catch Directory.delete(root.toString(), recurse: true)
@@ -632,8 +629,7 @@ using Swag, Core, File
 // Only an explicit folder selection appears at the foot; multiple selection keeps its count.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-filebrowser-choice")
-    discard catch Directory.delete(root.toString(), recurse: true)
+    let root = Testing.tempFilePath("swag-filebrowser-choice-", "")
     expect Directory.create(Path.combine(root.toString(), "design").toString(), recurse: true)
     defer discard catch Directory.delete(root.toString(), recurse: true)
     discard expect File.writeAllText(Path.combine(root.toString(), "a.md").toString(), "aaaa")

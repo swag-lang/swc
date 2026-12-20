@@ -28,6 +28,7 @@ var angularVelocity2 = 0.0
 
 var originX, originY: f32
 var trailPoints:      Array!{Vector2}
+var trailPath:        LinePath
 
 func restartPendulum()
 {
@@ -170,17 +171,16 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
             trailPoints.removeAtOrdered(0)
         }
 
-        // Draw trail
+        // Start a new contour while reusing the path's storage between frames.
         if trailPoints.count > 1
         {
-            var trail: LinePath
-            trail.start(trailPoints[0].x, trailPoints[0].y)
+            trailPath.start(trailPoints[0].x, trailPoints[0].y)
             for point in trailPoints
             {
-                trail.curveTo(point.x, point.y)
+                trailPath.curveTo(point.x, point.y)
             }
 
-            painter.drawPath(ref trail, Argb.Red, 2)
+            painter.drawPath(ref trailPath, Argb.Red, 2)
         }
 
         // Pendulum

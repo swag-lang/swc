@@ -264,7 +264,7 @@ func assertDialogCharter(dlg: *Dialog)
     var host: Testing.HeadlessHost
     host.setup(900, 600)
 
-    let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_gui_questions_%", Guid64.random().toString()))
+    let folder = Testing.tempFilePath("swag_gui_questions_", "")
     expect Directory.create(folder.toString(), recurse: true)
     defer discard catch Directory.delete(folder.toString(), recurse: true)
 

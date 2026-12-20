@@ -18,6 +18,17 @@ struct EnumerationOptions
     }
 }
 
+// A snapshot of the capacity reported for the filesystem containing a directory.
+struct VolumeSpace
+{
+    public
+    {
+        capacity:  u64     // Total bytes reported by the filesystem.
+        free:      u64     // Free bytes, including any reserved space.
+        available: u64     // Free bytes available to the calling process.
+    }
+}
+
 // Creates `dirName` after enforcing the process sandbox.
 //
 // With `recurse`, every missing directory above it is created first and a directory that

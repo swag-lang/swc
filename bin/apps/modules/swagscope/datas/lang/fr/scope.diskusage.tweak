@@ -1,0 +1,51 @@
+ui_Name Analyse d’espace
+ui_Open Analyser l’espace de ce dossier
+ui_Choose Analyser l’espace disque…
+ui_Overview Vue d’ensemble
+ui_Search Rechercher
+ui_CloseSearch Fermer la recherche
+ui_Refresh Relancer l’analyse
+ui_Pause Mettre en pause
+ui_Resume Reprendre
+ui_Stop Arrêter
+ui_Scanning Analyse en cours · % fichiers
+ui_Paused Analyse en pause · % fichiers
+ui_Stopped Analyse arrêtée · % fichiers
+ui_Complete % fichiers
+ui_Partial % · % dossiers inaccessibles
+ui_Amount % analysés
+ui_Logical Taille logique
+ui_Allocated Taille allouée
+ui_Capacity % libres sur %
+ui_Unassigned % alloués hors résultats
+ui_Tree Arborescence
+ui_Largest Plus gros fichiers
+ui_FileTypes Types de fichiers
+ui_Map Carte d’espace
+ui_NameColumn Nom
+ui_Size Taille
+ui_Share Part
+ui_Files Fichiers
+ui_Extension Extension
+ui_NoType Sans extension
+ui_Empty Aucun fichier de taille mesurable dans cette vue.
+ui_Unknown Inconnue
+ui_Shared Partagée
+ui_Link Lien
+ui_Many % emplacements
+ui_OpenFile Ouvrir dans Swag Scope
+ui_Locate Afficher dans l’explorateur de fichiers
+ui_CopyPath Copier le chemin
+ui_Duplicates Doublons
+ui_FindingDuplicates Recherche de doublons…
+ui_DuplicateGroups % groupes de doublons · % fichiers illisibles ou modifiés
+ui_Export Exporter le rapport…
+ui_Exported Rapport enregistré.
+ui_Treemap Carte rectangulaire
+ui_Sunburst Carte radiale
+ui_Flame Graphe en flammes
+ui_OmittedRows % lignes supplémentaires · affinez la recherche pour les afficher
+ui_RevealFailed L’explorateur de fichiers n’a pas pu afficher cet emplacement.
+ui_ClearType Effacer le filtre
+ui_MapRemainder Autres éléments
+ui_Mount Volume monté

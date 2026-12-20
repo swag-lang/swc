@@ -724,10 +724,17 @@ struct CodeLanguageSample
 // Plain Text is a manual language choice that removes all syntax colors from a generated C++ sample.
 #test
 {
-    let fileName = codeFixturePath("cpp/field-station.cpp")
-    let source   = expect File.readAllText(fileName)
+    let fileName    = codeFixturePath("cpp/field-station.cpp")
+    let source      = expect File.readAllText(fileName)
+    let preferences = Testing.tempFilePath("scope-code-language-", "")
+    defer discard catch Directory.delete(preferences, recurse: true)
+    let previousPreferences = Code.g_CodeOverrideDirectory
+    Code.g_CodeOverrideDirectory = preferences
+    defer Code.g_CodeOverrideDirectory = previousPreferences
+
     var host: Testing.HeadlessHost
     host.setup(640, 420)
+    defer host.shutdown()
     let result = openTestViewer(Code.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     let view   = assume cast(*Code.Panel, result.view)
     view.editor.lexAll()

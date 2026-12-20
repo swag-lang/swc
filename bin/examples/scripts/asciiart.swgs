@@ -24,6 +24,7 @@ func setImage(image: Image)
     let sample  = image.resized(columns, rows, .Quadratic)
 
     g_Lines.clear()
+    g_Lines.reserve(cast(u64, rows))
     for y in rows
     {
         var line: String
@@ -36,7 +37,7 @@ func setImage(image: Image)
             line.append(GrayRamp[index])
         }
 
-        g_Lines.add(line)
+        g_Lines.add(#move line)
     }
 
     g_TextSize = {columns * cellWidth, rows * lineHeight}

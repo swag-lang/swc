@@ -49,6 +49,8 @@ enum ViewerIcons
     Captions
     ThreeColumns
     DocumentOutline
+    LinkedExplorer
+    LinkedViewer
 }
 
 const ViewerIconValues: [27] ViewerIcons = [

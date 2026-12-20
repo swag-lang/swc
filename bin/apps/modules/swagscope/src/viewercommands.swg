@@ -934,7 +934,7 @@ impl ViewerWindow
 
         let texts = appStrings()
         let limit = alone ? LensFilesAlone : LensFilesBeside
-        .addFileSection(results, texts.ui_Recent, .recent.toSlice(), limit, remember: true)
+        .addFileSection(results, texts.ui_Recent, .historyWindow().recent.toSlice(), limit, remember: true)
         if not .acceptsViewCommands()
         {
             return
@@ -1234,7 +1234,7 @@ impl ViewerWindow
         case ViewerCommands.Forget:
             name   = texts.ui_MenuForget
             icon   = .commandGlyph(.Remove)
-            hidden = not hasFile or not .recent.contains(.currentFile)
+            hidden = not hasFile or not .historyWindow().recent.contains(.currentFile)
 
         case ViewerCommands.SameKind:
             name    = texts.ui_SameKind
@@ -1246,7 +1246,7 @@ impl ViewerWindow
         case ViewerCommands.ClearHistory:
             name     = texts.cmd_ClearHistory
             icon     = .commandGlyph(.RemoveAll)
-            disabled = .recent.isEmpty()
+            disabled = .historyWindow().recent.isEmpty()
 
         case ViewerCommands.Find:
             name   = exploring ? texts.cmd_FilterFiles : texts.cmd_Find
@@ -1906,13 +1906,13 @@ impl ViewerWindow
             .runFileAction(id, .fileActionPath())
 
         case ViewerCommands.Forget where hasFile:
-            .forgetRecent(.currentFile.toString())
+            .historyWindow().forgetRecent(.currentFile.toString())
 
         case ViewerCommands.SameKind:
             .setFolderSameKind(not .folderSameKind)
 
         case ViewerCommands.ClearHistory:
-            .confirmClearRecent()
+            .historyWindow().confirmClearRecent()
 
         case ViewerCommands.Find:
             .showSearch()

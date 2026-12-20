@@ -804,6 +804,8 @@ the screen to its work.
   opens in the linked content cell. Activating a folder takes the next linked explorer to that
   folder while the source stays in place. A single click selects an entry. A double click or
   Enter opens it. An archive listing keeps its own navigation and does not take part in the chain.
+  **Linked Explorer** in a single-file viewer opens the file’s folder on the left and links its
+  choices to the viewer on the right. The same action closes the Explorer.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
   two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
   is the first to give way when the cell is small, and the cell keeps neither history nor
@@ -849,8 +851,8 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
 
 ![Home](imgs/scope.home.paper.png) ![Home, a first launch](imgs/scope.home.png)
 
-- Home: the page of what was read lately and of the places of the machine, in one measured page
-  (at most 880) of two columns whose parts share their edges, each under a section label. The
+- Home is shown at launch and in every new single tab. The recent files and places share a
+  measured page (at most 880) of two columns whose parts share their edges, each under a section label. The
   reading holds the main column. **Continue** (or **Last opened**) is the last file
   as a card: its preview at 16:10 with how far it was read as an Arc thread along its foot, its
   name 22/Bold, its folder and time in faint mono, and at the foot of the words the one primary

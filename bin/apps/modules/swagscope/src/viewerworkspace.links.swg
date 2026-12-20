@@ -65,7 +65,7 @@ impl ViewerWorkspace
     // A setup is nothing but a generic layout, its cells and the Explorer links set in one go: the
     // Explorers fill the first cells, the content fills the one after them, and the scene is linked
     // so that a file chosen in any Explorer opens in that content cell.
-    mtd openExplorerSetup(explorers: u64)->bool
+    mtd openExplorerSetup(explorers: u64, keepContentActive = false)->bool
     {
         .adoptExplorerTab()
         let scene = .scene()
@@ -140,14 +140,13 @@ impl ViewerWorkspace
             }
         }
 
-        scene.active = scene.viewInCell(0)
+        scene.active = scene.viewInCell(keepContentActive ? explorers : 0)
         .showScene()
         catch .primary.saveState()
         return true
     }
 
-    // Whether `source` is the Explorer of a linked tab of two cells, the other one showing what it
-    // chooses: the tab its Linked Pane command opened.
+    // Whether the source is one side of an Explorer and content pair.
     mtd explorerPaneOpen(source: *ViewerWindow)->bool
     {
         let scene = .scene()
@@ -162,7 +161,7 @@ impl ViewerWorkspace
 
         if not source.isExploring()
         {
-            return false
+            return .linkedExplorerView(source) != Swag.U64.Max
         }
 
         for view in scene.views where view.document == source
@@ -173,10 +172,11 @@ impl ViewerWorkspace
         return false
     }
 
-    // Whether the Explorer of `source` can gain its linked pane, standing alone in its tab, or lose it.
+    // Whether the source can open or close its companion pane.
     mtd canToggleExplorerPane(source: *ViewerWindow)->bool
     {
-        if not source.isExploring() or source.explorer == null or source.explorer.listing.isArchive
+        let exploring = source.isExploring()
+        if exploring and (source.explorer == null or source.explorer.listing.isArchive)
         {
             return false
         }
@@ -189,13 +189,18 @@ impl ViewerWorkspace
         let scene = .scene()
         if not scene
         {
-            return source == .primary
+            return exploring and source == .primary
         }
 
-        return scene.views.count == 1 and scene.views[0].document == source and .vacancy == null
+        if scene.views.count != 1 or scene.views[0].document != source or .vacancy != null
+        {
+            return false
+        }
+
+        return exploring or (not .isTiled() and source.committedMember.isEmpty() and .explorerSetupFolder() != null)
     }
 
-    // Opens a content cell linked beside a lone Explorer, or gives the whole tab back to the Explorer.
+    // Opens or closes a companion pane while keeping the source view in place.
     mtd toggleExplorerPane(source: *ViewerWindow)->bool
     {
         if not .canToggleExplorerPane(source)
@@ -205,22 +210,22 @@ impl ViewerWorkspace
 
         if not .explorerPaneOpen(source)
         {
-            return .openExplorerSetup(explorers: 1)
+            return .openExplorerSetup(explorers: 1, keepContentActive: not source.isExploring())
         }
 
         let scene = unwrap .scene()
         scene.links.explorer = false
         scene.linked         = false
         scene.manual         = false
-        var content = Swag.U64.Max
+        var companion = Swag.U64.Max
         for view, index in scene.views where view.document != source
         {
-            content = index
+            companion = index
         }
 
-        if content != Swag.U64.Max
+        if companion != Swag.U64.Max
         {
-            .closeView(content)
+            .closeView(companion)
         }
         else
         {

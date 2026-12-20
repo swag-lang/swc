@@ -280,8 +280,8 @@ impl ViewerWindow
             disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.ExplorerPane:
-            icon      = .theme().icon(.Columns, size)
-            name      = text.scene_ExplorerPane
+            icon      = .scopeIcon(me.isExploring() ? .LinkedViewer : .LinkedExplorer, size)
+            name      = me.isExploring() ? text.scene_ExplorerPane : text.scene_LinkedExplorer
             hidden    = not workspace.canToggleExplorerPane(me)
             checkable = true
             checked   = workspace.explorerPaneOpen(me)

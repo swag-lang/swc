@@ -242,8 +242,9 @@ impl ViewerWindow
             return
         }
 
-        let member = not .committedMember.isEmpty()
-        if not member and (not .privacy.mayRemember(.currentFile) or not .recent.contains(.currentFile))
+        let member  = not .committedMember.isEmpty()
+        let history = .historyWindow()
+        if not member and (not .privacy.mayRemember(.currentFile) or not history.recent.contains(.currentFile))
         {
             return
         }
@@ -257,7 +258,7 @@ impl ViewerWindow
         var point: ViewerResumePoint
         let keep   = point.measure(session)
         let file   = .logicalFile()
-        let points = member ? ref .memberResumePoints : ref .resumePoints
+        let points = member ? ref .memberResumePoints : ref history.resumePoints
         for saved, index in points where member ? saved.file == file : Path.equals(saved.file, file)
         {
             points.removeAtOrdered(index)
@@ -293,7 +294,7 @@ impl ViewerWindow
     // Returns where `fileName` was left, or null when there is nothing to take up again.
     mtd resumePoint(fileName: string)->maybe *const ViewerResumePoint
     {
-        for ref point in .resumePoints where Path.equals(point.file, fileName)
+        for ref point in .historyWindow().resumePoints where Path.equals(point.file, fileName)
         {
             return point
         }
@@ -304,9 +305,10 @@ impl ViewerWindow
     // Drops the point of `fileName`, if it has one.
     mtd forgetResume(fileName: string)
     {
-        for point, index in .resumePoints where Path.equals(point.file, fileName)
+        let points = ref .historyWindow().resumePoints
+        for point, index in points where Path.equals(point.file, fileName)
         {
-            .resumePoints.removeAtOrdered(index)
+            points.removeAtOrdered(index)
             return
         }
     }

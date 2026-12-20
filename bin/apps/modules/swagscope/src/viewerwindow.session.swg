@@ -187,7 +187,7 @@ impl ViewerWindow
         if restoreResume
         {
             let point = archiveMember.count ? .memberResumePoint(archiveMember) :
-                        .resumePoint(fileName) orelse .workspace?.primary.resumePoint(fileName)
+                        .resumePoint(fileName)
             if point
             {
                 .readingState = point.reading
@@ -432,6 +432,10 @@ impl ViewerWindow
                 {
                     .rememberRecent(classified.absoluteFileName)
                     .rememberFolder(classified.absoluteFileName)
+                    if .historyWindow() != me and .privacy.mayRemember(classified.absoluteFileName)
+                    {
+                        .historyWindow().rememberRecent(classified.absoluteFileName)
+                    }
                 }
 
                 .openExplorer(classified.absoluteFileName)

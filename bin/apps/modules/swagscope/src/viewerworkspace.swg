@@ -928,10 +928,7 @@ impl ViewerWorkspace
             .vacancy.onlineMusic  = .primary.onlineMusic
             .vacancy.applyFullScreenPresentation(.primary.fullScreen)
             .vacancy.home.show()
-            if .isTiled()
-            {
-                .vacancy.home.refresh()
-            }
+            .vacancy.home.refresh()
         }
 
         .vacantCell = cell

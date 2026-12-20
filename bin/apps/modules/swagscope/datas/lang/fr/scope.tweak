@@ -434,7 +434,8 @@ scene_Columns3      3 colonnes
 scene_ExplorerSetups  Dispositions explorateur
 scene_ExplorerFile  Dossier / Fichier
 scene_ExplorerExplorerFile  Dossier / Dossier / Fichier
-scene_ExplorerPane  Volet lié
+scene_ExplorerPane  Visionneuse liée
+scene_LinkedExplorer  Explorateur lié
 scene_FollowsExplorer  suit %
 scene_Stacked       Empilées
 scene_Grid2         Grille 2 × 2

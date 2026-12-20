@@ -21,18 +21,19 @@ using Core, Gui, Pixel
     let tabs     = workspace.tabs
     let strip    = tabs.presentation
     let lastId   = tabs.items[2].tabId
-    let initialX = tabs.position.x + tabs.items[2].rect.x
+    let initialX = strip.painted[0].rect.x
     workspace.activeDocument().sendCommandEvent(TabCommands.Close, ["--tab=2"])
     Swag.require(tabs.items.count == 2 and tabs.items[1].tabId == lastId and strip.progress < 1)
-    let finalX = tabs.position.x + tabs.items[1].rect.x
+    let finalX = tabs.position.x + tabs.items[0].rect.x
     host.advanceAnimations(tabs.themeMetrics().motion_LeaveSeconds * 0.5)
     host.paint(ref host.surfaceWnd)
     Swag.require(strip.painted.count == 3 and strip.painted[0].opacity > 0 and strip.painted[0].opacity < 1)
-    let movingX = strip.painted.back().rect.x
-    Swag.require(finalX < movingX and movingX < initialX)
+    let movingX = strip.painted[1].rect.x
+    // The trailing tab can already be at the right edge of the caption room.
+    Swag.require(initialX < movingX and movingX < finalX)
 
     let image = host.renderSettled(ref host.surfaceWnd)
-    Swag.require(strip.progress == 1 and strip.painted.count == 2 and strip.painted.back().rect.x == finalX)
+    Swag.require(strip.progress == 1 and strip.painted.count == 2 and strip.painted[0].rect.x == finalX)
     assertScopeImageGolden(ref image, "scene.tabs.after-close.paper")
 
     workspace.activeDocument().sendCommandEvent(TabCommands.CloseAll)

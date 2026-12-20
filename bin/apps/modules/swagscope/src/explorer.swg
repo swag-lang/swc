@@ -746,7 +746,7 @@ impl Explorer
         with .paneButton = IconButton.createQuiet(.tools, SceneCommands.ExplorerPane, menu: false)
         {
             .layoutSpec.alignY = .Center
-            .setIcon(theme.icon(.Columns, iconSize))
+            .setIcon(me.window.scopeIcon(.LinkedViewer, iconSize))
             .resize(ControlSize, ControlSize)
             .updateFlags(add: .Toggle | .IconOnly)
             .setCheckIndicator(.None)

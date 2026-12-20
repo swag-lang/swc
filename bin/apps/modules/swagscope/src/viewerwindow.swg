@@ -93,6 +93,7 @@ struct ViewerWindow
         fullScreenCaptionButton:     *CaptionButton
         informationCaptionButton:    *CaptionButton
         viewerCaptionButton:         *CaptionButton
+        explorerPaneCaptionButton:   *CaptionButton
         lens:                        *Lens.View
         commandsCaptionButton:       *CaptionButton
         information:                 *ViewerInformation
@@ -1206,6 +1207,7 @@ impl ViewerWindow
         if .isWorkspacePrimary()
         {
             .outlineCaptionButton.button.setIcon(.scopeIcon(.DocumentOutline, captionSize))
+            .explorerPaneCaptionButton.button.setIcon(.scopeIcon(.LinkedExplorer, captionSize))
         }
 
         .returnExplorerCaptionButton.button.setIcon(theme.icon(.ChevronLeft, captionSize))
@@ -1283,6 +1285,11 @@ impl ViewerWindow
         let archiveFile = exploring and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
         .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
+        let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
+        .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
+        .explorerPaneCaptionButton.enable(selected)
+        .explorerPaneCaptionButton.show(not .isExploring() and linkedPane and not .fullScreen)
+        .explorerPaneCaptionButton.setChecked(.workspace?.explorerPaneOpen(me) orelse false)
 
         var alternateViewer = openFile and .activeChoiceIndex < .choices.count and .activeChoiceIndex != 0
         if archiveFile
@@ -1315,6 +1322,12 @@ impl ViewerWindow
         if .home.isVisible()
         {
             .home.refresh()
+        }
+
+        let active = .workspace?.activeDocument() orelse me
+        if active != me and active.historyWindow() == me and active.home.isVisible()
+        {
+            active.home.refresh()
         }
     }
 
@@ -1892,6 +1905,9 @@ impl ViewerWindow
 
     mtd isWorkspacePrimary()->bool => not .workspace or .workspace.primary == null or .workspace.primary == me
 
+    // All home pages read the workspace's history.
+    mtd historyWindow()->*ViewerWindow => .workspace?.primary orelse me
+
     mtd acceptsViewCommands()->bool => not (.workspace?.focusOnGrid orelse false)
 
     mtd isWorkspaceActive()->bool => not .workspace or .workspace.primary == null or .workspace.activeDocument() == me
@@ -1979,6 +1995,14 @@ impl ViewerWindow
                 .hide()
             }
 
+            with result.explorerPaneCaptionButton = CaptionButton.create(result.surface, .Columns)
+            {
+                .updateFlags(.Toggle)
+                .setCheckIndicator(.Frame)
+                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(SceneCommands.ExplorerPane) }
+                .hide()
+            }
+
             with result.viewerCaptionButton = CaptionButton.create(result.surface, .Duplicate, "scope.viewer.choices")
             {
                 .toolTip = appStrings().lens_ViewAs
@@ -1998,6 +2022,7 @@ impl ViewerWindow
             result.fullScreenCaptionButton     = primary.fullScreenCaptionButton
             result.informationCaptionButton    = primary.informationCaptionButton
             result.viewerCaptionButton         = primary.viewerCaptionButton
+            result.explorerPaneCaptionButton   = primary.explorerPaneCaptionButton
         }
 
         with result.mainSplitter = SplitterCtrl.create(result)

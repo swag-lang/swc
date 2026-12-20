@@ -502,7 +502,7 @@ impl ViewerWorkspace
 
         let primary = .primary
         for button in [primary.returnExplorerCaptionButton, primary.outlineCaptionButton,
-                       primary.informationCaptionButton, primary.viewerCaptionButton,
+                       primary.informationCaptionButton, primary.viewerCaptionButton, primary.explorerPaneCaptionButton,
                        .mediaPlayPause, .mediaLinks]
         {
             button.hookOnEvent = holdInput

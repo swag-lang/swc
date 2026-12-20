@@ -741,3 +741,62 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(alone.cellCount() == 1 and alone.views.count == 1 and not alone.linked)
     Swag.require(workspace.primary.isExploring() and not workspace.explorerPaneOpen(workspace.primary))
 }
+
+// The viewer keeps its file while the same action opens and closes an Explorer on its left.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+
+    let first  = expect Path.absolute(scopeTestFixturePath("txt/sample.txt"))
+    let folder = unwrap Path.directoryName(first)
+    workspace.openDocument(first)
+    openViews(ref host, workspace)
+    let scene    = unwrap workspace.scene()
+    let viewer   = workspace.activeDocument()
+    let instance = viewer.currentView
+    let button   = viewer.explorerPaneCaptionButton
+    Swag.require(button.isVisible() and not button.isChecked)
+
+    host.clickWnd(button)
+    host.pump()
+    Swag.require(workspace.scene() == scene and scene.layout == .SideBySide and scene.views.count == 2)
+    Swag.require(scene.linked and scene.links.explorer and workspace.activeDocument() == viewer)
+    Swag.require(scene.views[scene.viewInCell(1)].document == viewer and viewer.currentView == instance)
+    let explorerDocument = unwrap scene.views[scene.viewInCell(0)].document
+    let explorer         = unwrap explorerDocument.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.listing.path, folder))
+    Swag.require(button.isVisible() and button.isChecked)
+    let viewerIcon   = button.icon
+    let explorerIcon = explorer.paneButton.icon
+    Swag.require(viewerIcon.isValid() and viewerIcon.index == cast(s32, ViewerIcons.LinkedExplorer))
+    Swag.require(explorerIcon.isValid() and explorerIcon.index == cast(s32, ViewerIcons.LinkedViewer))
+    Swag.require(viewer.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon.index == viewerIcon.index)
+    Swag.require(explorerDocument.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon.index == explorerIcon.index)
+    Swag.require(Path.equals(workspace.linkedContentFile(explorerDocument), first))
+
+    explorer.setMode(.Names)
+    let second = Path.combine(folder, "comprehensive.txt")
+    var row = Swag.U64.Max
+    for slot, index in explorer.shown where Path.equals(explorer.entries[slot].path, second)
+    {
+        row = index
+        break
+    }
+
+    Swag.require(row < explorer.shown.count)
+    var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * (cast(f32, row) + 0.5)})
+    host.surface.surfaceToScreen(ref point)
+    host.doubleClick(point)
+    completeQueuedViewerFile(ref host, viewer)
+    Swag.require(Path.equals(viewer.currentFile, second))
+
+    workspace.selectView(scene.viewInCell(1))
+    host.clickWnd(button)
+    host.pump()
+    Swag.require(workspace.scene() == scene and scene.layout == .Single and scene.views.count == 1)
+    Swag.require(not scene.linked and not scene.links.explorer and workspace.activeDocument() == viewer)
+    Swag.require(Path.equals(viewer.currentFile, second) and button.isVisible() and not button.isChecked)
+}

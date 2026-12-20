@@ -61,6 +61,31 @@ using Core, Gui, Pixel, Audio
     assertScopeImageGolden(ref image, "scene.tabs.find.encre")
 }
 
+// A new single tab shows the same recent files and places as the launch page.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+
+    let file = expect Path.absolute(scopeTestFixturePath("txt/sample.txt"))
+    workspace.openDocument(file)
+    openViews(ref host, workspace)
+    let history = workspace.primary
+    history.recentOpened[0] = HomeNow
+    history.pinnedFolders.add(unwrap Path.directoryName(scopeTestFixtureDirectory()))
+
+    workspace.newTab()
+    let home = workspace.activeDocument().home
+    home.now = HomeNow
+    completeHomePreviews(ref host, home)
+    Swag.require(workspace.scene()!.views.isEmpty() and not home.isVacant())
+    Swag.require(home.rows.count == 1 and home.places.count == 1)
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "scene.tab.home.encre")
+}
+
 // A selected empty cell teaches its two local open commands and leaves the other readers in place.
 #[Swag.TestTag("golden")]
 #test
@@ -576,13 +601,13 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let first  = scopeTestFixturePath("txt/comprehensive.txt")
     let second = scopeTestFixturePath("cpp/sample.cpp")
     let third  = scopeTestFixturePath("txt/sample.txt")
-    workspace.openScene([first, second], .SideBySide)
+    workspace.openScene([first, second], .SideBySide, remember: false)
     openViews(ref host, workspace)
-    workspace.openScene([first, second, third], .Columns3)
+    workspace.openScene([first, second, third], .Columns3, remember: false)
     openViews(ref host, workspace)
-    workspace.openScene([first, second], .Stacked)
+    workspace.openScene([first, second], .Stacked, remember: false)
     openViews(ref host, workspace)
-    workspace.openScene([first, second, third], .Grid2)
+    workspace.openScene([first, second, third], .Grid2, remember: false)
     openViews(ref host, workspace)
     workspace.newTab(.Auto)
     let image = host.renderSettled(ref host.surfaceWnd)

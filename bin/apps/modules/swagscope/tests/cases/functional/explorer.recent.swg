@@ -47,9 +47,13 @@ using Core, Gui
     completeExplorer(ref host, explorer)
 
     workspace.newTab()
-    Swag.require(window.exploredFolders.isEmpty())
+    let home = workspace.activeDocument().home
+    completeHomeFolders(ref host, home)
+    Swag.require(window.exploredFolders.isEmpty() and home.places.isEmpty())
     workspace.closeScene(0)
+    completeHomeFolders(ref host, home)
     Swag.require(window.exploredFolders.count == 1 and Path.equals(window.exploredFolders[0], text))
+    Swag.require(home.places.count == 1 and Path.equals(home.places[0].folder, text))
 }
 
 // Closing the application persists the folder of the live Explorer.

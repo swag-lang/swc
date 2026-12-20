@@ -88,19 +88,12 @@ impl ViewerHomeFolders
 
     mtd start(home: *ViewerHome)
     {
-        .pinned = home.window.pinnedFolders
-        .recent = home.window.exploredFolders
-        .system = home.window.systemPlaces
-
-        // Every tab is a page of the places, as the first window of the workspace is.
-        let workspace = home.window.workspace
-        let primary   = workspace and workspace.primary != null ? workspace.primary.home : home
-        .useSystemPlaces = home.useSystemPlaces or primary.useSystemPlaces
-        .useDrives       = home.useDrives or primary.useDrives
-        if .system.isEmpty() and workspace and workspace.primary != null
-        {
-            .system = workspace.primary.systemPlaces
-        }
+        let history = home.window.historyWindow()
+        .pinned = history.pinnedFolders
+        .recent = history.exploredFolders
+        .system = history.systemPlaces
+        .useSystemPlaces = home.useSystemPlaces or history.home.useSystemPlaces
+        .useDrives       = home.useDrives or history.home.useDrives
 
         .collectPlaces()
         .generation  = home.placesGeneration
@@ -536,7 +529,7 @@ impl ViewerHome
             return
         }
 
-        let window = .window
+        let window = .window.historyWindow()
         var rows: Array!{ViewerHomeRow}
         for index in Math.min(window.recent.count, MaxRows)
         {
@@ -634,9 +627,10 @@ impl ViewerHome
         {
             .folders.discovering = false
             .folders.drives      = #move .folders.discoveredDrives
-            if .folders.useSystemPlaces and .window.systemPlaces.isEmpty()
+            let history = .window.historyWindow()
+            if .folders.useSystemPlaces and history.systemPlaces.isEmpty()
             {
-                .window.systemPlaces = .folders.system
+                history.systemPlaces = .folders.system
             }
 
             .folders.collectPlaces()
@@ -1418,7 +1412,7 @@ impl ViewerHome
         }
 
         let file = String.from(.rows[index].file)
-        .window.forgetRecent(file)
+        .window.historyWindow().forgetRecent(file)
     }
 
     private mtd removeHovered()
@@ -1448,7 +1442,7 @@ impl ViewerHome
                               appStrings().home_AskRemoveRecent,
                               options: options) == Dialog.BtnYes
         {
-            .window.forgetRecent(file)
+            .window.historyWindow().forgetRecent(file)
         }
     }
 
@@ -1467,23 +1461,24 @@ impl ViewerHome
         let texts    = appStrings()
         let theme    = .theme()
         let iconSize = themeRowIconSize(.themeMetrics())
+        let history  = .window.historyWindow()
         let menu     = MenuCtrl.createPopup(me, owner: me)
         menu.addItem(texts.home_ClearMissing,
                      MissingId,
                      theme.icon(.Remove, iconSize),
-                     disabled: .window.historyCleanup.started or .window.recent.isEmpty()).critical = true
+                     disabled: history.historyCleanup.started or history.recent.isEmpty()).critical = true
         menu.addItem(texts.home_ClearOlder,
                      OlderId,
                      theme.icon(.Remove, iconSize),
-                     disabled: .window.olderRecentCount() == 0).critical = true
+                     disabled: history.olderRecentCount() == 0).critical = true
         menu.addSeparator()
         menu.addItem(texts.home_ClearAll, AllId, theme.icon(.RemoveAll, iconSize)).critical = true
 
         switch menu.doModal(.clearButton, autoDestroy: true) orelse ""
         {
-        case MissingId: .window.removeMissingRecent()
-        case OlderId:   .window.removeOlderRecent()
-        case AllId:     .window.confirmClearRecent()
+        case MissingId: history.removeMissingRecent()
+        case OlderId:   history.removeOlderRecent()
+        case AllId:     history.confirmClearRecent()
         }
     }
 

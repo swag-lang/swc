@@ -255,11 +255,16 @@ impl ViewerWindow
         {
             .exploredFolders.removeBack()
         }
+
+        if not .isPendingDestroy
+        {
+            .refreshHome()
+        }
     }
 
     mtd isFolderPinned(location: string)->bool
     {
-        for pinned in .pinnedFolders where Path.equals(deref pinned, location)
+        for pinned in .historyWindow().pinnedFolders where Path.equals(deref pinned, location)
         {
             return true
         }
@@ -269,16 +274,14 @@ impl ViewerWindow
 
     mtd togglePinnedFolder(location: string)
     {
-        for pinned, index in .pinnedFolders where Path.equals(deref pinned, location)
+        let history = .historyWindow()
+        if .isFolderPinned(location)
         {
-            .pinnedFolders.removeAtOrdered(index)
-            catch .saveState()
-            .home.refresh()
-            .explorer?.refreshPinnedFolderButton()
+            .unpinFolder(location)
             return
         }
 
-        if .pinnedFolders.count >= PinnedFolderCount
+        if history.pinnedFolders.count >= PinnedFolderCount
         {
             Toast.create(me).show(Format.toString(appStrings().explore_PinnedFolderLimit, PinnedFolderCount), tone: .Failure)
             return
@@ -291,19 +294,20 @@ impl ViewerWindow
             return
         }
 
-        .pinnedFolders.insertAt(0, #move absolute)
-        catch .saveState()
-        .home.refresh()
+        history.pinnedFolders.insertAt(0, #move absolute)
+        catch history.saveState()
+        history.refreshHome()
         .explorer?.refreshPinnedFolderButton()
     }
 
     mtd unpinFolder(location: string)
     {
-        for pinned, index in .pinnedFolders where Path.equals(deref pinned, location)
+        let history = .historyWindow()
+        for pinned, index in history.pinnedFolders where Path.equals(deref pinned, location)
         {
-            .pinnedFolders.removeAtOrdered(index)
-            catch .saveState()
-            .home.refresh()
+            history.pinnedFolders.removeAtOrdered(index)
+            catch history.saveState()
+            history.refreshHome()
             .explorer?.refreshPinnedFolderButton()
             return
         }
@@ -564,8 +568,9 @@ impl ViewerWindow
     // Offers to forget a file that disappeared after it was added to the history.
     mtd confirmForgetMissingRecent(fileName: string)
     {
-        let file = String.from(fileName)
-        if not .recent.contains(file)
+        let file    = String.from(fileName)
+        let history = .historyWindow()
+        if not history.recent.contains(file)
         {
             return
         }
@@ -578,7 +583,7 @@ impl ViewerWindow
                               texts.home_AskForgetMissing,
                               options: options) == Dialog.BtnYes
         {
-            .forgetRecent(file)
+            history.forgetRecent(file)
         }
     }
 

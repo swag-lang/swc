@@ -31,10 +31,19 @@ using Core, Gui, Pixel
     openViews(ref host, workspace)
     let pair = unwrap workspace.scene()
     pair.split = 0.62
+    let history = workspace.primary
+    let folder  = unwrap Path.directoryName(paths[0])
+    history.togglePinnedFolder(folder)
 
     host.clickWnd(workspace.newTabButton)
     Swag.require(workspace.scenes.count == 2 and workspace.scene()!.views.isEmpty())
-    Swag.require(workspace.tabs.isVisible() and workspace.activeDocument().home.isVisible())
+    let home = workspace.activeDocument().home
+    completeHomeFolders(ref host, home)
+    Swag.require(workspace.tabs.isVisible() and home.isVisible() and not home.isVacant())
+    Swag.require(home.rows.count == 2 and Path.equals(home.rows[0].file, history.recent[0]))
+    Swag.require(home.places.count == 1 and home.places[0].pinned and Path.equals(home.places[0].folder, folder))
+    home.removeRow(0)
+    Swag.require(history.recent.count == 1 and home.rows.count == 1)
     host.acceptModalFileDialog(scopeTestFixturePath("md/sample.md"))
     host.shortcut(.O, .Control)
     openViews(ref host, workspace)

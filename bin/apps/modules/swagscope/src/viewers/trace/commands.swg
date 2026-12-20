@@ -8,6 +8,7 @@ namespace TraceCommands
     const Fit               = "scope.trace.fit"
     const ZoomIn            = "scope.trace.zoomIn"
     const ZoomOut           = "scope.trace.zoomOut"
+    const ZoomMenu          = "scope.trace.zoomMenu"
     const Frame             = "scope.trace.frameSelection"
     const Clear             = "scope.trace.clearSelection"
     const Select            = "scope.trace.selectEvent"
@@ -54,7 +55,7 @@ const TrackCommands = [TraceCommands.HideTracks, TraceCommands.ShowTracks,
                        TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
                        TraceCommands.PinTracks, TraceCommands.UnpinTracks, TraceCommands.FindTracks]
 
-private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut,
+private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut, TraceCommands.ZoomMenu,
                             TraceCommands.Frame, TraceCommands.Clear,
                             TraceCommands.HideTracks, TraceCommands.ShowTracks,
                             TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
@@ -136,6 +137,7 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.Fit:               return {words.cmd_Fit, words.desc_Fit, .FitView}
     case TraceCommands.ZoomIn:            return {words.cmd_ZoomIn, words.desc_ZoomIn, .ZoomIn}
     case TraceCommands.ZoomOut:           return {words.cmd_ZoomOut, words.desc_ZoomOut, .ZoomOut}
+    case TraceCommands.ZoomMenu:          return {words.cmd_ZoomMenu, words.desc_ZoomMenu, .ZoomLevels}
     case TraceCommands.Frame:             return {words.cmd_Frame, words.desc_Frame, .FitWidth}
     case TraceCommands.Clear:             return {words.cmd_Clear, words.desc_Clear, .WndClose}
     case TraceCommands.Select:            return {words.cmd_Select, words.desc_Select, .GoTo}
@@ -404,6 +406,9 @@ impl Panel
 
         switch id
         {
+        case TraceCommands.ZoomMenu:
+            .showZoomMenu()
+
         case TraceCommands.Fit:
             view.fit()
 

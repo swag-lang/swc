@@ -214,9 +214,14 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     let navigation = unwrap view.navigation
     Swag.require(window.searchGroup.isVisible() and not window.searchBar.isLocallyVisible())
     let search = window.searchGroup.surfaceRect()
-    let fit    = navigation.fit.surfaceRect()
+    let occurrences = navigation.occurrences.surfaceRect()
     Swag.require(navigation.surfaceRect().contains(search.center()))
-    Swag.require(search.right() <= fit.x and search.vertCenter() == fit.vertCenter())
+    Swag.require(search.right() <= occurrences.x and Math.abs(search.vertCenter() - occurrences.vertCenter()) <= 1)
+    let zoom = view.zoomLabel.surfaceRect()
+    Swag.require(zoom.y >= timeline.surfaceRect().bottom() and zoom.x > window.surfaceRect().horzCenter())
+    host.clickPopupMenuItemWhenShown(TraceCommands.Fit)
+    host.click(zoom.center())
+    Swag.require(host.autoHandled and timeline.span == whole)
     host.keyPress(.F, .Control)
     Swag.require(window.focusedWindow() == window.searchBox)
     window.searchBox.setText("Shadow pass")
@@ -461,11 +466,12 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     var catalog: Commands.Catalog
     expect view.registerCommands(ref catalog, "Trace")
     expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
-    let plot = timeline.plot()
-    let gap  = timeline.themeMetrics().action_Gap
-    let badge = timeline.localToSurface(Math.Point{plot.horzCenter(), 2.5 * gap})
-    host.click(badge)
+    let analyze = unwrap timeline.analyzeButton
+    let gap = timeline.themeMetrics().action_Gap
+    Swag.require(analyze.isLocallyVisible() and analyze.position.bottom() + gap == timeline.plot().y)
+    host.click(analyze.surfaceRect().center())
     let pane = unwrap view.analysis
+    Swag.require(pane.position.y > timeline.position.bottom() and pane.padding.x > 0)
     Swag.require(pane.isLocallyVisible())
     finishAnalysis(ref host, pane)
 
@@ -535,6 +541,15 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     let adjusted = readAnalysis(view)
     Swag.require(adjusted.ready and adjusted.occurrences == 5)
     Swag.require(Math.abs(adjusted.interval.startUs - 5) < 0.001 and Math.abs(adjusted.interval.endUs - 18) < 0.001)
+
+    // A compact measure still exposes its grips just below the action button.
+    expect view.runCommand(TraceCommands.Measure, ["--start-us=10", "--end-us=11"])
+    let narrowEnd = timeline.localToSurface(Math.Point{full.x + full.width * 0.55, y})
+    let button = analyze.surfaceRect()
+    Swag.require(narrowEnd.x >= button.x and narrowEnd.x < button.right() and narrowEnd.y >= button.bottom())
+    host.drag(narrowEnd, narrowEnd + {full.width * 0.10, 0})
+    Swag.require(timeline.measurement.startUs == 10 and Math.abs(timeline.measurement.endUs - 13) < 0.001)
+    Swag.require(analyze.isLocallyVisible())
 
     expect view.runCommand(TraceCommands.ClearMeasurement, [])
     Swag.require(not pane.report.ready and pane.list.lineCount() == 0)
@@ -1013,4 +1028,33 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     let source = document.inspectFlows(report.incoming[0].location)
     let target = document.inspectFlows(report.outgoing[0].location)
     Swag.require(source.outgoing.count == 2 and target.incoming.count == 2)
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/counters/telemetry.json"), false, width: 1100, height: 660)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=45000"])
+    let ink = timeline.themeColors().arc
+    for height in [660.0_f32, 365.0_f32]
+    {
+        window.resize(1100, height)
+        let image = host.render(window)
+        let plot = timeline.plot()
+        let last = ref timeline.rows[timeline.rows.count - 1]
+        let lastBottom = timeline.rowTop(plot, timeline.rows.count - 1) + last.height
+        Swag.require(height == 660 ? lastBottom < plot.bottom() : lastBottom > plot.bottom())
+
+        let bottom = Math.min(lastBottom, plot.bottom() - 1)
+        let sample = timeline.localToSurface(Math.Point{plot.horzCenter(), bottom - 1})
+        let x = cast(s32, sample.x)
+        let y = cast(s32, sample.y)
+        Swag.require(image.pixelColor(x, y) == ink, "the selection's lower edge must be visible")
+        Swag.require(image.pixelColor(x, y + 1) != ink, "the selection must stop at the tracks or panel edge")
+    }
 }

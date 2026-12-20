@@ -3,6 +3,24 @@
 
 using Core, Gui, Pixel
 
+func configureTimingPane(pane: *Wnd)
+{
+    let size = pane.themeMetrics()
+    pane.dockStyle = .Bottom
+    pane.margin.y = 2 * size.action_Gap
+    pane.padding = {size.inspector_LabelGap, 2 * size.action_Gap, size.inspector_LabelGap, 2 * size.action_Gap}
+    pane.backgroundStyle = .Transparent
+}
+
+func paintTimingPane(pane: *Wnd, painter: *Painter)
+{
+    let box = pane.clientRect()
+    let colors = pane.themeColors()
+    let radius = pane.themeMetrics().corner_Control
+    painter.fillRoundRect(box, radius, radius, colors.surface)
+    painter.drawRoundRect(box, radius, radius, colors.line)
+}
+
 #[Swag.ReflectPublic]
 struct RangeAnalysisPane
 {
@@ -30,9 +48,7 @@ impl RangeAnalysisPane
         let size = parent.themeMetrics()
         let pane = Wnd.create!{RangeAnalysisPane}(parent, "scope.trace.analysis", {0, 0, 0, 6 * size.list_LineHeight})
         pane.timeline        = timeline
-        pane.dockStyle       = .Bottom
-        pane.margin.y        = size.action_Gap
-        pane.backgroundStyle = .View
+        configureTimingPane(pane)
         let header = Wnd.create!{Wnd}(pane, "scope.trace.analysis.header", {0, 0, 0, size.control_InspectorHeight})
         header.dockStyle = .Top
         with pane.close = Viewer.createReadingButton(header, .WndClose)
@@ -51,6 +67,7 @@ impl RangeAnalysisPane
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.trace.analysis.rows")
         {
             .dockStyle = .Center
+            .backgroundStyle = .Transparent
             .updateFlags(.HotTrack | .Ellipsis | .StretchFirstColumn)
             .setSelectionMode(.Single)
             .setFirstColumnIconMargin(false)
@@ -268,6 +285,8 @@ impl RangeAnalysisPane
 
 private impl IWnd for RangeAnalysisPane
 {
+    mtd impl onPaint(evt: *PaintEvent) => paintTimingPane(me, evt.paintContext.painter)
+
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .task.cancel()

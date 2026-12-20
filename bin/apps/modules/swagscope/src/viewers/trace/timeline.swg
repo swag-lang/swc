@@ -62,8 +62,8 @@ struct Timeline
     selection:     Location
     measurement:   TraceInterval
     previewEnd:    f64
+    analyzeButton: maybe *PushButton
     adjustEndpoint: bool
-    analyzeClick:   bool
     hovered:       Location
     rowOffset:     f32
     drag:          Drag
@@ -102,6 +102,15 @@ impl Timeline
             .layoutTracks()
         }
 
+        if not thumbnail
+        {
+            with result.analyzeButton = PushButton.create(result, "", id: "scope.trace.measurement.analyze")
+            {
+                .sigPressed += func|result|(_) { result.sendCommandEvent(TraceCommands.Analyze) }
+                .hide()
+            }
+        }
+
         return result
     }
 
@@ -121,6 +130,7 @@ impl Timeline
 
         .span  = span
         .start = left
+        .arrangeMeasureAction()
         .clearHover()
         .sigViewport.call(me)
         .invalidate()
@@ -230,6 +240,7 @@ impl Timeline
         if range.startUs != .measurement.startUs or range.endUs != .measurement.endUs
         {
             .measurement = range
+            .arrangeMeasureAction()
             .sigAnalysisInput.call(me)
             .invalidate()
         }
@@ -237,7 +248,7 @@ impl Timeline
 
     private mtd displayedMeasurement()->TraceInterval
     {
-        if .drag != .Measure or (.analyzeClick and not .moved)
+        if .drag != .Measure
         {
             return .measurement
         }
@@ -251,17 +262,8 @@ impl Timeline
         .dragTime = time
         .previewEnd = time
         .adjustEndpoint = false
-        .analyzeClick = false
-        if not .measurement.hasDuration()
-        {
-            return
-        }
-
-        let gap = .themeMetrics().action_Gap
-        let top = .clientRect().y + 2 * gap
-        let badge = .measurementBadge(plot, top, .measurement)
-        .analyzeClick = badge.bounds.contains(position)
-        let edge = .analyzeClick ? MeasureEdge.None : .measurementEdge(plot, position)
+        .arrangeMeasureAction()
+        let edge = .measurementEdge(plot, position)
         if edge != .None
         {
             .adjustEndpoint = true
@@ -549,14 +551,6 @@ impl Timeline
             {
                 shape = .ResizeHorizontal
             }
-            else if .drag == .None and .measurement.hasDuration()
-            {
-                let top = .clientRect().y + 2 * .themeMetrics().action_Gap
-                if .measurementBadge(plot, top, .measurement).bounds.contains(position)
-                {
-                    shape = .Hand
-                }
-            }
 
             .app().setFrameCursor(Cursor.from(shape))
         }
@@ -606,11 +600,7 @@ impl Timeline
         {
             let plot = .plot()
             let end  = plot.width > 0 ? .measurementTime(plot, position.x) : .previewEnd
-            if .analyzeClick and not .moved
-            {
-                .sendCommandEvent(TraceCommands.Analyze)
-            }
-            else if end != .dragTime and (not .adjustEndpoint or .moved)
+            if end != .dragTime and (not .adjustEndpoint or .moved)
             {
                 sendMeasurement(me, Math.min(.dragTime, end), Math.max(.dragTime, end))
             }
@@ -619,6 +609,7 @@ impl Timeline
                 .sendCommandEvent(TraceCommands.ClearMeasurement)
             }
 
+            .arrangeMeasureAction()
             .invalidate()
             return
         }
@@ -750,7 +741,10 @@ impl Timeline
         painter.fillRect({plot.x - 1, box.y, 1, plot.y - box.y}, colors.line)
         painter.pushClippingRect({plot.x, box.y, plot.width, plot.height + plot.y - box.y})
         defer painter.popClippingRect()
-        .paintRulerHeading(painter, plot, top)
+        let hint = .measurementPreview(plot)
+        let action = .analyzeButton and .analyzeButton.isLocallyVisible() ? .analyzeButton.position : hint.bounds
+        let heading = Painter.elideString(texts().ui_Elapsed, .headingFont, Math.max(0, plot.width - 2 * gap))
+        painter.drawString(plot.x + gap, top, heading, .headingFont, colors.softText)
 
         let target = .span * cast(f64, size.inspector_LabelWidth / plot.width)
         let order  = Math.pow(10.0, Math.floor(Math.log10(target)))
@@ -781,9 +775,11 @@ impl Timeline
                 painter.fillRect({x, plot.y - gap, 1, gap}, colors.strongLine)
                 let label = axisTimeText(time, step, .start >= 1_000_000.0)
                 let width = Painter.measureString(label, .monoFont).width
-                if x + gap + width <= plot.right()
+                let labelX = x + gap
+                if labelX + width <= plot.right() and
+                   (action.isEmpty() or labelX + width + gap <= action.x or labelX >= action.right() + gap)
                 {
-                    painter.drawString(x + gap, y, label, .monoFont, colors.softText)
+                    painter.drawString(labelX, y, label, .monoFont, colors.softText)
                 }
             }
 
@@ -795,47 +791,75 @@ impl Timeline
         }
 
         painter.fillRect({plot.x, plot.y - 1, plot.width, 1}, colors.line)
-    }
-
-    private mtd measurementBadge(plot: Math.Rectangle, top: f32, measure: TraceInterval)->{bounds: Math.Rectangle, label: String}
-    {
-        let gap      = .themeMetrics().action_Gap
-        let duration = measure.endUs - measure.startUs
-        let text     = duration < 0.001 ? Format.toString("%{g3} ns", duration * 1_000.0) : timeText(duration)
-        let action   = Format.toString("% · %", text, texts().ui_Analyze)
-        let label    = Painter.elideString(action, .monoFont, Math.max(0, plot.width - 4 * gap))
-        let width    = Painter.measureString(label, .monoFont).width + 2 * gap
-        let limit    = plot.right() - gap - width
-        let titleEnd = plot.x + gap + Painter.measureString(texts().ui_Elapsed, .headingFont).width
-        let first    = .xAt(plot, measure.startUs)
-        let last     = .xAt(plot, measure.endUs)
-        let overlaps = first < plot.right() and last > plot.x
-        let x        = overlaps ? (Math.max(plot.x, first) + Math.min(plot.right(), last) - width) * 0.5 : limit
-        let anchor   = Math.round(Math.clamp(x, Math.min(titleEnd + gap, limit), limit))
-        let band     = Math.max(.headingFont.height, .monoFont.height)
-        return {{anchor, top - gap * 0.5, width, band + gap}, label}
-    }
-
-    private mtd paintRulerHeading(painter: *Painter, plot: Math.Rectangle, top: f32)
-    {
-        let colors  = .themeColors()
-        let size    = .themeMetrics()
-        let gap     = size.action_Gap
-        let left    = plot.x + gap
-        let title   = texts().ui_Elapsed
-        var right   = plot.right() - gap
-        let measure = .displayedMeasurement()
-        if measure.hasDuration()
+        if not hint.bounds.isEmpty()
         {
-            let badge = .measurementBadge(plot, top, measure)
-            let band  = badge.bounds.height - gap
-            painter.fillRoundRect(badge.bounds, size.corner_Chip, size.corner_Chip, colors.selection)
-            painter.drawString(badge.bounds.x + gap, top + (band - .monoFont.height) * 0.5, badge.label, .monoFont, colors.link)
-            right = badge.bounds.x - gap
+            painter.fillRoundRect(hint.bounds, size.corner_Chip, size.corner_Chip, colors.selection)
+            painter.drawString(hint.bounds.x + gap, Math.round(hint.bounds.vertCenter() - .monoFont.height * 0.5),
+                               hint.label, .monoFont, colors.link)
+        }
+    }
+
+    private mtd measurementBounds(plot: Math.Rectangle, measure: TraceInterval, width, height: f32)->Math.Rectangle
+    {
+        let first = .xAt(plot, measure.startUs)
+        let last = .xAt(plot, measure.endUs)
+        let left = Math.clamp(first, plot.x, plot.right())
+        let right = Math.clamp(last, plot.x, plot.right())
+        let x = Math.round(Math.clamp((left + right - width) * 0.5, plot.x, plot.right() - width))
+        return {x, plot.y - height, width, height}
+    }
+
+    private func measurementText(measure: TraceInterval)->String
+    {
+        let duration = measure.endUs - measure.startUs
+        return duration < 0.001 ? Format.toString("%{g3} ns", duration * 1_000.0) : timeText(duration)
+    }
+
+    private mtd measurementPreview(plot: Math.Rectangle)->{bounds: Math.Rectangle, label: String}
+    {
+        let measure = .displayedMeasurement()
+        if .drag != .Measure or not measure.hasDuration()
+        {
+            return {Math.Rectangle{}, String{}}
         }
 
-        let heading = Painter.elideString(title, .headingFont, Math.max(0, right - left))
-        painter.drawString(left, top, heading, .headingFont, colors.softText)
+        let gap = .themeMetrics().action_Gap
+        let label = Painter.elideString(measurementText(measure), .monoFont, Math.max(0, plot.width - 2 * gap))
+        let width = Math.min(plot.width, Painter.measureString(label, .monoFont).width + 2 * gap)
+        return {.measurementBounds(plot, measure, width, .monoFont.height + gap), label}
+    }
+
+    private mtd arrangeMeasureAction()
+    {
+        if let button = .analyzeButton
+        {
+            let plot = .plot()
+            let visible = .drag != .Measure and .measurement.hasDuration() and plot.width > 0 and plot.height > 0
+            if visible
+            {
+                let size = .themeMetrics()
+                let gap = size.action_Gap
+                let icon = .theme().icon(.Histogram, themeRowIconSize(size))
+                let padding = icon.sizeX + 5 * gap
+                let full = Format.toString("%  ·  %", measurementText(.measurement), texts().ui_Analyze)
+                let label = Painter.elideString(full, .labelFont, Math.max(0, plot.width - padding))
+                let width = Math.min(plot.width, Math.ceil(Painter.measureString(label, .labelFont).width) + padding)
+                let height = size.control_InspectorHeight - gap
+                var bounds = .measurementBounds(plot, .measurement, width, height)
+                // Leave the ruler grips available even when both ends fit beneath the button.
+                bounds.y -= gap
+                if button.text() != label
+                {
+                    button.setText(label)
+                }
+
+                button.setIcon(icon)
+                button.toolTip = texts().cmd_Analyze
+                button.setPosition(bounds)
+            }
+
+            button.show(visible)
+        }
     }
 
     private mtd measurementBand(plot: Math.Rectangle)->MeasurementBand
@@ -849,10 +873,10 @@ impl Timeline
 
         let x1 = Math.round(.xAt(plot, measure.startUs))
         let x2 = Math.round(.xAt(plot, measure.endUs))
-        let top = plot.y - .themeMetrics().action_Gap
+        let top = plot.y
         let left = Math.clamp(x1, plot.x, plot.right() - 1)
         let right = Math.min(plot.right(), Math.max(left + 1, x2))
-        return {{left, top, right - left, plot.bottom() - top - 1}, x1 >= plot.x, x2 <= plot.right()}
+        return {{left, top, right - left, plot.bottom() - top}, x1 >= plot.x, x2 <= plot.right()}
     }
 
     private mtd paintMeasurementEdges(painter: *Painter, band: MeasurementBand)
@@ -866,7 +890,14 @@ impl Timeline
         let arc = .themeColors().arc
         let gap = .themeMetrics().action_Gap
         let grip = Math.min(gap, box.width)
+        if let button = .analyzeButton where button.isLocallyVisible()
+        {
+            let x = Math.round(box.horzCenter())
+            painter.fillRect({x, button.position.bottom(), 1, box.y - button.position.bottom()}, arc)
+        }
+
         painter.fillRect({box.x, box.y, box.width, 1}, arc)
+        painter.fillRect({box.x, box.bottom() - 1, box.width, 1}, arc)
         if band.startVisible
         {
             painter.fillRect({box.x, box.y, 1, box.height}, arc.withAlphaF32(0.65))
@@ -956,13 +987,14 @@ impl Timeline
         painter.fillRect({plot.x - 1, plot.y, 1, rows.height}, colors.line)
         painter.fillRect({box.x, rows.bottom(), box.width, 1}, colors.line)
         .paintRuler(painter, rows)
-        let measure = .measurementBand(plot)
+        // Keep the last pixel inside the panel's own outline when rows extend to the edge.
+        var selectionPlot = rows
+        selectionPlot.height = Math.max(0, Math.min(rows.bottom(), box.bottom() - 1) - rows.y)
+        let measure = .measurementBand(selectionPlot)
         if not measure.bounds.isEmpty()
         {
             painter.fillRect(measure.bounds, colors.arc.withAlphaF32(0.10))
         }
-
-        painter.pushClippingRect(rows)
 
         var linked: Location
         var selectedFrame = -1_s64
@@ -971,17 +1003,25 @@ impl Timeline
             let selected = .document.event(.selection)
             let left     = Math.max(plot.x, .xAt(plot, selected.start))
             let right    = Math.min(plot.right(), .xAt(plot, selected.end))
-            if right > left
+            if right > left and not selectionPlot.isEmpty()
             {
-                painter.fillRect({left, rows.y, right - left, rows.height}, colors.arc.withAlphaF32(0.10))
+                painter.fillRect({left, selectionPlot.y, right - left, selectionPlot.height}, colors.arc.withAlphaF32(0.10))
                 let border = colors.arc.withAlphaF32(0.48)
                 let dash   = 2 * gap
-                var mark   = rows.y
-                while mark < rows.bottom()
+                var mark   = selectionPlot.y
+                while mark < selectionPlot.bottom()
                 {
-                    painter.fillRect({left, mark, 1, gap}, border)
-                    painter.fillRect({right - 1, mark, 1, gap}, border)
+                    let height = Math.min(gap, selectionPlot.bottom() - mark)
+                    painter.fillRect({left, mark, 1, height}, border)
+                    painter.fillRect({right - 1, mark, 1, height}, border)
                     mark += dash
+                }
+
+                var bottomDash = left
+                while bottomDash < right
+                {
+                    painter.fillRect({bottomDash, selectionPlot.bottom() - 1, Math.min(gap, right - bottomDash), 1}, border)
+                    bottomDash += dash
                 }
             }
 
@@ -995,6 +1035,7 @@ impl Timeline
             }
         }
 
+        painter.pushClippingRect(rows)
         let eventColors = .eventPaintColors()
         for pinned in [false, true]
         {
@@ -1202,6 +1243,7 @@ private impl IWnd for Timeline
 {
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
+        .arrangeMeasureAction()
         .clearHover()
         .scrollRows(.rowOffset)
         .scrollRows(.pinnedOffset, pinned: true)
@@ -1213,6 +1255,11 @@ private impl IWnd for Timeline
         {
             .refreshFonts()
             .layoutTracks()
+        }
+
+        if evt.kind == .ThemeChanged or evt.kind == .LanguageChanged
+        {
+            .arrangeMeasureAction()
         }
 
         .invalidate()
@@ -1343,6 +1390,7 @@ private impl IWnd for Timeline
         case .Escape where .drag == .Measure:
             .drag = .None
             .releaseMouse()
+            .arrangeMeasureAction()
             .invalidate()
 
         case .Escape where .measurement.hasDuration():

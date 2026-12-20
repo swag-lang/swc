@@ -2,7 +2,6 @@ ui_Name Trace de performances
 ui_NativeFormat Perfetto · Protobuf
 ui_JsonFormat Trace Event · JSON
 ui_GzipFormat Trace Event · JSON compressé
-ui_Fit Trace entière
 ui_TrackId TID %
 ui_QueueId File %
 ui_Overview Vue d’ensemble
@@ -29,7 +28,8 @@ ui_Arguments Détails de l’événement
 ui_AssetType Type de ressource
 ui_BytesRead Octets lus
 ui_Find Rechercher des événements
-cmd_Fit Afficher toute la trace
+cmd_Fit Ajuster à la vue
+cmd_ZoomMenu Zoom…
 cmd_ZoomIn Agrandir le zoom
 cmd_ZoomOut Réduire le zoom
 cmd_Frame Cadrer l’événement sélectionné
@@ -52,6 +52,7 @@ desc_CollapseTracks Ramène les pistes sélectionnées à une seule ligne.
 desc_ExpandAllTracks Affiche les lignes d’événements imbriqués dans toutes les pistes visibles.
 desc_CollapseAllTracks Ramène chaque piste visible à une seule ligne.
 desc_Fit Affiche toute la durée de la capture.
+desc_ZoomMenu Ouvre le menu de zoom de cette trace.
 desc_ZoomIn Agrandit le centre de la plage de temps visible.
 desc_ZoomOut Affiche une plage de temps plus large autour du centre.
 desc_Frame Centre la plage de temps sur l’événement sélectionné.

@@ -153,3 +153,32 @@ func frameGoldenTrace(window: *ViewerWindow)
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.dependencies.papier")
 }
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("json/trace-dispatch.json"), true, width: 850, height: 490)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    expect host.app.setLanguage("fr")
+    defer expect host.app.setLanguage(ReferenceLanguage)
+
+    let view = assume cast(*Panel, window.currentView)
+    expect view.runCommand(TraceCommands.Range, ["--start-us=18000", "--end-us=52000"])
+    var captured = false
+    host.app.sigFrame += func|host = ref host, window, view, captured = ref captured|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not deref captured
+        {
+            deref captured = true
+            Swag.require(menu.position.y < view.zoomLabel.surfaceRect().y)
+            var image = host.render(window)
+            Pixel.Testing.assertImageGolden(ref image, "trace.zoom-menu.papier")
+            Swag.require(host.dismissPopupMenu())
+        }
+    }
+
+    host.click(view.zoomLabel.surfaceRect().center())
+    Swag.require(captured)
+}

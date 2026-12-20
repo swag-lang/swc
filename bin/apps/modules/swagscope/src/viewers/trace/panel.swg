@@ -15,6 +15,7 @@ struct Panel
     inspector:     maybe *Inspector
     searchNames:   Array!{u8}
     navigation:    maybe *Navigation
+    late zoomLabel: *IconButton
     overview:      maybe *Overview
     body:          maybe *Wnd
     trackFinder:   maybe *Wnd
@@ -41,6 +42,16 @@ impl Panel
         }
 
         result.navigation = Navigation.create(result, host.fileName())
+        // The information group follows the footer layout used by other Scope viewers.
+        const TraceZoomWidth = 72.0
+        let info = host.createInfoGroup(TraceZoomWidth + result.themeMetrics().action_Gap)
+        with result.zoomLabel = Viewer.createZoomButton(info, "scope.trace.zoom", texts().cmd_ZoomMenu, TraceZoomWidth)
+        {
+            .preferredSize.x = TraceZoomWidth
+            .enable(false)
+            .sigPressed += func|result|(_) { result.sendCommandEvent(TraceCommands.ZoomMenu) }
+        }
+
         with result.body = Wnd.create!{Wnd}(result, "scope.trace.body")
         {
             .dockStyle = .Center
@@ -215,6 +226,38 @@ impl Panel
         let summary  = frames ? Format.toString(texts().ui_TotalFrames, duration, tracks, frames, events) :
                                Format.toString(texts().ui_Total, duration, tracks, events)
         .services.showDetails(me, summary)
+    }
+
+    private mtd refreshZoom(timeline: *Timeline)
+    {
+        .zoomLabel.enable(timeline.document.count != 0)
+        if timeline.document.count
+        {
+            let percent = timeline.document.duration / timeline.span * 100
+            let label = percent < 10_000 ? Format.toString("% %", cast(u32, Math.round(percent)), "%") :
+                        Format.toString("%{g3}×", percent / 100)
+            if .zoomLabel.text() != label
+            {
+                .zoomLabel.setText(label)
+            }
+        }
+    }
+
+    mtd showZoomMenu()
+    {
+        let timeline = unwrap .timeline
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        let size = themeRowIconSize(.themeMetrics())
+        for id in [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut]
+        {
+            let info = commandInfo(id)
+            let disabled = id == TraceCommands.ZoomIn ? timeline.span <= timeline.minimumSpan() :
+                           id == TraceCommands.ZoomOut and timeline.span >= timeline.document.duration
+            menu.addItem(info.title, id, .theme().icon(info.glyph, size), disabled: disabled,
+                         checked: id == TraceCommands.Fit and timeline.span == timeline.document.duration)
+        }
+
+        discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 
     private mtd sizeInspector()
@@ -419,11 +462,12 @@ private impl IWnd for Panel
         timeline.sigAnalysisInput += func|view = me, timeline|(_) { view.searchInputsChanged(timeline) }
         timeline.sigViewport += func|view = me, timeline|(_)
         {
-            view.navigation!.refresh(timeline)
+            view.refreshZoom(timeline)
             view.overview!.invalidate()
         }
 
         .navigation!.refresh(timeline)
+        .refreshZoom(timeline)
         .applyLayout()
         .reportDetails(timeline)
         .services.loadingChanged(me)
@@ -442,6 +486,7 @@ private impl IWnd for Panel
             .occurrences?.translate()
             .frameAnalysis?.translate()
             .translateTrackFinder()
+            .zoomLabel.toolTip = texts().cmd_ZoomMenu
             if let timeline = .timeline
             {
                 .reportDetails(timeline)

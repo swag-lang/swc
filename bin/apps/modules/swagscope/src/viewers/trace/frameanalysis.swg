@@ -73,8 +73,7 @@ impl FrameAnalysisPane
         let size = parent.themeMetrics()
         let pane = Wnd.create!{FrameAnalysisPane}(parent, "scope.trace.frameAnalysis", {0, 0, 0, 12 * size.list_LineHeight})
         pane.timeline = timeline
-        pane.dockStyle = .Bottom
-        pane.margin.y  = size.action_Gap
+        configureTimingPane(pane)
         let header = Wnd.create!{Wnd}(pane, "scope.trace.frameAnalysis.controls", {0, 0, 0, size.control_InspectorHeight})
         header.dockStyle = .Top
         with pane.close = Viewer.createReadingButton(header, .WndClose)
@@ -147,12 +146,13 @@ impl FrameAnalysisPane
         {
             .pane = pane
             .dockStyle = .Top
-            .margin = {size.list_Padding, 0, size.list_Padding, size.action_Gap}
+            .margin.w = size.action_Gap
         }
 
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.trace.frameAnalysis.rows")
         {
             .dockStyle = .Center
+            .backgroundStyle = .Transparent
             .updateFlags(.HotTrack | .Ellipsis | .StretchFirstColumn)
             .setSelectionMode(.Single)
             .setFirstColumnIconMargin(false)
@@ -305,6 +305,11 @@ impl FrameAnalysisPane
             sendSelection(me, stats.samples[stats.ranked[index]].location, true)
         }
     }
+}
+
+private impl IWnd for FrameAnalysisPane
+{
+    mtd impl onPaint(evt: *PaintEvent) => paintTimingPane(me, evt.paintContext.painter)
 }
 
 impl FramePeriodChart

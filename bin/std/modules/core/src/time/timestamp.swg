@@ -91,66 +91,31 @@ impl Timestamp
     // Shifts the timestamp by whole 24-hour days.
     mtd addDays(days: s32)
     {
-        if days > 0
-        {
-            .add(cast(u32, days), MillisecondsPerDay)
-        }
-        else
-        {
-            .remove(cast(u32, -cast(s64, days)), MillisecondsPerDay)
-        }
+        .shift(days, MillisecondsPerDay)
     }
 
     // Shifts the timestamp by whole hours.
     mtd addHours(hours: s32)
     {
-        if hours > 0
-        {
-            .add(cast(u32, hours), MillisecondsPerHour)
-        }
-        else
-        {
-            .remove(cast(u32, -cast(s64, hours)), MillisecondsPerHour)
-        }
+        .shift(hours, MillisecondsPerHour)
     }
 
     // Shifts the timestamp by whole minutes.
     mtd addMinutes(minutes: s32)
     {
-        if minutes > 0
-        {
-            .add(cast(u32, minutes), MillisecondsPerMinute)
-        }
-        else
-        {
-            .remove(cast(u32, -cast(s64, minutes)), MillisecondsPerMinute)
-        }
+        .shift(minutes, MillisecondsPerMinute)
     }
 
     // Shifts the timestamp by whole seconds.
     mtd addSeconds(seconds: s32)
     {
-        if seconds > 0
-        {
-            .add(cast(u32, seconds), MillisecondsPerSecond)
-        }
-        else
-        {
-            .remove(cast(u32, -cast(s64, seconds)), MillisecondsPerSecond)
-        }
+        .shift(seconds, MillisecondsPerSecond)
     }
 
     // Shifts the timestamp by whole milliseconds.
     mtd addMilliseconds(milliseconds: s32)
     {
-        if milliseconds > 0
-        {
-            .add(cast(u32, milliseconds), 1)
-        }
-        else
-        {
-            .remove(cast(u32, -cast(s64, milliseconds)), 1)
-        }
+        .shift(milliseconds, 1)
     }
 
     // Returns days elapsed since the timestamp epoch.
@@ -168,23 +133,24 @@ impl Timestamp
     // Returns milliseconds elapsed since the timestamp epoch.
     mtd const totalMilliseconds()->f64 => .ticks * (1.0_f64 / TicksPerMillisecond)
 
-    // Adds a scaled millisecond interval.
-    private mtd add(value: u32, scale: u64)
+    // Shifts by a signed count of fixed-length units.
+    private mtd shift(value: s32, millisecondsPerUnit: u64)
     {
-        var millis = value * scale
+        // Widen before taking the magnitude to support the minimum s32 offset.
+        let magnitude = cast(u64, Math.abs(cast(s64, value)))
+        let millis    = magnitude * millisecondsPerUnit
         Swag.assert(millis <= MaxMillisecondsToYear10000, "overflow")
-        millis *= TicksPerMillisecond
-        Swag.assert(millis <= (MaxTicks - .ticks), "overflow")
-        .ticks += millis
-    }
+        let offsetTicks = millis * TicksPerMillisecond
 
-    // Subtracts a scaled millisecond interval.
-    private mtd remove(value: u32, scale: u64)
-    {
-        var millis = value * scale
-        Swag.assert(millis <= MaxMillisecondsToYear10000, "overflow")
-        millis *= TicksPerMillisecond
-        Swag.assert(millis <= .ticks, "ticks overflow")
-        .ticks -= millis
+        if value > 0
+        {
+            Swag.assert(offsetTicks <= MaxTicks - .ticks, "overflow")
+            .ticks += offsetTicks
+        }
+        else
+        {
+            Swag.assert(offsetTicks <= .ticks, "ticks overflow")
+            .ticks -= offsetTicks
+        }
     }
 }

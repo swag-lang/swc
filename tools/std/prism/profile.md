@@ -53,7 +53,14 @@ tab for capture counts and paths.
   any existing data copied into replacement buffers.
 - **Complete proxy acceleration batch** covers the time from preparing a Vulkan batch until the
   device thread observes its finished fence. **Record and submit proxy acceleration** covers
-  the worker portion on the Prism Proxy track.
+  the worker portion on the Prism Proxy track. The batch reports its proxy and triangle counts,
+  its time budget and its measured build time. The budget is 15% of the view's target frame time
+  (`--render.resolution.targetMs`). The admission window shrinks when a multi-proxy batch overruns
+  and recovers as later builds fit. Compare `admission_us`, `predicted_us` and `build_us` in the
+  batch details. The first batch measures a single proxy before adapting. Its extra spans on the
+  Prism Proxy track time the build command, barrier, command-buffer end and submission.
+  `gpu_timed` distinguishes GPU timestamps from the measured submission-to-fence interval on
+  a queue without timestamps.
 - **Opening** shows when the host requested the model, when scene import finished, when the
   graphics device and renderer were ready, when the first frame was presented and when opening
   streaming stopped needing service. On an opening capture, the Prism View thread shows the

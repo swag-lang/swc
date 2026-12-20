@@ -61,16 +61,26 @@ impl StreamingScheduler
 // publications. A driver call or a thread deschedule can still exceed the window.
 struct StreamingFrameBudget
 {
-    clock: Time.Stopwatch
+    clock:   Time.Stopwatch
+    startNs: u64
+    frameNs: f64
+    gpuNs:   f64
 }
 
 impl StreamingFrameBudget
 {
-    func start(limited: bool)->StreamingFrameBudget
+    const GpuFrameShare = 0.15
+
+    // Reserve a share of the requested frame time for asynchronous GPU streaming work.
+    func start(limited: bool, targetMs: f32)->StreamingFrameBudget
     {
         var result: #returntype
+        let frameMs    = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
+        result.frameNs = cast(f64, frameMs) * 1_000_000
+        result.gpuNs   = result.frameNs * GpuFrameShare
         if limited
         {
+            result.startNs = snapshotNow()
             result.clock.start()
         }
 

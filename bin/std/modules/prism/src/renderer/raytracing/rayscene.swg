@@ -533,8 +533,8 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 // detail, chosen from the spacing of the probes rather than from the camera, so that the traced
 // scene does not change as the camera moves. [[RayScene.stage]] takes the proxy once it is
 // resident; [[RayScene.update]] then adds the staged proxies together, appending their
-// hierarchies to the arrays and writing only what was appended, once enough triangles wait or
-// the oldest waited `BatchFrames` frames: never one update per primitive per frame, since every
+// hierarchies to the arrays and writing only what was appended, coalescing ready proxies for
+// one target frame interval when streaming asynchronously. Every
 // update is an edit of the light the probes restart from. A primitive whose levels are released
 // leaves at the next update, and the arrays are compacted once departed proxies hold as many
 // triangles as the live ones. Each instance carries the error of its proxy in world units:
@@ -560,7 +560,7 @@ struct RayScene
     leaving:           Array!{u32}     // Primitives that leave at the next update.
     entered:           Array!{u32}     // Primitives the last update added, for the acceleration structures.
     left:              Array!{u32}     // Primitives the last update removed.
-    waited:            u32             // Frames the oldest staged change has waited.
+    readySinceNs:      u64             // First service of the current ready group.
     baseVertices:      u64             // Ends of the arrays after the upload: a compaction moves only what follows.
     baseNodes:         u64
     baseTriangles:     u64
@@ -676,15 +676,6 @@ impl RayScene
                not material.texture(.Transmission).isPresent()
     }
 
-    // An update takes the staged proxies once they hold this many triangles, or once the oldest
-    // waited this many frames (std.prism.024, stage 9).
-    const BatchTriangles = 65536_u64
-    const BatchFrames    = 8_u32
-
-    // An update moves at most this many triangles of built proxies into the arrays, a few
-    // milliseconds of copies; the rest wait for the next frames.
-    const InsertTriangles = 65536_u64
-
     // Reports whether `device` runs the traced passes: compute and storage buffers.
     func isSupported(device: IDevice)->bool
     {
@@ -747,7 +738,7 @@ impl RayScene
         .entered.clear()
         .left.clear()
         .stagedTriangles       = 0
-        .waited                = 0
+        .readySinceNs          = 0
         .garbage               = 0
         .counters              = {}
         .pendingUpload         = false
@@ -1226,13 +1217,10 @@ internal impl RayScene
         }
     }
 
-    // Adds the staged proxies whose hierarchy is built and removes the departing primitives when
-    // the batch is due: once the built proxies hold `BatchTriangles` triangles, once the oldest
-    // change waited `BatchFrames` calls, one per frame, or at once with `last`, when no other
-    // proxy is on its way. An update moves at most `InsertTriangles` triangles; the proxies it
-    // leaves, and those still building, enter at the next ones. Writes what changed to the GPU, and returns whether the geometry changed; `entered` and
-    // `left` then list the primitives added and removed.
-    mtd update(device: IDevice, last: bool = false, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null)->bool fail
+    // Gives ready proxies one target frame interval to accumulate, then publishes them within
+    // the service window. Departures and the last proxies on their way can publish immediately.
+    // After publication, `entered` and `left` list the primitives added and removed.
+    mtd update(device: IDevice, last: bool = false, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
     {
         .reapRetired()
         var clock: Time.Stopwatch
@@ -1244,34 +1232,26 @@ internal impl RayScene
 
         .entered.clear()
         .left.clear()
-        if .staged.isEmpty() and .leaving.isEmpty()
+        let ready = not .staged.isEmpty() and not .staged[0].work.isPending()
+        if not ready
         {
-            .waited = 0
-            return false
+            .readySinceNs = 0
+            if .leaving.isEmpty()
+            {
+                return false
+            }
         }
-
-        // Only the proxies whose hierarchy is built enter, oldest first, so that the arrays
-        // keep the order of arrival.
-        var ready = 0_u64
-        var readyTriangles = 0_u64
-        while ready < .staged.count and not .staged[ready].work.isPending()
+        else if not last and .leaving.isEmpty() and budget.startNs
         {
-            readyTriangles += .staged[ready].triangles.count
-            ready += 1
-        }
+            if not .readySinceNs
+            {
+                .readySinceNs = budget.startNs
+            }
 
-        .waited += 1
-        if not last and
-           .leaving.isEmpty() and
-           readyTriangles < BatchTriangles and
-           .waited < BatchFrames
-        {
-            return false
-        }
-
-        if not ready and .leaving.isEmpty()
-        {
-            return false
+            if cast(f64, budget.startNs - .readySinceNs) < budget.frameNs
+            {
+                return false
+            }
         }
 
         clock.start()
@@ -1285,20 +1265,18 @@ internal impl RayScene
             .remove(primitive)
         }
 
-        // Keep each proxy atomic and allow one oversized proxy to make progress.
-        var taken     = 0_u64
-        var triangles = 0_u64
-        var counted   = 0_u64
-        while taken < ready
+        // Keep arrival order and give each atomic proxy a chance to make progress.
+        var taken   = 0_u64
+        var counted = 0_u64
+        while taken < .staged.count and not .staged[taken].work.isPending()
         {
-            let proxy = .staged[taken]
-            if taken and triangles + proxy.triangles.count > InsertTriangles
+            if taken and not budget.hasRoom()
             {
                 break
             }
 
-            triangles += proxy.triangles.count
-            counted   += proxy.counted
+            let proxy = .staged[taken]
+            counted += proxy.counted
             .insert(proxy)
             Memory.delete(proxy)
             taken += 1
@@ -1307,7 +1285,10 @@ internal impl RayScene
         .staged.removeAtOrdered(0, taken)
         .leaving.clear()
         .stagedTriangles -= counted
-        .waited = taken < ready ? BatchFrames : 0
+        if .staged.isEmpty() or .staged[0].work.isPending()
+        {
+            .readySinceNs = 0
+        }
 
         // Departed proxies are dropped once they hold as many triangles as the live ones.
         let streamedTriangles = .triangles.count - .baseTriangles

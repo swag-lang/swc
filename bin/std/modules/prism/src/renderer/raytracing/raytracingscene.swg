@@ -41,7 +41,7 @@ struct RayTracingScene
     proxyBuilds:      Array!{RayProxyBuild}
     proxyBuilding:    Array!{RayProxyBuild}
     proxyRecording:   maybe *VulkanProxyRecording
-    proxyPublished:   bool     // Whether the first streamed bottom level can be used by a frame.
+    proxyPace:        ProxyBuildPace
     entering:         u64     // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
     placements:       Array!{RayPlacement}     // Instances of the top level of the frame.
@@ -75,6 +75,81 @@ struct RayProxyBuild
     triangles: u32
 }
 
+struct ProxyBuildSample
+{
+    count:       u64
+    triangles:   u64
+    budgetNs:    f64
+    admissionNs: f64
+    predictedNs: f64
+    elapsedNs:   f64
+    gpuTimed:    bool
+}
+
+// Submissions have a cost per structure as well as a cost that grows with the geometry.
+struct ProxyBuildPace
+{
+    structureNs:    f64
+    triangleNs:     f64
+    gpuTimed:       bool
+    admissionScale: f64 = 1
+}
+
+impl ProxyBuildPace
+{
+    mtd const estimateNs(count, triangles: u64)->f64 => .structureNs * cast(f64, count) + .triangleNs * cast(f64, triangles)
+
+    mtd const admissionNs(budgetNs: f64)->f64 => budgetNs * .admissionScale
+
+    mtd const admits(count, triangles: u64, budgetNs: f64)->bool
+    {
+        // The first build calibrates the device. An indivisible build can always go alone.
+        if count == 1
+        {
+            return true
+        }
+
+        return .structureNs > 0 and .estimateNs(count, triangles) <= .admissionNs(budgetNs)
+    }
+
+    mtd observe(sample: ProxyBuildSample)
+    {
+        if sample.elapsedNs <= 0 or not sample.count or not sample.triangles or (.gpuTimed and not sample.gpuTimed)
+        {
+            return
+        }
+
+        let structureNs = sample.elapsedNs * 0.5 / cast(f64, sample.count)
+        let triangleNs  = sample.elapsedNs * 0.5 / cast(f64, sample.triangles)
+        if not .structureNs or sample.gpuTimed != .gpuTimed
+        {
+            deref me = {structureNs, triangleNs, sample.gpuTimed}
+            return
+        }
+
+        // A slower sample takes effect immediately. Open up gradually on faster samples.
+        let predicted = .estimateNs(sample.count, sample.triangles)
+        let weight    = sample.elapsedNs > predicted ? 1.0 : 0.25
+        .structureNs += (structureNs - .structureNs) * weight
+        .triangleNs  += (triangleNs - .triangleNs) * weight
+
+        if sample.budgetNs > 0
+        {
+            // Reserve room when a batch misses the budget. A single indivisible build may
+            // exceed it regardless of the reserve. Release the reserve as measured GPU work fits.
+            if sample.elapsedNs <= sample.budgetNs
+            {
+                let progress = sample.elapsedNs / (sample.budgetNs + sample.elapsedNs)
+                .admissionScale += (1 - .admissionScale) * progress
+            }
+            else if sample.count > 1
+            {
+                .admissionScale *= sample.budgetNs / sample.elapsedNs
+            }
+        }
+    }
+}
+
 // Records the builds of a [[RayTracingScene]]: its bottom levels, or its top level.
 struct RayTracingScenePass
 {
@@ -105,11 +180,6 @@ impl RayTracingScene
 {
     // Keep the cheaper constructor to small workloads on devices that need it.
     const FastBuildTriangleLimit = 4096
-
-    // Amortize submission of small proxies while bounding the work between graphics frames.
-    const FirstProxyBuildLimit    = 8
-    const ProxyBuildLimit         = 32
-    const ProxyBuildTriangleLimit = 64 * 1024
 
     // Reports whether `device` traces acceleration structures with ray queries.
     func isSupported(device: IDevice)->bool => device.features().rayQuery
@@ -172,7 +242,7 @@ impl RayTracingScene
         .proxyInputs.clear()
         .building.clear()
         .pendingProxies = false
-        .proxyPublished = false
+        .proxyPace      = {}
         .releaseTop(device)
         device.destroyBuffer(.positions)
         device.destroyBuffer(.indices)
@@ -311,7 +381,7 @@ impl RayTracingScene
     }
 
     // Publishes the last batch, keeping its progress if a bottom level cannot be allocated.
-    mtd publishProxies(device: IDevice, scene: *const RayScene) fail
+    mtd publishProxies(device: IDevice, scene: *const RayScene, budget: StreamingFrameBudget = {}) fail
     {
         if not .pendingProxies
         {
@@ -342,7 +412,7 @@ impl RayTracingScene
 
         while .entering < scene.entered.count
         {
-            if vulkan and not vulkan.canQueueStreamTransfer()
+            if not budget.hasRoom() or (vulkan and not vulkan.canQueueStreamTransfer())
             {
                 return
             }
@@ -418,6 +488,7 @@ impl RayTracingScene
             structure.built = true
         }
 
+        .proxyPace.observe(recording.sample)
         .finishProxyBuilds(device, true)
     }
 
@@ -437,7 +508,6 @@ impl RayTracingScene
                 device.destroyAccelerationStructure(.bottoms[build.primitive])
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
-                .proxyPublished = true
                 .placements.clear()
             }
             else
@@ -455,8 +525,8 @@ impl RayTracingScene
         .proxyBuilding.clear()
     }
 
-    // Starts recording a small batch separately from the render graph.
-    mtd submitProxyBuilds(device: IDevice, profile: maybe *ProfileSnapshot) fail
+    // Starts builds whose inputs are resident and whose estimated time fits the GPU budget.
+    mtd submitProxyBuilds(device: IDevice, budget: StreamingFrameBudget, profile: maybe *ProfileSnapshot) fail
     {
         if .proxyRecording or .proxyBuilds.isEmpty()
         {
@@ -464,16 +534,12 @@ impl RayTracingScene
         }
 
         let vulkan = catch cast(*VulkanDevice, device) { return; }
-        var handles: [ProxyBuildLimit] AccelerationStructureHandle
+        var handles: Array!{AccelerationStructureHandle}
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()
-        // Make the first hardware proxies available before batching work for throughput.
-        let limit     = .proxyPublished ? ProxyBuildLimit : FirstProxyBuildLimit
-        let count     = Math.min(.proxyBuilds.count, limit)
-        var consumed  = 0_u64
-        var triangles = 0_u64
-        let builds    = .proxyBuilds.toSlice()
-        for build in builds[0 until count]
+        var sample = ProxyBuildSample{budgetNs: budget.gpuNs}
+        var consumed = 0_u64
+        for build in .proxyBuilds
         {
             let inputs = ref .proxyInputs[build.primitive]
             if inputs.pending != build.bottom
@@ -482,22 +548,26 @@ impl RayTracingScene
                 continue
             }
 
-            // An oversized proxy still advances when it is the first ready build in the batch.
+            let triangles = sample.triangles + build.triangles
             if not vulkan.streamDone(inputs.uploadSequence) or
-               (not .proxyBuilding.isEmpty() and triangles + build.triangles > ProxyBuildTriangleLimit)
+               not .proxyPace.admits(sample.count + 1, triangles, sample.budgetNs) or
+               (sample.count and not budget.hasRoom())
             {
                 break
             }
 
-            consumed  += 1
-            triangles += build.triangles
-            handles[.proxyBuilding.count] = build.bottom
+            consumed         += 1
+            sample.count     += 1
+            sample.triangles  = triangles
+            handles.add(build.bottom)
             .proxyBuilding.add(build)
         }
 
         if not .proxyBuilding.isEmpty()
         {
-            .proxyRecording = try vulkan.recordProxyBuilds(handles[0 until .proxyBuilding.count], profile)
+            sample.admissionNs = .proxyPace.admissionNs(sample.budgetNs)
+            sample.predictedNs = .proxyPace.estimateNs(sample.count, sample.triangles)
+            .proxyRecording = try vulkan.recordProxyBuilds(handles.toSlice(), sample, profile)
         }
 
         .proxyBuilds.removeAtOrdered(0, consumed)

@@ -1495,8 +1495,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: the `Prism Proxy` track puts the first Bistro batch's recording and submission
   at 1 ms in some openings and 7.8 or 24.2 s in others. One 43 s capture presented frames
   and finished the geometry transfers without observing a completed native proxy batch.
-  Measure the first batch's build command, barrier, command-buffer end and submission
-  separately on this driver.
+  The first-batch spans pinned a 9.16 s stall on the Arc to recording the barrier after the
+  build command. The build command, command-buffer end and submission together took 0.044 ms.
+  Another recording entered that barrier and did not return before the capture ended.
+  Compare the exact builder variant warmed during startup with the variant recorded by the first
+  streamed batch, and measure first presentation separately from the first hardware lighting.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,
@@ -7158,10 +7161,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: reserving append capacity for traced proxy geometry reduced the transfer volume from
   2.00–2.11 GB to 1.21–1.29 GB over 26–28 batches. In the matched longer captures, the geometry
   transfers ended at 6.9 s and 5.3 s, and the opening settled at 14.1 s and 9.7 s, respectively.
-  The hardware probes started before the last geometry transfer in both captures. A later
-  comparison reduced native acceleration batches from 199 to 61. The last native batch completed
-  within 20 ms of the streaming milestone in the completed captures, and the first batch's
-  recording can dominate this path (std.prism.021).
+  The hardware probes started before the last geometry transfer in both captures. With adaptive
+  native batching, the same 1,591 Bistro proxies took 118 batches at a 1.245 ms GPU budget and 71
+  at 4.995 ms. The last native batch completed within 20 ms of the streaming milestone in the
+  earlier completed captures. The first batch's recording can still dominate this path
+  (std.prism.021).
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source

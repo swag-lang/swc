@@ -41,6 +41,16 @@ impl FrameTrace
     {
         let start = .microseconds(span.start)
         let end   = .microseconds(span.end)
+        if span.proxyBatch.count
+        {
+            let batch = span.proxyBatch
+            let args  = Format.toString("{\"proxy_count\":%,\"triangles\":%,\"budget_us\":%{f3},\"admission_us\":%{f3},\"predicted_us\":%{f3},\"build_us\":%{f3},\"gpu_timed\":%}",
+                                        batch.count, batch.triangles, batch.budgetNs / 1000, batch.admissionNs / 1000,
+                                        batch.predictedNs / 1000, batch.elapsedNs / 1000, batch.gpuTimed ? "true" : "false")
+            .event(span.name, "streaming", 1, span.thread, start, end - start, args)
+            return
+        }
+
         let bytes = span.transfer ? "transfer_bytes" : "read_bytes"
         if span.asset.isEmpty()
         {

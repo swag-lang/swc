@@ -2003,7 +2003,7 @@ internal impl Renderer
     // Adds the staged proxy levels of the streamed primitives to the traced scene and removes the
     // primitives that left, when their batch is due ([[RayScene.update]]) or no other proxy is on
     // its way, with their bottom levels on a device with ray queries.
-    mtd updateTracedScene() fail
+    mtd updateTracedScene(budget: StreamingFrameBudget = {}) fail
     {
         if not .rayScene.uploaded
         {
@@ -2013,7 +2013,7 @@ internal impl Renderer
         if .rayStructures.pendingProxies
         {
             let pending = .frameProfiler.beginJob("traced pending proxies")
-            try .rayStructures.publishProxies(.device, ref .rayScene)
+            try .rayStructures.publishProxies(.device, ref .rayScene, budget)
             .frameProfiler.endJob(pending)
             if .rayStructures.pendingProxies
             {
@@ -2023,7 +2023,7 @@ internal impl Renderer
 
         let last     = .meshStreaming and not .meshStreaming.proxiesComing()
         let updating = .frameProfiler.beginJob("traced scene update")
-        let changed  = try .rayScene.update(.device, last, .streamScheduler != null, .profileCapture)
+        let changed  = try .rayScene.update(.device, last, .streamScheduler != null, .profileCapture, budget)
         .frameProfiler.endJob(updating)
         if not changed or not .rayStructures.isBuilt()
         {
@@ -2031,7 +2031,7 @@ internal impl Renderer
         }
 
         let publishing = .frameProfiler.beginJob("traced publish proxies")
-        try .rayStructures.publishProxies(.device, ref .rayScene)
+        try .rayStructures.publishProxies(.device, ref .rayScene, budget)
         .frameProfiler.endJob(publishing)
     }
 

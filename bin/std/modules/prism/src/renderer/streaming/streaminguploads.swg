@@ -47,7 +47,7 @@ internal impl Renderer
         {
             if textures.planAvailable() and
                budget.hasRoom() and
-               try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, budget|() fail
+               try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, ref budget|() fail
             {
                 try renderer.admitMeshBatch(textures, meshes, capped, viewDemandOnly, budget)
             })
@@ -68,7 +68,7 @@ internal impl Renderer
         if let geometry = meshes where geometry.planner
         {
             if budget.hasRoom() and
-               try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, budget|() fail
+               try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, ref budget|() fail
             {
                 try renderer.pumpStreaming(images, geometry, capped, viewDemandOnly, budget)
             })

@@ -12,16 +12,19 @@ struct VulkanBuildInput
 
 struct VulkanProxyRecording
 {
-    work:      Swag.Work
-    profile:   ProfileWork
-    pool:      VkCommandPool
-    commands:  VkCommandBuffer
-    fence:     VkFence
-    submitted: bool
-    inputs:    Array!{VulkanBuildInput}
-    builds:    Array!{VkAccelerationStructureBuildGeometryInfoKHR}
-    error:     String
-    retired:   Array!{VulkanProxyResources}
+    work:        Swag.Work
+    profile:     ProfileWork
+    sample:      ProxyBuildSample
+    pool:        VkCommandPool
+    commands:    VkCommandBuffer
+    fence:       VkFence
+    timestamps:  VkQueryPool
+    submittedNs: u64
+    submitted:   bool
+    inputs:      Array!{VulkanBuildInput}
+    builds:      Array!{VkAccelerationStructureBuildGeometryInfoKHR}
+    error:       String
+    retired:     Array!{VulkanProxyResources}
 }
 
 struct VulkanProxyResources
@@ -63,11 +66,12 @@ impl VulkanDevice
 {
     // The device thread snapshots the live handles. Only the worker touches this command pool
     // until recording ends, including the build barrier that can invoke the driver compiler.
-    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, profile: maybe *ProfileSnapshot)->*VulkanProxyRecording fail
+    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, sample: ProxyBuildSample, profile: maybe *ProfileSnapshot)->*VulkanProxyRecording fail
     {
         let recording = Memory.new!{VulkanProxyRecording}()
         defer #fail .releaseProxyRecording(recording)
         recording.profile = profile?.beginWork("Complete proxy acceleration batch") orelse ProfileWork{}
+        recording.sample  = sample
 
         recording.inputs.reserve(handles.count)
         for handle in handles
@@ -99,7 +103,7 @@ impl VulkanDevice
         {
             let worker = profile?.beginWork("Record and submit proxy acceleration") orelse ProfileWork{}
             defer worker.finish()
-            catch device.buildProxies(recording) as error
+            catch device.buildProxies(recording, profile) as error
             {
                 recording.error = Errors.message(error)
             }
@@ -108,8 +112,10 @@ impl VulkanDevice
         return recording
     }
 
-    mtd buildProxies(recording: *VulkanProxyRecording) fail
+    mtd buildProxies(recording: *VulkanProxyRecording, profile: maybe *ProfileSnapshot) fail
     {
+        // The calibration batch can hit cold driver compilation. Time its native calls separately.
+        let stages = recording.sample.predictedNs == 0 ? profile : null
         let pool = VkCommandPoolCreateInfo{queueFamilyIndex: .queues[0].family}
         try check(.vkd.vkCreateCommandPool(.device, ref pool, null, ref recording.pool), "vkCreateCommandPool")
         let allocate = VkCommandBufferAllocateInfo{commandPool: recording.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
@@ -117,7 +123,23 @@ impl VulkanDevice
 
         let commands = recording.commands
         let begin    = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
+        if .queues[0].timestampMask
+        {
+            let info = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_TIMESTAMP, queryCount: 2}
+            var pool: VkQueryPool
+            if .vkd.vkCreateQueryPool(.device, ref info, null, ref pool) == .VK_SUCCESS
+            {
+                recording.timestamps = pool
+            }
+        }
+
         try check(.vkd.vkBeginCommandBuffer(commands, ref begin), "vkBeginCommandBuffer")
+        let timed = recording.timestamps != cast(VkQueryPool, 0)
+        if timed
+        {
+            .vkd.vkCmdResetQueryPool(commands, recording.timestamps, 0, 2)
+        }
+
         let before = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                       srcAccessMask: .VK_ACCESS_2_MEMORY_WRITE_BIT,
                                       dstStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
@@ -132,19 +154,52 @@ impl VulkanDevice
             ranges.add(input.ranges.buffer)
         }
 
-        .vkd.vkCmdBuildAccelerationStructuresKHR!(commands, cast(u32, recording.builds.count), recording.builds.buffer, ranges.buffer)
+        if timed
+        {
+            .vkd.vkCmdWriteTimestamp2(commands, .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, recording.timestamps, 0)
+        }
+
+        scope
+        {
+            let stage = stages?.beginWork("Encode proxy acceleration builds") orelse ProfileWork{}
+            defer stage.finish()
+            .vkd.vkCmdBuildAccelerationStructuresKHR!(commands, cast(u32, recording.builds.count), recording.builds.buffer, ranges.buffer)
+        }
+
         let after = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                                      srcAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                                      dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                      dstAccessMask: .VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR}
         dependency.pMemoryBarriers = ref after
-        .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
-        try check(.vkd.vkEndCommandBuffer(commands), "vkEndCommandBuffer")
+        scope
+        {
+            let stage = stages?.beginWork("Encode proxy acceleration barrier") orelse ProfileWork{}
+            defer stage.finish()
+            .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
+        }
+
+        if timed
+        {
+            .vkd.vkCmdWriteTimestamp2(commands, .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, recording.timestamps, 1)
+        }
+
+        scope
+        {
+            let stage = stages?.beginWork("End proxy command buffer") orelse ProfileWork{}
+            defer stage.finish()
+            try check(.vkd.vkEndCommandBuffer(commands), "vkEndCommandBuffer")
+        }
 
         let fence: VkFenceCreateInfo = {}
         try check(.vkd.vkCreateFence(.device, ref fence, null, ref recording.fence), "vkCreateFence")
-        try .submitPrivateGraphics(commands, recording.fence)
-        recording.submitted = true
+        scope
+        {
+            let stage = stages?.beginWork("Submit proxy command buffer") orelse ProfileWork{}
+            defer stage.finish()
+            try .submitPrivateGraphics(commands, recording.fence)
+            recording.submittedNs = snapshotNow()
+            recording.submitted   = true
+        }
     }
 
     mtd proxyFenceStatus(fence: VkFence)->VkResult
@@ -173,8 +228,32 @@ impl VulkanDevice
         }
 
         try check(status, "vkGetFenceStatus")
-        recording.profile.finish()
+        .measureProxyBatch(recording)
+        recording.profile.finish(proxyBatch: recording.sample)
         return true
+    }
+
+    mtd measureProxyBatch(recording: *VulkanProxyRecording)
+    {
+        if recording.timestamps != cast(VkQueryPool, 0)
+        {
+            var times: [2] u64
+            let result = .vkd.vkGetQueryPoolResults(.device, recording.timestamps, 0, 2, #sizeof(times), ref times[0], #sizeof(u64), .VK_QUERY_RESULT_64_BIT)
+            if result == .VK_SUCCESS
+            {
+                let mask  = .queues[0].timestampMask
+                let start = times[0] & mask
+                let end   = times[1] & mask
+                let ticks = end >= start ? end - start : mask - start + end + 1
+                recording.sample.elapsedNs = cast(f64, Math.max(ticks, 1)) * .timestampPeriod
+                recording.sample.gpuTimed  = true
+                return
+            }
+        }
+
+        // A queue without timestamps still gives an upper bound after submission, without
+        // charging the driver compilation and recording that may precede the submission.
+        recording.sample.elapsedNs = cast(f64, Math.max(snapshotNow() - recording.submittedNs, 1))
     }
 
     mtd releaseProxyRecording(recording: *VulkanProxyRecording, completed = false)
@@ -188,6 +267,7 @@ impl VulkanDevice
             }
         }
 
+        .vkd.vkDestroyQueryPool(.device, recording.timestamps, null)
         .vkd.vkDestroyFence(.device, recording.fence, null)
         .vkd.vkDestroyCommandPool(.device, recording.pool, null)
         Memory.delete(recording)

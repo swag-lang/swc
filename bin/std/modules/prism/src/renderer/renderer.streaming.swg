@@ -514,7 +514,7 @@ internal impl Renderer
             }
         }
 
-        let budget = StreamingFrameBudget.start(.streamScheduler != null)
+        let budget = StreamingFrameBudget.start(.streamScheduler != null, .settings.resolution.targetMs)
         let memory = profiler.beginJob("stream memory", streaming)
         if .device is VulkanDevice as device where .streamScheduler
         {
@@ -563,12 +563,12 @@ internal impl Renderer
         try .rayStructures.publishBuiltProxies(.device)
         if budget.hasRoom()
         {
-            try .updateTracedScene()
+            try .updateTracedScene(budget)
         }
 
         if budget.hasRoom()
         {
-            try .rayStructures.submitProxyBuilds(.device, .profileCapture)
+            try .rayStructures.submitProxyBuilds(.device, budget, .profileCapture)
         }
 
         profiler.endJob(traced)

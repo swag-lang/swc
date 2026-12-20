@@ -121,8 +121,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     Swag.require(not changed and traced.retired.isEmpty())
 }
 
-// Staged proxies enter the traced scene together: an update waits until the oldest waited
-// `BatchFrames` frames, or until they hold `BatchTriangles` triangles. A primitive staged again
+// Ready proxies enter the traced scene together after the coalescing interval. A primitive staged again
 // is replaced, one withdrawn leaves, and once departed proxies hold as many triangles as the
 // live ones the arrays are compacted, every live proxy keeping the same geometry. Nothing staged,
 // nothing changes.
@@ -144,33 +143,29 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     let large          = sphereStreams(6)
     let smallTriangles = cast(u32, small.indices.count / 3)
     let largeTriangles = cast(u32, large.indices.count / 3)
-    Swag.require(cast(u64, largeTriangles) >= RayScene.BatchTriangles)
 
-    // Two small proxies staged one frame apart enter in one update, when the first waited
-    // `BatchFrames` frames.
+    // Polling more frequently does not make the batch ready any sooner.
+    const FrameNs = 16_000_000
+    var window = StreamingFrameBudget{startNs: 10_000_000, frameNs: FrameNs}
     traced.stage(0, small.streams.view(small.indices.toSlice()), 0.1)
     traced.awaitStaged()
-    Swag.require(not expect traced.update(gpu))
+    let firstPoll = expect traced.update(gpu, budget: window)
+    Swag.require(not firstPoll)
     traced.stage(1, small.streams.view(small.indices.toSlice()), 0.2)
     traced.awaitStaged()
-    var frames = 1_u32
-    for
-    {
-        frames += 1
-        if expect traced.update(gpu)
-        {
-            break
-        }
-
-        Swag.require(frames < RayScene.BatchFrames, "the staged proxies waited too long")
-    }
-
-    Swag.require(frames == RayScene.BatchFrames and traced.entered.count == 2 and traced.left.count == 0)
+    window.startNs += FrameNs - 1
+    let early = expect traced.update(gpu, budget: window)
+    let repeated = expect traced.update(gpu, budget: window)
+    Swag.require(not early and not repeated)
+    window.startNs += 1
+    let due = expect traced.update(gpu, budget: window)
+    Swag.require(due)
+    Swag.require(traced.entered.count == 2 and traced.left.count == 0)
     Swag.require(traced.primitives[0].triangleCount == smallTriangles and traced.primitives[1].triangleCount == smallTriangles)
     Swag.require(traced.errors[0] == 0.1 and traced.errors[1] == 0.2 and traced.revision == 1)
     Swag.require(traced.stats().proxies == 2 and traced.stats().updates == 1)
 
-    // A batch of enough triangles enters at once.
+    // Without an asynchronous service window, publish the ready geometry straight away.
     traced.stage(2, large.streams.view(large.indices.toSlice()), 0)
     traced.awaitStaged()
     Swag.require(expect traced.update(gpu), "a full batch waited")
@@ -196,13 +191,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     // Staged again, a primitive leaves and enters in the same update.
     traced.stage(1, small.streams.view(small.indices.toSlice()), 0.3)
     traced.awaitStaged()
-    for RayScene.BatchFrames
-    {
-        if expect traced.update(gpu)
-        {
-            break
-        }
-    }
+    Swag.require(expect traced.update(gpu))
 
     Swag.require(traced.left.count == 1 and
                  traced.entered.count == 1 and
@@ -212,13 +201,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     // The large proxy leaves: its triangles outnumber the live ones, so the arrays are compacted.
     traced.withdraw(2)
-    for RayScene.BatchFrames
-    {
-        if expect traced.update(gpu)
-        {
-            break
-        }
-    }
+    Swag.require(expect traced.update(gpu))
 
     Swag.require(traced.left.count == 1 and traced.left[0] == 2 and traced.primitives[2].triangleCount == 0)
     Swag.require(traced.stats().compactions == 1 and traced.garbage == 0 and traced.stats().proxies == 2)
@@ -380,4 +363,44 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     {
         Swag.require(streamed.proxy == streamed.levels.count - 1)
     }
+}
+// Scheduling depends on elapsed work and the requested budget, including on an untimed queue.
+#test
+{
+    var pace: ProxyBuildPace
+    Swag.require(pace.admits(1, 100000, 500000) and not pace.admits(2, 200, 500000))
+
+    pace.observe({count: 4, triangles: 400, elapsedNs: 500000, gpuTimed: true})
+    Swag.require(pace.admits(4, 400, 500000) and not pace.admits(5, 500, 500000))
+    Swag.require(pace.admits(16, 1600, 2000000) and not pace.admits(16, 1600, 1000000))
+    Swag.require(not pace.admits(4, 1600, 500000))
+
+    pace.observe({count: 4, triangles: 400, elapsedNs: 2000000, gpuTimed: true})
+    Swag.require(pace.admits(4, 400, 2000000) and not pace.admits(5, 500, 2000000))
+    pace.observe({count: 4, triangles: 400, elapsedNs: 8000000})
+    Swag.require(pace.admits(4, 400, 2000000))
+
+    var untimed: ProxyBuildPace
+    untimed.observe({count: 2, triangles: 200, elapsedNs: 2000000})
+    Swag.require(untimed.admits(2, 200, 2000000) and not untimed.admits(3, 300, 2000000))
+}
+
+// A batch that overruns reserves more time. Fitting work earns it back, while a single large
+// build is allowed to finish without further restricting the batch.
+#test
+{
+    const Budget = 2_000_000
+    var pace: ProxyBuildPace
+    pace.observe({count: 2, triangles: 200, budgetNs: Budget, elapsedNs: 1_000_000, gpuTimed: true})
+    Swag.require(pace.estimateNs(4, 400) == Budget and pace.admits(4, 400, Budget))
+
+    pace.observe({count: 4, triangles: 400, budgetNs: Budget, elapsedNs: 4_000_000, gpuTimed: true})
+    let restricted = pace.admissionNs(Budget)
+    Swag.require(restricted == Budget / 2 and not pace.admits(2, 200, Budget))
+
+    pace.observe({count: 1, triangles: 100, budgetNs: Budget, elapsedNs: 3_000_000, gpuTimed: true})
+    Swag.require(pace.admissionNs(Budget) == restricted and pace.admits(1, 100, Budget))
+
+    pace.observe({count: 1, triangles: 100, budgetNs: Budget, elapsedNs: 1_000_000, gpuTimed: true})
+    Swag.require(pace.admissionNs(Budget) > restricted and pace.admissionNs(Budget) < Budget)
 }

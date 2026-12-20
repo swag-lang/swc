@@ -113,18 +113,23 @@ func parseB64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
     return result
 }
 
+private func parseNarrowUnsigned!{T}(str: string, maximum: T)->{ value: T, eat: u32, ovf: bool } fail
+{
+    let {value, eat, ovf} = try parseU64(str)
+    if value > cast(u64, maximum)
+    {
+        return {value: maximum, eat: eat, ovf: true}
+    }
+
+    return {value: cast(T, value), eat: eat, ovf: ovf}
+}
+
 // Parses the unsigned integer at the start of `str` as a `u8`, like [[Core.StrConv.parseU64]].
 //
 // A value above `Swag.U8.Max` saturates to it and sets `ovf`.
 func parseU8(str: string)->{ value: u8, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseU64(str)
-    if value > Swag.U8.Max
-    {
-        return {value: Swag.U8.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(u8, value), eat: eat, ovf: ovf}
+    return try parseNarrowUnsigned(str, Swag.U8.Max)
 }
 
 // Parses the unsigned integer at the start of `str` as a `u16`, like [[Core.StrConv.parseU64]].
@@ -132,13 +137,7 @@ func parseU8(str: string)->{ value: u8, eat: u32, ovf: bool } fail
 // A value above `Swag.U16.Max` saturates to it and sets `ovf`.
 func parseU16(str: string)->{ value: u16, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseU64(str)
-    if value > Swag.U16.Max
-    {
-        return {value: Swag.U16.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(u16, value), eat: eat, ovf: ovf}
+    return try parseNarrowUnsigned(str, Swag.U16.Max)
 }
 
 // Parses the unsigned integer at the start of `str` as a `u32`, like [[Core.StrConv.parseU64]].
@@ -146,13 +145,7 @@ func parseU16(str: string)->{ value: u16, eat: u32, ovf: bool } fail
 // A value above `Swag.U32.Max` saturates to it and sets `ovf`.
 func parseU32(str: string)->{ value: u32, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseU64(str)
-    if value > Swag.U32.Max
-    {
-        return {value: Swag.U32.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(u32, value), eat: eat, ovf: ovf}
+    return try parseNarrowUnsigned(str, Swag.U32.Max)
 }
 
 // Parses the unsigned integer at the start of `str`.
@@ -245,23 +238,28 @@ func parseU64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
     return result
 }
 
+private func parseNarrowSigned!{T}(str: string, minimum, maximum: T)->{ value: T, eat: u32, ovf: bool } fail
+{
+    let {value, eat, ovf} = try parseS64(str)
+    if value < cast(s64, minimum)
+    {
+        return {value: minimum, eat: eat, ovf: true}
+    }
+
+    if value > cast(s64, maximum)
+    {
+        return {value: maximum, eat: eat, ovf: true}
+    }
+
+    return {value: cast(T, value), eat: eat, ovf: ovf}
+}
+
 // Parses the signed decimal integer at the start of `str` as an `s8`, like [[Core.StrConv.parseS64]].
 //
 // A value outside the `s8` range saturates to the nearest bound and sets `ovf`.
 func parseS8(str: string)->{ value: s8, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseS64(str)
-    if value < Swag.S8.Min
-    {
-        return {value: Swag.S8.Min, eat: eat, ovf: true}
-    }
-
-    if value > Swag.S8.Max
-    {
-        return {value: Swag.S8.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(s8, value), eat: eat, ovf: ovf}
+    return try parseNarrowSigned(str, Swag.S8.Min, Swag.S8.Max)
 }
 
 // Parses the signed decimal integer at the start of `str` as an `s16`, like [[Core.StrConv.parseS64]].
@@ -269,18 +267,7 @@ func parseS8(str: string)->{ value: s8, eat: u32, ovf: bool } fail
 // A value outside the `s16` range saturates to the nearest bound and sets `ovf`.
 func parseS16(str: string)->{ value: s16, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseS64(str)
-    if value < Swag.S16.Min
-    {
-        return {value: Swag.S16.Min, eat: eat, ovf: true}
-    }
-
-    if value > Swag.S16.Max
-    {
-        return {value: Swag.S16.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(s16, value), eat: eat, ovf: ovf}
+    return try parseNarrowSigned(str, Swag.S16.Min, Swag.S16.Max)
 }
 
 // Parses the signed decimal integer at the start of `str` as an `s32`, like [[Core.StrConv.parseS64]].
@@ -288,18 +275,7 @@ func parseS16(str: string)->{ value: s16, eat: u32, ovf: bool } fail
 // A value outside the `s32` range saturates to the nearest bound and sets `ovf`.
 func parseS32(str: string)->{ value: s32, eat: u32, ovf: bool } fail
 {
-    let {value, eat, ovf} = try parseS64(str)
-    if value < Swag.S32.Min
-    {
-        return {value: Swag.S32.Min, eat: eat, ovf: true}
-    }
-
-    if value > Swag.S32.Max
-    {
-        return {value: Swag.S32.Max, eat: eat, ovf: true}
-    }
-
-    return {value: cast(s32, value), eat: eat, ovf: ovf}
+    return try parseNarrowSigned(str, Swag.S32.Min, Swag.S32.Max)
 }
 
 // Parses the signed decimal integer at the start of `str`.

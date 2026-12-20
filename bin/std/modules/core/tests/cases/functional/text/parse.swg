@@ -369,6 +369,12 @@ func checkCompleteNumberConversion!{T}(overflowText: string)
     Swag.require(narrowPositive.value == Swag.S8.Max and narrowPositive.ovf)
     let narrowNegative = expect StrConv.parseS8("-999999999999999999999999")
     Swag.require(narrowNegative.value == Swag.S8.Min and narrowNegative.ovf)
+
+    let signed16 = expect StrConv.parseS16("-32769tail")
+    Swag.require(signed16.value == Swag.S16.Min and signed16.ovf and signed16.eat == 6)
+
+    let signed32 = expect StrConv.parseS32("2147483648tail")
+    Swag.require(signed32.value == Swag.S32.Max and signed32.ovf and signed32.eat == 10)
 }
 
 // Unsigned parsing recognizes both prefixed bases, consumes only the digits, and saturates on overflow.
@@ -376,6 +382,15 @@ func checkCompleteNumberConversion!{T}(overflowText: string)
 {
     let hexadecimal = expect StrConv.parseU64("0XfFtail")
     Swag.require(hexadecimal.value == 255 and hexadecimal.eat == 4 and not hexadecimal.ovf)
+
+    let unsigned8 = expect StrConv.parseU8("0x100tail")
+    Swag.require(unsigned8.value == Swag.U8.Max and unsigned8.ovf and unsigned8.eat == 5)
+
+    let unsigned16 = expect StrConv.parseU16("65535x")
+    Swag.require(unsigned16.value == Swag.U16.Max and not unsigned16.ovf and unsigned16.eat == 5)
+
+    let unsigned32 = expect StrConv.parseU32("4294967296tail")
+    Swag.require(unsigned32.value == Swag.U32.Max and unsigned32.ovf and unsigned32.eat == 10)
 
     let binary = expect StrConv.parseU64("0b10101!")
     Swag.require(binary.value == 21 and binary.eat == 7 and not binary.ovf)

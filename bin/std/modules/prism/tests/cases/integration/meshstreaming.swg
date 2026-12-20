@@ -345,7 +345,7 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     }
 
     free.setMeshLevelError(1)
-    drawMeshesUntil(ref free, ref world, cameraAt(0), target, func(_: *Prism.Renderer)->bool => true)
+    drawMeshesUntil(ref free, ref world, cameraAt(0), target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().pendingRegions == 0)
     let expected = drawFrames(gpu, ref free, ref scene, cameraAt(0), target, 1)
 
     let budget   = coarsest + finer + finer / 4
@@ -353,30 +353,26 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     renderer.setMeshMemoryBudget(budget)
     renderer.setMeshLevelFade(2, .Frames)
     let visits: [4] u32 = [0, 1, 2, 0]
+    let settledFrames   = renderer.frames.count() + 2
     for index in visits
     {
-        let camera  = cameraAt(index)
-        var frame   = 0_u32
-        var settled = false
+        let camera = cameraAt(index)
+        var idle   = 0_u32
         var timer: Time.Stopwatch
         timer.start()
-        while not settled and timer.elapsedMilliseconds() < 60_000
+        while idle < settledFrames and timer.elapsedMilliseconds() < 60_000
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-            let stats = renderer.meshStreamingStats()
+            let stats  = renderer.meshStreamingStats()
+            let loader = stats.loader
             Swag.require(stats.residentBytes <= budget, "the streamed geometry passed its memory budget")
-            let loads = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding
-            if frame >= 3 and loads == 0 and stats.fading == 0 and stats.resident == 3
-            {
-                settled = true
-                break
-            }
-
-            frame += 1
+            let loads = loader.queued + loader.reading + loader.waiting + loader.decoding + loader.ready
+            let quiet = loads == 0 and stats.pendingRegions == 0 and stats.fading == 0 and stats.resident == 3
+            idle = quiet ? idle + 1 : 0
             Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
         }
 
-        Swag.require(settled, "mesh streaming did not settle after moving the camera")
+        Swag.require(idle == settledFrames, "mesh streaming did not settle after moving the camera")
     }
 
     // The spheres are dense enough to draw cuts of their cluster hierarchies close by: the

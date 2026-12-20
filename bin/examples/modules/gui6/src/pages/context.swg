@@ -56,23 +56,30 @@ func onContextCanvasEvent(view: *Wnd, evt: IEvent)->bool
 
         painter.fillRect(rect, colors.view_Bk)
         let card = Math.Rectangle{24, 24, Math.max(rect.width - 48, 1.0), Math.max(rect.height - 48, 1.0)}
-        painter.fillRoundRect(card, 22, 22, Color.fromArgb(255, 246, 248, 250))
-        painter.drawRoundRect(card, 22, 22, Color.fromArgb(70_u8, Argb.Black), 1)
-        painter.drawString(card.x + 28, card.y + 28, "Right-click target", titleFont, Argb.DarkSlateGray)
+        painter.fillRoundRect(card, 22, 22, colors.ground)
+        painter.drawRoundRect(card, 22, 22, colors.line, 1)
+
+        const Inset     = 20.0
+        const PillWidth = 132.0
+        const PillGap   = 12.0
+        let contentX = card.x + Inset
+        let contentW = card.width - 2 * Inset
+        let pillY    = card.y + 110
+        painter.drawString(contentX, card.y + Inset, "Right-click target", titleFont, colors.text)
         drawWrappedText(painter,
-                        Math.Rectangle{card.x, card.y + 42, card.width, 56},
+                        Math.Rectangle{contentX, card.y + 52, contentW, 42},
                         "Right-click this panel or use the buttons to open the same context menu at different anchors.",
                         font,
                         colors.softText,
                         2)
         drawStatePill(painter,
-                      Math.Rectangle{card.x, card.y + 106, 132, 32},
+                      Math.Rectangle{contentX, pillY, PillWidth, 32},
                       g_ContextPinned ? "Pinned" : "Unpinned",
                       g_ContextPinned,
                       font,
                       colors)
         drawStatePill(painter,
-                      Math.Rectangle{card.x + 144, card.y + 106, 132, 32},
+                      Math.Rectangle{contentX + PillWidth + PillGap, pillY, PillWidth, 32},
                       Format.toString("Delete %", boolWord(not g_ContextPinned)),
                       not g_ContextPinned,
                       font,

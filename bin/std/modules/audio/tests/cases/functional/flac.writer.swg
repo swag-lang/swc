@@ -2,9 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func flacWriterPath(label: string)->String
-    => Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-flac-%-%.flac", label, Guid128.random()))
-
 func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, sampleRate: u32)
 {
     let sound = expect SoundFile.load(path, preloadData: false)
@@ -25,7 +22,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 {
     for channels in [1_u16, 2, 6, 8]
     {
-        let path = flacWriterPath("channels")
+        let path = audioTempPath("flac-channels", "flac")
         defer discard catch File.delete(path)
         var writer = expect Flac.Writer.create(path.toString(), channels, 48_000)
         var samples: Array!{s16}
@@ -56,7 +53,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // A sparse pulse produces long unary runs ahead of the unaligned verbatim channel.
 #test
 {
-    let path = flacWriterPath("long-rice")
+    let path = audioTempPath("flac-long-rice", "flac")
     defer discard catch File.delete(path)
 
     const Frames = 4096
@@ -84,7 +81,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Blocks with changing residual widths use several Rice partitions.
 #test
 {
-    let path = flacWriterPath("rice-partitions")
+    let path = audioTempPath("flac-rice-partitions", "flac")
     defer discard catch File.delete(path)
     const Frames = 4096
     var samples: [Frames] s16
@@ -118,7 +115,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // A smooth periodic block can benefit from a third- or fourth-order fixed predictor.
 #test
 {
-    let path = flacWriterPath("higher-predictor")
+    let path = audioTempPath("flac-higher-predictor", "flac")
     defer discard catch File.delete(path)
     const Frames = 4096
     var samples: [Frames] s16
@@ -140,7 +137,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Duplicated stereo uses one varying subframe, then resumes into independent stereo.
 #test
 {
-    let path = flacWriterPath("duplicated-stereo")
+    let path = audioTempPath("flac-duplicated-stereo", "flac")
     defer discard catch File.delete(path)
     const Frames     = 513
     const Duplicated = 257
@@ -177,7 +174,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 {
     for pattern in 3
     {
-        let path = flacWriterPath("modes")
+        let path = audioTempPath("flac-modes", "flac")
         defer discard catch File.delete(path)
         var writer = expect Flac.Writer.create(path.toString(), 1, 44_100)
         var samples: Array!{s16}
@@ -206,7 +203,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Invalid configuration and incomplete sample frames fail before the writer advances.
 #test
 {
-    let path = flacWriterPath("invalid")
+    let path = audioTempPath("flac-invalid", "flac")
     defer discard catch File.delete(path)
     var rejected: Swag.Error
     discard catch Flac.Writer.create(path.toString(), 0, 48_000) into rejected
@@ -232,7 +229,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 #test
 {
     const MaxRate = 0xF_FFFF_u32
-    let path = flacWriterPath("max-rate")
+    let path = audioTempPath("flac-max-rate", "flac")
     defer discard catch File.delete(path)
 
     var writer = expect Flac.Writer.create(path.toString(), 1, MaxRate)
@@ -248,8 +245,8 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Streaming chunk boundaries do not change FLAC frames or the PCM checksum.
 #test
 {
-    let wholePath = flacWriterPath("whole")
-    let splitPath = flacWriterPath("split")
+    let wholePath = audioTempPath("flac-whole", "flac")
+    let splitPath = audioTempPath("flac-split", "flac")
     defer discard catch File.delete(wholePath)
     defer discard catch File.delete(splitPath)
     var samples: Array!{s16}
@@ -285,7 +282,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // A one-sample final block and a long sample index retain the exact length and order.
 #test
 {
-    let path = flacWriterPath("boundaries")
+    let path = audioTempPath("flac-boundaries", "flac")
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     var samples: Array!{s16}
@@ -301,7 +298,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     Swag.require((expect sound.packet(17)).sampleFrameCount == 368)
     assertFlacWriterSamples(path.toString(), samples.toSlice(), 1, 48_000)
 
-    let single = flacWriterPath("single")
+    let single = audioTempPath("flac-single", "flac")
     defer discard catch File.delete(single)
     var one = expect Flac.Writer.create(single.toString(), 1, 48_000)
     const Last: [1] s16 = [Swag.S16.Min]
@@ -317,7 +314,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     let pcm = Swag.makeSlice(ref Samples[0], Samples.count)
     for legacy in [false, true]
     {
-        let path = flacWriterPath("short-prefix")
+        let path = audioTempPath("flac-short-prefix", "flac")
         defer discard catch File.delete(path)
         scope
         {
@@ -351,7 +348,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Resume validates the committed prefix, discards an incomplete tail, and continues its MD5.
 #test
 {
-    let path = flacWriterPath("resume")
+    let path = audioTempPath("flac-resume", "flac")
     defer discard catch File.delete(path)
     var samples: Array!{s16}
     for index in 5_000
@@ -390,7 +387,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Corruption in the committed FLAC frames fails before resume alters the source file.
 #test
 {
-    let path = flacWriterPath("corrupt")
+    let path = audioTempPath("flac-corrupt", "flac")
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     const Samples: [4] s16 = [4, 5, 6, 7]
@@ -430,7 +427,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Resume rejects a committed frame without a boundary before scanning the rest of the file.
 #test
 {
-    let path = flacWriterPath("oversized-committed-frame")
+    let path = audioTempPath("flac-oversized-committed-frame", "flac")
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 1, 48_000)
     const Sample: [1] s16 = [7]
@@ -458,7 +455,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // Empty files carry a legal FLAC prologue, even though SoundFile requires one packet to play.
 #test
 {
-    let path = flacWriterPath("empty")
+    let path = audioTempPath("flac-empty", "flac")
     defer discard catch File.delete(path)
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     expect writer.end()
@@ -477,7 +474,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 // A channel with common low zero bits uses its actual width and remains resumable.
 #test
 {
-    let path = flacWriterPath("wasted-bits")
+    let path = audioTempPath("flac-wasted-bits", "flac")
     defer discard catch File.delete(path)
     const Frames = 4096
     var samples: [Frames * 2] s16

@@ -930,8 +930,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     Swag.require(errorOutcome.value() is InvalidFormatError)
 
     // The container index must reject the same invalid prefix before exposing a packet.
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-flac-invalid-number-%.flac", Guid64.random()).toString())
+    let path = audioTempPath("flac-invalid-number", "flac")
     defer discard catch File.delete(path.toString())
     var fileBytes: Array!{u8}
     fileBytes.add("fLaC")
@@ -961,8 +960,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()) into errorOutcome
     Swag.require(errorOutcome.value() is InvalidFormatError)
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-flac-invalid-number-continuation-%.flac", Guid64.random()).toString())
+    let path = audioTempPath("flac-invalid-number-continuation", "flac")
     defer discard catch File.delete(path.toString())
     var fileBytes: Array!{u8}
     fileBytes.add("fLaC")
@@ -994,9 +992,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 // decoded into noise.
 #test
 {
-    let directory = Env.getSpecialDirectory(.Temp)
-    let path      = Path.combine(directory.toString(),
-                                 Format.toString("audio-flac-%.flac", Guid64.random()).toString())
+    let path = audioTempPath("flac-marker-only", "flac")
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
@@ -1029,8 +1025,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     shifted.resize(shifted.count + padding)
     shifted.add(bytes.toSlice()[StreamInfoEnd until])
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-flac-window-%.flac", Guid64.random()).toString())
+    let path = audioTempPath("flac-window", "flac")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), shifted.toSlice())
 
@@ -1043,8 +1038,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
 #test
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
-    let path   = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                              Format.toString("audio-flac-total-samples-%.flac", Guid128.random()).toString())
+    let path   = audioTempPath("flac-total-samples", "flac")
     defer discard catch File.delete(path.toString())
 
     for total in [23_999_u64, 24_001]
@@ -1067,8 +1061,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var bytes: Array!{u8}
     bytes.add(source.toSlice()[until source.count - 1])
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-flac-truncated-frame-%.flac", Guid64.random()).toString())
+    let path = audioTempPath("flac-truncated-frame", "flac")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
@@ -1129,8 +1122,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         bytes[pageOffset + 22 + index] = cast(u8, (checksum >> (8 * index)) & 0xFF)
     }
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                            Format.toString("audio-flac-empty-eos-%.oga", Guid64.random()).toString())
+    let path = audioTempPath("flac-empty-eos", "oga")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
     let sound = expect SoundFile.load(path.toString(), preloadData: false)

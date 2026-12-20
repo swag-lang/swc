@@ -6,8 +6,7 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-flac-stress-%.flac", Guid128.random()))
+    let path = audioTempPath("flac-stress", "flac")
     defer discard catch File.delete(path)
     const Frames      = 10_u64 * 60 * 48_000
     const BlockFrames = 4_096_u64

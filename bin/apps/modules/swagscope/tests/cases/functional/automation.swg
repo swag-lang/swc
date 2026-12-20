@@ -66,7 +66,7 @@ using Core, Gui, Viewers
                                        "glb/avocado.glb", "mp4/ffmpeg-h264-baseline.mp4", "ass/sample.ass", "lrc/sample.lrc",
                                        "dxf/north-basin.dxf", "djvu/survey-bundle.djvu", "dds/imageset-array.dds", "svg/dense-solid.svg",
                                        "odt/christmas-carol.odt", "ods/chart-callouts.ods", "odp/drawing-paint.odp", "psd/imageset-layers-0.psd",
-                                       "rtf/alternate-picture.rtf", "vsdx/north-basin.vsdx", "tar/field-kit.tar", "wav/field-station.wav",
+                                       "rtf/alternate-picture.rtf", "vsdx/north-basin.vsdx", "tar/field-kit.tar", "wav/sample.wav",
                                        "ogg/sample.ogg", "tif/sample.tif"]
     var missing: String
     for fixture in fixtures

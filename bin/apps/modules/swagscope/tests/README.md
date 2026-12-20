@@ -243,14 +243,12 @@ Hex reader realistic offsets, groups and values without copying a real capture.
 
 - SHA-256: `ede13694abb3290cceaea0fade61f0eb00c1b1bcbe0daf116171b9aa8a64fe37`
 
-`wav/field-station.wav` is a generated six-second, 22.05 kHz, stereo PCM16 recording with
-varying tonal envelopes, short transients and silences. A RIFF INFO list carries a fictional title,
-generator name, date and comment for metadata and waveform checks. It has no external content and
-is covered by this repository's licence. `wav/sample.wav` is a byte-identical copy with the canonical
-extension, so the normal WAV smoke and content tests use this generated signal as well.
+`wav/sample.wav` is a generated six-second, 22.05 kHz, stereo PCM16 fixture with varying tonal
+envelopes, short transients and silences. A RIFF INFO list carries a fictional title, generator name,
+date and comment for metadata and waveform checks. The generated signal is covered by this
+repository's licence.
 
-- SHA-256: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
-- Same SHA-256 for `wav/sample.wav`: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
+- SHA-256 `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
 
 `m4a/sine-aac.m4a` is a generated 0.6-second 44.1 kHz stereo 440 Hz sine, AAC-LC at 64 kb/s in an
 audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is covered by this

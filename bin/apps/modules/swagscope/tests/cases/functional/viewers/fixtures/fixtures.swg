@@ -24,7 +24,7 @@ private struct Fixture
 // Every canonical format fixture and named variant selects its intended reading surface.
 #test
 {
-    const Cases: [223] Fixture = [
+    const Cases: [222] Fixture = [
         Fixture{"txt/sample.txt", "text"},
         Fixture{"txt/field-notes.txt", "text"},
         Fixture{"cpp/code-example.cpp", "code"},
@@ -145,7 +145,6 @@ private struct Fixture
         Fixture{"webp/xmp.webp", "image"},
         Fixture{"jpg/xmp.jpg", "image"},
         Fixture{"wav/sample.wav", "sound"},
-        Fixture{"wav/field-station.wav", "sound"},
         Fixture{"flac/sample.flac", "sound"},
         Fixture{"mp3/sample.mp3", "sound"},
         Fixture{"aac/sample.aac", "sound"},

@@ -62,6 +62,8 @@ using Swag, Core, Gui, Pixel
     }
 
     host.theme.setDark()
+    // Keep the single-line card at its reference width on headless hosts without a monitor.
+    host.theme.metrics.trayNotice_MinWidth = 245
     host.notify(.ThemeChanged)
     main.clipboardPreview = testFramePicture(80, 8).fittedInside(120, 56)
     main.showResidentNotice(appStrings().msg_Copied, "", preview: main.clipboardPreview)

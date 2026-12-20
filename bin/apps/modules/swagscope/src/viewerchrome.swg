@@ -686,7 +686,7 @@ impl ViewerLoadingOverlay
 
     mtd setFile(path: string)
     {
-        let name = Path.fileName(path) orelse path
+        let name = path.count ? (Path.fileName(path) orelse path) : ""
         if .file != name
         {
             .file = name

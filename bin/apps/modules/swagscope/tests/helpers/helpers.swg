@@ -288,7 +288,7 @@ func viewerLoadTimeout(window: *ViewerWindow)->String
                                       view.failure.detail))
         if view.view
         {
-            let frameFailure = view.view!.frameFailure()
+            let frameFailure = view.view.frameFailure()
             if not frameFailure.isEmpty()
             {
                 reason.append(Format.toString(". Renderer reported %", frameFailure))

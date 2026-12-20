@@ -789,13 +789,12 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    // The kind joins the size chip above the zone; the bar holds the ten tools, colour,
-    // destinations, Copy and the cross.
+    // The kind joins the size chip above the zone. The bar holds the tools, colour, save icon,
+    // primary destination, its chevron and the cross.
     Swag.require(editor.bar.isLocallyVisible())
     Swag.require(editor.bar.position.y >= editor.editWnd.editView.getCaptureRect().bottom())
     var image = host.render(editor)
-    let golden = ClipboardSurvivesExit ? "inplace" : "inplace.linux"
-    Pixel.Testing.assertImageGolden(ref image, golden)
+    Pixel.Testing.assertImageGolden(ref image, "inplace")
 }
 
 // A fresh zone shows its kind beside the dimensions and offers the other icon-marked kinds in Papier.
@@ -822,8 +821,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         Swag.require(host.capturedPopupMenu() != null)
         host.finishAnimations()
         var image = host.render(ref host.surfaceWnd)
-        let golden = ClipboardSurvivesExit ? "inplace.kind-menu" : "inplace.kind-menu.linux"
-        Pixel.Testing.assertImageGolden(ref image, golden)
+        Pixel.Testing.assertImageGolden(ref image, "inplace.kind-menu")
         Swag.require(host.dismissPopupMenu())
         deref captured = true
     }

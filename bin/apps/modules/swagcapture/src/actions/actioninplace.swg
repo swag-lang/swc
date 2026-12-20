@@ -20,6 +20,7 @@ impl ActionInPlace
     const Cancel       = "capture.inPlace.cancel"
     const FollowTarget = "capture.inPlace.followTarget"
 
+    const PictureOutputs = [Copy, Pin, Editor]
     const OutputIds = [Color, Pin, Editor, Save, Copy, CopyAndQuit, Record, FollowTarget, Cancel]
 }
 
@@ -102,6 +103,13 @@ impl IActionUI for ActionInPlace
         evt.icon          = editor.theme().icon(icon)
         evt.disabled      = evt.hidden
         evt.updatedFields |= .Name | .Icon | .Disabled | .Hidden
+        if Slice.contains(ActionInPlace.PictureOutputs, cxt.id)
+        {
+            evt.checked       = cxt.id == editor.source.inPlaceOutputCommand()
+            evt.renderingHint = .ExclusiveGroup
+            evt.updatedFields |= .Checked | .RenderingHint
+        }
+
         return true
     }
 
@@ -177,5 +185,28 @@ impl IActionUI for ActionInPlace
         }
 
         return true
+    }
+}
+
+impl MainWnd
+{
+    // Older settings and unavailable commands fall back to Copy.
+    mtd const inPlaceOutputCommand()->WndId
+    {
+        for id in ActionInPlace.PictureOutputs where .lastInPlaceOutput == id
+        {
+            return id
+        }
+
+        return ActionInPlace.Copy
+    }
+
+    mtd rememberInPlaceOutput(id: WndId)
+    {
+        if .lastInPlaceOutput != id
+        {
+            .lastInPlaceOutput = id
+            .saveAppState()
+        }
     }
 }

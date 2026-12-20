@@ -45,8 +45,8 @@ func inPlaceEditTools()->[11] InPlaceEditTool
 //
 // The desktop stays dimmed and the zone stands in full light, its edges still movable. The kind
 // menu joins the size reading in a chip above the zone. One bar hangs under the zone. For a
-// picture, the tools as glyphs, the colour, then where the capture goes — pinned on the screen,
-// to the editor, to a file — and Copy, the primary action. For an animation, the options of the
+// picture, the tools as glyphs, the colour, a save icon, and the most recent destination as the
+// primary action with a menu for the other destinations. For an animation, the options of the
 // recording, the sound out of reach, and Record. The keys are at the foot.
 struct InPlaceEditWnd
 {
@@ -269,7 +269,7 @@ impl InPlaceEditWnd
     }
 
     // Fills the bar for what the zone becomes: for a picture, the tools, the
-    // colour, the destinations in words and Copy; for an animation, the options of the recording,
+    // colour, the save icon and the destination controls; for an animation, the options of the recording,
     // the sound and Record; and the faint cross that leaves without keeping anything.
     mtd fillBar()
     {
@@ -325,35 +325,41 @@ impl InPlaceEditWnd
         }
 
         .bar.addSeparator()
-        .bar.addTextButton(texts.act_Pin).sigPressed       += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Pin) }
-        .bar.addTextButton(texts.act_InpEditor).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Editor) }
-        .bar.addTextButton(texts.act_InpSave).sigPressed   += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Save) }
+        .bar.addButton(.theme().icon(.SaveAs, size), "capture.inPlace.saveButton", texts.tip_InpSave).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Save) }
 
-        let copyWidth = Math.ceil(Painter.measureString(texts.act_InpCopy, .theme().createDefaultFont(metrics.defaultFontSize)).width + 2 * metrics.btnPush_TextMargin)
-        with let copy = PushButton.create(.bar, texts.act_InpCopy, {0, 0, copyWidth, metrics.miniBar_ButtonSize}, form: .Strong)
+        let output = .sendComputeCommandStateEvent(main.inPlaceOutputCommand())
+        with let primary = PushButton.create(.bar, output.name, {0, 0, 0, metrics.miniBar_ButtonSize}, "capture.inPlace.outputButton", form: .Strong)
         {
-            .toolTip    = texts.tip_InpCopy
-            .sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Copy) }
+            .fitWidthToLabel()
+            .sigPressed += func|editor = me|(_) { editor.runPrimaryOutput() }
         }
 
-        .bar.addItem(copy)
-        if .canCopyAndQuit()
+        .bar.addItem(primary)
+        with let options = .bar.addButton(.theme().icon(.ChevronDown, size), "capture.inPlace.outputMenuButton", texts.act_InpDestinations)
         {
-            with let options = .bar.addButton(.theme().icon(.ChevronDown, size), "capture.inPlace.copyMenuButton", texts.act_InpCopyOptions)
-            {
-                .sigPressed += func|editor = me|(button) { editor.showCopyMenu(button) }
-            }
+            .sigPressed += func|editor = me|(button) { editor.showOutputMenu(button) }
         }
 
         .bar.addButton(.theme().icon(.WndClose, size), toolTip: texts.tip_InpClose).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Cancel) }
         .updateEditMode()
     }
 
-    private mtd showCopyMenu(button: *IconButton)
+    private mtd runPrimaryOutput() => .sendCommandEvent(.source.inPlaceOutputCommand())
+
+    private mtd showOutputMenu(button: *IconButton)
     {
         let menu = MenuCtrl.createPopup(me)
-        menu.addItem(ActionInPlace.Copy)
-        menu.addItem(ActionInPlace.CopyAndQuit)
+        for id in ActionInPlace.PictureOutputs
+        {
+            menu.addItem(id)
+        }
+
+        if .canCopyAndQuit()
+        {
+            menu.addSeparator()
+            menu.addItem(ActionInPlace.CopyAndQuit)
+        }
+
         discard menu.doModal(button, autoDestroy: true)
     }
 
@@ -559,7 +565,8 @@ impl InPlaceEditWnd
             }
             else
             {
-                .addHint(strings().key_Enter, texts.hint_CopyClose)
+                let output = me.sendComputeCommandStateEvent(me.source.inPlaceOutputCommand())
+                .addHint(strings().key_Enter, output.name)
                 .addHint(Input.formatKeyShortcut(.Control, .S), texts.hint_Save)
             }
 
@@ -592,6 +599,11 @@ impl InPlaceEditWnd
         }
 
         .clipboard = quitAfterCopy ? .CopiedAndQuit : .Copied
+        if not quitAfterCopy
+        {
+            .source.rememberInPlaceOutput(ActionInPlace.Copy)
+        }
+
         exitWithResult(false)
     }
 
@@ -624,8 +636,17 @@ impl InPlaceEditWnd
         let capture = unwrap .capture
         let zone    = capture.zoneScreenRect()
         capture.cropToGrab()
-        PinnedCapture.open(capture.toImage(), zone)
-        g_Main?.confirm(appStrings().msg_Pinned)
+        let image = capture.toImage()
+        if image.isValid() and PinnedCapture.open(image, zone)
+        {
+            .source.rememberInPlaceOutput(ActionInPlace.Pin)
+            .source.confirm(appStrings().msg_Pinned)
+        }
+        else
+        {
+            MessageDlg.error(unwrap .surface, appStrings().msg_FailedPinCapture)
+        }
+
         exitWithResult(false)
     }
 
@@ -870,7 +891,7 @@ impl IWnd for InPlaceEditWnd
         .placeBar()
     }
 
-    // Enter copies and closes, Ctrl+S saves, Escape leaves without keeping anything.
+    // Enter runs the primary action, Ctrl+S saves, Escape leaves without keeping anything.
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         evt.accepted = false
@@ -885,7 +906,7 @@ impl IWnd for InPlaceEditWnd
         case evt.key == .Space and evt.modifiers == .Control:               .sendCommandEvent(ActionInPlace.Lens)
         case evt.key == .Escape: .sendCommandEvent(ActionInPlace.Cancel)
         case evt.key == .Return and evt.modifiers == .None and recording:   .sendCommandEvent(ActionInPlace.Record)
-        case evt.key == .Return and evt.modifiers == .None:                 .sendCommandEvent(ActionInPlace.Copy)
+        case evt.key == .Return and evt.modifiers == .None:                 .runPrimaryOutput()
         case evt.key == .S and evt.modifiers == .Control and not recording: .sendCommandEvent(ActionInPlace.Save)
         default: return
         }

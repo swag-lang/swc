@@ -100,6 +100,7 @@ msg_FailedSaveFile     Impossible d'enregistrer le fichier
 msg_FailedSaveCapture  Impossible d'enregistrer le fichier de capture : %
 msg_FailedRename       Impossible de renommer la capture
 msg_FailedCopyCapture  Impossible de copier la capture
+msg_FailedPinCapture   Impossible d’épingler la capture
 ui_MediaPicture        Photo
 ui_MediaAnimation      GIF
 ui_MediaVideo          Vidéo
@@ -394,8 +395,7 @@ tip_ToolCallout        Ajouter des bulles à la capture
 tip_ToolFavorites      Regrouper plusieurs styles rapides au même endroit
 tip_ToolSelect         Sélectionner les formes
 tip_ResetSteps         Réinitialiser le compteur d'étapes à 1
-tip_InpSave            Enregistrer la capture comme fichier image
-tip_InpCopy            Copier l'image dans le presse-papiers
+tip_InpSave            Enregistrer la capture comme image…
 tip_InpEdit            Ouvrir dans l'éditeur Swag Capture
 tip_InpClose           Annuler et abandonner la capture
 tip_InpDraw            Dessin à main levée
@@ -581,12 +581,11 @@ msg_Copied             Copié dans le presse-papiers
 msg_Pinned             Épinglé à l'écran
 act_Show               Afficher
 act_Pin                Épingler
-act_InpEditor          Éditeur
+act_InpEditor          Ouvrir dans l’éditeur
 act_InpSave            Enregistrer…
 act_InpCopy            Copier
 act_InpCopyAndQuit     Copier et quitter
-act_InpCopyOptions     Options de copie
-hint_CopyClose         copier et fermer
+act_InpDestinations    Destinations de capture
 hint_Save              enregistrer
 hint_CalloutTail       Glisser le point de la queue pour la diriger
 hint_NewLine           nouvelle ligne

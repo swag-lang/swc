@@ -5,7 +5,7 @@ using Swag, Core, File
 // Double-clicking a folder shows its contents and keeps the file dialog open.
 #test
 {
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-filedlg-double-click-%", Guid64.random().toString()))
+    let root   = Testing.tempFilePath("swag-filedlg-double-click-", "")
     let folder = Path.combine(root, "sub")
     expect Directory.create(Path.combine(folder, "inside"), recurse: true)
     defer discard catch Directory.delete(root, recurse: true)

@@ -5,7 +5,7 @@ using Core, Pixel
 // Every minute fits the measured date column, including at fractional display scales.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("folder-dates-%", Guid64.random()))
+    let root = Testing.tempFilePath("folder-dates-", "")
     for name in ["chouette", "swag-lang"]
     {
         expect Directory.create(Path.combine(root, name), recurse: true)

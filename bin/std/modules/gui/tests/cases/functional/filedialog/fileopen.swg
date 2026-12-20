@@ -5,7 +5,7 @@ using Swag, Core, File
 // Enter navigates into a selected folder before it can confirm a file choice.
 #test
 {
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-file-open-%", Guid64.random().toString()))
+    let root   = Testing.tempFilePath("swag-file-open-", "")
     let folder = Path.combine(root, "sub")
     let file   = Path.combine(folder, "inner.txt")
     expect Directory.create(folder, recurse: true)

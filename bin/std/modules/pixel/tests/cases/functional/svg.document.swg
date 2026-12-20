@@ -65,12 +65,12 @@ func makeTrianglePath()->LinePath
 #test
 {
     var doc = Svg.Document.create(10, 10)
-    doc.setTitle("Swag & <co>")
+    doc.setTitle("Swag & <côté> \"50%\" 'x'")
     doc.setBackground(Color.fromArgb(128_u8, 0x0B_u8, 0x0B_u8, 0x0D_u8))
     doc.addPath(makeTrianglePath(), Color.fromRgb(255, 255, 255))
 
     let text = doc.toString()
-    Swag.require(text.contains("aria-label=\"Swag &amp; &lt;co&gt;\""))
+    Swag.require(text.contains("aria-label=\"Swag &amp; &lt;côté&gt; &quot;50%&quot; &apos;x&apos;\""))
     Swag.require(text.contains("<rect width=\"10\" height=\"10\" fill=\"#0B0B0D\" fill-opacity=\"0.502\"/>"))
     Swag.require(text.indexOf("<rect") < text.indexOf("<path"))
 }

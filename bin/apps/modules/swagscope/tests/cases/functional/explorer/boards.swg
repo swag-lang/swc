@@ -173,7 +173,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
         explorer.setArtworkSource(.Online)
         let onlineSettings = expect ThumbnailSettings.decode(explorer.previewSettings)
         Swag.require(not onlineSettings.localArtworkOnly)
-        let folder = unwrap Path.directoryName(#curlocation.fileName)
+        let folder = Path.combine(testSourceRoot(#curlocation), "cases", "functional")
         let audio  = Path.combine(folder, "song.flac")
         let video  = Path.combine(folder, "fixtures", "Film (1982).mkv")
         Swag.require(onlinePreviewWanted(audio, ref onlineSettings) and onlinePreviewWanted(video, ref onlineSettings, 5400))

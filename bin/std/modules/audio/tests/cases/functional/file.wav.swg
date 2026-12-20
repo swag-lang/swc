@@ -16,8 +16,7 @@ using Swag, Core
 #test
 {
     let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-wav-bounds-%.wav", Guid128.random()))
+    let temporary = audioTempPath("wav-bounds", "wav")
     defer discard catch File.delete(temporary)
 
     for fieldOffset in [4_u64, 40]
@@ -45,8 +44,7 @@ using Swag, Core
     writer.setPosition(4)
     writer.writeLittleEndian(cast(u32, bytes.count - 8))
 
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-wav-multiple-data-%.wav", Guid128.random()))
+    let temporary = audioTempPath("wav-multiple-data", "wav")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -59,8 +57,7 @@ using Swag, Core
 #test
 {
     let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-wav-frame-alignment-%.wav", Guid128.random()))
+    let temporary = audioTempPath("wav-frame-alignment", "wav")
     defer discard catch File.delete(temporary)
 
     var bytes = source
@@ -80,8 +77,7 @@ using Swag, Core
 // PCM and float WAVE headers must describe the same frame layout as their sample format.
 #test
 {
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-wav-format-%.wav", Guid128.random()))
+    let temporary = audioTempPath("wav-format", "wav")
     defer discard catch File.delete(temporary)
 
     for index in 2
@@ -218,8 +214,7 @@ using Swag, Core
 #test
 {
     let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm24-extensible-stereo.wav"))
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-wav-valid-bits-%.wav", Guid128.random()))
+    let temporary = audioTempPath("wav-valid-bits", "wav")
     defer discard catch File.delete(temporary)
 
     var bytes  = source
@@ -278,8 +273,7 @@ using Swag, Core
     var writer = ByteStream.openWrite(ref bytes)
     writer.setPosition(4)
     writer.writeLittleEndian(cast(u32, bytes.count - 8))
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-wav-odd-chunk-%.wav", Guid64.random()))
+    let temporary = audioTempPath("wav-odd-chunk", "wav")
     defer discard catch File.delete(temporary)
     expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -345,7 +339,7 @@ using Swag, Core
 #test
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("pcm24-extensible-stereo.wav"))
-    let path   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pcm24-truncated-%.wav", Guid128.random()))
+    let path   = audioTempPath("pcm24-truncated", "wav")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, source.toSlice())
 

@@ -23,17 +23,21 @@ func audioAssertSamples(actual: [..] const u8, expected: [..] const s16)
     }
 }
 
-// Returns the OWNED path: a 'string' view would dangle as soon as the intermediate
-// 'Path.combine' results are dropped (caught by the owner-view escape analysis).
-func audioGetTestFixturePath(fileName: string, loc = #callerlocation)->String
+// Resolves a required fixture from the Audio test tree wherever the caller lives.
+func audioGetTestFixturePath(fileName: string)->String
 {
     let extension = Path.extension(fileName) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot   = Path.combine(testSourceRoot(loc), "fixtures")
-    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
-    let path          = Path.combine(extensionRoot, fileName)
+    let path = Path.combine(testSourceRoot(), "fixtures", String.toLower(extension[1 to]), fileName)
     Swag.require(File.exists(path))
     return path
+}
+
+// Keeps the requested extension because it can select the codec under test.
+func audioTempPath(label, extension: string)->String
+{
+    let fileName = Format.toString("audio-%-%.%", label, Guid128.random(), extension)
+    return Path.combine(Env.getSpecialDirectory(.Temp), fileName)
 }
 
 func audioDecodePcmToPcm16(sourceEncoding: SoundFileEncoding,
@@ -52,21 +56,8 @@ func audioDecodePcmToPcm16(sourceEncoding: SoundFileEncoding,
     return result
 }
 
-// Returns the module's test root for test cases stored under cases/<type>.
-
-func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
+private func testSourceRoot()->String
 {
-    var directory = Path.directoryName(loc.fileName)
-    while directory != null
-    {
-        if Path.fileName(directory) == "cases"
-        {
-            return unwrap Path.directoryName(directory)
-        }
-
-        directory = Path.directoryName(directory)
-    }
-
-    Swag.require(false, "test source is outside cases")
-    return ""
+    let helpersDir = Path.directoryName(#curlocation.fileName)
+    return unwrap Path.directoryName(helpersDir)
 }

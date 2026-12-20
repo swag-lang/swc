@@ -20,7 +20,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-broadcast-%.bin", Guid128.random()))
+    let path = audioTempPath("broadcast", "bin")
     defer discard catch File.delete(path)
 
     var payload: Array!{u8}
@@ -58,7 +58,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
 // A short or ambiguous extension cannot overwrite otherwise playable WAV data.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-broadcast-invalid-%.wav", Guid128.random()))
+    let path = audioTempPath("broadcast-invalid", "wav")
     defer discard catch File.delete(path)
 
     let source = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
@@ -81,7 +81,7 @@ func appendBroadcastExtension(wave: *Array!{u8}, payload: [..] const u8)
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-broadcast-empty-%.wav", Guid128.random()))
+    let path = audioTempPath("broadcast-empty", "wav")
     defer discard catch File.delete(path)
 
     var wave = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))

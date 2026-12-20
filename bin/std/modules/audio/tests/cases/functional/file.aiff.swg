@@ -68,7 +68,7 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-aiff-%.bin", Guid128.random()))
+    let path = audioTempPath("aiff", "bin")
     defer discard catch File.delete(path)
     Swag.require(SoundFile.canLoad("sound.AIF"))
     Swag.require(SoundFile.canLoad("sound.aiff"))
@@ -113,7 +113,7 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
 // Playback reads the requested frame position and converts the big-endian source before submission.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-aiff-voice-%.aif", Guid128.random()))
+    let path = audioTempPath("aiff-voice", "aif")
     defer discard catch File.delete(path)
     let bytes = aiffFixture(24)
     expect File.writeAllBytes(path, bytes.toSlice())
@@ -131,7 +131,7 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-aiff-bounds-%.aiff", Guid128.random()))
+    let path = audioTempPath("aiff-bounds", "aiff")
     defer discard catch File.delete(path)
 
     let original = aiffFixture(16)

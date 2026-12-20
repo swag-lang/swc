@@ -7,8 +7,7 @@ using Swag, Core, Core.Errors
 {
     for channels in [1_u16, 2]
     {
-        let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                Format.toString("audio-writer-%-%.wav", channels, Guid128.random()))
+        let path = audioTempPath(Format.toString("writer-%", channels), "wav")
         defer discard catch File.delete(path)
         var writer = expect Wav.Writer.create(path.toString(), channels, 44_100)
         Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
@@ -38,8 +37,7 @@ using Swag, Core, Core.Errors
 // Dropping a writer after flush leaves the playable prefix without requiring end().
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-stopped-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-stopped", "wav")
     defer discard catch File.delete(path)
     scope
     {
@@ -63,8 +61,7 @@ using Swag, Core, Core.Errors
 // Invalid input does not change the file or advance its sample-frame count.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-invalid-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-invalid", "wav")
     defer discard catch File.delete(path)
     var rejected: Swag.Error
     discard catch Wav.Writer.create(path.toString(), 0, 44_100) into rejected
@@ -90,8 +87,7 @@ using Swag, Core, Core.Errors
 #test
 {
     const MaxStereoRate = 1_073_741_823_u32
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-max-rate-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-max-rate", "wav")
     defer discard catch File.delete(path)
 
     var writer = expect Wav.Writer.create(path.toString(), 2, MaxStereoRate)
@@ -104,8 +100,7 @@ using Swag, Core, Core.Errors
 // Resume discards unflushed bytes and continues the committed sample-frame count.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-resume-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-resume", "wav")
     defer discard catch File.delete(path)
     const First: [2] s16 = [100, -100]
     const Lost:  [2] s16 = [300, -300]
@@ -143,8 +138,7 @@ using Swag, Core, Core.Errors
 // A truncated committed sample fails before resume can alter the source.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-truncated-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-truncated", "wav")
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 1, 48_000)
     const Samples: [2] s16 = [12, 34]
@@ -161,8 +155,7 @@ using Swag, Core, Core.Errors
 // Silence spans multiple fixed-size chunks and preserves the samples around the gap.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-silence-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-silence", "wav")
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
     var rejected: Swag.Error
@@ -195,8 +188,7 @@ using Swag, Core, Core.Errors
 // A stop between the two header patches rolls back to the last committed data size.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-writer-header-stop-%.wav", Guid128.random()))
+    let path = audioTempPath("writer-header-stop", "wav")
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 1, 48_000)
     const First: [2] s16 = [100, 200]

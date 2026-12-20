@@ -5,7 +5,7 @@ using Core
 // The header and extension routes select the same decoder, including the Ogg codec aliases.
 #test
 {
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-signature-%.dat", Guid128.random()))
+    let temporary = audioTempPath("signature", "dat")
     defer discard catch File.delete(temporary)
 
     const Sounds = [

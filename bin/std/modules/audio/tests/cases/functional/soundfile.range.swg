@@ -6,8 +6,7 @@ using Swag, Core
 #test
 {
     const Config: [2] u8 = [0x11, 0x90]
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("speaker-mask-%.bin", Guid128.random()))
+    let path = audioTempPath("speaker-mask", "bin")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, [0x00_u8])
 
@@ -30,8 +29,7 @@ using Swag, Core
     const AacConfig:  [2] u8          = [0x11, 0x90]
     const AacPacket:  [1] SoundPacket = [SoundPacket{0, 0, 1_024}]
     var mp3Config: Array!{u8}
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("packet-channels-%.bin", Guid128.random()))
+    let path = audioTempPath("packet-channels", "bin")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, [0x00_u8])
 
@@ -132,7 +130,7 @@ using Swag, Core
     const Frames = 150_000_u64
     const First  = 17_u64
     const Count  = 140_000_u64
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pcm-range-%.wav", Guid128.random()))
+    let path = audioTempPath("pcm-range", "wav")
     defer discard catch File.delete(path)
 
     var samples: Array!{s16}
@@ -183,7 +181,7 @@ using Swag, Core
 // uninterrupted PCM exactly, including a non-packet-aligned start and end.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("aac-range-%.bin", Guid128.random()))
+    let path = audioTempPath("aac-range", "bin")
     defer discard catch File.delete(path)
     var encoder = expect Aac.StreamEncoder.create(48_000, 1)
     var bytes, packet: Array!{u8}

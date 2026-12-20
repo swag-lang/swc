@@ -89,9 +89,9 @@ impl ViewerHomeFolders
     mtd start(home: *ViewerHome)
     {
         let history = home.window.historyWindow()
-        .pinned = history.pinnedFolders
-        .recent = history.exploredFolders
-        .system = history.systemPlaces
+        .pinned          = history.pinnedFolders
+        .recent          = history.exploredFolders
+        .system          = history.systemPlaces
         .useSystemPlaces = home.useSystemPlaces or history.home.useSystemPlaces
         .useDrives       = home.useDrives or history.home.useDrives
 

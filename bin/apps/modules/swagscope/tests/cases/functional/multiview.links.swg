@@ -779,7 +779,7 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     explorer.setMode(.Names)
     let second = Path.combine(folder, "comprehensive.txt")
-    var row = Swag.U64.Max
+    var row    = Swag.U64.Max
     for slot, index in explorer.shown where Path.equals(explorer.entries[slot].path, second)
     {
         row = index

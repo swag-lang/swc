@@ -29,6 +29,7 @@ using Core, Gui, Pixel
     host.paint(ref host.surfaceWnd)
     Swag.require(strip.painted.count == 3 and strip.painted[0].opacity > 0 and strip.painted[0].opacity < 1)
     let movingX = strip.painted[1].rect.x
+
     // The trailing tab can already be at the right edge of the caption room.
     Swag.require(initialX < movingX and movingX < finalX)
 

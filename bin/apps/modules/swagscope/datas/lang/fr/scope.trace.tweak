@@ -37,6 +37,8 @@ cmd_Select Sélectionner un événement
 cmd_Clear Fermer les détails
 cmd_Inspect Lire l’état de la chronologie
 cmd_Range Afficher une plage de temps
+cmd_Measure Mesurer une plage de temps
+cmd_ClearMeasurement Effacer la mesure
 cmd_HideTracks Masquer les pistes sélectionnées
 cmd_ShowTracks Afficher toutes les pistes
 cmd_ExpandTracks Développer les pistes sélectionnées
@@ -55,8 +57,10 @@ desc_ZoomOut Affiche une plage de temps plus large autour du centre.
 desc_Frame Centre la plage de temps sur l’événement sélectionné.
 desc_Select Inspecte un événement d’après ses indices de piste et d’événement.
 desc_Clear Efface la sélection et libère la place des détails.
-desc_Inspect Donne la plage visible, le nombre de pistes et l’événement sélectionné.
+desc_Inspect Donne la plage visible, la mesure, le nombre de pistes et l’événement sélectionné.
 desc_Range Affiche un intervalle mesuré depuis le début de la capture.
+desc_Measure Affiche le temps écoulé entre deux points de la règle.
+desc_ClearMeasurement Efface l’intervalle mesuré dans la chronologie.
 args_Select --track <indice de piste à partir de zéro> --event <indice d’événement à partir de zéro> [--reveal=true|false]
 args_Range --start-us <microsecondes écoulées> --end-us <microsecondes écoulées>
 err_Range Le début et la fin doivent définir une plage de durée positive dans la trace.

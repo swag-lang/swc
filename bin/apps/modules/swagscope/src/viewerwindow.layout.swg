@@ -425,7 +425,7 @@ impl ViewerWindow
         let compact    = .compactVideoCell()
         let tiledVideo = .currentView is Viewers.Film.Panel and (.workspace?.isTiled() orelse false)
         let strip      = .fullScreen or .isEdgeToEdge() ? 0.0 : .stripInset()
-        let search     = .searchBar != null and .searchBar.isLocallyVisible() and not .traceSearchNavigation() ?
+        let search     = .searchBar != null and .searchBar.isLocallyVisible() ?
                          Math.max(.searchBar.position.height, themeActionButtonSize(metrics)) + metrics.floating_Inset : 0
         .documentHost.padding = Math.Vector4{0, strip + search, 0, 0}
         if let markdown = readingMarkdownView(.currentView)

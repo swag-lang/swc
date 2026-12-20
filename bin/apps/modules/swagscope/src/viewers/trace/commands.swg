@@ -13,6 +13,8 @@ namespace TraceCommands
     const Select            = "scope.trace.selectEvent"
     const Inspect           = "scope.trace.getView"
     const Range             = "scope.trace.setRange"
+    const Measure           = "scope.trace.measureRange"
+    const ClearMeasurement  = "scope.trace.clearMeasurement"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
     const ExpandTracks      = "scope.trace.expandTracks"
@@ -30,12 +32,8 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.HideTracks, TraceCommands.ShowTracks,
                             TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
                             TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
-                            TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range]
-
-private struct TraceRangeRequest
-{
-    startUs, endUs: f64
-}
+                            TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range,
+                            TraceCommands.Measure, TraceCommands.ClearMeasurement]
 
 private struct SelectEventRequest
 {
@@ -51,6 +49,7 @@ struct TraceViewState
     track, event:   u32
     name:           String
     details:        Array!{EventArgument}
+    measurement:    TraceInterval
 }
 
 struct CommandInfo
@@ -71,6 +70,8 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.Clear:             return {words.cmd_Clear, words.desc_Clear, .WndClose}
     case TraceCommands.Select:            return {words.cmd_Select, words.desc_Select, .GoTo}
     case TraceCommands.Range:             return {words.cmd_Range, words.desc_Range, .FitWidth}
+    case TraceCommands.Measure:           return {words.cmd_Measure, words.desc_Measure, .FitWidth}
+    case TraceCommands.ClearMeasurement:  return {words.cmd_ClearMeasurement, words.desc_ClearMeasurement, .WndClose}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
     case TraceCommands.ExpandTracks:      return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
@@ -88,11 +89,21 @@ func sendSelection(wnd: *Wnd, location: Location, reveal: bool)
     wnd.sendCommandEvent(TraceCommands.Select, [track.toString(), event.toString(), reveal ? "--reveal=true" : "--reveal=false"])
 }
 
+func sendMeasurement(wnd: *Wnd, startUs, endUs: f64)
+{
+    let start = Format.toString("--start-us=%{g}", startUs)
+    let end   = Format.toString("--end-us=%{g}", endUs)
+    wnd.sendCommandEvent(TraceCommands.Measure, [start.toString(), end.toString()])
+}
+
 impl Panel
 {
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        for id in CommandIds where id != TraceCommands.Select and id != TraceCommands.Inspect and id != TraceCommands.Range
+        for id in CommandIds where id != TraceCommands.Select and
+                                   id != TraceCommands.Inspect and
+                                   id != TraceCommands.Range and
+                                   id != TraceCommands.Measure
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -101,8 +112,17 @@ impl Panel
 
         let select = commandInfo(TraceCommands.Select)
         entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
-        let range = commandInfo(TraceCommands.Range)
-        entries.addArgumentCommand(TraceCommands.Range, range.title, range.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Range, args) }, disabled: .commandDisabled(TraceCommands.Range), list: false, argumentHelp: texts().args_Range)
+        for id in [TraceCommands.Range, TraceCommands.Measure]
+        {
+            let info = commandInfo(id)
+            entries.addArgumentCommand(id,
+                                       info.title,
+                                       info.glyph,
+                                       func|view = me, id|(args) { catch view.runCommand(id, args) },
+                                       disabled: .commandDisabled(id),
+                                       list: false,
+                                       argumentHelp: texts().args_Range)
+        }
     }
 
     mtd registerCommands(catalog: *Commands.Catalog, label: string) fail
@@ -118,11 +138,11 @@ impl Panel
                 spec.argumentRequired = true
                 spec.argumentType     = SelectEventRequest
             }
-            else if id == TraceCommands.Range
+            else if id == TraceCommands.Range or id == TraceCommands.Measure
             {
                 spec.argumentHelp     = texts().args_Range
                 spec.argumentRequired = true
-                spec.argumentType     = TraceRangeRequest
+                spec.argumentType     = TraceInterval
             }
 
             bindings[index] = {
@@ -159,6 +179,11 @@ impl Panel
             return not timeline.document.contains(timeline.selection)
         }
 
+        if id == TraceCommands.ClearMeasurement
+        {
+            return not timeline.measurement.hasDuration()
+        }
+
         for trackCommand in TrackCommands where id == trackCommand
         {
             return timeline.trackCommandDisabled(id)
@@ -170,7 +195,10 @@ impl Panel
     private mtd invoke(id: string, arguments: [..] const string, receive: maybe Commands.Receive) fail
     {
         let view = unwrap .timeline
-        if id != TraceCommands.Select and id != TraceCommands.Range and arguments.count
+        if arguments.count and
+           id != TraceCommands.Select and
+           id != TraceCommands.Range and
+           id != TraceCommands.Measure
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -197,8 +225,11 @@ impl Panel
              TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks:
             view.runTrackCommand(id)
 
-        case TraceCommands.Range:
-            var request: TraceRangeRequest
+        case TraceCommands.ClearMeasurement:
+            view.setMeasurement({})
+
+        case TraceCommands.Range, TraceCommands.Measure:
+            var request: TraceInterval
             let parsed = try CommandLine.parse(ref request, arguments)
             if not parsed.isSet(ref request.startUs) or
                not parsed.isSet(ref request.endUs) or
@@ -211,7 +242,14 @@ impl Panel
                 fail BadParameterError{texts().err_Range}
             }
 
-            view.setRange(request.startUs, request.endUs - request.startUs)
+            if id == TraceCommands.Measure
+            {
+                view.setMeasurement(request)
+            }
+            else
+            {
+                view.setRange(request.startUs, request.endUs - request.startUs)
+            }
 
         case TraceCommands.Select:
             var request: SelectEventRequest
@@ -232,7 +270,7 @@ impl Panel
                 let selected = view.document.contains(view.selection)
                 var report   = TraceViewState{
                     startMicroseconds: view.start, spanMicroseconds: view.span, durationMicroseconds: view.document.duration,
-                    tracks: view.document.tracks.count, events: view.document.count, selected: selected}
+                    tracks: view.document.tracks.count, events: view.document.count, selected: selected, measurement: view.measurement}
                 if selected
                 {
                     report.track   = view.selection.track

@@ -25,7 +25,7 @@ impl Navigation
     func create(parent: *Wnd, path: string)->*Navigation
     {
         let size        = parent.themeMetrics()
-        let height      = 2 * size.wnd_CaptionButtonHeight + size.action_Gap
+        let height      = themeActionButtonSize(size) + 2 * size.action_Gap + size.inspector_RowGap
         with let result = Wnd.create!{Navigation}(parent, "scope.trace.navigation", {0, 0, 0, height})
         {
             .dockStyle = .Top
@@ -56,16 +56,23 @@ impl Navigation
 
     mtd searchSlot()->Math.Rectangle
     {
-        let box   = .clientRect()
-        let size  = .themeMetrics()
-        let width = Math.min(480, box.width * 0.58)
-        return {box.right() - width, box.y, width, Math.max(0, box.height - size.inspector_RowGap)}
+        let box       = .clientRect()
+        let size      = .themeMetrics()
+        let height    = themeActionButtonSize(size)
+        let right     = Math.max(box.x, .fit.position.x - 2 * size.action_Gap)
+        let available = right - box.x
+        let title     = Painter.measureString(.fileTitle, .titleFont).width +
+                        Painter.measureString(.fileSuffix, .suffixFont).width
+        let format   = Painter.measureString(.format, .formatFont).width
+        let textRoom = Math.min(Math.max(title, format) + 3 * size.action_Gap, available * 0.45)
+        let width    = Math.min(2 * ViewerWindow.SearchFieldWidth + 2 * height, available - textRoom)
+        return {right - width, .fit.position.y, width, height}
     }
 
     private mtd refreshFonts()
     {
         let size    = .themeMetrics()
-        let heading = size.inspector_TitleFontSize + size.wnd_TitleFontSize
+        let heading = size.wnd_TitleFontSize + size.sectionLabel_FontSize
         .titleFont  = .theme().createDefaultFont(heading, .SemiBold)
         .suffixFont = .theme().createDefaultFont(heading)
         .formatFont = .theme().createDefaultFont(size.wnd_TitleFontSize)
@@ -90,12 +97,11 @@ impl Navigation
             return
         }
 
-        let search   = .searchSlot()
+        let box      = .clientRect()
         let size     = .themeMetrics()
         let height   = themeActionButtonSize(size)
         let fitLabel = Painter.measureString(texts().ui_Fit, .formatFont).width + 2 * size.inspector_Padding
-        let right    = search.x - size.action_Gap
-        let compact  = right - fitLabel < size.inspector_LabelWidth
+        let compact  = box.width * 0.4 < fitLabel + size.inspector_LabelWidth
         if .compactFit != compact
         {
             .compactFit = compact
@@ -104,7 +110,8 @@ impl Navigation
         }
 
         let fit = compact ? height : fitLabel
-        .fit.setPosition(right - fit, search.bottom() - height - ViewerWindow.SearchGroupSpacing, fit, height)
+        let y   = Math.round((box.height - size.inspector_RowGap - height) * 0.5)
+        .fit.setPosition(box.right() - fit, y, fit, height)
     }
 }
 
@@ -132,25 +139,19 @@ private impl IWnd for Navigation
         let box        = .clientRect()
         let size       = .themeMetrics()
         let gap        = size.action_Gap
-        let width      = Math.max(0, .fit.position.x - box.x - size.inspector_Padding)
-        let bottom     = box.bottom() - size.inspector_RowGap
-        let y          = bottom - .titleFont.height
+        let search     = .searchSlot()
+        let width      = Math.max(0, search.x - box.x - 2 * gap)
+        let labelGap   = gap * 0.5
+        let textHeight = .titleFont.height + labelGap + .formatFont.height
+        let y          = Math.round(search.vertCenter() - textHeight * 0.5)
         let title      = Painter.elideString(.fileTitle, .titleFont, width)
         let titleWidth = Painter.measureString(title, .titleFont).width
         let suffix     = Painter.elideString(.fileSuffix, .suffixFont, Math.max(0, width - titleWidth))
         let radius     = size.corner_Control
         painter.fillRoundRect(.fit.position, radius, radius, colors.surface)
         painter.drawRoundRect(.fit.position, radius, radius, colors.line)
-        let dot    = radius
-        let labelX = box.x + dot + 2 * gap
-        let labelY = y - .formatFont.height - gap
-        let label  = Painter.elideString(.format, .formatFont, Math.max(0, width - dot - 2 * gap))
-        if label.count
-        {
-            painter.fillRoundRect({box.x, labelY + (.formatFont.height - dot) * 0.5, dot, dot}, size.corner_Chip, size.corner_Chip, colors.arc)
-            painter.drawString(labelX, labelY, label, .formatFont, colors.softText)
-        }
-
+        let format = Painter.elideString(.format, .formatFont, width)
+        painter.drawString(box.x, y + .titleFont.height + labelGap, format, .formatFont, colors.softText)
         painter.drawString(box.x, y, title, .titleFont, colors.text)
         if title.count == .fileTitle.count
         {

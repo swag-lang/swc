@@ -1607,29 +1607,46 @@ impl ViewerWindow
             return
         }
 
-        let comparison  = .searchShown ? .lineComparison() : null
-        let traceSearch = comparison ? null : .traceSearchNavigation()
-        let parent      = comparison ? cast(*Wnd, comparison) : cast(*Wnd, me)
+        let comparison = .searchShown ? .lineComparison() : null
+        let parent     = comparison ? cast(*Wnd, comparison) : cast(*Wnd, me)
         if .searchBar.parent != parent
         {
             .searchBar.setParent(parent)
             .searchBar.owner = parent == me ? null : me
         }
 
+        if let traceSearch = .traceSearchNavigation() where not comparison
+        {
+            .searchBar.hide()
+            if .infoSheet.margin.y != sheetBase or bottomChanged
+            {
+                .infoSheet.margin.y = sheetBase
+                .infoSheet.itf.onLayout()
+            }
+
+            // The window owns the shared controls across viewer reloads and transitions.
+            let slot   = traceSearch.searchSlot()
+            let origin = .surfaceToLocal(traceSearch.localToSurface(Math.Point{slot.x, slot.y}))
+            .searchGroup.setParent(me)
+            .searchGroup.setPosition({origin.x, origin.y, slot.width, slot.height}, computeLayout: false)
+            .searchGroup.show(traceSearch.isVisible())
+            .searchGroup.bringToFront()
+            .arrangeSearchControls(slot.width, slot.height, rowY: 0, compact: false, inlineTrace: true)
+            return
+        }
+
         .searchGroup.setParent(.searchBar)
         .searchGroup.show()
-        .searchCloseButton.show(not traceSearch)
 
         let metrics          = .themeMetrics()
         let inset            = metrics.floating_Inset
         let height           = themeActionButtonSize(metrics)
         var area             = comparison ? comparison.captionArea(.workspace!.scene()!.active) : sheetArea
         let pad              = .searchBar.padding
-        let slot             = traceSearch ? traceSearch.searchSlot() : Math.Rectangle{}
         let fullWidth        = Math.min(720_f32, Math.max(area.width - 2 * inset, 0))
-        let compact          = not traceSearch and fullWidth - pad.x - pad.z < 400 and .searchNavigation.isLocallyVisible()
+        let compact          = fullWidth - pad.x - pad.z < 400
         var sheetBelowSearch = false
-        if not traceSearch and not comparison and .infoSheet.isLocallyVisible()
+        if not comparison and .infoSheet.isLocallyVisible()
         {
             let beside = Math.max(Math.min(area.right(), .infoSheet.position.x - inset) - area.x, 0)
             sheetBelowSearch = beside < 320
@@ -1639,7 +1656,7 @@ impl ViewerWindow
             }
         }
 
-        let width         = traceSearch ? slot.width : Math.min(720_f32, Math.max(area.width - 2 * inset, 0))
+        let width         = Math.min(720_f32, Math.max(area.width - 2 * inset, 0))
         let innerWidth    = Math.max(width - pad.x - pad.z, 0)
         let top           = (comparison ? area.bottom() : strip) + inset * 0.5
         let rowY          = compact ? height + SearchGroupSpacing : 0
@@ -1657,16 +1674,7 @@ impl ViewerWindow
             .infoSheet.itf.onLayout()
         }
 
-        if traceSearch
-        {
-            let origin = .surfaceToLocal(traceSearch.localToSurface(Math.Point{slot.x, slot.bottom() - totalHeight}))
-            .searchBar.setPosition({origin.x, origin.y, width, totalHeight}, computeLayout: false)
-        }
-        else
-        {
-            .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
-        }
-
+        .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
         .searchGroup.setPosition({pad.x, pad.y, innerWidth, contentHeight}, computeLayout: false)
         if inlineResults
         {
@@ -1677,10 +1685,26 @@ impl ViewerWindow
             .searchResults.arrangeProjection(.searchBar.surfaceRect().bottom())
         }
 
+        .arrangeSearchControls(innerWidth, height, rowY, compact)
+        if .searchBar.isLocallyVisible()
+        {
+            .searchBar.bringToFront()
+            if resized
+            {
+                .updateDocumentInsets()
+                .documentHost.applyLayout()
+            }
+        }
+    }
+
+    private mtd arrangeSearchControls(width, height, rowY: f32, compact: bool, inlineTrace = false)
+    {
+        let metrics    = .themeMetrics()
         let iconGap    = metrics.action_Gap
-        let closeWidth = traceSearch ? 0 : height + iconGap
-        var right      = compact ? innerWidth : innerWidth - closeWidth
-        .searchCloseButton.setPosition({x: innerWidth - height, y: 0, width: height, height: height}, computeLayout: false)
+        let closeWidth = inlineTrace ? 0 : height + iconGap
+        var right      = compact ? width : width - closeWidth
+        .searchCloseButton.show(not inlineTrace)
+        .searchCloseButton.setPosition({x: width - height, y: 0, width: height, height: height}, computeLayout: false)
         if .searchOptionsButton.isLocallyVisible()
         {
             let options = themeActionButtonSize(metrics)
@@ -1690,13 +1714,14 @@ impl ViewerWindow
 
         let cancelWidth     = .searchCancelButton.isLocallyVisible() ? height + iconGap : 0
         let navigationWidth = 2 * height + iconGap + cancelWidth
-        let showNavigation  = not traceSearch or innerWidth >= navigationWidth + metrics.inspector_LabelWidth
+        let showNavigation  = not inlineTrace or width >= navigationWidth + metrics.inspector_LabelWidth
         .searchNavigation.show(showNavigation)
         if showNavigation
         {
-            var count = Math.max(SearchCountWidth,
-                                 Painter.measureString(.searchCountLabel.text(), unwrap .searchCountLabel.font().regular).width + SearchGroupSpacing)
-            if traceSearch and innerWidth < count + navigationWidth + SearchFieldWidth
+            let countText = .searchCountLabel.text()
+            var count     = Math.max(SearchCountWidth,
+                                     Painter.measureString(countText, unwrap .searchCountLabel.font().regular).width + SearchGroupSpacing)
+            if inlineTrace and (not countText.count or width < count + navigationWidth + metrics.inspector_LabelWidth)
             {
                 count = 0
             }
@@ -1718,17 +1743,8 @@ impl ViewerWindow
             }
         }
 
-        let fieldWidth = compact ? innerWidth - height - SearchGroupSpacing : right - SearchGroupSpacing
+        let fieldWidth = compact ? width - height - SearchGroupSpacing : right - (inlineTrace ? 0 : SearchGroupSpacing)
         .searchBox.setPosition({0, 0, Math.max(fieldWidth, 0), height})
-        if .searchBar.isLocallyVisible()
-        {
-            .searchBar.bringToFront()
-            if resized and not traceSearch
-            {
-                .updateDocumentInsets()
-                .documentHost.applyLayout()
-            }
-        }
     }
 
     mtd canPresentPdf(view: *Wnd)->bool

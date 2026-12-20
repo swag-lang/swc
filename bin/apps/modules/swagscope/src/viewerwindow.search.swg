@@ -941,9 +941,9 @@ impl ViewerWindow
         if not .traceSearchNavigation()
         {
             .searchShown = true
+            .searchBar.show()
         }
 
-        .searchBar.show()
         if .searchComparison != .lineComparison()
         {
             .updateSearchAvailability(keepPosition: .hasScrolledSource())
@@ -1073,7 +1073,7 @@ impl ViewerWindow
         .refreshSearchPresentation()
         .searchBox.enable(available)
         .searchOptionsButton.enable(available)
-        .searchBar.show(available and (.searchShown or .traceSearchNavigation() != null) and not .isExploring())
+        .searchBar.show(available and .searchShown and not .traceSearchNavigation() and not .isExploring())
         .updateDocumentInsets()
         .documentHost.applyLayout()
         .currentActions?.show()

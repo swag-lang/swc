@@ -11,8 +11,8 @@ struct TrackDisplay
 
 struct DisplayRow
 {
-    track, row: u32     // NoIndex identifies a process heading.
-    top, units: u32     // Layout units independent of the window scale.
+    track, row:  u32     // NoIndex identifies a process heading.
+    top, height: f32     // Logical pixels from the top of the track list.
 }
 
 impl Timeline
@@ -21,7 +21,13 @@ impl Timeline
     {
         .rows.clear()
         .visibleTracks = 0
-        .contentUnits  = 0
+        .contentHeight = 0
+
+        let size            = .themeMetrics()
+        let groupHeight     = Math.ceil(2 * size.inspector_RowGap)
+        let eventPitch      = .eventHeight() + .eventGap()
+        let labelHeight     = Math.ceil(.headingFont.height + .monoFont.height + size.action_Gap)
+        let headerHeight    = Math.max(size.control_InspectorHeight, Math.max(eventPitch, labelHeight))
         var previousProcess = NoIndex
         for ref track, index in .document.tracks where not .tracks[index].hidden
         {
@@ -31,8 +37,8 @@ impl Timeline
             {
                 if not track.group.isEmpty() and track.group != track.label
                 {
-                    .rows.add({trackIndex, NoIndex, .contentUnits, 2})
-                    .contentUnits += 2
+                    .rows.add({trackIndex, NoIndex, .contentHeight, groupHeight})
+                    .contentHeight += groupHeight
                 }
 
                 previousProcess = track.process
@@ -43,9 +49,9 @@ impl Timeline
             let count = display.expanded ? track.rows.count : 1
             for row in count
             {
-                let units = row ? 2_u32 : 4_u32
-                .rows.add({trackIndex, cast(u32, row), .contentUnits, units})
-                .contentUnits += units
+                let height = row ? eventPitch : headerHeight
+                .rows.add({trackIndex, cast(u32, row), .contentHeight, height})
+                .contentHeight += height
             }
         }
 
@@ -62,7 +68,7 @@ impl Timeline
         {
             let middle = low + (high - low) / 2
             let row    = ref .rows[middle]
-            if cast(f32, row.top + row.units) <= position
+            if row.top + row.height <= position
             {
                 low = middle + 1
             }
@@ -87,12 +93,11 @@ impl Timeline
         }
 
         let row    = ref .rows[display.firstRow + eventRow]
-        let top    = cast(f32, row.top) * .rowUnit()
-        let bottom = top + cast(f32, row.units) * .rowUnit()
+        let bottom = row.top + row.height
         let height = .plot().height
-        if top < .rowOffset
+        if row.top < .rowOffset
         {
-            .scrollRows(top)
+            .scrollRows(row.top)
         }
         else if bottom > .rowOffset + height
         {
@@ -108,7 +113,7 @@ impl Timeline
             return NoIndex
         }
 
-        let index = .rowAt((position.y - plot.y + .rowOffset) / .rowUnit())
+        let index = .rowAt(position.y - plot.y + .rowOffset)
         if index < .rows.count and .rows[index].row != NoIndex
         {
             return .rows[index].track
@@ -235,26 +240,44 @@ impl Timeline
         .layoutTracks()
     }
 
-    mtd paintTrackHeader(painter: *Painter, index: u32, left, y, room, height: f32)
+    mtd trackDisclosure(index: u32, y, height: f32)->Math.Rectangle
     {
-        let track    = ref .document.tracks[index]
-        let size     = .themeMetrics()
-        let colors   = .themeColors()
-        let gap      = size.action_Gap
-        let dot      = size.corner_Control
-        let iconSlot = size.menuPopup_IconSize + gap
-        if not .thumbnail and track.rows.count > 1
+        if .thumbnail or .document.tracks[index].rows.count <= 1
         {
-            let icon = .theme().icon(.tracks[index].expanded ? .ChevronDown : .ChevronRight, size.chevron_Size)
-            icon.paint(painter, left + (size.menuPopup_IconSize - icon.sizeX) * 0.5, y + (height - icon.sizeY) * 0.5, colors.softText)
+            return {}
         }
 
-        let dotX   = left + (.thumbnail ? 0 : iconSlot)
-        let textX  = dotX + dot + 2 * gap
-        let width  = Math.max(0, left + room - textX)
-        let detail = track.displayDetail()
-        let top    = detail.isEmpty() ? y + (height - .labelFont.height) * 0.5 : y + gap
-        painter.fillRoundRect({dotX, top + (.labelFont.height - dot) * 0.5, dot, dot},
+        let size = .themeMetrics()
+        let left = .clientRect().x + size.inspector_LabelGap
+        return {left, y, size.menuPopup_IconSize + size.action_Gap, height}
+    }
+
+    mtd paintTrackHeader(painter: *Painter, index: u32, left, y, room, height: f32)
+    {
+        let track      = ref .document.tracks[index]
+        let size       = .themeMetrics()
+        let colors     = .themeColors()
+        let gap        = size.action_Gap
+        let dot        = size.corner_Control
+        let iconSlot   = size.menuPopup_IconSize + gap
+        let detail     = track.displayDetail()
+        let textHeight = .headingFont.height + (detail.isEmpty() ? 0 : .monoFont.height)
+        let top        = Math.round(y + (height - textHeight) * 0.5)
+        let center     = top + .headingFont.height * 0.5
+        let disclosure = .trackDisclosure(index, y, height)
+        if not disclosure.isEmpty()
+        {
+            let icon = .theme().icon(.tracks[index].expanded ? .ChevronDown : .ChevronRight, size.chevron_Size)
+            icon.paint(painter,
+                       Math.round(disclosure.x + (size.menuPopup_IconSize - icon.sizeX) * 0.5),
+                       Math.round(center - icon.sizeY * 0.5),
+                       colors.softText)
+        }
+
+        let dotX  = left + (.thumbnail ? 0 : iconSlot)
+        let textX = dotX + dot + 2 * gap
+        let width = Math.max(0, left + room - textX)
+        painter.fillRoundRect({dotX, center - dot * 0.5, dot, dot},
                               size.corner_Chip,
                               size.corner_Chip,
                               colors.series[track.palette])
@@ -263,7 +286,7 @@ impl Timeline
         if not detail.isEmpty()
         {
             let extra = Painter.elideString(detail, .monoFont, width)
-            painter.drawString(textX, top + .labelFont.height, extra, .monoFont, colors.softText)
+            painter.drawString(textX, top + .headingFont.height, extra, .monoFont, colors.softText)
         }
     }
 }

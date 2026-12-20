@@ -213,8 +213,11 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(not inspector.isLocallyVisible())
 
     let navigation = unwrap view.navigation
-    Swag.require(window.searchBar.isLocallyVisible())
-    Swag.require(navigation.surfaceRect().contains(window.searchBox.surfaceRect().center()))
+    Swag.require(window.searchGroup.isVisible() and not window.searchBar.isLocallyVisible())
+    let search = window.searchGroup.surfaceRect()
+    let fit    = navigation.fit.surfaceRect()
+    Swag.require(navigation.surfaceRect().contains(search.center()))
+    Swag.require(search.right() <= fit.x and search.vertCenter() == fit.vertCenter())
     host.keyPress(.F, .Control)
     Swag.require(window.focusedWindow() == window.searchBox)
     window.searchBox.setText("Shadow pass")
@@ -234,7 +237,14 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 
     Swag.require(showsAsset)
     host.keyPress(.Escape)
-    Swag.require(window.searchBar.isLocallyVisible())
+    Swag.require(window.searchGroup.isVisible() and not window.searchBar.isLocallyVisible())
+
+    window.queueFile(scopeTestFixturePath("txt/sample.txt"), remember: false)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView is Viewers.PlainText.Panel)
+    Swag.require(window.searchGroup.parent == window.searchBar and not window.searchGroup.isVisible())
+    host.keyPress(.F, .Control)
+    Swag.require(window.searchBar.isLocallyVisible() and window.focusedWindow() == window.searchBox)
 }
 
 #test
@@ -261,9 +271,25 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     host.click(cpu, .Right)
     Swag.require(host.autoHandled, host.autoFailure)
     Swag.require(timeline.rows.count == initialRows + 1 and timeline.tracks[2].expanded)
+    let header     = timeline.rows[timeline.tracks[2].firstRow]
+    let nested     = timeline.rows[timeline.tracks[2].firstRow + 1]
+    let parentBand = timeline.eventBand(header, header.top)
+    let childBand  = timeline.eventBand(nested, nested.top)
+    Swag.require(childBand.top - parentBand.top - parentBand.height == timeline.eventGap())
+    Swag.require(childBand.height == parentBand.height)
+
+    let disclosure = timeline.trackDisclosure(2, timeline.plot().y + header.top, header.height)
+    host.click(timeline.localToSurface(Math.Point{disclosure.x + disclosure.width * 0.5,
+                                                  timeline.plot().y + nested.top + nested.height * 0.5}))
+    Swag.require(timeline.tracks[2].expanded)
+    host.click(timeline.localToSurface(disclosure.center()))
+    Swag.require(not timeline.tracks[2].expanded)
+    host.click(timeline.localToSurface(disclosure.center()))
+    Swag.require(timeline.tracks[2].expanded)
 
     expect view.runCommand(TraceCommands.CollapseAllTracks, [])
     Swag.require(timeline.rows.count == initialRows and not timeline.tracks[2].expanded)
+    host.click(frame, modifiers: .Control)
     host.clickPopupMenuItemWhenShown(TraceCommands.HideTracks)
     host.click(cpu, .Right)
     Swag.require(host.autoHandled, host.autoFailure)
@@ -290,7 +316,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     let inspector = unwrap view.inspector
     let plot      = timeline.plot()
     let row       = ref timeline.rows[timeline.tracks[1].firstRow]
-    let queueY    = plot.y + (cast(f32, row.top) + cast(f32, row.units) * 0.5) * timeline.rowUnit()
+    let queueY    = plot.y + row.top + row.height * 0.5
     let event     = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.90, queueY})
 
     host.moveMouse(event)
@@ -330,12 +356,79 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(frames.events[0].name == trace.tracks[1].events[0].name)
 }
 
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/render.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view     = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    let whole    = timeline.span
+    let plot     = timeline.plot()
+    let rulerY   = plot.y * 0.5
+    let left     = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.25, rulerY})
+    let right    = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.75, rulerY})
+    host.mouseDown(right)
+    host.moveMouse(left)
+    Swag.require(not timeline.measurement.hasDuration())
+    host.mouseUp(left)
+
+    let first = timeline.measurement
+    Swag.require(Math.abs(first.startUs - whole * 0.25) < 0.01)
+    Swag.require(Math.abs(first.endUs - whole * 0.75) < 0.01)
+    Swag.require(timeline.start == 0 and timeline.span == whole)
+    Swag.require(not timeline.document.contains(timeline.selection))
+
+    var catalog: Commands.Catalog
+    expect view.registerCommands(ref catalog, "Trace")
+    let entries        = catalog.entries(view.commandTarget)
+    var exposesMeasure = false
+    for ref entry in entries where entry.spec.name == TraceCommands.Measure
+    {
+        exposesMeasure = entry.spec.argumentRequired and not entry.spec.argumentHelp.isEmpty()
+    }
+
+    Swag.require(exposesMeasure)
+    var report: TraceViewState
+    expect catalog.run(view.commandTarget,
+                       TraceCommands.Inspect,
+                       receive: func|result = ref report|(value) fail
+                       {
+                           deref result = try cast(TraceViewState, value)
+                       })
+    Swag.require(report.measurement.startUs == first.startUs and report.measurement.endUs == first.endUs)
+
+    expect view.runCommand(TraceCommands.Range, ["--start-us=1000", "--end-us=5000"])
+    Swag.require(timeline.measurement.startUs == first.startUs)
+    let beyond = timeline.localToSurface(Math.Point{plot.x - 20, plot.y + 10})
+    host.drag(right, beyond)
+    Swag.require(timeline.measurement.startUs == 1000)
+    Swag.require(Math.abs(timeline.measurement.endUs - 4000) < 0.01)
+    host.keyPress(.Escape)
+    Swag.require(not timeline.measurement.hasDuration() and timeline.start == 1000 and timeline.span == 4000)
+
+    expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=2500", "--end-us=4500"])
+    var invalid: Swag.Error
+    discard catch catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4500", "--end-us=2500"]) into invalid
+    Swag.require(invalid.value() is Core.Errors.BadParameterError)
+
+    host.mouseDown(left)
+    host.moveMouse(right)
+    host.keyPress(.Escape)
+    host.mouseUp(right)
+    Swag.require(timeline.measurement.endUs - timeline.measurement.startUs == 2000)
+    host.click(left)
+    Swag.require(not timeline.measurement.hasDuration())
+}
+
 func trackPoint(timeline: *Timeline, track: u32)->Math.Point
 {
     let row  = ref timeline.rows[timeline.tracks[track].firstRow]
     let plot = timeline.plot()
     let x    = timeline.clientRect().x + (plot.x - timeline.clientRect().x) * 0.7
-    let y    = plot.y + (cast(f32, row.top) + cast(f32, row.units) * 0.5) * timeline.rowUnit()
+    let y    = plot.y + row.top + row.height * 0.5
     return timeline.localToSurface(Math.Point{x, y})
 }
 

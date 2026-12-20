@@ -24,6 +24,8 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     frameGoldenTrace(window)
+    let view = assume cast(*Panel, window.currentView)
+    expect view.runCommand(TraceCommands.Measure, ["--start-us=101000", "--end-us=112800"])
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.selection.papier")
 }
@@ -45,6 +47,11 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     timeline.selectTrack(4, .None)
     timeline.selectTrack(5, .Shift)
     timeline.setRange(77_000, 32_000)
+
+    let plot  = timeline.plot()
+    let left  = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.25, plot.y * 0.5})
+    let right = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.64, plot.y * 0.5})
+    host.drag(left, right)
 
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.expanded.encre")

@@ -7,8 +7,19 @@ private enum Drag
 {
     None
     Pick
+    Measure
     Pan
     Scrollbar
+}
+
+struct TraceInterval
+{
+    startUs, endUs: f64
+}
+
+impl TraceInterval
+{
+    mtd const hasDuration()->bool => .endUs > .startUs
 }
 
 #[Swag.ReflectPublic]
@@ -19,11 +30,13 @@ struct Timeline
     document:      Document
     tracks:        Array!{TrackDisplay}
     rows:          Array!{DisplayRow}
-    contentUnits:  u32
+    contentHeight: f32
     visibleTracks: u32
     trackAnchor:   u32 = NoIndex
     start, span:   f64
     selection:     Location
+    measurement:   TraceInterval
+    previewEnd:    f64
     hovered:       Location
     rowOffset:     f32
     drag:          Drag
@@ -145,10 +158,6 @@ impl Timeline
         .monoFont    = .theme().createDefaultFontFs(sizes.defaultFixedFontSize - 2)
     }
 
-    mtd rowUnit()->f32 => .themeMetrics().inspector_RowGap
-
-    private mtd contentHeight()->f32 => cast(f32, .contentUnits) * .rowUnit()
-
     mtd plot()->Math.Rectangle
     {
         let box  = .clientRect()
@@ -158,9 +167,37 @@ impl Timeline
         return {box.x + left, top, Math.max(0, box.width - left - size.scrollBar_HitSize), Math.max(0, box.bottom() - top)}
     }
 
+    private mtd ruler(plot: Math.Rectangle)->Math.Rectangle
+    {
+        let top = .clientRect().y
+        return {plot.x, top, plot.width, plot.y - top}
+    }
+
+    mtd setMeasurement(range: TraceInterval)
+    {
+        .measurement = range
+        .invalidate()
+    }
+
+    private mtd displayedMeasurement()->TraceInterval
+    {
+        if .drag != .Measure
+        {
+            return .measurement
+        }
+
+        return TraceInterval{Math.min(.dragTime, .previewEnd), Math.max(.dragTime, .previewEnd)}
+    }
+
+    private mtd measurementTime(plot: Math.Rectangle, x: f32)->f64
+    {
+        let clamped = Math.clamp(x, plot.x, plot.right())
+        return Math.clamp(.timeAt(plot, clamped), 0.0, .document.duration)
+    }
+
     mtd scrollRows(offset: f32)
     {
-        let maximum = Math.max(0, .contentHeight() - .plot().height)
+        let maximum = Math.max(0, .contentHeight - .plot().height)
         let next    = Math.clamp(offset, 0, maximum)
         if next != .rowOffset
         {
@@ -174,13 +211,13 @@ impl Timeline
     {
         let plot = .plot()
         let size = .themeMetrics()
-        if plot.height <= 0 or .contentHeight() <= plot.height
+        if plot.height <= 0 or .contentHeight <= plot.height
         {
             return {}
         }
 
-        let height   = Math.min(plot.height, Math.max(size.scrollBar_BoxMinSize, plot.height * plot.height / .contentHeight()))
-        let fraction = .rowOffset / (.contentHeight() - plot.height)
+        let height   = Math.min(plot.height, Math.max(size.scrollBar_BoxMinSize, plot.height * plot.height / .contentHeight))
+        let fraction = .rowOffset / (.contentHeight - plot.height)
         let width    = size.scrollBar_Size - 2 * size.scrollBar_BoxPadding
         return {plot.right() + (size.scrollBar_HitSize - width) * 0.5,
                 plot.y + fraction * (plot.height - height), width, height}
@@ -204,7 +241,7 @@ impl Timeline
             return {}
         }
 
-        let rowIndex = .rowAt((position.y - plot.y + .rowOffset) / .rowUnit())
+        let rowIndex = .rowAt(position.y - plot.y + .rowOffset)
         if rowIndex >= .rows.count or .rows[rowIndex].row == NoIndex
         {
             return {}
@@ -215,7 +252,7 @@ impl Timeline
         let time    = .timeAt(plot, position.x)
         let pad     = .span / plot.width * 2
         let indexes = ref track.rows[row.row].events
-        let y       = plot.y + cast(f32, row.top) * .rowUnit() - .rowOffset
+        let y       = plot.y + row.top - .rowOffset
         let band    = .eventBand(row, y)
         var hit: Location
         let first   = track.firstEndingAt(row.row, time - pad)
@@ -315,20 +352,24 @@ impl Timeline
             if not thumb.contains(position)
             {
                 let fraction = (position.y - plot.y) / plot.height
-                .scrollRows(fraction * .contentHeight() - plot.height * 0.5)
+                .scrollRows(fraction * .contentHeight - plot.height * 0.5)
             }
         }
         else if plot.contains(position) and plot.width > 0
         {
             .drag = .app().keyboard.isKeyPressed(.Space) ? .Pan : .Pick
         }
+        else if plot.width > 0 and .ruler(plot).contains(position) and not .thumbnail
+        {
+            .drag = .Measure
+        }
         else if let track = .trackAt(position) where track != NoIndex
         {
             .setFocus()
             .selectTrack(track, modifiers)
-            let localX = position.x - .clientRect().x
-            let size   = .themeMetrics()
-            if .document.tracks[track].rows.count > 1 and localX < size.inspector_LabelGap + size.menuPopup_IconSize + size.action_Gap
+            let row        = ref .rows[.tracks[track].firstRow]
+            let disclosure = .trackDisclosure(track, plot.y + row.top - .rowOffset, row.height)
+            if disclosure.contains(position)
             {
                 .tracks[track].expanded = not .tracks[track].expanded
                 .layoutTracks()
@@ -343,7 +384,8 @@ impl Timeline
 
         .stopTimer(ref .pickTimer)
         .dragPoint  = position
-        .dragTime   = .start
+        .dragTime   = .drag == .Measure ? .measurementTime(plot, position.x) : .start
+        .previewEnd = .dragTime
         .dragOffset = .rowOffset
         .moved      = false
         .clearHover()
@@ -361,6 +403,10 @@ impl Timeline
         {
             .app().setFrameCursor(Cursor.from(.Move))
         }
+        else if .drag == .Measure or (.drag == .None and .document.count and .ruler(plot).contains(position))
+        {
+            .app().setFrameCursor(Cursor.from(.Cross))
+        }
 
         let delta = position - .dragPoint
         .moved = .moved or Math.abs(delta.x) + Math.abs(delta.y) >= .themeMetrics().action_Gap
@@ -368,7 +414,7 @@ impl Timeline
         {
         case .Scrollbar where plot.height > 0:
             let travel = Math.max(1, plot.height - .scrollbar().height)
-            .scrollRows(.dragOffset + delta.y * (.contentHeight() - plot.height) / travel)
+            .scrollRows(.dragOffset + delta.y * (.contentHeight - plot.height) / travel)
 
         case .Pan where .moved and plot.width > 0:
             if not .app().keyboard.isKeyPressed(.Space)
@@ -379,6 +425,10 @@ impl Timeline
 
             .setRange(.dragTime - .span * cast(f64, delta.x / plot.width), .span)
             .scrollRows(.dragOffset - delta.y)
+
+        case .Measure where plot.width > 0:
+            .previewEnd = .measurementTime(plot, position.x)
+            .invalidate()
 
         case .None where not navigation:
             .updateHover(position, surfacePosition)
@@ -394,10 +444,27 @@ impl Timeline
 
     private mtd releaseDrag(position: Math.Point)
     {
-        let pick = .drag == .Pick and not .moved
+        let drag = .drag
         .drag = .None
         .releaseMouse()
-        if pick
+        if drag == .Measure
+        {
+            let plot = .plot()
+            let end  = plot.width > 0 ? .measurementTime(plot, position.x) : .previewEnd
+            if end != .dragTime
+            {
+                sendMeasurement(me, Math.min(.dragTime, end), Math.max(.dragTime, end))
+            }
+            else if .measurement.hasDuration()
+            {
+                .sendCommandEvent(TraceCommands.ClearMeasurement)
+            }
+
+            .invalidate()
+            return
+        }
+
+        if drag == .Pick and not .moved
         {
             let location = .hit(position)
             if .document.contains(location)
@@ -419,7 +486,7 @@ impl Timeline
 
     private mtd zoomEvent(position: Math.Point)->bool
     {
-        if .app().keyboard.isKeyPressed(.Space)
+        if .app().keyboard.isKeyPressed(.Space) or .ruler(.plot()).contains(position)
         {
             return .startDrag(position, .None)
         }
@@ -462,23 +529,28 @@ impl Timeline
         }
         else
         {
-            .scrollRows(.rowOffset - delta.y * .rowUnit() / 12)
+            .scrollRows(.rowOffset - delta.y * .themeMetrics().inspector_RowGap / 12)
         }
 
         return true
     }
 
-    private mtd eventBand(row: DisplayRow, y: f32)->{top, height: f32}
+    mtd eventHeight()->f32 => Math.ceil(Math.max(.themeMetrics().keycap_Height, .monoFont.height))
+
+    mtd eventGap()->f32 => Math.ceil(.themeMetrics().action_Gap * 0.5)
+
+    mtd eventBand(row: DisplayRow, y: f32)->{top, height: f32}
     {
-        let size   = .themeMetrics()
-        let height = cast(f32, row.units) * .rowUnit()
-        let band   = Math.min(height - 2 * size.action_Gap, size.keycap_Height)
-        return {y + (height - band) * 0.5, band}
+        let height = .eventHeight()
+        let inset  = not row.row and .tracks[row.track].expanded ?
+                     row.height - height - .eventGap() * 0.5 :
+                     (row.height - height) * 0.5
+        return {y + Math.round(inset), height}
     }
 
     private mtd markerCenter(row: DisplayRow, y: f32, index: u64)->f32
     {
-        return y + cast(f32, row.units) * .rowUnit() * (index % 2 ? 0.73 : 0.27)
+        return y + row.height * (index % 2 ? 0.73 : 0.27)
     }
 
     private mtd paintRuler(painter: *Painter, plot: Math.Rectangle)
@@ -510,8 +582,8 @@ impl Timeline
 
         painter.fillRect({plot.x - 1, box.y, 1, plot.y - box.y}, colors.line)
         painter.pushClippingRect({plot.x, box.y, plot.width, plot.height + plot.y - box.y})
-        painter.drawString(plot.x + gap, top, texts().ui_Elapsed, .headingFont, colors.softText)
         defer painter.popClippingRect()
+        .paintRulerHeading(painter, plot, top)
 
         let target = .span * cast(f64, size.inspector_LabelWidth / plot.width)
         let order  = Math.pow(10.0, Math.floor(Math.log10(target)))
@@ -557,23 +629,86 @@ impl Timeline
         painter.fillRect({plot.x, plot.y - 1, plot.width, 1}, colors.line)
     }
 
+    private mtd paintRulerHeading(painter: *Painter, plot: Math.Rectangle, top: f32)
+    {
+        let colors  = .themeColors()
+        let size    = .themeMetrics()
+        let gap     = size.action_Gap
+        let left    = plot.x + gap
+        let title   = texts().ui_Elapsed
+        var right   = plot.right() - gap
+        let measure = .displayedMeasurement()
+        if measure.hasDuration()
+        {
+            let duration = measure.endUs - measure.startUs
+            let text     = duration < 0.001 ? Format.toString("%{g3} ns", duration * 1_000.0) : timeText(duration)
+            let label    = Painter.elideString(text, .monoFont, Math.max(0, plot.width - 4 * gap))
+            let width    = Painter.measureString(label, .monoFont).width + 2 * gap
+            let limit    = right - width
+            let titleEnd = left + Painter.measureString(title, .headingFont).width
+            let first    = .xAt(plot, measure.startUs)
+            let last     = .xAt(plot, measure.endUs)
+            let overlaps = first < plot.right() and last > plot.x
+            let x        = overlaps ? (Math.max(plot.x, first) + Math.min(plot.right(), last) - width) * 0.5 : limit
+            let anchor   = Math.round(Math.clamp(x, Math.min(titleEnd + gap, limit), limit))
+            let band     = Math.max(.headingFont.height, .monoFont.height)
+            let bounds   = Math.Rectangle{anchor, top - gap * 0.5, width, band + gap}
+            painter.fillRoundRect(bounds, size.corner_Chip, size.corner_Chip, colors.selection)
+            painter.drawString(anchor + gap, top + (band - .monoFont.height) * 0.5, label, .monoFont, colors.link)
+            right = anchor - gap
+        }
+
+        let heading = Painter.elideString(title, .headingFont, Math.max(0, right - left))
+        painter.drawString(left, top, heading, .headingFont, colors.softText)
+    }
+
+    private mtd paintMeasurement(painter: *Painter, plot: Math.Rectangle)
+    {
+        let measure = .displayedMeasurement()
+        if not measure.hasDuration() or
+           plot.width < 1 or
+           measure.endUs <= .start or
+           measure.startUs >= .start + .span
+        {
+            return
+        }
+
+        let x1     = Math.round(.xAt(plot, measure.startUs))
+        let x2     = Math.round(.xAt(plot, measure.endUs))
+        let colors = .themeColors()
+        let top    = plot.y - .themeMetrics().action_Gap
+        let left   = Math.clamp(x1, plot.x, plot.right() - 1)
+        let right  = Math.min(plot.right(), Math.max(left + 1, x2))
+        let height = plot.bottom() - top - 1
+        painter.fillRect({left, top, right - left, height}, colors.arc.withAlphaF32(0.10))
+        painter.fillRect({left, top, right - left, 1}, colors.arc)
+        if x1 >= plot.x
+        {
+            painter.fillRect({left, top, 1, height}, colors.arc.withAlphaF32(0.65))
+        }
+
+        if x2 <= plot.right()
+        {
+            painter.fillRect({right - 1, top, 1, height}, colors.arc.withAlphaF32(0.65))
+        }
+    }
+
     private mtd paintRows(painter: *Painter, plot: Math.Rectangle)
     {
         let colors = .themeColors()
         let box    = .clientRect()
         let size   = .themeMetrics()
-        let unit   = .rowUnit()
         let gap    = size.action_Gap
-        let low    = .rowAt(.rowOffset / unit)
-        let high   = Math.min(.rows.count, .rowAt((.rowOffset + plot.height) / unit) + 1)
+        let low    = .rowAt(.rowOffset)
+        let high   = Math.min(.rows.count, .rowAt(.rowOffset + plot.height) + 1)
         let room   = Math.max(0, plot.x - box.x - 2 * size.inspector_LabelGap)
         painter.pushClippingRect({box.x, plot.y, box.width, plot.height})
         for index in low until high
         {
             let row    = ref .rows[index]
             let track  = ref .document.tracks[row.track]
-            let y      = plot.y + cast(f32, row.top) * unit - .rowOffset
-            let height = cast(f32, row.units) * unit
+            let y      = plot.y + row.top - .rowOffset
+            let height = row.height
             if row.row == NoIndex
             {
                 let title = Painter.elideString(track.group, .monoFont, room)
@@ -605,7 +740,7 @@ impl Timeline
         }
 
         var rows = plot
-        rows.height = Math.min(rows.height, .contentHeight() - .rowOffset)
+        rows.height = Math.min(rows.height, .contentHeight - .rowOffset)
         painter.fillRect({plot.x - 1, plot.y, 1, rows.height}, colors.line)
         painter.fillRect({box.x, rows.bottom(), box.width, 1}, colors.line)
         painter.popClippingRect()
@@ -648,12 +783,13 @@ impl Timeline
             let row = ref .rows[index]
             if row.row != NoIndex
             {
-                let y = plot.y + cast(f32, row.top) * unit - .rowOffset
+                let y = plot.y + row.top - .rowOffset
                 .paintEvents(painter, plot, deref row, y, linked, selectedFrame)
             }
         }
 
         painter.popClippingRect()
+        .paintMeasurement(painter, plot)
         let thumb = .scrollbar()
         if not .thumbnail and thumb.height
         {
@@ -788,6 +924,7 @@ private impl IWnd for Timeline
         if evt.kind == .ThemeChanged
         {
             .refreshFonts()
+            .layoutTracks()
         }
 
         .invalidate()
@@ -876,17 +1013,46 @@ private impl IWnd for Timeline
 
         switch evt.key
         {
-        case .Left:                .setRange(.start - .span * 0.15, .span)
-        case .Right:               .setRange(.start + .span * 0.15, .span)
-        case .Up:                  .scrollRows(.rowOffset - 6 * .rowUnit())
-        case .Down:                .scrollRows(.rowOffset + 6 * .rowUnit())
-        case .Oem2, .Divide:       .sendCommandEvent(ViewerCommands.Find)
-        case .Home:                .sendCommandEvent(TraceCommands.Fit)
-        case .Add, .OemPlus:       .sendCommandEvent(TraceCommands.ZoomIn)
-        case .Subtract, .OemMinus: .sendCommandEvent(TraceCommands.ZoomOut)
-        case .F:                   .sendCommandEvent(TraceCommands.Frame)
-        case .Escape where .selection.track != NoIndex: .sendCommandEvent(TraceCommands.Clear)
-        default:                   evt.accepted = false
+        case .Left:
+            .setRange(.start - .span * 0.15, .span)
+
+        case .Right:
+            .setRange(.start + .span * 0.15, .span)
+
+        case .Up:
+            .scrollRows(.rowOffset - 6 * .themeMetrics().inspector_RowGap)
+
+        case .Down:
+            .scrollRows(.rowOffset + 6 * .themeMetrics().inspector_RowGap)
+
+        case .Oem2, .Divide:
+            .sendCommandEvent(ViewerCommands.Find)
+
+        case .Home:
+            .sendCommandEvent(TraceCommands.Fit)
+
+        case .Add, .OemPlus:
+            .sendCommandEvent(TraceCommands.ZoomIn)
+
+        case .Subtract, .OemMinus:
+            .sendCommandEvent(TraceCommands.ZoomOut)
+
+        case .F:
+            .sendCommandEvent(TraceCommands.Frame)
+
+        case .Escape where .drag == .Measure:
+            .drag = .None
+            .releaseMouse()
+            .invalidate()
+
+        case .Escape where .measurement.hasDuration():
+            .sendCommandEvent(TraceCommands.ClearMeasurement)
+
+        case .Escape where .selection.track != NoIndex:
+            .sendCommandEvent(TraceCommands.Clear)
+
+        default:
+            evt.accepted = false
         }
     }
 }

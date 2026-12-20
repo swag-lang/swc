@@ -151,8 +151,13 @@ func assertBitArray(values: BitArray, expected: [..] const bool)->bool
 {
     var values: BitArray
     values.resize(65, true)
+    var copy = values
+    copy.invert(64)
+    Swag.require(values[64] and copy.countSetBits() == 64)
+
     values.resize(0)
     Swag.require(values.count == 0)
+    Swag.require(copy[63] and not copy[64])
 
     values.resize(3, true)
     Swag.require(values[0] and values[1] and values[2])

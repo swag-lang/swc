@@ -3,7 +3,7 @@ using Core
 
 // A slice passed to a public macro is detached and cloned across the module boundary. Its
 // lowering payload must be rebound to the clone instead of being published twice.
-private func workspaceMarkdownAnchor(line: string)->String
+func workspaceMarkdownAnchor(line: string)->String
 {
     var result: #returntype
     var start = 1_u64

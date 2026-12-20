@@ -24,7 +24,7 @@ func fnv(bytes: [..] const u8)->u32
     var hash = 0x811C9DC5_u32
     for byte in bytes
     {
-        hash = (hash ^ cast(u32, byte)) * 0x0100_0193
+        hash = (hash ^ cast(u32, byte)) * #wrap 0x0100_0193
     }
 
     return hash

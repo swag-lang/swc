@@ -53,13 +53,22 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
     openCommandMenu(ref host, workspace, func|host = ref host, document, button|(menu)
     {
         host.finishAnimations()
-        let texts    = appStrings()
-        let expected = [texts.lens_File, texts.scene_SceneList, texts.lens_View, texts.lens_Find,
-                        texts.lens_Playback, Gui.strings().lens_Application]
+        let texts           = appStrings()
+        let chooseDiskSpace = Viewers.DiskUsage.texts().ui_Choose
+        let expected        = [texts.lens_File, texts.scene_SceneList, texts.lens_View, texts.lens_Find,
+                               "", chooseDiskSpace, "", texts.lens_Playback, Gui.strings().lens_Application]
         Swag.require(menu.items.count == expected.count)
         for name, index in expected
         {
-            Swag.require(menu.items[index]!.name.text == name and menu.items[index]!.popup != null, name)
+            let item = unwrap menu.items[index]
+            if name.count == 0
+            {
+                Swag.require(item.separator)
+                continue
+            }
+
+            Swag.require(not item.separator and item.name.text == name, name)
+            Swag.require((item.popup != null) == (name != chooseDiskSpace), name)
         }
 
         let fileMenu = menu.items[0]!.popup

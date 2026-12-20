@@ -1,0 +1,101 @@
+/*
+--- Part Two ---
+Time to improve the polymer.
+
+One of the unit types is causing problems; it's preventing the polymer from collapsing as much as it should. Your goal is to figure out which unit type is causing the most problems, remove all instances of it (regardless of polarity), fully react the remaining polymer, and measure its length.
+
+For example, again using the polymer dabAcCaCBAcCcaDA from above:
+
+Removing all A/a units produces dbcCCBcCcD. Fully reacting this polymer produces dbCBcD, which has length 6.
+Removing all B/b units produces daAcCaCAcCcaDA. Fully reacting this polymer produces daCAcaDA, which has length 8.
+Removing all C/c units produces dabAaBAaDA. Fully reacting this polymer produces daDA, which has length 4.
+Removing all D/d units produces abAcCaCBAcCcaA. Fully reacting this polymer produces abCBAc, which has length 6.
+In this example, removing all C/c units was best, producing the answer 4.
+
+What is the length of the shortest polymer you can produce by removing all units of exactly one type and fully reacting the result?
+*/
+
+using Core
+
+func day5B()
+{
+    day5B0()
+    day5B1()
+}
+
+func day5B0()
+{
+    let read = expect File.readAllText(puzzleInputPath("day05.txt"))
+
+    var best = Swag.U64.Max
+    for x in 26
+    {
+        var line = read
+        var idx  = 0_u64
+
+        while idx < line.length - 1
+        {
+            while Latin1.toLower(line[idx]) == x + 'a'
+            {
+                line.remove(idx, 1)
+            }
+
+            idx += 1
+        }
+
+        idx = 0
+        while idx < line.length - 1
+        {
+            while Latin1.isLower(line[idx]) != Latin1.isLower(line[idx + 1]) and
+                  Latin1.toLower(line[idx]) == Latin1.toLower(line[idx + 1])
+            {
+                line.remove(idx, 2)
+                if idx >= line.length
+                {
+                    break
+                }
+
+                if idx
+                {
+                    idx -= 1
+                }
+            }
+
+            idx += 1
+        }
+
+        best = Math.min(best, line.length)
+    }
+
+    Swag.assert(best == 5122)
+}
+
+func day5B1()
+{
+    let read = expect File.readAllText(puzzleInputPath("day05.txt"))
+
+    var best = Swag.U64.Max
+    for x in "abcdefghijklmnopqrstuvwxyz"
+    {
+        var line = read
+        line.replace(cast(rune, x), "")
+        line.replace(cast(rune, Latin1.toUpper(x)), "")
+
+        var result: String
+        for c, i in line
+        {
+            if i and result.back() ^ c == 32
+            {
+                result.removeBack()
+            }
+            else
+            {
+                result += c
+            }
+        }
+
+        best = Math.min(best, result.length)
+    }
+
+    Swag.assert(best == 5122)
+}

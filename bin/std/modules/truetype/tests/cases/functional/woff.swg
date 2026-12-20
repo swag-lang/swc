@@ -49,7 +49,7 @@ using Swag, Core
     defer reorderedFace.destroy()
     Swag.require(reorderedFace.familyName == originalFace.familyName)
     Swag.require(reorderedFace.glyphIndex('A') == originalFace.glyphIndex('A'))
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-face-%.woff", Guid128.random().toString()))
+    let path = fontTempPath("face", "woff")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, woff.toSlice())
     let fileFace = expect Face.loadFile(path)

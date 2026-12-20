@@ -116,7 +116,7 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 #test
 {
     let bytes = loadFontBytes("arial-regular.ttf")
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-face-%.ttf", Guid128.random().toString()))
+    let path  = fontTempPath("face", "ttf")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 

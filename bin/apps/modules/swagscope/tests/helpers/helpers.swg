@@ -278,10 +278,17 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
 func viewerLoadTimeout(window: *ViewerWindow)->String
 {
     var reason = Format.toString("Viewer '%' timed out with pending % and restoring %", window.currentFile, not window.pendingFile.isEmpty(), window.readingState.restoring)
+    for instance, index in window.instances where not instance.failureReason.isEmpty()
+    {
+        reason.append(Format.toString(". Viewer '%' reported %", window.choices[index].key, instance.failureReason))
+    }
+
     if window.currentView is Model.ModelView as view
     {
-        reason.append(Format.toString(". Model preparing %, frames shown %, frames painted %, failure % %",
-                                      view.preparing,
+        let progress = view.readLoadingProgress()
+        reason.append(Format.toString(". Model loading phase % %, frames shown %, frames painted %, failure % %",
+                                      progress.phase,
+                                      progress.detail,
                                       view.framesShown,
                                       view.paintedFrames,
                                       view.failure.kind,
@@ -359,7 +366,11 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
         steps += 1
     }
 
-    Swag.require(steps < 4_096, viewerLoadTimeout(window))
+    if steps >= 4_096
+    {
+        Swag.require(false, viewerLoadTimeout(window))
+    }
+
     window.updateLoadingIndicator()
     expireViewerLoadingLinger(window)
     for 64 where window.readingState.restoring and (window.outgoingView or window.readingCover.isLocallyVisible())

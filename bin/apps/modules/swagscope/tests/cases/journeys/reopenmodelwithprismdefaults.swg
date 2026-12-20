@@ -19,7 +19,11 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
 
         let failure = workspace.surface!.renderFailure.toString()
         Swag.require(failure.count == 0, failure)
-        Swag.require(Time.monotonicMilliseconds() < deadline, viewerLoadTimeout(document))
+        if Time.monotonicMilliseconds() >= deadline
+        {
+            Swag.require(false, viewerLoadTimeout(document))
+        }
+
         Threading.Thread.sleep(2_ms)
     }
 }

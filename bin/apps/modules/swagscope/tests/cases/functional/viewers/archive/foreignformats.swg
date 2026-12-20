@@ -152,7 +152,7 @@ func codeBytes()->Array!{u8}
     var hash = 0x811C9DC5_u32
     for byte in text
     {
-        hash = (hash ^ cast(u32, byte)) * 0x0100_0193
+        hash = (hash ^ cast(u32, byte)) * #wrap 0x0100_0193
     }
 
     Swag.require(text.count == 49655 and hash == 0x286904AF)

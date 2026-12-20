@@ -1865,7 +1865,7 @@ impl Explorer
 
                 var parentId: Guid128
                 var begin = rootLabel.count + 1
-                for offset in begin to typed.count + 1 where offset == typed.count or typed[offset] == '/'_u8
+                for offset in begin to typed.count where offset == typed.count or typed[offset] == '/'_u8
                 {
                     if offset == begin
                     {

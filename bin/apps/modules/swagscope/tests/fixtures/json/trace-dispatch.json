@@ -1,0 +1,24 @@
+{
+  "traceEvents": [
+    {"ph":"M","name":"process_name","pid":14,"args":{"name":"Capture"}},
+    {"ph":"M","name":"process_name","pid":21,"args":{"name":"Archive"}},
+    {"ph":"M","name":"thread_name","pid":14,"tid":1,"args":{"name":"Dispatch"}},
+    {"ph":"M","name":"thread_name","pid":14,"tid":2,"args":{"name":"Worker"}},
+    {"ph":"M","name":"thread_name","pid":21,"tid":1,"args":{"name":"Index"}},
+    {"ph":"M","name":"thread_name","pid":21,"tid":2,"args":{"name":"Writer"}},
+    {"ph":"X","name":"Capture samples","pid":14,"tid":1,"ts":0,"dur":10500},
+    {"ph":"X","name":"Calculate histogram","pid":14,"tid":2,"ts":20000,"dur":13800},
+    {"ph":"X","name":"Write index","pid":21,"tid":1,"ts":44500,"dur":12000},
+    {"ph":"s","cat":"telemetry","name":"Batch","scope":"archive","id2":{"global":"9"},"pid":14,"tid":1,"ts":11000},
+    {"ph":"f","cat":"telemetry","name":"Batch","scope":"archive","id2":{"global":"0x9"},"pid":21,"tid":1,"ts":43000},
+    {"ph":"t","cat":"telemetry","name":"Batch","scope":"archive","id2":{"global":"9"},"pid":14,"tid":2,"ts":35500},
+    {"ph":"s","cat":"telemetry","name":"Local batch","id2":{"local":3},"pid":14,"tid":1,"ts":31000},
+    {"ph":"s","cat":"telemetry","name":"Local batch","id2":{"local":3},"pid":21,"tid":1,"ts":33000},
+    {"ph":"f","cat":"telemetry","name":"Local batch","id2":{"local":3},"pid":14,"tid":2,"ts":48000},
+    {"ph":"f","cat":"telemetry","name":"Local batch","id2":{"local":3},"pid":21,"tid":2,"ts":51000},
+    {"ph":"s","cat":"telemetry","name":"Batch","scope":"other","id2":{"global":"9"},"pid":14,"tid":1,"ts":16000},
+    {"ph":"f","cat":"telemetry","name":"Previous capture","id":9,"pid":21,"tid":2,"ts":28300},
+    {"ph":"X","name":"Commit record","bind_id":"0x10","flow_out":true,"pid":21,"tid":2,"ts":53000,"dur":5500},
+    {"ph":"X","name":"Mark durable","bind_id":"0x10","flow_in":true,"pid":21,"tid":1,"ts":64000,"dur":8500}
+  ]
+}

@@ -22,6 +22,7 @@ struct Event
     sibling:    u32 = NoIndex
     argsOffset, argsSize: u32
     clockIndex: u32 = NoIndex
+    flowNode:   u32 = NoIndex
     wait, isFrame, gpuWork, submissionEnd: bool
 }
 
@@ -72,6 +73,7 @@ struct Document
     nameColors: Array!{u32}
     frameClocks: Array!{FrameClock}
     frameStats: FrameStatsIndex
+    flows:      FlowIndex
     arguments:  Array!{u8}
     overview:   [OverviewBins] f32
     count:      u64

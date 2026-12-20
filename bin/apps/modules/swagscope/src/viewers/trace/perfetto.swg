@@ -13,13 +13,13 @@ func configuredTraceProcessor()->String
 }
 
 private const Query = """
-    SELECT lane, hex(group_name), hex(track_name), start_ns, end_ns, hex(event_name), sample, hex(unit) AS unit_hex
+    SELECT lane, hex(group_name), hex(track_name), start_ns, end_ns, hex(event_name), sample, hex(unit) AS unit_hex, node_id
     FROM (
       SELECT 's' || slice.track_id AS lane,
              coalesce(process.name, 'Slices') AS group_name,
              coalesce(track.name, thread.name, 'Track ' || slice.track_id) AS track_name,
              slice.ts AS start_ns, slice.ts + max(0, slice.dur) AS end_ns,
-             coalesce(slice.name, '') AS event_name, '' AS sample, '' AS unit
+             coalesce(slice.name, '') AS event_name, '' AS sample, '' AS unit, slice.id AS node_id
       FROM slice JOIN track ON track.id = slice.track_id
       LEFT JOIN thread_track ON thread_track.id = slice.track_id
       LEFT JOIN thread USING (utid)
@@ -27,14 +27,16 @@ private const Query = """
       UNION ALL
       SELECT 'p' || sched.cpu, 'CPU scheduling', 'CPU ' || sched.cpu,
              sched.ts, sched.ts + max(0, sched.dur),
-             coalesce(thread.name, 'TID ' || thread.tid), '', ''
+             coalesce(thread.name, 'TID ' || thread.tid), '', '', ''
       FROM sched JOIN thread USING (utid) WHERE thread.tid != 0
       UNION ALL
       SELECT 'c' || counter.track_id, 'Counters',
              coalesce(counter_track.name, 'Track ' || counter.track_id),
-             counter.ts, counter.ts, coalesce(counter_track.name, ''), cast(counter.value AS text), coalesce(counter_track.unit, '')
+             counter.ts, counter.ts, coalesce(counter_track.name, ''), cast(counter.value AS text), coalesce(counter_track.unit, ''), ''
       FROM counter JOIN counter_track ON counter_track.id = counter.track_id
-    ) LIMIT 5000001
+      UNION ALL
+      SELECT 'flow', '', '', slice_out, slice_in, '', '', '', '' FROM flow
+    ) LIMIT 10000001
     """
 
 func isPerfettoPath(fileName: string)->bool
@@ -86,7 +88,8 @@ func parsePerfettoCsv(source: string)->Document fail
 {
     var builder:    Builder
     var lineNumber: u64
-    var header, hasUnit: bool
+    var header, hasUnit, hasNodes: bool
+    var connections: Array!{FlowConnection}
     var origin:     s64
     for line in Tokenize.splitLines(source)
     {
@@ -109,12 +112,13 @@ func parsePerfettoCsv(source: string)->Document fail
             }
 
             hasUnit = Utf8.contains(line, "unit_hex")
+            hasNodes = Utf8.contains(line, "node_id")
             header = true
             continue
         }
 
-        var fields: [8] string = ["", "", "", "", "", "", "", ""]
-        let columns = hasUnit ? 8 : 7
+        var fields: [9] string = ["", "", "", "", "", "", "", "", ""]
+        let columns = hasNodes ? 9 : hasUnit ? 8 : 7
         var position: u64
         for index in columns - 1
         {
@@ -129,6 +133,17 @@ func parsePerfettoCsv(source: string)->Document fail
         }
 
         fields[columns - 1] = csvCell(Latin1.trim(line[position to]))
+        if hasNodes and fields[0] == "flow"
+        {
+            if connections.count >= EventLimit
+            {
+                fail UnsupportedFormatError{texts().err_TooManyEvents}
+            }
+
+            connections.add({try StrConv.toU32(fields[3]), try StrConv.toU32(fields[4])})
+            continue
+        }
+
         let start = try StrConv.toS64(fields[3])
         let end   = try StrConv.toS64(fields[4])
         if not builder.document.count
@@ -155,7 +170,9 @@ func parsePerfettoCsv(source: string)->Document fail
         let value    = fields[6].count ? (catch StrConv.toF64(fields[6]) orelse Swag.F64.NaN) : Swag.F64.NaN
         let offset   = nanosBetween(origin, start)
         let duration = Math.max(0.0, nanosBetween(start, end))
-        try builder.add(track, {start: offset * 0.001, end: (offset + duration) * 0.001, name: builder.intern(name), value: value})
+        let node     = fields[8].count ? try StrConv.toU32(fields[8]) : NoIndex
+        try builder.add(track, {start: offset * 0.001, end: (offset + duration) * 0.001,
+                                name: builder.intern(name), value: value, flowNode: node})
     }
 
     if not header
@@ -164,6 +181,7 @@ func parsePerfettoCsv(source: string)->Document fail
     }
 
     try builder.document.finish()
+    try builder.document.indexFlows(connections.toSlice())
     return #move builder.document
 }
 

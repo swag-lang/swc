@@ -128,3 +128,28 @@ func frameGoldenTrace(window: *ViewerWindow)
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.counters.encre")
 }
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("json/trace-dispatch.json"), true, width: 1240, height: 720)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    var selected: Location
+    for ref track, trackIndex in timeline.document.tracks where track.label == "Worker"
+    {
+        for ref event, eventIndex in track.events where timeline.document.names[event.name] == "Batch"
+        {
+            selected = {cast(u32, trackIndex), cast(u32, eventIndex)}
+        }
+    }
+
+    Swag.require(timeline.document.contains(selected))
+    sendSelection(view, selected, true, frame: false)
+    var image = host.renderSettled(window)
+    Pixel.Testing.assertImageGolden(ref image, "trace.dependencies.papier")
+}

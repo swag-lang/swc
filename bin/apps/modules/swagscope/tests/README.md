@@ -8,6 +8,12 @@ Fixtures generated for the repository use the repository licence. Any special re
 
 ## Repository-generated fixtures
 
+`json/trace-dispatch.json` records a synthetic telemetry handoff across four tracks. It
+contains a chain, reused scoped IDs, bound slices and missing endpoints. The native
+`perfetto-trace/trace-forward.perfetto-trace` uses standard Perfetto TrackEvent descriptors
+and flow IDs to connect three synthetic events, with one direct link that bypasses the middle
+event. Both fixtures are authored for this repository.
+
 `sfs/media-demo.sfs/` is a browsable Swag File Store fixture. Open the directory in Swag Scope's
 Explorer. Its `catalog.sfs` indexes 16 media and document items and five virtual folders, including
 an empty folder and a folder nested under Videos. The readme item references `basin.png` and

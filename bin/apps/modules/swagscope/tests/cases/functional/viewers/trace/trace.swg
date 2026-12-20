@@ -921,3 +921,96 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     let bounds = series.counterBounds(0, series.events.count)
     Swag.require(bounds.count == 4 and bounds.minimum == -3.5 and bounds.maximum == 4)
 }
+
+func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 = -1)->Location
+{
+    for ref lane, trackIndex in document.tracks where lane.label == track
+    {
+        for ref event, index in lane.events where document.names[event.name] == name and (time < 0 or event.start == time)
+        {
+            return {cast(u32, trackIndex), cast(u32, index)}
+        }
+    }
+
+    return {}
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("json/trace-dispatch.json"), false, width: 1240, height: 760)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    let document = ref timeline.document
+    let step = fixtureFlowEvent(document, "Worker", "Batch")
+    Swag.require(document.contains(step))
+    sendSelection(view, step, true, frame: false)
+
+    let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.trace.followDependency"}""")
+    Swag.require(Utf8.contains(commands, "--link") and Utf8.contains(commands, view.commandTarget.toString()))
+    let json = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getDependencies"}""")
+    let report = expect Mcp.decode!{FlowReport}(json, ["incoming", "outgoing", "selection"])
+    defer Memory.delete(report)
+    Swag.require(report.incoming.count == 1 and report.outgoing.count == 1)
+    Swag.require(report.incoming[0].track == "Dispatch" and report.outgoing[0].track == "Index")
+    Swag.require(document.event(report.incoming[0].location).start == 11000)
+
+    let destination = report.outgoing[0].location
+    let group = timeline.tracks[destination.track].group
+    let groupArg = Format.toString("--group=%", group)
+    expect view.runCommand(TraceCommands.SetGroupCollapsed, [groupArg.toString(), "--collapsed=true"])
+    Swag.require(not timeline.tracks[destination.track].shown)
+    let inspector = unwrap view.inspector
+    var clicked = false
+    for ref row, index in inspector.rows where row.flow == report.outgoing[0].link
+    {
+        let y = (cast(f32, index) + 0.5) * inspector.themeMetrics().control_InspectorHeight
+        host.click(inspector.readings.localToSurface(Math.Point{40, y}))
+        clicked = true
+        break
+    }
+
+    Swag.require(clicked and timeline.tracks[destination.track].shown and timeline.groups[group].collapsed)
+    Swag.require(timeline.selection.track == destination.track and timeline.selection.event == destination.event)
+    let back = Format.toString(#raw """{"name":"scope.trace.followDependency","arguments":["--link=%"]}""", report.outgoing[0].link)
+    discard expect window.lens.runMcpCommand(back)
+    Swag.require(timeline.selection.track == step.track and timeline.selection.event == step.event)
+
+    let localOne = document.inspectFlows(fixtureFlowEvent(document, "Dispatch", "Local batch"))
+    let localTwo = document.inspectFlows(fixtureFlowEvent(document, "Index", "Local batch"))
+    Swag.require(localOne.outgoing.count == 1 and localOne.outgoing[0].track == "Worker")
+    Swag.require(localTwo.outgoing.count == 1 and localTwo.outgoing[0].track == "Writer")
+    let dangling = document.inspectFlows(fixtureFlowEvent(document, "Dispatch", "Batch", 16000))
+    let preceding = document.inspectFlows(fixtureFlowEvent(document, "Writer", "Previous capture"))
+    Swag.require(dangling.outgoing.count == 1 and not dangling.outgoing[0].available)
+    Swag.require(preceding.incoming.count == 1 and not preceding.incoming[0].available)
+    let binding = document.inspectFlows(fixtureFlowEvent(document, "Writer", "Commit record"))
+    Swag.require(binding.outgoing.count == 1 and binding.outgoing[0].name == "Mark durable")
+    let unrelated = Format.toString("--link=%", binding.outgoing[0].link)
+    var invalid: Swag.Error
+    discard catch view.runCommand(TraceCommands.FollowFlow, [unrelated.toString()]) into invalid
+    Swag.require(invalid.value() is BadParameterError and timeline.selection.track == step.track and timeline.selection.event == step.event)
+}
+
+#test
+{
+    if configuredTraceProcessor().isEmpty()
+    {
+        return
+    }
+
+    let document = expect loadDocument(scopeTestFixturePath("perfetto-trace/trace-forward.perfetto-trace"))
+    Swag.require(document.count == 3 and document.flows.links.count == 3)
+    let step = fixtureFlowEvent(ref document, "Writer", "Publish batch")
+    Swag.require(document.contains(step))
+    let report = document.inspectFlows(step)
+    Swag.require(report.incoming.count == 1 and report.outgoing.count == 1)
+    Swag.require(report.incoming[0].available and report.incoming[0].name == "Collect samples")
+    Swag.require(report.outgoing[0].available and report.outgoing[0].name == "Update index")
+    let source = document.inspectFlows(report.incoming[0].location)
+    let target = document.inspectFlows(report.outgoing[0].location)
+    Swag.require(source.outgoing.count == 2 and target.incoming.count == 2)
+}

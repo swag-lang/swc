@@ -17,6 +17,15 @@ track. `scope.trace.listCounterSeries` lists the tracks and
 the measured range or visible interval. Pass both `--start-us` and `--end-us` to query an
 explicit range. Both endpoints include samples at that time.
 
+Select an event or flow marker to see its upstream and downstream dependencies. Arrows connect
+visible endpoints. Click a linked event in the inspector to reveal its track and jump to it at
+the current zoom. The inspector indicates when an endpoint is missing from the capture.
+
+Chrome Trace Event links come from scoped `s`, `t` and `f` records or explicit
+`bind_id`, `flow_in` and `flow_out` on timed events. Native Perfetto links use the Trace
+Processor flow table. Run `scope.trace.getDependencies` for the selected event and
+`scope.trace.followDependency --link INDEX` to follow one of its links.
+
 ## Online movie posters and music covers
 
 Folder exploration asks TMDB first for a film's poster, synopsis and rating. If TMDB has no exact

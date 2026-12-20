@@ -5,12 +5,20 @@ using Core, Core.Errors
 
 private const TraceArray = "traceEvents"
 
+private struct ChromeFlowStep
+{
+    time: f64
+    key, node: u32
+    incoming, outgoing: bool
+}
+
 private struct ChromeTrace
 {
     builder:    Builder
     processes:  HashTable!{u32, String}
     threads:    HashTable!{u32, Array!{Event}}
     asyncSpans: HashTable!{String, Event}
+    flowSteps:  Array!{ChromeFlowStep}
     openCount:  u64
     seen:       u64
 }
@@ -49,6 +57,17 @@ private func readNumber!{T}(reader: *Serialization.Read.Json, property: string, 
     }
 
     return defaultValue
+}
+
+private func canonicalFlowId(identity: string)->String
+{
+    // Producers can write the same number in decimal or hexadecimal.
+    let number = catch StrConv.toU64(identity)
+    {
+        return String.from(identity)
+    }
+
+    return Format.toString("%", number)
 }
 
 private func readId(reader: *Serialization.Read.Json, property: string)->String fail
@@ -144,6 +163,12 @@ impl ChromeTrace
         }
 
         try .builder.document.finish()
+        if .flowSteps.count
+        {
+            let connections = try .connectFlows()
+            try .builder.document.indexFlows(connections.toSlice())
+        }
+
         return #move .builder.document
     }
 
@@ -320,6 +345,98 @@ impl ChromeTrace
         try args.endSection()
     }
 
+    private mtd readFlow(reader: *Serialization.Read.Json, event: *Event, phase, name, category: string) fail
+    {
+        let marker = phase == "s" or phase == "t" or phase == "f"
+        var identity = try readId(reader, marker ? "id" : "bind_id")
+        if not marker and identity.isEmpty()
+        {
+            return
+        }
+
+        let incoming = marker ? phase != "s" : (try reader.objectPropertySource("flow_in")) == "true"
+        let outgoing = marker ? phase != "f" : (try reader.objectPropertySource("flow_out")) == "true"
+        if not (incoming or outgoing)
+        {
+            return
+        }
+
+        let scopeName = try readText(reader, "scope")
+        var process = NoIndex
+        if marker
+        {
+            let scoped = (try reader.objectPropertySource("id2")) orelse ""
+            if scoped.count and scoped[0] == '{'
+            {
+                var ids: Serialization.Read.Json
+                try ids.startRead(scoped)
+                try ids.beginSection(.Unordered)
+                identity = try readId(ref ids, "global")
+                if identity.isEmpty()
+                {
+                    identity = try readId(ref ids, "local")
+                    process = .builder.intern(try readId(reader, "pid"))
+                }
+
+                try ids.endSection()
+            }
+        }
+
+        if identity.isEmpty() or identity == "null"
+        {
+            return
+        }
+
+        // Separate legacy flow name/category and process-local IDs from bound slice IDs.
+        let key = Format.toString("%/%/%/%/%/%", marker, process, .builder.intern(scopeName),
+                                  marker ? .builder.intern(category) : NoIndex,
+                                  marker ? .builder.intern(name) : NoIndex, .builder.intern(canonicalFlowId(identity)))
+        event.flowNode = cast(u32, .seen - 1)
+        .flowSteps.add({event.start, .builder.intern(key), event.flowNode, incoming, outgoing})
+    }
+
+    private mtd connectFlows()->Array!{FlowConnection} fail
+    {
+        .flowSteps.sort(func(a, b)
+        {
+            return a.time != b.time ? (a.time < b.time ? -1 : 1) : a.node <=> b.node
+        })
+
+        var result: Array!{FlowConnection}
+        var active: HashTable!{u32, u32}
+        for ref step, index in .flowSteps
+        {
+            if not (index & 1023)
+            {
+                try checkCancelled()
+            }
+
+            let previous = active.getOrDefault(step.key, NoIndex)
+            if step.incoming
+            {
+                result.add({previous, step.node})
+                active.remove(step.key)
+            }
+            else if previous != NoIndex
+            {
+                result.add({source: previous})
+            }
+
+            if step.outgoing
+            {
+                active[step.key] = step.node
+            }
+        }
+
+        // Emit missing destinations in the same order as the captured starts.
+        for ref step in .flowSteps where step.outgoing and active.getOrDefault(step.key, NoIndex) == step.node
+        {
+            result.add({source: step.node})
+        }
+
+        return result
+    }
+
     private mtd readTiming(reader: *Serialization.Read.Json, phase: string) fail
     {
         let start = try readNumber(reader, "ts", Swag.F64.NaN)
@@ -338,6 +455,11 @@ impl ChromeTrace
         let category = try readText(reader, "cat")
         let track    = try .track(reader)
         var event    = Event{start: start, end: start, name: .builder.intern(name)}
+        if phase != "E" and phase != "e"
+        {
+            try .readFlow(reader, ref event, phase, name, category)
+        }
+
         var cpu, opening: bool
         for tag in Tokenize.split(category.toString(), ','_u8)
         {

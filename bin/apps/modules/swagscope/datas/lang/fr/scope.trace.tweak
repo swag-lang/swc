@@ -188,3 +188,13 @@ cmd_InspectCounter Lire une plage de compteur
 desc_InspectCounter Compte les échantillons d’un compteur et donne leurs valeurs minimale et maximale sur un intervalle.
 args_InspectCounter --track <indice de piste de compteur à partir de zéro> [--start-us <microsecondes écoulées> --end-us <microsecondes écoulées>] Utilise par défaut la plage mesurée ou visible.
 err_CounterTrack Indiquez l’indice d’une piste de compteur.
+ui_FlowIncoming Événements en amont
+ui_FlowOutgoing Événements en aval
+ui_FlowMissing Extrémité absente de la capture
+ui_FlowMore Autres liens disponibles dans les dépendances de trace
+cmd_InspectFlows Dépendances de trace
+desc_InspectFlows Liste les liens enregistrés depuis et vers l’événement sélectionné.
+cmd_FollowFlow Suivre une dépendance de trace
+desc_FollowFlow Va à un événement lié en conservant le zoom.
+args_FollowFlow --link <indice de lien renvoyé par scope.trace.getDependencies>
+err_FollowFlow Indiquez un lien de l’événement sélectionné dont l’extrémité figure dans la capture.

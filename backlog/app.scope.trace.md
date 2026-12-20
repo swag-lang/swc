@@ -16,20 +16,6 @@ lifecycle, resource policy, and standalone delivery are covered by
 | Tracy | Which frames or zones account for an outlier, and did a change improve their distribution? Tracy ties inclusive and self-time statistics, per-zone histograms, frame statistics, and comparisons between captures to timeline inspection. [Zone statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4473-L4492) · [Compare traces](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744) |
 | Superluminal | Which code path accounts for the time, and was the thread running or waiting? Published examples use the per-thread timeline alongside a sampled call tree and function-time distribution to investigate hot code and stalls. [NVIDIA Kit profiling example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows) · [Godot rendering investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md) |
 
-### app.scope.trace.006 — Follow recorded dependencies between tracks
-
-- Evidence: the Chrome reader pairs async begin/end records and admits flow phases `s`, `t`, and
-  `f` as timing records. The event model carries nesting and frame links. Perfetto exposes
-  connected, following, and preceding flows.
-  [Scope Chrome parser](../bin/apps/modules/swagscope/src/viewers/trace/chrome.swg)
-  · [Perfetto flow queries](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/analysis/perfetto-sql-getting-started.md#connectedfollowingpreceding-flows)
-- Next: retain scoped flow IDs as edges between original records. Open the first fixture on a
-  dispatch thread, continue on a worker, and end on a different track. Index incoming and
-  outgoing edges for selection and navigation.
-- Done when: selecting a step can show its recorded links and jump upstream or downstream,
-  including to a collapsed track. Reused IDs in different scopes stay distinct, dangling
-  endpoints are disclosed, and links correspond to recorded relationships.
-
 ### app.scope.trace.007 — Open a supported native Perfetto subset offline
 
 - Evidence: `.perfetto-trace` and `.pftrace` currently require `trace_processor_shell`. Its CSV

@@ -625,7 +625,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Databases | `.sqlite` `.db` | SQLite header facts and bounded schema object catalogue with source offsets | catalogue overflow/UTF-16, DDL and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |
 | Certificates and keys | `.pem` `.der` `.crt` `.p12` | printable PEM as text; binary inspection otherwise | ASN.1 and X.509 decode | [app.scope.binary.013](app.scope.binary.md) |
 | Managed code | `.class` `.dex` | signature | bounded class and method inventory | [app.scope.binary.017](app.scope.binary.md) |
-| Performance traces | Chrome Trace Event `.json` / `.json.gz`, `.perfetto-trace`, `.pftrace` | timeline, event inspection, measured range analysis, scoped occurrence search, pinned and filtered tracks, frame timing diagnostics, counter charts with measured extrema, and helper-backed native Perfetto import | standalone native import | [app.scope.trace.md](app.scope.trace.md) |
+| Performance traces | Chrome Trace Event `.json` / `.json.gz`, `.perfetto-trace`, `.pftrace` | timeline, event inspection, measured range analysis, scoped occurrence search, pinned and filtered tracks, frame timing diagnostics, counter charts with measured extrema, recorded links between tracks, and helper-backed native Perfetto import | standalone native import | [app.scope.trace.md](app.scope.trace.md) |
 | Crash dumps | `.dmp` | none | — | — |
 | Disk images | `.iso` `.vhd` | `.iso` through Archive; `.vhd` none | VHD, El Torito and UDF | [app.scope.archive.005](app.scope.archive.md) |
 | Unknown | any | size and entropy; signature only when recognized | — | — |

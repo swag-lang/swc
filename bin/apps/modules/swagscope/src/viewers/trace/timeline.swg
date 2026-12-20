@@ -365,7 +365,7 @@ impl Timeline
             }
 
             var inside = position.y >= band.top and position.y < band.top + band.height
-            if track.role == .Opening and event.start == event.end
+            if track.role == .Opening and event.start == event.end and event.flowNode >= .document.flows.nodes.count
             {
                 let center = .markerCenter(row, y, at)
                 inside = Math.abs(position.y - center) <= 2 * .themeMetrics().action_Gap
@@ -1001,6 +1001,7 @@ impl Timeline
             painter.popClippingRect()
         }
 
+        .paintFlows(painter, plot)
         painter.popClippingRect()
         .paintMeasurement(painter, plot)
         if fixed.height
@@ -1067,7 +1068,7 @@ impl Timeline
             let palette  = .document.nameColors[event.name]
             let left     = Math.max(plot.x, .xAt(plot, event.start))
             let right    = Math.min(plot.right(), .xAt(plot, event.end))
-            if track.role == .Opening and event.start == event.end
+            if track.role == .Opening and event.start == event.end and event.flowNode >= .document.flows.nodes.count
             {
                 let center = .markerCenter(row, y, at)
                 let marker = selected ? colors.arc : hover ? hoverTints[palette] : colors.series[palette]
@@ -1081,6 +1082,16 @@ impl Timeline
                     painter.drawString(left + inset, center - .monoFont.height * 0.5, label, .monoFont, colors.text)
                 }
 
+                at += 1
+                continue
+            }
+
+            if event.flowNode < .document.flows.nodes.count and event.start == event.end
+            {
+                let dot = 2 * inset
+                let color = selected or hover ? colors.arc : colors.series[palette]
+                let center = band.top + band.height * 0.5
+                painter.fillRoundRect({left - 2, center - inset, 4, dot}, radius, radius, color)
                 at += 1
                 continue
             }

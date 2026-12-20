@@ -38,6 +38,8 @@ namespace TraceCommands
     const InspectFrameAnalysis = "scope.trace.getFrameAnalysis"
     const ListCounters      = "scope.trace.listCounterSeries"
     const InspectCounter    = "scope.trace.getCounterRange"
+    const InspectFlows      = "scope.trace.getDependencies"
+    const FollowFlow        = "scope.trace.followDependency"
     const InspectTrackLayout = "scope.trace.getTrackLayout"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
@@ -67,7 +69,12 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.SetGroupCollapsed, TraceCommands.FilterTracks, TraceCommands.SelectTrack,
                             TraceCommands.PreviousTrack, TraceCommands.NextTrack, TraceCommands.InspectTrackLayout,
                             TraceCommands.ToggleFrameAnalysis, TraceCommands.SetFrameBudget, TraceCommands.InspectFrameAnalysis,
-                            TraceCommands.ListCounters, TraceCommands.InspectCounter]
+                            TraceCommands.ListCounters, TraceCommands.InspectCounter, TraceCommands.InspectFlows, TraceCommands.FollowFlow]
+
+private struct FollowFlowRequest
+{
+    link: u32
+}
 
 private struct CounterRangeRequest
 {
@@ -158,6 +165,8 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.InspectFrameAnalysis: return {words.cmd_InspectFrameAnalysis, words.desc_InspectFrameAnalysis, .Information}
     case TraceCommands.ListCounters:        return {words.cmd_ListCounters, words.desc_ListCounters, .Histogram}
     case TraceCommands.InspectCounter:      return {words.cmd_InspectCounter, words.desc_InspectCounter, .Histogram}
+    case TraceCommands.InspectFlows:        return {words.cmd_InspectFlows, words.desc_InspectFlows, .Link}
+    case TraceCommands.FollowFlow:          return {words.cmd_FollowFlow, words.desc_FollowFlow, .GoTo}
     case TraceCommands.InspectTrackLayout: return {words.cmd_InspectTrackLayout, words.desc_InspectTrackLayout, .Information}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
@@ -203,7 +212,9 @@ impl Panel
                                    id != TraceCommands.SetFrameBudget and
                                    id != TraceCommands.InspectFrameAnalysis and
                                    id != TraceCommands.ListCounters and
-                                   id != TraceCommands.InspectCounter
+                                   id != TraceCommands.InspectCounter and
+                                   id != TraceCommands.InspectFlows and
+                                   id != TraceCommands.FollowFlow
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -281,6 +292,13 @@ impl Panel
                 spec.argumentType     = CounterRangeRequest
             }
 
+            else if id == TraceCommands.FollowFlow
+            {
+                spec.argumentHelp     = texts().args_FollowFlow
+                spec.argumentRequired = true
+                spec.argumentType     = FollowFlowRequest
+            }
+
             bindings[index] = {
                 spec: spec,
                 disabled: .commandDisabled(id),
@@ -308,6 +326,12 @@ impl Panel
         if id == TraceCommands.Inspect or id == TraceCommands.InspectTrackLayout
         {
             return false
+        }
+
+        if id == TraceCommands.InspectFlows or id == TraceCommands.FollowFlow
+        {
+            return timeline.document.firstFlow(timeline.selection, false) == NoIndex and
+                   timeline.document.firstFlow(timeline.selection, true) == NoIndex
         }
 
         if id == TraceCommands.Frame or id == TraceCommands.Clear
@@ -372,7 +396,8 @@ impl Panel
            id != TraceCommands.FilterTracks and
            id != TraceCommands.SelectTrack and
            id != TraceCommands.SetFrameBudget and
-           id != TraceCommands.InspectCounter
+           id != TraceCommands.InspectCounter and
+           id != TraceCommands.FollowFlow
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -443,6 +468,23 @@ impl Panel
             {
                 try receive(view.readTrackLayout())
             }
+
+        case TraceCommands.InspectFlows:
+            if receive
+            {
+                try receive(view.document.inspectFlows(view.selection))
+            }
+
+        case TraceCommands.FollowFlow:
+            var request: FollowFlowRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            let target = view.document.flowNeighbor(view.selection, request.link)
+            if not parsed.isSet(ref request.link) or not view.document.contains(target)
+            {
+                fail BadParameterError{texts().err_FollowFlow}
+            }
+
+            view.select(target, reveal: true, frame: false)
 
         case TraceCommands.ListCounters:
             if receive

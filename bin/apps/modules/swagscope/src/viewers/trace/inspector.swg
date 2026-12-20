@@ -7,6 +7,7 @@ private struct InspectorRow
 {
     label, value: String
     target:       Location
+    flow:         u32 = NoIndex
     heading:      bool
     wide:         bool
 }
@@ -116,10 +117,13 @@ impl Inspector
             }
         }
 
-        .rows.add({label: String.from(texts().ui_Start), value: timeText(event.start)})
-        if track.role != .Counter
+        if not .isFlowMarker(event)
         {
-            .rows.add({label: String.from(texts().ui_End), value: timeText(event.end)})
+            .rows.add({label: String.from(texts().ui_Start), value: timeText(event.start)})
+            if track.role != .Counter
+            {
+                .rows.add({label: String.from(texts().ui_End), value: timeText(event.end)})
+            }
         }
 
         if event.isFrame
@@ -151,6 +155,7 @@ impl Inspector
             .rows.add(#move frame)
         }
 
+        .appendFlowReadings(location)
         var hasDetails = false
         for ref detail in details
         {
@@ -189,6 +194,48 @@ impl Inspector
         }
 
         .invalidate()
+    }
+
+    private mtd isFlowMarker(event: *const Event)->bool
+    {
+        return event.flowNode < .timeline.document.flows.nodes.count and event.start == event.end
+    }
+
+    private mtd appendFlowReadings(location: Location)
+    {
+        let report = .timeline.document.inspectFlows(location, 64)
+        if not (report.incoming.count or report.outgoing.count)
+        {
+            return
+        }
+
+        for outgoing in [false, true]
+        {
+            let items = outgoing ? report.outgoing.toSlice() : report.incoming.toSlice()
+            if not items.count
+            {
+                continue
+            }
+
+            let title = outgoing ? texts().ui_FlowOutgoing : texts().ui_FlowIncoming
+            .rows.add({label: String.from(title), heading: true})
+            for ref endpoint in items
+            {
+                if endpoint.available
+                {
+                    .rows.add({label: endpoint.track, value: endpoint.name, target: endpoint.location, flow: endpoint.link})
+                }
+                else
+                {
+                    .rows.add({value: String.from(texts().ui_FlowMissing), wide: true})
+                }
+            }
+        }
+
+        if report.hasMore
+        {
+            .rows.add({value: String.from(texts().ui_FlowMore), wide: true})
+        }
     }
 
     private mtd appendFrameReadings(timing: *const FrameTiming)
@@ -381,8 +428,11 @@ impl Inspector
 
         let durationY = y + 3 * row
         let isCounter = track.role == .Counter
-        let reading = isCounter ? counterValueText(event.value, track.counter.unit) : timeText(event.end - event.start)
-        let label = isCounter ? texts().ui_Value : event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
+        let marker = .isFlowMarker(event)
+        let reading = isCounter ? counterValueText(event.value, track.counter.unit) :
+                      timeText(marker ? event.start : event.end - event.start)
+        let label = isCounter ? texts().ui_Value : marker ? texts().ui_Start :
+                    event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
         painter.drawString(left, durationY, Painter.elideString(reading, .durationFont, width), .durationFont, colors.text)
         painter.drawString(left, durationY + .durationFont.height + size.action_Gap, label, .labelFont, colors.softText)
         painter.fillRect({left, .rowsTop() - size.action_Gap, width, 1}, colors.line)
@@ -516,7 +566,17 @@ private impl IWnd for InspectorReadings
             let row = view.rowAt(.surfaceToLocal(evt.surfacePos))
             if row != NoIndex and view.rows[row].target.track != NoIndex
             {
-                sendSelection(me, view.rows[row].target, true)
+                let reading = ref view.rows[row]
+                if reading.flow != NoIndex
+                {
+                    let argument = Format.toString("--link=%", reading.flow)
+                    .sendCommandEvent(TraceCommands.FollowFlow, [argument.toString()])
+                }
+                else
+                {
+                    sendSelection(me, reading.target, true)
+                }
+
                 return
             }
 

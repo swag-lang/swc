@@ -17,12 +17,14 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
             return view
         }
 
-        Swag.require(workspace.surface!.renderFailure.isEmpty() and Time.monotonicMilliseconds() < deadline)
+        let failure = workspace.surface!.renderFailure.toString()
+        Swag.require(failure.count == 0, failure)
+        Swag.require(Time.monotonicMilliseconds() < deadline, "the model did not finish its first frame")
         Threading.Thread.sleep(2_ms)
     }
 }
 
-// An old Scope profile must open and reload a model with automatic probe spacing.
+// Models open with factory renderer settings after loading a legacy profile or restarting Scope.
 #[Swag.TestTag("integration.application.journey")]
 #test
 {
@@ -48,27 +50,30 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
         let upload = view.view!.uploadedSettings()
         Swag.check(upload.valid and
                    upload.settings.globalIllumination.probeSpacing == 0 and
-                   view.prism.toneMapper == .Clamp,
-                   "the legacy profile opened the model with fixed probe spacing")
+                   view.prism.toneMapper == .Aces,
+                   "the first frame needs the factory renderer settings")
 
         expect view.runViewCommand("prism.view.render.set", ["--render.globalIllumination.probeSpacing=2"])
         view.sendCommandEvent(ModelCommands.Reset)
         Swag.require(view.prism.globalIllumination.probeSpacing == 0 and view.prism.toneMapper == .Aces)
         Swag.require(workspace.activeDocument().runCommand(ViewerCommands.Reload))
         let reloaded = waitForModel(ref app, workspace)
-        Swag.check(reloaded.prism.globalIllumination.probeSpacing == 0 and reloaded.prism.toneMapper == .Clamp,
-                   "reloading the model did not use the migrated profile")
+        Swag.check(reloaded.prism.globalIllumination.probeSpacing == 0 and reloaded.prism.toneMapper == .Aces,
+                   "the reloaded model needs the factory renderer settings")
+        g_RendererDefaults.globalIllumination.probeSpacing = 2
+        g_RendererDefaults.toneMapper = .Clamp
         expect app.saveState()
     }
 
+    g_RendererDefaults.options = defaults
     var app: Application
     let workspace = nativeWorkspace(ref app, state)
     workspace.surface!.show()
     defer workspace.surface!.destroy()
     let restored = waitForModel(ref app, workspace)
     let upload   = restored.view!.uploadedSettings()
-    Swag.check(restored.prism.toneMapper == .Clamp and
+    Swag.check(restored.prism.toneMapper == .Aces and
                upload.valid and
                upload.settings.globalIllumination.probeSpacing == 0,
-               "restarting Scope did not upload the model with the migrated profile")
+               "the restarted application needs the factory renderer settings")
 }

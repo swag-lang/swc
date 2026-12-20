@@ -886,13 +886,13 @@ They do not change application font selection.
   Source: https://github.com/notofonts/noto-cjk/tree/Sans2.004
   Input `NotoSansCJK-Regular.ttc` SHA-256:
   `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a`.
-  License: `notosanscjk-ofl.txt`.
+  See the [license](fixtures/txt/notosanscjk-ofl.txt).
 - `fixtures/ttf/font-fixture-emoji.ttf`: U+1F642 from Noto Emoji 3.002, instantiated at weight 400.
   Copyright 2013 Google LLC.
   Source: https://github.com/google/fonts/tree/main/ofl/notoemoji
   Input `NotoEmoji[wght].ttf` SHA-256:
   `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551`.
-  License: `notoemoji-ofl.txt`.
+  See the [license](fixtures/txt/notoemoji-ofl.txt).
 
 Generation uses fontTools: load the CJK collection with `fontNumber=0`, instantiate
 Emoji with `instantiateVariableFont(font, {"wght": 400})`, and subset the listed

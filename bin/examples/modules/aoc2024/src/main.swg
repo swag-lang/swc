@@ -1,6 +1,14 @@
 // Advent of Code 2024 • https://adventofcode.com/2024
 // Each call runs one puzzle part against its bundled input.
 
+using Core
+
+func puzzleInputPath(fileName: string)->String
+{
+    let sourceDir = Path.directoryName(#curlocation.fileName)
+    return Path.combine(sourceDir, "..", "datas", fileName)
+}
+
 #main
 {
     day1A()

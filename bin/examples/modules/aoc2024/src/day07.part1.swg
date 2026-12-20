@@ -33,35 +33,28 @@ Determine which equations could possibly be true. What is their total calibratio
 
 using Core
 
-func appendNumbers(a, b: u64)->u64 => a * cast(u64, Math.nextPowerOfTen(cast(f64, b))) + b
-
-func day7B()
+func day7A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "7.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day07.txt"))
 
-    var total = 0_u64
+    var total = 0_s64
     for l in lines
     {
         let split0 = Tokenize.split(deref l, ":")
-        let res    = expect StrConv.toU64(split0[0])
+        let res    = expect StrConv.toS64(split0[0])
         let split1 = Tokenize.split(split0[1], " ")
-        let vals   = Slice.map(split1.toSlice(), func(x) => expect StrConv.toU64(x))
+        let vals   = Slice.map(split1.toSlice(), func(x) => expect StrConv.toS64(x))
 
-        func checkMath(target: u64, resin: u64, operands: [..] u64, operator: u8)->bool
+        func checkMath(target: s64, resin: s64, operands: [..] s64, operator: u8)->bool
         {
-            var result: u64
+            var result: s64
             if operator == '+'
             {
                 result = resin + operands[0]
             }
-            else if operator == '*'
-            {
-                result = resin * operands[0]
-            }
             else
             {
-                result = appendNumbers(resin, operands[0])
+                result = resin * operands[0]
             }
 
             if result > target
@@ -74,18 +67,14 @@ func day7B()
                 return target == result
             }
 
-            return checkMath(target, result, operands[1 to], '+') or
-                   checkMath(target, result, operands[1 to], '*') or
-                   checkMath(target, result, operands[1 to], '|')
+            return checkMath(target, result, operands[1 to], '+') or checkMath(target, result, operands[1 to], '*')
         }
 
-        if checkMath(res, vals[0], vals[1 to], '+') or
-           checkMath(res, vals[0], vals[1 to], '*') or
-           checkMath(res, vals[0], vals[1 to], '|')
+        if checkMath(res, vals[0], vals[1 to], '+') or checkMath(res, vals[0], vals[1 to], '*')
         {
             total += res
         }
     }
 
-    Swag.assert(total == 162987117690649)
+    Swag.assert(total == 2437272016585)
 }

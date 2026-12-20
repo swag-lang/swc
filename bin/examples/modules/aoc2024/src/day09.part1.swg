@@ -51,8 +51,7 @@ using Core
 
 func day9A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "9.txt")
-    let line     = expect File.readAllText(dataPath)
+    let line = expect File.readAllText(puzzleInputPath("day09.txt"))
 
     var map: Array!{{ what, num: s64 }}
     var cpt: s64

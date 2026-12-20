@@ -147,6 +147,9 @@ func scalarUtf16FromUtf8(dest: [..] u16, src: [..] const u8)->u64
         Swag.require(Utf16.lengthUntilZero(values) == terminator)
         values[terminator] = cast(u16, (terminator + 1))
     }
+
+    values[2], values[5], values[20] = 0
+    Swag.require(Utf16.lengthUntilZero(values) == 2)
 }
 
 // Every length around the vector boundary, and every position where a non-ASCII sequence can

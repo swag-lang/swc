@@ -79,8 +79,7 @@ using Core
 
 func day5A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "5.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day05.txt"))
 
     var readingRules = true
     var pagesAfter: HashTable!{s32, Array!{s32}}

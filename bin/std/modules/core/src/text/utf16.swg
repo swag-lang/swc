@@ -22,32 +22,29 @@ const SurrSelf = 0x10000
 // `RuneError` with `eat` 0.
 func decodeRune(buffer: [..] const u16)->{ c: rune, eat: u32 }
 {
-    var result: #returntype
-
     if not buffer.count
     {
-        result.c = RuneError
-        return result
+        return {c: RuneError, eat: 0}
     }
 
-    let r = cast(u32, buffer[0])
-    switch
+    let first = cast(u32, buffer[0])
+    if first < Surr1 or first >= Surr3
     {
-    case r < Surr1, r >= Surr3:
-        result.c   = cast(rune, r)
-        result.eat = 1
-        return result
-
-    case Surr1 <= r and r < Surr2 and buffer.count >= 2 and Surr2 <= buffer[1] and buffer[1] < Surr3:
-        result.c   = ((r - Surr1) << 10 | (buffer[1] - Surr2)) + SurrSelf
-        result.eat = 2
-        return result
-
-    default:
-        result.c   = RuneError
-        result.eat = 1
-        return result
+        return {c: cast(rune, first), eat: 1}
     }
+
+    if first < Surr2 and buffer.count >= 2
+    {
+        let second = buffer[1]
+        if Surr2 <= second and second < Surr3
+        {
+            let highBits = first - Surr1
+            let lowBits  = second - Surr2
+            return {c: ((highBits << 10) | lowBits) + SurrSelf, eat: 2}
+        }
+    }
+
+    return {c: RuneError, eat: 1}
 }
 
 // Encodes `src` as UTF-16 into `dest` and returns the number of units written.
@@ -131,18 +128,18 @@ func fromUtf8(src: [..] const u8)->Array!{u16}
 // Size `dest` for the worst case of 2 units per rune.
 func fromUnicode(dest: [..] u16, src: [..] const rune)->u64
 {
-    var dataof = dest.buffer
-    var remain = dest.count
+    var destPtr        = dest.buffer
+    var remainingUnits = dest.count
 
-    for ch in src
+    for codepoint in src
     {
-        Swag.assert(remain >= 2, "destination buffer is too small")
-        let cpt = encodeRune(Swag.makeSlice(dataof, remain), ch)
-        dataof += cpt
-        remain -= cpt
+        Swag.assert(remainingUnits >= 2, "destination buffer is too small")
+        let writtenUnits = encodeRune(Swag.makeSlice(destPtr, remainingUnits), codepoint)
+        destPtr        += writtenUnits
+        remainingUnits -= writtenUnits
     }
 
-    return cast(u64, (dataof - dest.buffer))
+    return cast(u64, (destPtr - dest.buffer))
 }
 
 // Returns the UTF-16 encoding of the runes of `src`.
@@ -176,18 +173,12 @@ func lengthUntilZero(buf: [..] const u16)->u64
     let count  = buf.count
     var offset = 0_u64
 
-    while offset + VectorCount <= count
+    while count - offset >= VectorCount
     {
-        let matches = Math.Simd.load(data + offset) == zero
-        if Math.Simd.anyTrue(matches)
+        let mask = Math.Simd.bitmask(Math.Simd.load(data + offset) == zero)
+        if mask
         {
-            for lane in VectorCount
-            {
-                if data[offset + lane] == 0
-                {
-                    return offset + lane
-                }
-            }
+            return offset + Math.trailingZeros(mask)
         }
 
         offset += VectorCount

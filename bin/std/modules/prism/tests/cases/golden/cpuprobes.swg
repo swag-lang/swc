@@ -39,8 +39,8 @@ func renderConverged(gpu: IDevice, name: string, settings: RenderSettings)->Pixe
     var warm = expect renderConverged(gpu, "shade-warm", settings)
     var cool = expect renderConverged(gpu, "shade-cool", settings)
     Swag.require(differ(ref warm, ref cool), "the shade color does not change the light")
-    Pixel.Testing.assertImageGolden(ref warm, windowsGoldenName("cpu/lights/probes-shade-warm"))
-    Pixel.Testing.assertImageGolden(ref cool, windowsGoldenName("cpu/lights/probes-shade-cool"))
+    Pixel.Testing.assertImageGolden(ref warm, "cpu/lights/probes-shade-warm")
+    Pixel.Testing.assertImageGolden(ref cool, "cpu/lights/probes-shade-cool")
 
     var sealed = expect createLightingRenderer(gpu)
     var black  = expect renderFixture(gpu, ref sealed, "shade-black", settings, 4)
@@ -48,7 +48,7 @@ func renderConverged(gpu: IDevice, name: string, settings: RenderSettings)->Pixe
 
     settings.exposure = {4}
     var hall = expect renderConverged(gpu, "hall-pin", settings)
-    Pixel.Testing.assertImageGolden(ref hall, windowsGoldenName("cpu/lights/probes-hall-pin"))
+    Pixel.Testing.assertImageGolden(ref hall, "cpu/lights/probes-hall-pin")
     settings.globalIllumination.enabled = false
     var renderer = expect createLightingRenderer(gpu)
     var direct   = expect renderFixture(gpu, ref renderer, "hall-pin", settings, 2)

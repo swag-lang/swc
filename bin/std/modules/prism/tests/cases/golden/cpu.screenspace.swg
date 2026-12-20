@@ -20,7 +20,7 @@ using Core, Core.Math
     settings.screenSpace.reflections.enabled = false
     let flat = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)
     Swag.check(hashOf(ref reflected) != hashOf(ref flat), "the reflections change nothing")
-    Pixel.Testing.assertImageGolden(ref reflected, windowsGoldenName("cpu/screenspace/forge-reflections"))
+    Pixel.Testing.assertImageGolden(ref reflected, "cpu/screenspace/forge-reflections")
 
     // A second renderer draws the same bytes.
     let again = expect renderGi(gpu, "forge-mirror.glb", size, screenSpaceSettings(), frames)
@@ -39,7 +39,7 @@ using Core, Core.Math
     // Indirect diffuse light: the red wall of the well lights what stands in front of it.
     var diffuse = expect renderGi(gpu, "light-well-oculus.glb", size, screenSpaceSettings(.IndirectDiffuse), frames)
     Swag.check(meanLevel(ref diffuse) > 1, "the screen lights nothing")
-    Pixel.Testing.assertImageGolden(ref diffuse, windowsGoldenName("cpu/screenspace/well-diffuse"))
+    Pixel.Testing.assertImageGolden(ref diffuse, "cpu/screenspace/well-diffuse")
 
     // Contact shadows: the sun's short shadows, at one frame as at the next.
     var sun = screenSpaceSettings()
@@ -50,5 +50,5 @@ using Core, Core.Math
     sun.contactShadows.enabled = false
     let lit = expect renderGi(gpu, "dye-ocean.glb", size, sun, 2)
     Swag.check(hashOf(ref shaded) != hashOf(ref lit), "the contact shadows change nothing")
-    Pixel.Testing.assertImageGolden(ref shaded, windowsGoldenName("cpu/screenspace/dye-contact"))
+    Pixel.Testing.assertImageGolden(ref shaded, "cpu/screenspace/dye-contact")
 }

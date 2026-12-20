@@ -40,6 +40,6 @@ using Core, Core.Math
         var clear = expect renderFixture(gpu, ref renderer, target, Format.toString("%.glb", name), settings, edit: .NoAbsorption)
         Swag.require(not sameBytes(image, clear), name)
         let golden = Format.toString("cpu/transparency/%", name)
-        assertGolden(ref image, name == "dye-dense" ? windowsGoldenName(golden) : golden)
+        assertGolden(ref image, golden)
     }
 }

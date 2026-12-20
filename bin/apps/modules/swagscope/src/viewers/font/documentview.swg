@@ -37,10 +37,10 @@ private
     const CaptionSize = 12_u32
     const CodeSize    = 11_u32
     const SampleCount = 5
-    const SampleSizes: [SampleCount] u32 = [64, 36, 22, 15, 11]
+    internal const SampleSizes: [SampleCount] u32 = [64, 36, 22, 15, 11]
 
     // The glyphs the row under the name shows, those the face maps, and the one chosen in it.
-    const RowGlyphs:   [12] rune = ['A', 'g', 'ß', 'é', 'ç', 'Ω', '&', '@', '€', '≠', '→', '3']
+    internal const RowGlyphs:   [12] rune = ['A', 'g', 'ß', 'é', 'ç', 'Ω', '&', '@', '€', '≠', '→', '3']
     const ChosenGlyph: rune      = 'é'
 
     const CharacterPageSize = 192_u64
@@ -163,11 +163,12 @@ struct DocumentView
     {
         scroll:     *ScrollWnd
         typeFace:   *TypeFace
-        sampleEdit: *EditBox
         fontGlyph:  *Font
         fontLabel:  *Font
         fontCode:   *Font
     }
+
+    sampleEdit: maybe *EditBox
 
     fontSource: FontSource
     face:       maybe *Face
@@ -291,50 +292,13 @@ private impl DocumentView
             }
         }
 
-        .specimenMark.clear()
-        if latinMark
-        {
-            .specimenMark = "Aa"
-        }
-        else
-        {
-            for glyph in .specimenGlyphs.toSlice()[until Math.min(.specimenGlyphs.count, 2)]
-            {
-                .specimenMark.append(glyph)
-            }
-        }
+        .specimenMark = makeSpecimenMark(latinMark, .specimenGlyphs.toSlice())
 
         .refreshLayout()
     }
 
-    internal mtd defaultSample(suggested: string)->String
-    {
-        var letters, mapped: u32
-        Utf8.visitRunes(suggested)
-        {
-            if Unicode.isLetterOrDigit(c)
-            {
-                letters += 1
-                if .face!.hasChar(c)
-                {
-                    mapped += 1
-                }
-            }
-        }
-
-        if mapped * 2 >= letters or .specimenGlyphs.isEmpty()
-        {
-            return String.from(suggested)
-        }
-
-        var result: String
-        for glyph in .specimenGlyphs
-        {
-            result.append(glyph)
-        }
-
-        return result
-    }
+    internal mtd defaultSample(suggested: string)->String =>
+        specimenSample(unwrap .face, suggested, .specimenGlyphs.toSlice())
 
     // Paints the specimen page: a large "Aa" in the face, the family's name over its identity and
     // its style as a tab, the row of glyphs with the chosen one on the Arc ground and its code,
@@ -361,9 +325,12 @@ private impl DocumentView
 
         // The style is a tab, the one in use.
         let tabFont  = .theme().createDefaultFont(13)
-        let tabWidth = Painter.measureString(style, tabFont).width
         painter.drawString(left, tabFont.opticalLineTop(.layout.tabsTop + 10), style, tabFont, colors.text)
-        painter.fillRect(Math.Rectangle{left, .layout.tabsTop + 22, tabWidth, 2}, colors.arc)
+        if .sampleEdit
+        {
+            let tabWidth = Painter.measureString(style, tabFont).width
+            painter.fillRect(Math.Rectangle{left, .layout.tabsTop + 22, tabWidth, 2}, colors.arc)
+        }
 
         // The row of glyphs, the chosen one on the Arc ground.
         let glyphWidth = Math.min(LeftColumn, Math.max(0, .clientRect().width - 2 * left))
@@ -383,7 +350,7 @@ private impl DocumentView
             }
 
             let cell = Math.Rectangle{x - 6, .layout.rowTop, width + 12, RowPitch}
-            if glyph == ChosenGlyph or (chosen == Swag.U32.Max and glyph == .specimenGlyphs[0] and not .face.hasChar(ChosenGlyph))
+            if .sampleEdit and (glyph == ChosenGlyph or (chosen == Swag.U32.Max and glyph == .specimenGlyphs[0] and not .face.hasChar(ChosenGlyph)))
             {
                 chosen = cast(u32, glyph)
                 painter.fillRoundRect(cell, radius, radius, colors.selection)
@@ -402,7 +369,13 @@ private impl DocumentView
         }
 
         // The sample at each size, its size in mono before it.
-        let sample = .sampleEdit.text()
+        var specimen: String
+        if not .sampleEdit
+        {
+            specimen = .defaultSample(texts().ui_DefaultSample)
+        }
+
+        let sample = .sampleEdit ? .sampleEdit.text() : specimen.toString()
         painter.pushClippingRect(Math.Rectangle{.layout.sampleLeft, 0, .layout.sampleWidth + SampleLabelWidth, .layout.mapTop})
         for size, index in SampleSizes
         {
@@ -447,7 +420,7 @@ private impl DocumentView
 
                 let cell = ref .cells[index]
                 let box  = .cellDocumentBounds(index)
-                painter.fillRoundRect(box, corner, corner, cell.character == .shown ? colors.listItem_SelectedBk : colors.wnd_Bk)
+                painter.fillRoundRect(box, corner, corner, (.sampleEdit and cell.character == .shown) ? colors.listItem_SelectedBk : colors.wnd_Bk)
 
                 let codeTop   = box.bottom() - CellPadding - .fontCode.height
                 let codeWidth = Painter.measureString(cell.code, .fontCode).width
@@ -579,12 +552,12 @@ impl DocumentView
 {
     // Creates the scrollable specimen of `face` under `parent`, taking ownership of `face` and of
     // the source it was loaded from; `sampleEdit` supplies the specimen text.
-    func create(parent: *Wnd, face: *Face, typeFace: *TypeFace, fontSource: #move FontSource, sampleEdit: *EditBox)->*DocumentView
+    func create(parent: *Wnd, face: *Face, typeFace: *TypeFace, fontSource: #move FontSource, sampleEdit: maybe *EditBox)->*DocumentView
     {
         with let scroll = Wnd.create!{ScrollWnd}(parent, "scope.font.scroll", {})
         {
             .dockStyle = .Center
-            .updateFlags(.TransparentBars | .DisableHorizontal)
+            .updateFlags(.TransparentBars | .DisableHorizontal | (sampleEdit ? ScrollWndFlags.None : ScrollWndFlags.HideBars))
         }
 
         with let result = scroll.createView!{DocumentView}()
@@ -914,4 +887,49 @@ impl DocumentView
     {
         .scroll.setScrollPos(0, .layout.mapTop - CaptionGap)
     }
+}
+
+func makeSpecimenMark(latin: bool, glyphs: [..] const rune)->String
+{
+    if latin
+    {
+        return String.from("Aa")
+    }
+
+    var result: String
+    for glyph in glyphs[until Math.min(glyphs.count, 2)]
+    {
+        result.append(glyph)
+    }
+
+    return result
+}
+
+func specimenSample(face: *Face, suggested: string, glyphs: [..] const rune)->String
+{
+    var letters, mapped: u32
+    Utf8.visitRunes(suggested)
+    {
+        if Unicode.isLetterOrDigit(c)
+        {
+            letters += 1
+            if face.hasChar(c)
+            {
+                mapped += 1
+            }
+        }
+    }
+
+    if mapped * 2 >= letters or not glyphs.count
+    {
+        return String.from(suggested)
+    }
+
+    var result: String
+    for glyph in glyphs
+    {
+        result.append(glyph)
+    }
+
+    return result
 }

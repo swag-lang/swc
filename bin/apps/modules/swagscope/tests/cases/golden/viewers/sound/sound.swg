@@ -7,9 +7,11 @@ using Core, Pixel, Gui, Audio, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), "viewer.sound.preview.wav")
-    defer discard catch File.delete(fileName)
+    let fileName = goldenTempFile("viewer.sound.preview.wav")
+    let folder   = unwrap Path.directoryName(fileName)
+    defer discard catch Directory.delete(folder, recurse: true)
     let wav = previewWav()
+    expect File.writeAllBytes(Path.combine(folder, "earlier.wav"), wav.toSlice())
     expect File.writeAllBytes(fileName, wav.toSlice())
 
     Swag.require(Sound.acquireEngine(.NoSound))

@@ -57,9 +57,17 @@ internal func addFolder(host: *Testing.HeadlessHost, explorer: *Explorer, name: 
         text += Format.toString("\n%", slot)
         if slot == "image" and next < pictures.count
         {
-            var picture = pictures[next].convertedTo(.RGBA8)
-            picture.cover(side, side)
-            mosaic.mix(picture, cast(s32, index % 2) * side, cast(s32, 1 - index / 2) * side)
+            if pictures.count == 1
+            {
+                mosaic = pictures[next]
+                mosaic.metadata.add(ImageMetadata{tag: FolderMosaicWholeTag, value: "1"})
+            }
+            else
+            {
+                var picture = pictures[next].convertedTo(.RGBA8)
+                picture.cover(side, side)
+                mosaic.mix(picture, cast(s32, index % 2) * side, cast(s32, 1 - index / 2) * side)
+            }
             next += 1
         }
     }
@@ -101,13 +109,11 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     with let code = ref explorer.entries[at - 3]
     {
         .lines   = 214
-        .excerpt = "impl Explorer\n{\n    mtd layout()\n    {\n        let cells = .cells\n        for c in cells\n        {\n            c.fit()\n"
     }
 
     with let markdown = ref explorer.entries[at - 1]
     {
         .sections = 3
-        .excerpt  = "# Silence\nThe window shows the document and nothing else.\nEvery command is an entry of the lens.\n\n## Motion\nWhat floats arrives and leaves.\n"
     }
 
     addPictured(host, explorer, "forest.jpg", boardPicture(160, 120, 0x2F4A32, 0x7FA36A), 3 * 1024 * 1024)
@@ -122,13 +128,28 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.entries[8].height   = 3024
     explorer.entries[10].face    = "Inter · Light"
     explorer.entries[11].members = 48
-    explorer.entries[11].excerpt = "docs/\nsrc/\nREADME.md\nbuild.swgs\n"
-    explorer.entries[9].head.add([0x53_u8, 0x43, 0x43, 0x31, 0x00, 0x02, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x7E, 0x3A, 0x00, 0x00])
     with let sound = ref explorer.entries[at - 2]
     {
         .music.track  = "Voice over"
         .music.artist = "Studio B"
         .duration     = 185
+    }
+
+    var service: ThumbnailService
+    service.palette = thumbnailPalette(explorer.themeColors())
+    let samples = [
+        {index: 4, file: "pdf/sample.pdf"}, {index: 5, file: "swg/sample.swg"}, {index: 6, file: "wav/pacman-beginning.wav"},
+        {index: 7, file: "md/comprehensive.md"}, {index: 9, file: "bin/hex-telemetry.bin"}, {index: 10, file: "otf/cjk.otf"},
+        {index: 11, file: "zip/archive.zip"}
+    ]
+    for sample in samples
+    {
+        let path  = scopeTestFixturePath(sample.file)
+        let image = expect service.render(path)
+        Swag.require(image.isValid(), path)
+        let entry = ref explorer.entries[sample.index]
+        entry.texture = host.app.renderer.addImage(ref image)
+        entry.framing = ThumbnailFraming.fromImage(ref image)
     }
 
     explorer.selected = 3
@@ -153,8 +174,9 @@ internal func fillFilmFolder(host: *Testing.HeadlessHost, window: *ViewerWindow,
                     8 * 1024 * 1024 * 1024,
                     lengths[index] * 60)
         let last = explorer.entries.count - 1
-        explorer.entries[last].movie.title = name
-        explorer.entries[last].movie.date  = years[index]
+        explorer.entries[last].movie.title   = name
+        explorer.entries[last].movie.date    = years[index]
+        explorer.entries[last].movie.preview = wide ? .Frame : .Poster
     }
 
     with let first = ref explorer.entries[0]
@@ -235,7 +257,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.selected = 2
 }
 
-// The grid fills close matches and fits wide and portrait media that would lose their edges.
+// Both photos and video frames occupy the whole thumbnail, including extreme proportions.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -257,14 +279,11 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     for row in explorer.shown.count
     {
         let tile    = grid.tileRect(row)
-        let texture = explorer.entries[explorer.shown[row]].texture
-        let center  = tile.center()
-        let sample  = texture.width < texture.height ? Math.Point{tile.x + 8, center.y} :
-                      Math.Point{center.x, tile.y + 8}
-        let edge   = image.pixelColor(cast(s32, origin.x + sample.x), cast(s32, origin.y + sample.y))
-        let middle = image.pixelColor(cast(s32, origin.x + center.x), cast(s32, origin.y + center.y))
-        Swag.require(middle != host.theme.colors.raised)
-        Swag.require((edge == host.theme.colors.raised) == (texture.width != Widths[0]))
+        for point in [Math.Point{tile.x + 2, tile.vertCenter()}, Math.Point{tile.horzCenter(), tile.y + 2}]
+        {
+            let color = image.pixelColor(cast(s32, origin.x + point.x), cast(s32, origin.y + point.y))
+            Swag.require(color != host.theme.colors.raised)
+        }
     }
 
     Pixel.Testing.assertImageGolden(ref image, "explorer.grid.framing.encre")
@@ -377,6 +396,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     addFolder(ref host, explorer, "Sources", 3, ["file:explorer.swg", "file:lexer.swg", "file:README.md"], none.toSlice())
     addFolder(ref host, explorer, "Models", 2, ["image", "image"], models)
     addFolder(ref host, explorer, "Archive", 9, ["folder", "folder", "folder"], none.toSlice())
+    addFolder(ref host, explorer, "Picture", 1, ["image"], [boardPicture(160, 82, 0x285A4B, 0xA8BE76)])
     addFolder(ref host, explorer, "Inbox", 0, empty.toSlice(), none.toSlice())
     explorer.selected = 1
     showBoard(ref host, window, "Documents", "Library")

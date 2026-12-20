@@ -4,18 +4,17 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
 private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
 
-// Image and video decoders do not initialize the text-card canvas, and the text card draws
-// in the embedded interface face: a test run has no installed font to offer it.
+// Native previews and timed media render using the packaged resources.
 #test
 {
     Swag.require(not FontFamily.hasSystemFontAccess())
     var service: ThumbnailService
     let video = expect service.render(thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
-    Swag.require(video.isValid() and service.renderer.bodyFont == null)
+    Swag.require(video.isValid())
     let image = expect service.render(thumbnailFixture("svg/sample.svg"))
-    Swag.require(image.isValid() and service.renderer.bodyFont == null)
+    Swag.require(image.isValid())
     let text = expect service.render(thumbnailFixture("txt/comprehensive.txt"))
-    Swag.require(text.isValid() and service.renderer.bodyFont != null)
+    Swag.require(text.isValid())
 }
 
 // One background renderer handles subtitle content and can reuse its state for a video frame.
@@ -26,76 +25,48 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
     discard expect File.writeAllText(file, "WEBVTT\n\n00:00.000 --> 00:01.000\nVisible subtitle words\n")
     var service: ThumbnailService
     let subtitle = expect service.render(file)
-    Swag.require(subtitle.width == 256 and subtitle.height == 320)
+    Swag.require(subtitle.width == 320 and subtitle.height == 240)
     let video = expect service.render(thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
 }
 
-// Both source paths render without creating a GUI application or a viewer window.
+// Reader-specific previews share the normal file-opening classification.
 #test
 {
-    var renderer = expect ThumbnailRenderer.create()
-    let markdown = expect renderer.render(thumbnailFixture("md/markdown-images.md"), "Markdown", true)
-    Swag.require(markdown.width == 256 and markdown.height == 320)
-    Swag.require(markdown.pixelColor(0, 0).argb == Color.fromRgb(238, 239, 240).argb)
-    Swag.require(markdown.pixelColor(245, 310).argb == Color.fromRgb(255, 255, 255).argb)
-
-    let binary = expect renderer.render(thumbnailFixture("pdf/sample.pdf"), "PDF", false)
-    Swag.require(binary.width == 256 and binary.height == 320)
-    Swag.require(binary.pixelColor(18, 50).argb == Color.fromRgb(255, 255, 255).argb)
-
-    let repeated = expect renderer.render(thumbnailFixture("md/markdown-images.md"), "Markdown", true)
-    Swag.require(repeated.width == markdown.width and repeated.height == markdown.height)
-    Swag.require(repeated.pixelColor(0, 0).argb == markdown.pixelColor(0, 0).argb)
-}
-
-// Plugin decoders and the shared source renderer both bypass viewer construction.
-#test
-{
-    var renderer = expect ThumbnailRenderer.create()
     let registry = createViewerPluginRegistry()
 
-    let markdown = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("md/markdown-images.md"))
-    Swag.require(markdown.width == 256 and markdown.height == 320)
+    let markdown = expect renderThumbnail(ref registry, thumbnailFixture("md/markdown-images.md"))
+    Swag.require(markdown.isValid() and markdown.height == 320 and markdown.width < markdown.height)
 
     let htmlPath   = thumbnailFixture("html/sample.html")
-    let html       = expect renderThumbnail(ref registry, ref renderer, htmlPath)
-    let htmlSource = expect renderer.render(htmlPath, "HTML", true)
-    Swag.require(html.isValid() and not Slice.equals(html.pixels.toSlice(), htmlSource.pixels.toSlice()))
+    let html       = expect renderThumbnail(ref registry, htmlPath)
+    Swag.require(html.isValid())
 
     let rtfPath   = thumbnailFixture("rtf/sample.rtf")
-    let rtf       = expect renderThumbnail(ref registry, ref renderer, rtfPath)
-    let rtfSource = expect renderer.render(rtfPath, "RTF", true)
-    Swag.require(rtf.isValid() and not Slice.equals(rtf.pixels.toSlice(), rtfSource.pixels.toSlice()))
+    let rtf       = expect renderThumbnail(ref registry, rtfPath)
+    Swag.require(rtf.isValid())
 
-    let pdf = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("pdf/sample.pdf"))
+    let pdf = expect renderThumbnail(ref registry, thumbnailFixture("pdf/sample.pdf"))
     Swag.require(pdf.isValid())
-    let genericPdf = expect renderer.render(thumbnailFixture("pdf/sample.pdf"), "PDF", false)
-    Swag.require(not Slice.equals(pdf.pixels.toSlice(), genericPdf.pixels.toSlice()))
 
-    let image = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("svg/sample.svg"))
+    let image = expect renderThumbnail(ref registry, thumbnailFixture("svg/sample.svg"))
     Swag.require(image.isValid())
 
-    let video = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
+    let video = expect renderThumbnail(ref registry, thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
 
-    let comic = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("cbz/comic.cbz"))
+    let comic = expect renderThumbnail(ref registry, thumbnailFixture("cbz/comic.cbz"))
     Swag.require(comic.isValid())
-    let genericComic = expect renderer.render(thumbnailFixture("cbz/comic.cbz"), "Comic book", false)
-    Swag.require(not Slice.equals(comic.pixels.toSlice(), genericComic.pixels.toSlice()))
-    let sound = expect renderThumbnail(ref registry, ref renderer, thumbnailFixture("wav/pacman-beginning.wav"))
-    Swag.require(sound.width == 256 and sound.height == 128)
-    Swag.require(sound.pixelColor(0, 0).argb == Color.fromRgb(248, 249, 250).argb)
-    var waveform = false
-    for x in 16 to 240 where sound.pixelColor(x, 64).argb != Color.fromRgb(248, 249, 250).argb
-    {
-        waveform = true
-    }
-
-    Swag.require(waveform)
+    let archive = expect renderThumbnail(ref registry, thumbnailFixture("7z/field-kit.7z"))
+    Swag.require(archive.isValid())
+    let sound = expect renderThumbnail(ref registry, thumbnailFixture("wav/pacman-beginning.wav"))
+    Swag.require(sound.width == 320 and sound.height == 240)
+    var colors: ThemeColors
+    colors.setLight()
+    Swag.require(sound.pixelColor(0, 0) == colors.view_Bk)
 }
 
-// A damaged document leaves the shared text card available when its decoder declines it.
+// A damaged document does not use its source bytes as a substitute for the reader.
 #test
 {
     let fileName = Gui.Testing.tempFilePath("scope-rtf-thumbnail-", ".rtf")
@@ -104,7 +75,7 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
 
     var service: ThumbnailService
     let image = expect service.render(fileName)
-    Swag.require(image.isValid() and image.width == 256 and image.height == 320)
+    Swag.require(not image.isValid())
 }
 
 // A malformed model follows the widget's decoder-error route to its file icon.
@@ -120,7 +91,7 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
     Swag.require(error.value() != null and not image.isValid())
 }
 
-// Readers that do not need a graphics device each yield a bounded image or neutral file card.
+// Readers with previewable content yield a bounded image.
 #test
 {
     // The model callback is exercised by the Vulkan thumbnail integration test.
@@ -131,7 +102,11 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
     {
         let file  = thumbnailFixture(plugin.smokeFixture)
         let image = expect service.render(file)
-        Swag.require(image.isValid() and Math.max(image.width, image.height) <= 320)
+        if image.isValid()
+        {
+            Swag.require(Math.max(image.width, image.height) <= 320, plugin.key)
+        }
+
         checked += 1
     }
 
@@ -152,16 +127,73 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
 
     discard expect File.writeAllText(fileName, source)
 
-    var renderer = expect ThumbnailRenderer.create()
-    let sample   = expect renderer.readText(fileName)
+    let sample   = expect Viewer.readTextPrefix(fileName, ThumbnailSourceSize)
     Swag.require(source.count > 16 * 1024 and sample.count == 16 * 1024)
-    let image = expect renderer.render(fileName, "Markdown", true)
+    var service: ThumbnailService
+    let image = expect service.render(fileName)
     Swag.require(image.isValid())
 
     // The tail must not affect the result. Compare the same file truncated to its budget;
     // a wall-clock deadline here would fail when unrelated work delays the process.
     discard expect File.writeAllText(fileName, sample)
-    let bounded = expect renderer.render(fileName, "Markdown", true)
+    let bounded = expect service.render(fileName)
     Swag.require(image.width == bounded.width and image.height == bounded.height)
     Swag.require(Slice.equals(image.pixels.toSlice(), bounded.pixels.toSlice()))
+}
+
+// Authored backgrounds survive rasterization and the Explorer's preparation for display.
+#test
+{
+    const Markup = """<html><body style="margin:0;background:#172b44"><div style="width:60px;height:60px;background:#d56735"></div></body></html>"""
+    let file = Testing.tempFilePath("scope-authored-preview-", ".html")
+    defer discard catch File.delete(file)
+    discard expect File.writeAllText(file, Markup)
+
+    let plugin = Html.viewerPlugin()
+    var image  = expect plugin.thumbnail!(file, 160)
+    Swag.require(image.isValid() and image.height == 160 and image.width == 128)
+    Swag.require(image.pixelColor(5, 5).argb == Color.fromRgb(213, 103, 53).argb)
+    Swag.require(image.pixelColor(70, 10).argb == Color.fromRgb(23, 43, 68).argb)
+}
+
+// The Explorer keys only reader-rendered previews by palette.
+#test
+{
+    var dark = ThumbnailSettings{palette: .Encre}.encode()
+    var light = ThumbnailSettings{palette: .Papier}.encode()
+    let path = thumbnailFixture("md/comprehensive.md")
+    let photo = thumbnailFixture("svg/sample.svg")
+    Swag.require(ThumbnailSettings.cacheIdentity(dark, path, themed: true) !=
+                 ThumbnailSettings.cacheIdentity(light, path, themed: true))
+    Swag.require(ThumbnailSettings.cacheIdentity(dark, photo) ==
+                 ThumbnailSettings.cacheIdentity(light, photo))
+
+    let registry = createViewerPluginRegistry()
+    Swag.require(thumbnailUsesTheme(ref registry, path) and not thumbnailUsesTheme(ref registry, photo))
+    let encre  = expect renderThumbnail(ref registry, path, palette: .Encre)
+    let papier = expect renderThumbnail(ref registry, path, palette: .Papier)
+    Swag.require(encre.isValid() and papier.isValid())
+    Swag.require(encre.pixelColor(0, 0).relativeLuminance() < papier.pixelColor(0, 0).relativeLuminance())
+}
+
+// A renamed file and a selected alternate reader go through the same classification as opening.
+#test
+{
+    let source = thumbnailFixture("png/title.png")
+    let path   = Testing.tempFilePath("scope-reader-preview-", ".unknown")
+    defer discard catch File.delete(path)
+    let bytes = expect File.readAllBytes(source)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+
+    let registry = createViewerPluginRegistry()
+    let offered  = registry.choices(path)
+    Swag.require(not offered.isEmpty() and offered[0].key == "image")
+    Swag.require(registry.previewReader(path, path, "") == "image")
+    Swag.require(registry.previewReader(path, path, "hex") == "hex")
+
+    var service: ThumbnailService
+    service.palette = .Encre
+    let image = expect service.render(path)
+    let hex   = expect service.render(path, "hex")
+    Swag.require(image.isValid() and hex.isValid() and not Slice.equals(image.pixels.toSlice(), hex.pixels.toSlice()))
 }

@@ -22,18 +22,20 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
     if not maxSide or Swag.isCancelled()
     {
         return {}
     }
 
-    let presentation = catch loadPresentation(fileName, textPreview: true) { return {} }
+    let presentation = catch loadPresentation(fileName, textPreview: false, firstPage: true) { return {} }
     if presentation.slides.isEmpty()
     {
         return {}
     }
 
-    return try Pptx.renderSlideThumbnail(ref presentation.slides[0], {presentation.width, presentation.height}, "ODP", maxSide)
+    return try Pptx.renderSlideThumbnail(ref presentation.slides[0], {presentation.width, presentation.height}, maxSide, colors)
 }

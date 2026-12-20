@@ -11,10 +11,11 @@ using Core, Gui, Viewers
     for name, index in names
     {
         let fileName = scopeTestFixturePath(name)
-        let cue      = expect Captions.loadPreviewCue(fileName)
+        let track    = expect Captions.loadPreviewTrack(fileName)
+        let cue      = Latin1.trim(track.cueContent(0))
         Swag.require(cue == first[index])
         let image = expect thumbnail(fileName, 96)
-        Swag.require(image.isValid() and image.height == 96 and image.width < image.height)
+        Swag.require(image.isValid() and image.height == 72 and image.width == 96)
     }
 }
 
@@ -24,7 +25,8 @@ using Core, Gui, Viewers
     let path = Testing.tempFilePath("scope-encoded-subtitle-preview-", ".srt")
     defer discard catch File.delete(path)
     discard expect File.writeAllText(path, "1\n00:00:00,000 --> 00:00:01,000\nCafé on the ridge.\n", .Utf16Le, includeBom: true)
-    let cue = expect Captions.loadPreviewCue(path)
+    let track = expect Captions.loadPreviewTrack(path)
+    let cue = Latin1.trim(track.cueContent(0))
     Swag.require(cue == "Café on the ridge.")
 }
 
@@ -43,11 +45,12 @@ using Core, Gui, Viewers
     }
 
     discard expect File.writeAllText(path, source.moveToString())
-    let cue = expect Captions.loadPreviewCue(path)
+    let track = expect Captions.loadPreviewTrack(path)
+    let cue = Latin1.trim(track.cueContent(0))
     Swag.require(cue == "A complete earlier record.")
 }
 
-// Damaged files and WebVTT metadata without a cue keep Explorer's existing fallback.
+// Damaged files and WebVTT metadata without a cue have no reader image.
 #test
 {
     let thumbnail = unwrap Captions.viewerPlugin().thumbnail

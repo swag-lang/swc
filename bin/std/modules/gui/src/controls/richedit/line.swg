@@ -23,6 +23,20 @@ public struct RichEditLine
 
 impl RichEditLine
 {
+    // Creates a logical line from UTF-8 text without a line terminator. All runes start in
+    // style zero. The result owns its storage and can be passed to a lexer without an editor.
+    public func fromText(text: string)->RichEditLine
+    {
+        var line: #returntype
+        Utf8.visitRunes(text)
+        {
+            line.chars.add(c)
+            line.styles.add(0)
+        }
+
+        return line
+    }
+
     // Returns the number of runes and style references in this line.
     public mtd length() => .styles.count
 

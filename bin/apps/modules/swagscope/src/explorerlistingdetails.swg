@@ -126,14 +126,9 @@ private func applyListingDetails(entry, detail: *ExplorerEntry)
     entry.sections = detail.sections
     entry.members  = detail.members
     entry.face     = #move detail.face
-    entry.excerpt  = #move detail.excerpt
-    entry.title    = #move detail.title
-    entry.byline   = #move detail.byline
     entry.slides   = detail.slides
     entry.cells    = detail.cells
     entry.tracks   = detail.tracks
-    entry.notes    = #move detail.notes
-    entry.head     = #move detail.head
     if detail.duration and not entry.duration
     {
         entry.duration = detail.duration

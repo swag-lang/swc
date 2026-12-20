@@ -28,35 +28,149 @@ using Core, Pixel, Video, Gui, Viewers
     let fresh: ThumbnailFraming
     Swag.require(fresh.crop(144, 96, 1, .Square) == Math.Rectangle{24, 0, 96, 96})
     Swag.require(framing.crop(144, 96, 0.5, .Poster) == Math.Rectangle{0, 0, 144, 96})
+
+    // The inset can widen the frame enough to cross the tile's original crop threshold.
+    let nearSquare = fresh.crop(1199, 1312, 1.4, .Grid, .Fill)
+    Swag.require(nearSquare.width == 1199 and nearSquare.height < 1312)
+    Swag.require(fresh.crop(80, 320, 1.4, .Grid, .Fill) == Math.Rectangle{0, 0, 80, 320})
+    Swag.require(fresh.crop(1199, 1312, 1.4, .Grid, .Whole) == Math.Rectangle{0, 0, 1199, 1312})
 }
 
-// A very wide preview keeps its edges even when the Explorer uses square cover tiles.
+// A distinct silhouette should stay whole even if the foreground has more fine texture.
+#test
+{
+    var picture = Image.create(140, 160, .RGB8)
+    picture.fill(Color.fromRgb(37, 159, 230))
+    picture.visitPixels()
+    {
+        let line = image.height - 1 - y
+        if (x >= 57 and x < 83 and line >= 7 and line < 101) or
+           (x >= 51 and x < 89 and line >= 10 and line < 22)
+        {
+            pix[0] = 217
+            pix[1] = 56
+            pix[2] = 40
+        }
+        else if line >= 123
+        {
+            Memory.set(pix, cast(u8, (x + y) % 2 * 255), 3)
+        }
+    }
+
+    // The old cache describes a crop anchored at the opposite end of the image.
+    picture.metadata.add(ImageMetadata{tag: "scope.thumbnail.crop", value: "FFFFFFFFFF"})
+    let recovered = ThumbnailFraming.fromImage(ref picture)
+    let crop      = recovered.crop(140, 160, 4.0 / 3, .Grid, .Cover)
+    Swag.require(crop.y <= 7 and crop.bottom() >= 101 and crop.height == 105)
+    ThumbnailFraming.labelImage(ref picture)
+    let saved = ThumbnailFraming.fromImage(ref picture)
+    Swag.require(saved.crop(140, 160, 4.0 / 3, .Grid, .Cover) == crop)
+}
+
+// A document excerpt starts at the top and keeps the full line width.
+#test
+{
+    let framing: ThumbnailFraming
+    Swag.require(framing.crop(200, 300, 4.0 / 3, .Grid, .Page) == Math.Rectangle{0, 0, 200, 150})
+    Swag.require(framing.crop(100, 400, 4.0 / 3, .Grid, .Page) == Math.Rectangle{0, 0, 100, 75})
+    Swag.require(framing.crop(320, 180, 4.0 / 3, .Grid, .Page) == Math.Rectangle{0, 0, 320, 180})
+}
+
+// Even a very wide photo or video frame uses the full tile. An online poster fits whole.
 #test
 {
     var host: Testing.HeadlessHost
     let window   = boardWindow(ref host, true, films: false, width: 880, height: 560)
     let explorer = unwrap window.explorer
-    var image    = Image.create(320, 80, .RGB8)
-    image.visitPixels()
+    for name, index in ["Panorama.jpg", "Preview.mp4", "Poster.mp4"]
     {
-        pix[0] = x < 24 ? 220 : 0
-        pix[1] = x < 24 ? 0 : 80
-        pix[2] = x < 24 ? 0 : 140
+        var image = Image.create(320, 80, .RGB8)
+        image.fill(Color.fromRgb(0, 80, 140))
+        if index != 0
+        {
+            let movie = OnlineMovie{title: name, sources: "TMDB"}
+            movie.label(ref image, index == 1 ? .Frame : .Poster)
+        }
+
+        let texture = host.app.renderer.addImage(ref image)
+        explorer.entries.add({name: name, path: name, texture: texture,
+                              framing: ThumbnailFraming.analyze(ref image),
+                              movie: MovieSummary.fromImage(ref image), attempted: true})
     }
 
-    let texture = host.app.renderer.addImage(ref image)
-    explorer.entries.add({name: "Preview.jpg", path: "Preview.jpg", texture: texture,
-                          framing: ThumbnailFraming.analyze(ref image), attempted: true})
-    explorer.forceBoard(true, .Covers)
+    explorer.forceBoard(true, .Grid)
     showBoard(ref host, window, "Pictures", "Scans")
     let grid = explorer.grid
-    let tile = grid.tileRect(0)
-    let left = grid.localToSurface(Math.Point{tile.x + 3, tile.vertCenter()})
-    let x    = cast(s32, left.x)
-    let y    = cast(s32, left.y)
+    let modes: [3] ExplorerMode = [.Small, .Medium, .Large]
+    for mode in modes
+    {
+        explorer.setMode(mode)
+        let shot = host.renderSettled(ref host.surfaceWnd)
+        for row in 3
+        {
+            let tile = grid.tileRect(row)
+            let top  = grid.localToSurface(Math.Point{tile.horzCenter(), tile.y + 2})
+            let left = grid.localToSurface(Math.Point{tile.x + 2, tile.vertCenter()})
+            for point in [top, left]
+            {
+                let ink = shot.pixelColor(cast(s32, point.x), cast(s32, point.y))
+                let entry = ref explorer.entries[explorer.shown[row]]
+                let expected = entry.name == "Poster.mp4" ? window.themeColors().raised : Color.fromRgb(0, 80, 140)
+                Swag.require(ink == expected)
+            }
+        }
+    }
+}
 
-    let whole = host.renderSettled(ref host.surfaceWnd)
-    Swag.require(whole.pixelColor(x, y).r > 200 and whole.pixelColor(x, y).b < 10)
+// Transparent margins do not make a short font specimen or model tiny on any Explorer scale.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, true, films: false, width: 880, height: 560)
+    let explorer = unwrap window.explorer
+    for name in ["Avocado.glb", "Lantern.glb"]
+    {
+        var image = Image.create(200, 200, .RGBA8)
+        image.fill(Color.fromArgb(0))
+        image.visitPixels()
+        {
+            if x >= 80 and x < 120 and y >= 70 and y < 130
+            {
+                pix[0] = 220
+                pix[1] = 255
+                pix[2] = 255
+                pix[3] = 255
+            }
+        }
+
+        image.metadata.add(ImageMetadata{tag: Viewers.Model.FramedThumbnailTag, value: "1"})
+        let texture = host.app.renderer.addImage(ref image)
+        explorer.entries.add({name: name, path: name, texture: texture,
+                              framing: ThumbnailFraming.fromImage(ref image), attempted: true})
+    }
+
+    explorer.forceBoard(true, .Grid)
+    showBoard(ref host, window, "Artwork", "Transparent margins")
+
+    let modes: [3] ExplorerMode = [.Small, .Medium, .Large]
+    var lastWidth: f32
+    for mode in modes
+    {
+        explorer.setMode(mode)
+        let shot = host.renderSettled(ref host.surfaceWnd)
+        let grid = explorer.grid
+        Swag.require(grid.tileRect(0).width > lastWidth)
+        lastWidth = grid.tileRect(0).width
+        for row in 2
+        {
+            let tile  = grid.tileRect(row)
+            let point = grid.localToSurface(Math.Point{tile.horzCenter(), tile.y + tile.height * 0.25})
+            let ink   = shot.pixelColor(cast(s32, point.x), cast(s32, point.y))
+            let groundPoint = grid.localToSurface(Math.Point{tile.x + 5, tile.vertCenter()})
+            Swag.require(ink != grid.themeColors().raised)
+            Swag.require(shot.pixelColor(cast(s32, groundPoint.x), cast(s32, groundPoint.y)) == grid.themeColors().raised)
+        }
+    }
 }
 
 // The Explorer fits a composed thumbnail in a wide tile and preserves both ends after caching.
@@ -93,7 +207,7 @@ using Core, Pixel, Video, Gui, Viewers
     let tile = grid.tileRect(0)
     Swag.require(tile.width > tile.height)
     let drawn = host.renderSettled(ref host.surfaceWnd)
-    for y in [tile.y + 5, tile.bottom() - 5]
+    for y in [tile.y + 14, tile.bottom() - 14]
     {
         let point = grid.localToSurface(Math.Point{tile.horzCenter(), y})
         let color = drawn.pixelColor(cast(s32, point.x), cast(s32, point.y))

@@ -77,14 +77,15 @@ func onlinePreviewStamped(image: *const Image)->bool
     return false
 }
 
-// A file no renderer could draw is remembered as a one-pixel image carrying this tag, so an
-// unreadable scene or a damaged document is not parsed again on every visit. The entry follows
+// A file without an image is remembered as a one-pixel image carrying this tag, so a file
+// without previewable content or a damaged document is not parsed again on every visit. The entry follows
 // the file: once the file changes, its key changes and it is tried again.
 const PreviewFailedTag = "PreviewFailed"
 
 enum ThumbnailFailure
 {
     None
+    Unavailable
     TooLarge
     Limit
     Error
@@ -95,7 +96,9 @@ func thumbnailFailureLabel(reason: ThumbnailFailure)->string
     let strings = appStrings()
     switch #complete reason
     {
-    case .None:     return ""
+    case .None, .Unavailable:
+        return ""
+
     case .TooLarge: return strings.explore_PreviewTooLarge
     case .Limit:    return strings.explore_PreviewLimit
     case .Error:    return strings.explore_PreviewError
@@ -104,6 +107,11 @@ func thumbnailFailureLabel(reason: ThumbnailFailure)->string
 
 private func thumbnailFailure(error: maybe any)->ThumbnailFailure
 {
+    if not error
+    {
+        return .Unavailable
+    }
+
     if error is Errors.OverflowError
     {
         return .TooLarge
@@ -118,6 +126,9 @@ func cachedThumbnailFailure(image: *const Image)->ThumbnailFailure
     {
         switch cast(string, record.value.toSlice())
         {
+        case "unavailable":
+            return .Unavailable
+
         case "too-large":
             return .TooLarge
 
@@ -137,23 +148,31 @@ private func failedPreview(reason: ThumbnailFailure)->Image
     var image = Image.create(1, 1, .RGBA8)
     var record: ImageMetadata
     record.tag   = PreviewFailedTag
-    record.value = reason == .TooLarge ? "too-large" : (reason == .Limit ? "limit" : "error")
+    switch #complete reason
+    {
+    case .Unavailable: record.value = "unavailable"
+    case .TooLarge:     record.value = "too-large"
+    case .Limit:        record.value = "limit"
+    case .None, .Error: record.value = "error"
+    }
     image.metadata.add(#move record)
     return image
 }
 
 // A folder's mosaic carries one line per slot it shows: `image`, `folder` or `file:` and the
 // item's name, after a first line with how many items the folder holds.
-const FolderMosaicTag  = "Folder"
-const FolderMosaicSide = 96_s32
+const FolderMosaicTag         = "Folder"
+const FolderMosaicWholeTag    = "FolderWholePicture"
+const FolderMosaicSide        = 96_s32
 
 // What a folder's mosaic says of the folder, read back from the image beside its pixels.
 struct FolderMosaic
 {
-    held:  u64 = Swag.U64.Max
-    count: u64
-    kinds: [4] FolderMosaicKind
-    names: [4] String
+    held:         u64 = Swag.U64.Max
+    count:        u64
+    kinds:        [4] FolderMosaicKind
+    names:        [4] String
+    wholePicture: bool
 }
 
 enum FolderMosaicKind
@@ -167,8 +186,19 @@ enum FolderMosaicKind
 func folderMosaic(image: *const Image)->FolderMosaic
 {
     var result: FolderMosaic
-    for ref record in image.metadata where record.isTag(cast([..] const u8, FolderMosaicTag))
+    for ref record in image.metadata
     {
+        if record.isTag(cast([..] const u8, FolderMosaicWholeTag))
+        {
+            result.wholePicture = true
+            continue
+        }
+
+        if not record.isTag(cast([..] const u8, FolderMosaicTag))
+        {
+            continue
+        }
+
         var first = true
         for line in Tokenize.split(cast(string, record.value.toSlice()), '\n'_rune)
         {
@@ -205,9 +235,17 @@ func folderMosaic(image: *const Image)->FolderMosaic
     return result
 }
 
-// Composes the first items of a folder into one picture of up to four square slots, each
-// cropped from the item's thumbnail. Items are read in name order; a folder holding more than
-// four shows three and lets the tile count the rest.
+// An atlas row starts at the bottom of the image, so the first two slots go in the upper half.
+private func addMosaicPicture(atlas, thumbnail: *Image, slot: u64)
+{
+    let side = FolderMosaicSide
+    thumbnail.convertTo(.RGBA8)
+    thumbnail.cover(side, side)
+    atlas.mix(deref thumbnail, cast(s32, slot % 2) * side, cast(s32, 1 - slot / 2) * side)
+}
+
+// A lone picture among the visible slots keeps its whole thumbnail. Multiple pictures use square
+// slots in name order. A folder holding more than four items shows three and counts the rest.
 private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, service: *ThumbnailService, settings: string, privacy: File.MountPrivacy)->Image
 {
     var items: Array!{u64}
@@ -226,7 +264,7 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
     })
 
     let shown = Math.min(items.count, items.count > 4 ? 3 : 4)
-    var key   = Format.toString("folder-mosaic\n%", items.count)
+    var key   = Format.toString("folder-mosaic-2\n%", items.count)
     for index in shown
     {
         let info = ref inside[items[index]]
@@ -244,6 +282,8 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
     image = Image.create(side * 2, side * 2, .RGBA8)
     var slots    = Format.toString("%", items.count)
     var complete = true
+    var firstPicture: Image
+    var firstSlot, pictureCount: u64
     for index in shown
     {
         if Swag.isCancelled()
@@ -283,12 +323,30 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
             continue
         }
 
-        thumbnail.convertTo(.RGBA8)
-        thumbnail.cover(side, side)
+        if pictureCount == 0
+        {
+            firstPicture = #move thumbnail
+            firstSlot    = index
+        }
+        else
+        {
+            if pictureCount == 1
+            {
+                addMosaicPicture(ref image, ref firstPicture, firstSlot)
+            }
 
-        // Image rows run from the bottom up: the first two slots fill the upper half.
-        image.mix(thumbnail, cast(s32, index % 2) * side, cast(s32, 1 - index / 2) * side)
+            addMosaicPicture(ref image, ref thumbnail, index)
+        }
+
+        pictureCount += 1
         slots += "\nimage"
+    }
+
+    if pictureCount == 1
+    {
+        image = #move firstPicture
+        image.metadata.clear()
+        image.metadata.add(ImageMetadata{tag: FolderMosaicWholeTag, value: "1"})
     }
 
     var record: ImageMetadata
@@ -318,6 +376,7 @@ struct ExplorerPreview
     entry:           Viewers.Archive.ZipEntry
     service:         ThumbnailService
     image:           Image
+    framing:         ThumbnailFraming
     temporary:       String
     error:           String
     failure:         ThumbnailFailure
@@ -330,7 +389,12 @@ struct ExplorerPreview
     needsOnline:     bool
     durationHint:    u64      // Metadata-only movie classification, before any frame is decoded.
     folderMosaic:    bool     // A folder that is not an album is pictured by its first items.
+    musicArtwork:    bool     // Album and cover boards present artwork instead of the sound panel.
     settings:        String
+    themeSensitive:  bool
+    preferredReader: String
+    readerKey:       String
+    previewIndex:    maybe *const ViewerPluginRegistry
     privacy:         File.MountPrivacy
 }
 
@@ -340,7 +404,12 @@ impl ExplorerPreview
     {
         .durationHint = durationHint
         .image        = {}
+        .framing      = {}
         .needsOnline  = false
+        .themeSensitive = false
+        .preferredReader.clear()
+        .readerKey.clear()
+        .previewIndex = null
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
@@ -351,6 +420,14 @@ impl ExplorerPreview
         var worker = executor
         if let window = maybeViewerWindowFor(owner)
         {
+            .previewIndex = ref window.index
+            if not .opening and not .cachedOnly and not .folderMosaic and .mediaFile.isEmpty() and .archivePath.isEmpty()
+            {
+                .preferredReader = window.fileViewer(.path)
+            }
+
+            .themeSensitive = not .opening and not .folderMosaic and not .musicArtwork and .mediaFile.isEmpty() and
+                              thumbnailUsesTheme(ref window.index, .path)
             if not .archivePath.isEmpty()
             {
                 .archivePool = ref window.archivePreviews
@@ -359,11 +436,9 @@ impl ExplorerPreview
             // Each model preview imports a scene and opens a Vulkan device. Share one worker
             // across the workspace, leaving the ordinary thumbnail pool available.
             var plugin: u64
-            if not .opening and
-               not .cachedOnly and
-               not .folderMosaic and
-               window.index.namePlugin(.path, ref plugin) and
-               window.index.plugins[plugin].key == "model"
+            let known = not .opening and not .cachedOnly and not .folderMosaic and
+                        window.index.namePlugin(.path, ref plugin)
+            if known and window.index.plugins[plugin].key == "model"
             {
                 let modelWorker = window.workspace ? ref window.workspace.modelPreviews : ref window.modelPreviews
                 if not modelWorker.executor.isStarted()
@@ -386,6 +461,11 @@ impl ExplorerPreview
                 {
                     operation.failure = thumbnailFailure(e)
                 }
+            }
+
+            if not operation.opening and not Swag.isCancelled() and operation.image.isValid()
+            {
+                operation.framing = ThumbnailFraming.fromImage(ref operation.image)
             }
         },
                 owner,
@@ -419,9 +499,12 @@ impl ExplorerPreview
             return
         }
 
+        let snapshot = try ThumbnailSettings.decode(.settings)
+        .service.palette = snapshot.palette
         if .cachedOnly
         {
-            .image = ThumbnailCache.readRecentFile(.path)
+            let palette = .themeSensitive ? .service.palette : .Neutral
+            .image = ThumbnailCache.readRecentFile(.path, palette)
             return
         }
 
@@ -467,7 +550,18 @@ impl ExplorerPreview
         let directFile   = .archivePath.isEmpty() and .mediaFile.isEmpty()
         let source       = .archivePath.isEmpty() ? .path.toString() : .archivePath.toString()
         let media        = .mediaFile.isEmpty() ? .path.toString() : .mediaFile.toString()
+        let album        = (.musicArtwork or not .mediaFile.isEmpty()) and albumAudio(media)
         var member       = String.from(.archivePath.isEmpty() ? "" : .path.toString())
+        if not .opening and .archivePath.isEmpty() and .previewIndex
+        {
+            .readerKey = .previewIndex.previewReader(media, media, .preferredReader)
+            .themeSensitive = directFile and not album and thumbnailKindUsesTheme(.readerKey)
+            if not .preferredReader.isEmpty()
+            {
+                member += Format.toString("\nreader=%", .readerKey)
+            }
+        }
+
         let localArtwork = .archivePath.isEmpty() ? localAlbumArtwork(media) : String.from("")
         if not localArtwork.isEmpty()
         {
@@ -476,7 +570,7 @@ impl ExplorerPreview
         }
 
         var cache: String
-        let identity = ThumbnailSettings.cacheIdentity(.settings, media)
+        let identity = ThumbnailSettings.cacheIdentity(.settings, media, themed: .themeSensitive and .mediaFile.isEmpty())
         if not .opening
         {
             cache    = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
@@ -488,9 +582,10 @@ impl ExplorerPreview
                 return
             }
 
-            if directFile and .image.isValid()
+            if directFile and not album and .image.isValid()
             {
-                catch ThumbnailCache.rememberFile(source, cache)
+                let palette = .themeSensitive ? .service.palette : .Neutral
+                catch ThumbnailCache.rememberFile(source, cache, palette)
             }
 
             if .image.isValid() and (.online and onlinePreviewStamped(ref .image))
@@ -501,7 +596,7 @@ impl ExplorerPreview
             if .image.isValid() and not .online
             {
                 let settings = try ThumbnailSettings.decode(.settings)
-                .needsOnline = .archivePath.isEmpty() and
+                .needsOnline = (.readerKey != "sound" or album) and .archivePath.isEmpty() and
                                onlinePreviewWanted(media, ref settings, thumbnailDuration(ref .image)) and
                                not onlinePreviewStamped(ref .image)
                 return
@@ -528,6 +623,10 @@ impl ExplorerPreview
             .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool, .archiveVersion)
             .temporary     = temporary
             file           = .temporary
+            if not .opening and .previewIndex
+            {
+                .readerKey = .previewIndex.previewReader(file, .path, "")
+            }
         }
 
         defer
@@ -559,7 +658,7 @@ impl ExplorerPreview
             if .archivePath.isEmpty() and
                settings.onlineMovies and
                not settings.localArtworkOnly and
-               settings.movieDetection.nameMatches(file) and
+               settings.movieDetection.nameMatches(file) and .readerKey != "sound" and
                not .durationHint
             {
                 catch
@@ -573,13 +672,14 @@ impl ExplorerPreview
             {
                 // A named release goes straight to its final artwork. Decode a local frame
                 // only if the catalog has no poster, so a successful lookup never pays for it.
-                .needsOnline = .archivePath.isEmpty() and onlinePreviewWanted(file, ref settings, .durationHint)
-                if .needsOnline and not albumAudio(file)
+                .needsOnline = .archivePath.isEmpty() and (.readerKey != "sound" or album) and
+                               onlinePreviewWanted(file, ref settings, .durationHint)
+                if .needsOnline and not album
                 {
                     return
                 }
 
-                if albumAudio(file)
+                if album
                 {
                     if not localArtwork.isEmpty()
                     {
@@ -588,7 +688,7 @@ impl ExplorerPreview
 
                     if not .image.isValid()
                     {
-                        .image = catch .service.render(file) orelse {}
+                        .image = Viewers.Sound.coverThumbnail(file, 320)
                     }
 
                     if not .image.isValid()
@@ -604,14 +704,14 @@ impl ExplorerPreview
                 {
                     // Online artwork does not depend on the local codec succeeding.
                     var failure: Swag.Error
-                    .image = catch .service.render(file) into failure orelse {}
+                    .image = catch .service.render(file, .readerKey) into failure orelse {}
                     .error = Viewer.failureText(failure.value())
                     if not .image.isValid()
                     {
                         .failure = thumbnailFailure(failure.value())
                     }
 
-                    .needsOnline = .archivePath.isEmpty() and
+                    .needsOnline = .readerKey != "sound" and .archivePath.isEmpty() and
                                    onlinePreviewWanted(file, ref settings, thumbnailDuration(ref .image))
                 }
 
@@ -619,7 +719,7 @@ impl ExplorerPreview
                 let current = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
                 if .image.isValid() and not Swag.isCancelled() and cache == current
                 {
-                    .savePreview(source, cache, directFile)
+                    .savePreview(source, cache, directFile and not album)
                 }
                 else if not .image.isValid() and
                         not .needsOnline and
@@ -638,14 +738,14 @@ impl ExplorerPreview
             var musicTags: SoundTags
             var localDuration = Math.max(.durationHint, thumbnailDuration(ref .image))
             var posterLoaded  = false
-            if not localDuration and albumAudio(file)
+            if not localDuration and album
             {
                 localDuration = localSoundDuration(file)
             }
 
             var providerFailed    = false
             var providerAttempted = false
-            if settings.onlineMovies and
+            if .readerKey != "sound" and settings.onlineMovies and
                not settings.localArtworkOnly and
                .archivePath.isEmpty() and
                settings.movieDetection.matches(file, localDuration)
@@ -671,7 +771,7 @@ impl ExplorerPreview
             else if settings.onlineMusic and
                     not settings.localArtworkOnly and
                     .archivePath.isEmpty() and
-                    albumAudio(file)
+                    album
             {
                 musicTags = SoundTags.read(file)
                 if not settings.musicId.isEmpty() or (not musicTags.album.isEmpty() and musicSearchArtist(ref musicTags).count > 0)
@@ -707,7 +807,7 @@ impl ExplorerPreview
 
             if not .image.isValid()
             {
-                if albumAudio(file)
+                if album
                 {
                     if not localArtwork.isEmpty()
                     {
@@ -721,7 +821,7 @@ impl ExplorerPreview
                 }
                 else
                 {
-                    .image = try .service.render(file)
+                    .image = try .service.render(file, .readerKey)
                 }
             }
 
@@ -738,7 +838,7 @@ impl ExplorerPreview
 
             if movie.found() and .image.isValid()
             {
-                movie.label(ref .image)
+                movie.label(ref .image, posterLoaded ? .Poster : .Frame)
             }
             else if not music.id.isEmpty() and .image.isValid()
             {
@@ -746,7 +846,7 @@ impl ExplorerPreview
             }
             else if settings.onlineMusic and
                     not settings.localArtworkOnly and
-                    albumAudio(file) and
+                    album and
                     not providerFailed and
                     .image.isValid()
             {
@@ -763,7 +863,7 @@ impl ExplorerPreview
             let current = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
             if not .needsOnline and not providerFailed and not Swag.isCancelled() and cache == current
             {
-                .savePreview(source, cache, directFile)
+                .savePreview(source, cache, directFile and not album)
             }
         }
     }
@@ -775,7 +875,8 @@ impl ExplorerPreview
             try ThumbnailCache.write(cache, ref .image, source, .privacy)
             if directFile and File.exists(cache)
             {
-                try ThumbnailCache.rememberFile(source, cache)
+                let palette = .themeSensitive ? .service.palette : .Neutral
+                try ThumbnailCache.rememberFile(source, cache, palette)
             }
         }
     }
@@ -815,7 +916,7 @@ impl ExplorerPreview
         ownsTemporary = true
         discard try output.writeAll(bytes)
         output.close()
-        return try .service.render(file)
+        return try .service.render(file, .readerKey)
     }
 
     mtd opDrop()

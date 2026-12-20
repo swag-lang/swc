@@ -828,10 +828,9 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, file.toSlice())
 
-    let plugin = Sound.viewerPlugin()
-    let image  = expect plugin.thumbnail!(fileName, 96)
+    let image = Sound.coverThumbnail(fileName, 96)
 
-    // The 5000 × 367 banner keeps its shape; a waveform would be half as tall as it is wide.
+    // The 5000 × 367 banner keeps its shape; the sound viewer uses a 4:3 frame.
     Swag.require(image.isValid() and image.width == 96 and image.height == 7)
 }
 

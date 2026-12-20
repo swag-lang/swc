@@ -148,7 +148,18 @@ func percussionName(key: u8)->string
     return Names[key - FirstKey]
 }
 
-private func isBlackKey(key: u8)->bool
+func documentBeatTicks(document: *const Document)->u64
+{
+    if document.division & 0x8000
+    {
+        let encoded = cast(u8, document.division >> 8)
+        return Math.max(cast(u64, 256_u32 - encoded) * cast(u64, document.division & 0xFF), 1)
+    }
+
+    return Math.max(cast(u64, document.division), 1)
+}
+
+func isBlackKey(key: u8)->bool
 {
     let note = key % 12
     return note == 1 or note == 3 or note == 6 or note == 8 or note == 10
@@ -376,17 +387,7 @@ impl RollView
         let fittedRowHeight = Math.max((client.height - .plotTop - ContentInset) / cast(f32, .keyCount()), 3)
         .rowHeight = Math.max(fittedRowHeight * .pitchZoom, 3)
 
-        if .document.division & 0x8000
-        {
-            let encoded = cast(u8, .document.division >> 8)
-            .beatTicks = cast(u64, 256_u32 - encoded) * cast(u64, .document.division & 0xFF)
-        }
-        else
-        {
-            .beatTicks = .document.division
-        }
-
-        .beatTicks = Math.max(.beatTicks, 1)
+        .beatTicks = documentBeatTicks(ref .document)
 
         let viewport = Math.max(client.width - .plotLeft() - ContentInset, 1)
         let natural  = Math.max(cast(f32, .document.durationTicks) / cast(f32, .beatTicks) * QuarterWidth, 1)
@@ -551,11 +552,28 @@ impl RollView
         let top    = .trackLaneTop()
         let bottom = Math.max(.clientRect().height - PlotBottom, top + 1)
 
+        let client = .clientRect()
+        let visible = Math.Rectangle{.scrollPos.x, top, client.width, bottom - top}
+        let names = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
+        .paintTrackLanes(painter, colors, names, mono, visible, left, .scroll.stripInset() + AxisTop)
+    }
+
+    // The opening presentation of the reader, without a dependency on a window or scroll bar.
+    mtd paintTrackLanes(painter: *Painter, colors: *const ThemeColors, names, mono: *Font,
+                        visible: Math.Rectangle, left, axisY: f32, compact = false)
+    {
+        let top     = visible.y
+        let bottom  = visible.bottom()
+        let spacing = visible.height / cast(f32, Math.max(.lanes.count, 1))
+        let padding = compact ? Math.min(LanePadding, spacing * 0.18) : LanePadding
+        let noteHeight = compact ? Math.min(NoteHeight, Math.max(spacing * 0.24, 2)) : NoteHeight
+
         // Every fourth bar is numbered and drawn across the lanes; the first stands at the edge.
         let barTicks = .barTicks()
-        let axisY    = .scroll.stripInset() + AxisTop
+        let lastBar  = .document.durationTicks / barTicks
+        let stride   = compact ? Math.max(BarStride, (lastBar / 32 + 1) * BarStride) : BarStride
         var bar      = 0_u64
-        while bar * barTicks <= .document.durationTicks
+        while bar <= lastBar
         {
             let x     = left + cast(f32, bar * barTicks) * .pixelsPerTick
             let label = Format.toString("%", bar + 1)
@@ -566,16 +584,21 @@ impl RollView
                 painter.fillRect(Math.Rectangle{painter.snapToDeviceX(x), top, painter.hairline(1), bottom - top}, colors.line)
             }
 
-            bar += BarStride
+            bar += stride
         }
 
         // The notes are sorted by start, so one pass over them all, whatever their lane, begins at
         // the first one that can reach the left edge and stops at the first one past the right
         // edge. The lanes stand apart, so the order they are painted in does not show.
-        let leftEdge = .scrollPos.x + left
-        let right    = .scrollPos.x + .clientRect().width
-        for noteIndex in .firstNoteReaching(left, leftEdge, NoteHeight) until .document.notes.count
+        let leftEdge = visible.x + left
+        let right    = visible.right()
+        for noteIndex in .firstNoteReaching(left, leftEdge, noteHeight) until .document.notes.count
         {
+            if compact and noteIndex % 256 == 0 and Swag.isCancelled()
+            {
+                return
+            }
+
             let note = ref .document.notes[noteIndex]
             if note.track >= .laneOfTrack.count
             {
@@ -588,7 +611,7 @@ impl RollView
                 break
             }
 
-            let width = note.isHit() ? NoteHeight : Math.max(cast(f32, note.endTick - note.startTick) * .pixelsPerTick, 2)
+            let width = note.isHit() ? noteHeight : Math.max(cast(f32, note.endTick - note.startTick) * .pixelsPerTick, 2)
             if x + width < leftEdge
             {
                 continue
@@ -596,27 +619,26 @@ impl RollView
 
             let index  = cast(u64, .laneOfTrack[note.track])
             let lane   = ref .lanes[index]
-            let band   = .laneRect(index)
+            let laneTop = top + cast(f32, index) * spacing
             let range  = Math.max(cast(f32, lane.highKey - lane.lowKey), 1)
-            let spread = Math.max(band.height - 2 * LanePadding - NoteHeight, 0)
+            let spread = Math.max(spacing - 2 * padding - noteHeight, 0)
             var color  = colors.series[index % colors.series.count]
             if .selectedTrack != Swag.U32.Max and .selectedTrack != lane.track
             {
                 color = Color.lerp(colors.ground, color, 0.35)
             }
 
-            let y = band.y + LanePadding + (cast(f32, lane.highKey - note.key) / range) * spread
-            painter.fillRoundRect(Math.Rectangle{x, y, width, NoteHeight}, NoteHeight * 0.5, NoteHeight * 0.5, color)
+            let y = laneTop + padding + (cast(f32, lane.highKey - note.key) / range) * spread
+            painter.fillRoundRect(Math.Rectangle{x, y, width, noteHeight}, noteHeight * 0.5, noteHeight * 0.5, color)
         }
 
         // The names stand in their own column, which the notes pass under when the time scrolls.
-        let column = Math.Rectangle{.scrollPos.x, top, left, bottom - top}
+        let column = Math.Rectangle{visible.x, top, left, bottom - top}
         painter.fillRect(column, colors.ground)
-        let nameFont = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
         for ref lane, index in .lanes
         {
-            let band  = .laneRect(index)
-            let x     = .scrollPos.x + ContentInset + 20
+            let laneTop = top + cast(f32, index) * spacing
+            let x       = visible.x + (compact ? 12 : ContentInset + 20)
             let muted = .selectedTrack != Swag.U32.Max and .selectedTrack != lane.track
             var color = colors.series[index % colors.series.count]
             if muted
@@ -624,13 +646,21 @@ impl RollView
                 color = Color.lerp(colors.ground, color, 0.35)
             }
 
-            let nameY = band.y + LanePadding + nameFont.height * 0.5
-            painter.fillCircle(x, nameY, DotSize * 0.5, color)
+            let nameY = laneTop + (compact ? Math.min(padding + names.height * 0.5, spacing * 0.5) : padding + names.height * 0.5)
+            painter.fillCircle(x, nameY, compact ? Math.min(DotSize * 0.5, spacing * 0.32) : DotSize * 0.5, color)
             let track = ref .document.tracks[lane.track]
             let name  = track.name.isEmpty() ? Format.toString(texts().ui_TrackName, lane.track + 1) : String.from(track.name)
-            painter.drawString(x + 14, nameFont.opticalLineTop(nameY), name, nameFont, muted ? colors.faintText : colors.text)
-            let channel = Format.toString(texts().ui_Channel, cast(u32, lane.channel) + 1)
-            painter.drawString(x + 14, nameY + nameFont.height * 0.5 + 6, channel, mono, colors.faintText)
+            if not compact or spacing >= names.height + padding
+            {
+                let label = compact ? Painter.elideString(name, names, left - x - 18, 1) : name
+                painter.drawString(x + 14, names.opticalLineTop(nameY), label, names, muted ? colors.faintText : colors.text)
+            }
+
+            if not compact or spacing >= names.height + mono.height + padding + 6
+            {
+                let channel = Format.toString(texts().ui_Channel, cast(u32, lane.channel) + 1)
+                painter.drawString(x + 14, nameY + names.height * 0.5 + 6, channel, mono, colors.faintText)
+            }
         }
     }
 
@@ -853,9 +883,7 @@ impl RollView
                 continue
             }
 
-            let strength = 0.58_f32 + cast(f32, note.track % 4) * 0.09
-            let color    = Color.lerp(colors.view_Bk, alternate, strength)
-            painter.fillRoundRect(bounds, 2, 2, color)
+            paintRollNote(painter, bounds, note.track, colors.view_Bk, alternate)
         }
 
         // Paint a selected unison above its coincident neighbours.
@@ -1147,4 +1175,11 @@ impl RollView
 
         return result
     }
+}
+
+// A note's track is encoded in the same shade in the roll and in its overview.
+func paintRollNote(painter: *Painter, bounds: Math.Rectangle, track: u32, ground, alternate: Color)
+{
+    let strength = 0.58_f32 + cast(f32, track % 4) * 0.09
+    painter.fillRoundRect(bounds, 2, 2, Color.lerp(ground, alternate, strength))
 }

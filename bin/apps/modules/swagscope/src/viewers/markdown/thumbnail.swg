@@ -3,36 +3,34 @@
 
 using Core, Pixel
 
-func loadPreviewText(fileName: string)->String fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    if Swag.isCancelled()
+    if not maxSide or Swag.isCancelled()
     {
         return {}
     }
 
-    let source = try Viewer.readTextPrefix(fileName, ThumbnailSourceSize)
-    if source.isEmpty() or Swag.isCancelled()
-    {
-        return {}
-    }
-
-    return Gui.Markdown.extractText(source.toString())
+    let source = catch Viewer.readTextPrefix(fileName, ThumbnailSourceSize) { return {} }
+    return try renderMarkdownThumbnail(source, maxSide, colors)
 }
 
-func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+func renderMarkdownThumbnail(source: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    if not maxSide
+    if not Gui.Markdown.extractText(source).count or Swag.isCancelled()
     {
         return {}
     }
 
-    let text = catch loadPreviewText(fileName) { return {} }
-    if text.isEmpty() or Swag.isCancelled()
+    var html = try Gui.Markdown.projectForPrint(source)
+    html += "<style>body{margin:24px}</style>"
+    if colors
     {
-        return {}
+        html += Format.toString("<style>pre,.source,code,th,tr:nth-child(even){background:#%{X06}}td,th,blockquote{border-color:#%{X06}}blockquote,.label,.caption{color:#%{X06}}</style>",
+                                colors.edit_Bk.argb & 0xFFFFFF, colors.edit_Border.argb & 0xFFFFFF,
+                                colors.label_TextFaint.argb & 0xFFFFFF)
     }
 
-    var renderer = try ThumbnailRenderer.create()
-    var image    = try renderer.renderContent("Markdown", text, maxSide)
-    return Swag.isCancelled() ? Image{} : #move image
+    return try renderRichDocumentThumbnail(html, maxSide, {560, 700}, colors)
 }

@@ -380,21 +380,51 @@ using Core, Gui, Pixel
         let cached = ThumbnailCache.read(key)
         Swag.require(cachedThumbnailFailure(ref cached) == expected)
 
-        var datum, quote: String
-        let specimen = explorer.grid.specimen(entry, ref datum, ref quote)
-        Swag.require(specimen.kind == .Model and specimen.faded)
-        Swag.require(specimen.remark == (expected == .TooLarge ? "too large" : "error"))
+        Swag.require(thumbnailFailureLabel(entry.previewFailure) == (expected == .TooLarge ? "too large" : "error"))
     }
 
     expect host.app.setLanguage("fr")
     for ref entry in explorer.entries
     {
-        var datum, quote: String
-        let specimen = explorer.grid.specimen(entry, ref datum, ref quote)
-        Swag.require(specimen.remark == (entry.previewFailure == .TooLarge ? "trop lourd" : "erreur"), specimen.remark)
+        let label = thumbnailFailureLabel(entry.previewFailure)
+        Swag.require(label == (entry.previewFailure == .TooLarge ? "trop lourd" : "erreur"), label)
         let key = expect ThumbnailCache.key(entry.path, settings: ThumbnailSettings.cacheIdentity("", entry.path))
         discard expect File.delete(key)
     }
+}
+
+// A supported archive uses its own listing and keeps the rendered tile in the palette cache.
+#test
+{
+    let file = isolatedScopeFixture("7z/field-kit.7z")
+    defer discardIsolatedScopeFixture(file)
+    let folder = unwrap Path.directoryName(file)
+    var host: Testing.HeadlessHost
+    let window = boardWindow(ref host, true, films: false, width: 800, height: 560)
+    defer host.shutdown()
+
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.forceBoard(true, .Grid)
+    explorer.setMode(.Medium)
+    completeExplorer(ref host, explorer)
+    window.applyLayout()
+    explorer.requestPreview()
+    for preview in explorer.previews where preview.started
+    {
+        preview.task.wait()
+    }
+
+    host.pump()
+    Swag.require(explorer.entries.count == 1)
+    let entry = ref explorer.entries[0]
+    Swag.require(entry.previewFailure == .None and entry.texture.isValid() and entry.previewReader == "archive")
+
+    let settings = ThumbnailSettings.capture(window)
+    let key      = expect ThumbnailCache.key(file, settings: ThumbnailSettings.cacheIdentity(settings, file, themed: true))
+    let cached   = ThumbnailCache.read(key)
+    Swag.require(cached.isValid() and cachedThumbnailFailure(ref cached) == .None)
+    discard expect File.delete(key)
 }
 
 // Cache clearing waits for old previews and disables duplicate requests until cleanup finishes.
@@ -766,4 +796,83 @@ using Core, Gui, Pixel
     }
 
     Swag.require(busy == count - 1)
+}
+
+// A one-picture folder publishes the original proportions and reads quieter than a loose file.
+#test
+{
+    let root   = Testing.tempFilePath("scope-single-picture-", "")
+    let folder = Path.combine(root, "Inside")
+    let mixed  = Path.combine(root, "Mixed")
+    expect Directory.create(folder, recurse: true)
+    expect Directory.create(mixed)
+    defer discard catch Directory.delete(root, recurse: true)
+
+    var picture = Image.create(144, 60, .RGB8)
+    picture.fill(Color.fromRgb(232, 34, 24))
+    picture.visitPixels()
+    {
+        if x < 20
+        {
+            pix[0] = 20
+            pix[2] = 232
+        }
+        else if x >= 124
+        {
+            pix[0] = 20
+            pix[1] = 232
+        }
+    }
+
+    expect picture.save(Path.combine(folder, "Photo.png"))
+    expect picture.save(Path.combine(mixed, "Photo.png"))
+    expect File.writeAllText(Path.combine(mixed, "Notes.txt"), "A second item.")
+    expect picture.save(Path.combine(root, "Photo.png"))
+
+    var host: Testing.HeadlessHost
+    let window = boardWindow(ref host, false, films: false, width: 840, height: 490)
+    defer host.shutdown()
+    window.openExplorer(root)
+    let explorer = unwrap window.explorer
+    explorer.forceBoard(true, .Grid)
+    explorer.setMode(.Medium)
+    completeExplorer(ref host, explorer)
+    window.applyLayout()
+    for 12
+    {
+        explorer.requestPreview()
+        for preview in explorer.previews where preview.started
+        {
+            preview.task.wait()
+        }
+
+        host.pump()
+        if explorer.cached.count == 3
+        {
+            break
+        }
+    }
+
+    Swag.require(explorer.shown.count == 3)
+    for row in 2
+    {
+        let entry = ref explorer.entries[explorer.shown[row]]
+        Swag.require(entry.directory and entry.mosaic.held == row + 1 and entry.mosaic.wholePicture)
+        Swag.require(entry.texture.width == picture.width and entry.texture.height == picture.height)
+    }
+
+    let grid = explorer.grid
+    let tile = grid.tileRect(0)
+    let metrics = grid.themeMetrics()
+    let inset   = metrics.fileTile_FolderInset + metrics.fileTile_Inset + 4
+    let middle  = tile.vertCenter() + metrics.fileTile_FolderTab * 0.5
+    let screen  = host.renderSettled(ref host.surfaceWnd)
+    let origin  = grid.localToSurface(Math.Point{})
+    let left    = screen.pixelColor(cast(s32, origin.x + tile.x + inset), cast(s32, origin.y + middle))
+    let right   = screen.pixelColor(cast(s32, origin.x + tile.right() - inset), cast(s32, origin.y + middle))
+    let child   = screen.pixelColor(cast(s32, origin.x + tile.horzCenter()), cast(s32, origin.y + middle))
+    let loose   = grid.localToSurface(grid.tileRect(2).center())
+    let direct  = screen.pixelColor(cast(s32, loose.x), cast(s32, loose.y))
+    Swag.require(left.b > left.r and right.g > right.r)
+    Swag.require(child.r > 100 and child.r < direct.r and direct.r == 232)
 }

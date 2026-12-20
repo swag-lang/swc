@@ -62,7 +62,6 @@ private struct Reader
     noteField:        u32     // 1 while reading the author, 2 while reading a paragraph.
     chartColumns:     u32
     rowHasChart:      bool
-    thumbnail:        bool
 }
 
 private impl Reader
@@ -88,7 +87,7 @@ private impl Reader
             .columnDefaults[index] = 0
         }
 
-        .sheet.columns.resize(.thumbnail ? Xlsx.ThumbnailColumns : 512)
+        .sheet.columns.resize(512)
     }
 
     mtd column(token: *const Package.Token) fail
@@ -174,7 +173,7 @@ private impl Reader
         }
 
         .cellText.clear()
-        .cellFormula  = .thumbnail ? "" : (token.attribute("formula") orelse "")
+        .cellFormula  = token.attribute("formula") orelse ""
         .kind         = token.attribute("value-type") orelse ""
         .value        = token.attribute("string-value") orelse token.attribute("value") orelse token.attribute("date-value") orelse token.attribute("time-value") orelse token.attribute("boolean-value") orelse ""
         .cell.numeric = .kind == "float" or
@@ -186,17 +185,11 @@ private impl Reader
         .spanRows    = try repeatCount(token, "number-rows-spanned", 1_048_576)
         .paragraphs  = 0
         .inParagraph = false
-        .cellPresent = not .thumbnail or (.columnIndex < Xlsx.ThumbnailColumns and not .row.hidden and not .covered)
+        .cellPresent = true
     }
 
     mtd finishCell() fail
     {
-        if .thumbnail and not .cellPresent
-        {
-            .columnIndex += .cellRepeat
-            return
-        }
-
         if not .paragraphs
         {
             .cellText = .value
@@ -204,26 +197,6 @@ private impl Reader
             {
                 .cellText = .value == "true" or .value == "1" ? Xlsx.texts().ui_True : Xlsx.texts().ui_False
             }
-        }
-
-        if .thumbnail
-        {
-            let label = Xlsx.thumbnailLabel(.cellText)
-            if not label.isEmpty()
-            {
-                .cell.text = .sheet.storeCellString(label)
-                let count = Math.min(.cellRepeat, Xlsx.ThumbnailColumns - .columnIndex)
-                for offset in count where not .sheet.columns[.columnIndex + offset].hidden
-                {
-                    var item = .cell
-                    item.column += offset
-                    .row.cells.add(item)
-                }
-            }
-
-            .columnIndex += .cellRepeat
-            .cellPresent = false
-            return
         }
 
         if .cellText.isEmpty() and not .cellFormula.isEmpty()
@@ -341,25 +314,6 @@ private impl Reader
 
     mtd finishRow() fail
     {
-        if .thumbnail
-        {
-            let shown = Math.min(.rowRepeat, Xlsx.ThumbnailRows - .rowIndex)
-            if not .row.cells.isEmpty()
-            {
-                for offset in shown
-                {
-                    var row = .row
-                    row.index    += offset
-                    .sheet.cells += row.cells.count
-                    .sheet.rows.add(row)
-                }
-            }
-
-            .sheet.rowCount = .rowIndex + shown
-            .rowIndex       += .rowRepeat
-            return
-        }
-
         // Producers append vast empty repeated tails. Advance their address without allocating them.
         if not .row.cells.isEmpty() or .rowHasChart
         {
@@ -429,12 +383,6 @@ private impl Reader
 
     mtd finishSheet() fail
     {
-        if .thumbnail
-        {
-            .workbook.sheets.add(#move .sheet)
-            return
-        }
-
         var columns = Math.max(1_u32, .chartColumns)
         for row in .sheet.rows
         {
@@ -509,11 +457,6 @@ private impl Reader
         var shapes      = Swag.U64.Max     // The sheet-level shapes, which Calc anchors to the sheet instead of a cell.
         while scan.next(ref token)
         {
-            if .thumbnail and Swag.isCancelled()
-            {
-                return {}
-            }
-
             if token.kind == .Start
             {
                 depth += 1
@@ -547,7 +490,6 @@ private impl Reader
                     if token.isElement("shapes") and
                        table != Swag.U64.Max and
                        row == Swag.U64.Max and
-                       not .thumbnail and
                        not token.empty
                     {
                         shapes = depth
@@ -570,8 +512,7 @@ private impl Reader
                     else if token.isElement("frame") and
                             table != Swag.U64.Max and
                             row != Swag.U64.Max and
-                            .cellPresent and
-                            not .thumbnail
+                            .cellPresent
                     {
                         let allowed = .rowRepeat == 1 and
                                       .cellRepeat == 1 and
@@ -604,8 +545,7 @@ private impl Reader
                         skip = depth
                         if token.isElement("annotation") and
                            .cellPresent and
-                           not .thumbnail and
-                           not token.empty
+                               not token.empty
                         {
                             // The note stays outside the cell's displayed value, beside its address.
                             .noteDepth    = depth
@@ -626,14 +566,7 @@ private impl Reader
                         }
 
                         try .beginSheet(ref token)
-                        if .thumbnail and .sheet.hidden
-                        {
-                            skip = depth
-                        }
-                        else
-                        {
-                            table = depth
-                        }
+                        table = depth
                     }
                     else if table != Swag.U64.Max
                     {
@@ -676,7 +609,7 @@ private impl Reader
                                 else if token.isElement("s")
                                 {
                                     let count = try repeatCount(ref token, "c", 8192)
-                                    for .thumbnail ? Math.min(count, Xlsx.ThumbnailLabelRunes) : count
+                                    for count
                                     {
                                         .cellText += " "
                                     }
@@ -700,8 +633,7 @@ private impl Reader
             else if token.kind == .Text and
                     .cellPresent and
                     .inParagraph and
-                    skip == Swag.U64.Max and
-                    (not .thumbnail or .cellText.count < Xlsx.ThumbnailLabelRunes * 4)
+                    skip == Swag.U64.Max
             {
                 // A carriage return that opens a later paragraph duplicates the paragraph break.
                 var text = token.text.toString()
@@ -756,20 +688,10 @@ private impl Reader
                     {
                         try .finishRow()
                         row = Swag.U64.Max
-                        if .thumbnail and .rowIndex >= Xlsx.ThumbnailRows
-                        {
-                            try .finishSheet()
-                            break
-                        }
                     }
                     else if token.isElement("table")
                     {
                         try .finishSheet()
-                        if .thumbnail
-                        {
-                            break
-                        }
-
                         table = Swag.U64.Max
                     }
                 }
@@ -788,35 +710,13 @@ private impl Reader
             }
         }
 
-        if scan.damaged or (.workbook.sheets.isEmpty() and not .thumbnail)
+        if scan.damaged or .workbook.sheets.isEmpty()
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
         return #move .workbook
     }
-}
-
-// Projects the saved cells of the first displayed table without expanding repeated sheet tails.
-func loadPreviewSheet(fileName: string)->Xlsx.Sheet fail
-{
-    if Swag.isCancelled() or (try File.info(fileName)).size > Xlsx.ThumbnailPackageLimit
-    {
-        return {}
-    }
-
-    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.spreadsheet", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
-    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-    let source  = try parts.text("content.xml", limit: Xlsx.ThumbnailXmlLimit)
-    var styles: Styles
-    try styles.read(try parts.text("styles.xml", required: false, limit: Xlsx.ThumbnailXmlLimit))
-    try styles.read(source)
-    styles.finish()
-    var reader: Reader
-    reader.styles    = ref styles
-    reader.thumbnail = true
-    var result = try reader.read(source)
-    return result.sheets.isEmpty() ? Xlsx.Sheet{} : #move result.sheets[0]
 }
 
 // Uses saved display strings and cached values; formulas, links and macros are never evaluated.

@@ -23,15 +23,19 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    if not maxSide or Swag.isCancelled()
+    if not maxSide or Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
     {
         return {}
     }
 
-    let html = catch loadPreviewHtml(fileName) { return {} }
-    return try renderRichDocumentThumbnail("DOCX", html, maxSide)
+    let doc      = catch Document.loadProjection(fileName, true) { return {} }
+    let width    = readingStyle(ref doc).maxContentWidth
+    let viewport = Math.Point{width, doc.pageHeight > 0 ? cast(f32, doc.pageHeight) / 15 : width * 1.25}
+    return try renderRichDocumentThumbnail(doc.html, maxSide, viewport, readingStyle(ref doc).followTheme ? colors : null)
 }
 
 alias Panel = RichDocumentPage!{Document}

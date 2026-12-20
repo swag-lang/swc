@@ -20,7 +20,7 @@ func cachedMediaIsFresh(image: *const Image, nowTicks: u64)->bool
 // same release keeps every preview, so raise the constant when a renderer changes what it draws.
 struct ThumbnailCache {}
 
-const ThumbnailRendererVersion = 13
+const ThumbnailRendererVersion = 21
 
 // A preview read again is kept for another season: its file is touched at most this often, so a
 // cache in daily use is never pruned while it is read.
@@ -277,15 +277,15 @@ impl ThumbnailCache
         return name
     }
 
-    private func referencePath(source: string)->String fail
+    private func referencePath(source: string, palette: ThumbnailPalette)->String fail
     {
-        let identity = Format.toString("scope-thumbnail-reference\n%\n%", rendererIdentity(), try Path.absolute(source))
+        let identity = Format.toString("scope-thumbnail-reference\n%\n%\n%", rendererIdentity(), try Path.absolute(source), cast(u32, palette))
         return Path.combine(directory(), cacheName(identity, ".ref"))
     }
 
     // An ordinary file's latest preview can be found with just its saved path. Entries under a
     // mount's privacy directory are deliberately never indexed for offline use.
-    func rememberFile(source: string, preview: string) fail
+    func rememberFile(source: string, preview: string, palette = ThumbnailPalette.Neutral) fail
     {
         if not preview.count or not Path.equals(Path.directoryName(preview) orelse "", directory())
         {
@@ -293,7 +293,7 @@ impl ThumbnailCache
         }
 
         let name      = Path.fileName(preview) orelse ""
-        let reference = try referencePath(source)
+        let reference = try referencePath(source, palette)
         let previous  = catch File.readAllText(reference) orelse {}
         if previous == name
         {
@@ -308,9 +308,9 @@ impl ThumbnailCache
     }
 
     // Reads only the local cache. The normal preview still verifies source metadata when it can.
-    func readRecentFile(source: string)->Image
+    func readRecentFile(source: string, palette = ThumbnailPalette.Neutral)->Image
     {
-        let reference = catch referencePath(source) { return {} }
+        let reference = catch referencePath(source, palette) { return {} }
         let name      = catch File.readAllText(reference) { return {} }
         if not cacheFileName(name)
         {

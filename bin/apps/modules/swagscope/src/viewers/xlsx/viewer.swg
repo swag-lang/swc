@@ -23,15 +23,12 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
-{
-    if not maxSide
-    {
-        return {}
-    }
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
 
-    let sheet = catch loadPreviewSheet(fileName) { return {} }
-    return try renderThumbnail(ref sheet, maxSide)
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
+{
+    return try renderWorkbookThumbnail(fileName, maxSide, colors,
+                                       func(path)->Workbook fail => try Workbook.load(path, prioritizeActive: true))
 }
 
 #[Swag.ReflectPublic]

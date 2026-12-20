@@ -104,50 +104,66 @@ private func openSound(fileName: string, movie: maybe *MovieSound = null)->Sound
     return deref track
 }
 
-// Returns the sleeve the recording embeds, fitted within `maxSide`, or else draws a bounded
-// waveform from the same PCM decoder and reducer as the sound viewer.
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+// Returns embedded artwork for the album presentation.
+func coverThumbnail(fileName: string, side: u32)->Image
 {
-    var tags   = SoundTags.read(fileName, withPicture: true)
-    var sleeve = embeddedSleeve(ref tags, cast(s32, maxSide))
-    if sleeve.isValid()
+    var tags = SoundTags.read(fileName, withPicture: true)
+    return embeddedSleeve(ref tags, cast(s32, side))
+}
+
+private func loadThumbnail(fileName: string, side: u32)->Image fail
+{
+    var colors: ThemeColors
+    colors.setLight()
+    return try renderThumbnail(fileName, side, ref colors)
+}
+
+func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->Image fail
+{
+    if not side or Swag.isCancelled()
     {
-        return sleeve
+        return {}
     }
 
-    let sound  = try openSound(fileName)
-    let width  = cast(s32, Math.max(Math.min(maxSide, 256_u32), 64_u32))
-    let height = width / 2
+    var sound = try openSound(fileName)
     let frames = Math.min(sound.sampleFrameCount(), cast(u64, sound.sampleRateHz()) * 10)
-    var canvas = try ImageCanvas.create(width, height)
-    canvas.clear(Color.fromRgb(248, 249, 250))
     if not frames
     {
-        return try canvas.toImage()
+        return {}
     }
 
-    var points: Array!{WaveformPoint}
-    points.resize(Math.min(frames, cast(u64, width - 16)))
-    var reducer = WaveformReducer{ref points, frames, points.count, sound.numChannels()}
-    try sound.decodePcm16(0, frames, func|reducer = ref reducer|(samples: [..] const s16)->bool
+    var tags = SoundTags.read(fileName, withPicture: true)
+    var sleeve = embeddedSleeve(ref tags)
+    if not sleeve.isValid()
     {
-        reducer.consume(samples)
-        return true
+        sleeve = localSleeve(fileName)
+    }
+
+    return try renderViewerThumbnail(side, colors, func|fileName, ref sound, ref tags, ref sleeve, frames|(root)
+    {
+        var session: ViewerSession
+        var context = ViewerPluginHost{thumbnail: true, session: ref session, documentParent: root, sidePanelParent: root,
+                                       actionParent: root, infoParent: root, commandParent: root, sourceFileName: fileName}
+        let host: Viewer.Host = ref context
+        let panel = Panel.create(host, load: false)
+        panel.dockStyle = .Center
+        panel.sound = #move sound
+        panel.tags = #move tags
+        if sleeve.isValid()
+        {
+            panel.cover = root.app().renderer.addImage(sleeve)
+        }
+
+        panel.duration = panel.sound.durationInSeconds()
+        panel.waveform.duration = panel.duration
+        panel.openFinished = true
+        panel.opened = true
+        panel.waveform.samples.resize(Math.min(frames, WaveformPointCount))
+        panel.buildWaveformInBackground(frames)
+        panel.syncWaveform()
+        root.applyLayout()
+        panel.arrangeWave()
     })
-    reducer.finish()
-
-    let painter = ref canvas.painter
-    let middle  = cast(f32, height) * 0.5
-    for point, index in points
-    {
-        let x    = 8 + cast(f32, index)
-        let peak = Math.max(1_f32, point.peak * (middle - 8))
-        let body = Math.max(1_f32, point.body * (middle - 8))
-        painter.fillRect({x, middle - peak, 1, peak * 2}, Color.fromRgb(150, 165, 177))
-        painter.fillRect({x, middle - body, 1, body * 2}, Color.fromRgb(48, 80, 104))
-    }
-
-    return try canvas.toImage()
 }
 
 const TransportHeight = 72.0
@@ -181,6 +197,18 @@ private
     const TimesGap           = 14.0       // Air between the bars and the band under them.
     const TimesHeight        = 26.0       // Height of the band under the bars.
     const WaveGap            = 32.0       // Least air between who made it and the wave.
+}
+
+private func paintRecord(painter: *Painter, cover: Math.Rectangle, ground, ring, groove, center: Color)
+{
+    let scale  = cover.width / CoverSize
+    let corner = CoverCorner * scale
+    painter.fillRoundRect(cover, corner, corner, ground)
+    let point  = cover.center()
+    let radius = cover.width * 0.32
+    painter.drawCircle(point.x, point.y, radius, ring, Math.max(scale * 1.5, 1))
+    painter.drawCircle(point.x, point.y, radius * 0.68, groove)
+    painter.fillCircle(point.x, point.y, 5 * scale, center)
 }
 
 // Loudness of a slice, in the two readings a level meter carries: the transient that clips and the
@@ -715,11 +743,13 @@ private impl IWnd for WaveformView
         let subset  = .sceneSpan > 0 or inspect
         let font    = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
         let ruler   = inspect and room.height >= font.height * 3 ? font.height + 5 : 0
-        let height  = .separateChannels ? room.height - ruler : Math.min(room.height - ruler, WaveHeight)
+        let thumbnail = .panel?.thumbnail orelse false
+        let height  = .separateChannels or thumbnail ? room.height - ruler : Math.min(room.height - ruler, WaveHeight)
         let bars    = Math.Rectangle{room.x, room.y, room.width, height}
         let count   = .barCount()
         let stride  = inspect ? room.width / cast(f32, count) : BarWidth + BarGap
         let played  = .playedBars(axis.fraction(.sourcePosition))
+        let unplayedInk = thumbnail ? colors.softText : colors.strongLine
 
         painter.setParams(.Antialiased)
 
@@ -816,7 +846,7 @@ private impl IWnd for WaveformView
                 }
 
                 let x     = bars.x + cast(f32, bar) * stride + (inspect ? (stride - BarWidth) * 0.5 : 0)
-                let color = cast(f32, bar) < played ? colors.arc : colors.strongLine
+                let color = cast(f32, bar) < played ? colors.arc : unplayedInk
                 paintWaveBar(painter, topLane, x, peaks[0], color)
                 if .separateChannels
                 {
@@ -1131,6 +1161,37 @@ impl Panel
         room.height = Math.max(0, room.height - .transportInset)
         let theme = .theme()
         var result: #returntype
+        if .thumbnail
+        {
+            let inset = theme.metrics.floating_Inset
+            let cover = .cover.isValid() ? Math.min(CoverSize, room.height / 3) : 0
+            let waveHeight = room.height * (cover ? 0.32 : 0.62)
+            result.titleSize = .tags.title.isEmpty() ? 0 : TitleSize
+            result.showCredits = not .credits().isEmpty()
+
+            var textHeight: f32
+            if result.titleSize
+            {
+                textHeight = theme.createDefaultFont(TitleSize, .Bold).height + WaveGap
+            }
+
+            if result.showCredits
+            {
+                textHeight += CreditGap + theme.createDefaultFont(CreditSize).height
+            }
+
+            let imageHeight = cover ? cover + TitleGap : 0
+            let top = Math.max(inset, (room.height - imageHeight - textHeight - waveHeight) * 0.5)
+            if cover
+            {
+                result.cover = {Math.round((room.width - cover) * 0.5), top, cover, cover}
+            }
+
+            result.titleTop = top + imageHeight
+            result.wave = {inset, result.titleTop + textHeight, Math.max(1, room.width - 2 * inset), waveHeight}
+            return result
+        }
+
         if .compactTransport
         {
             // Give the waveform the middle of the cell, above the floating transport.
@@ -1320,9 +1381,9 @@ impl Panel
     //
     // Successive PCM16 chunks are reduced as they arrive; the callback never retains the decoder's
     // borrowed storage.
-    mtd buildWaveformInBackground()
+    mtd buildWaveformInBackground(limit = Swag.U64.Max)
     {
-        let frameCount = .sound.sampleFrameCount()
+        let frameCount = Math.min(.sound.sampleFrameCount(), limit)
         let pointCount = .waveform.samples.count
         let channels   = .sound.numChannels()
         if not frameCount or not pointCount or not channels
@@ -1338,7 +1399,7 @@ impl Panel
         reducer.levels.ceiling = storage < 16 ? cast(s16, 32767 - ((1 << (16 - storage)) - 1)) : 32767
         var decoded = true
         var published: u64
-        catch .sound.decodePcm16(func|reducer = ref reducer, published = ref published, view = me|(samples: [..] const s16)->bool
+        catch .sound.decodePcm16(0, frameCount, func|reducer = ref reducer, published = ref published, view = me|(samples: [..] const s16)->bool
         {
             reducer.consume(samples)
             if reducer.readyCount > deref published
@@ -2545,12 +2606,7 @@ impl IWnd for Panel
         }
         else
         {
-            painter.fillRoundRect(cover, CoverCorner, CoverCorner, colors.raised)
-            let center = Math.Point{cover.horzCenter(), cover.vertCenter()}
-            let radius = cover.width * 0.32
-            painter.drawCircle(center.x, center.y, radius, colors.faintText, 1.5)
-            painter.drawCircle(center.x, center.y, radius * 0.68, colors.line)
-            painter.fillCircle(center.x, center.y, 5, colors.softText)
+            paintRecord(painter, cover, colors.raised, colors.faintText, colors.line, colors.softText)
         }
     }
 
@@ -2566,17 +2622,15 @@ impl IWnd for Panel
             .paintCover(painter, layout.cover)
         }
 
-        if not layout.titleSize
-        {
-            return
-        }
-
-        let titleFont = .theme().createDefaultFont(layout.titleSize, .Bold)
         let textWidth = Math.max(0, room.width - 2 * .themeMetrics().floating_Inset)
-        let title     = Painter.elideString(.title(), titleFont, textWidth, .deviceScale())
         var y         = layout.titleTop
-        painter.drawString(Math.round((room.width - Painter.measureString(title, titleFont).width) * 0.5), y, title, titleFont, colors.text)
-        y += titleFont.height + CreditGap
+        if layout.titleSize
+        {
+            let titleFont = .theme().createDefaultFont(layout.titleSize, .Bold)
+            let title     = Painter.elideString(.title(), titleFont, textWidth, .deviceScale())
+            painter.drawString(Math.round((room.width - Painter.measureString(title, titleFont).width) * 0.5), y, title, titleFont, colors.text)
+            y += titleFont.height + CreditGap
+        }
 
         if layout.showCredits
         {
@@ -2824,7 +2878,7 @@ impl Panel
 
     // Builds the sound panel: commands, transport bar and waveform view, then opens the file in
     // the background.
-    func create(host: Viewer.Host)->*Panel
+    func create(host: Viewer.Host, load = true)->*Panel
     {
         let services = host.services()
 
@@ -2835,17 +2889,20 @@ impl Panel
             .thumbnail       = host.isThumbnail()
         }
 
-        result.commands = host.createCommandGroup(CommandWidth)
-        result.commands.resize(CommandWidth, TransportHeight)
-        result.createTransportBar()
-        result.commands.hookOnEvent = func|view = result|(_, evt)->bool
+        if load
         {
-            if evt is ResizeEvent
+            result.commands = host.createCommandGroup(CommandWidth)
+            result.commands.resize(CommandWidth, TransportHeight)
+            result.createTransportBar()
+            result.commands.hookOnEvent = func|view = result|(_, evt)->bool
             {
-                view.fitTransport()
-            }
+                if evt is ResizeEvent
+                {
+                    view.fitTransport()
+                }
 
-            return false
+                return false
+            }
         }
 
         with result.waveform = Wnd.create!{WaveformView}(result, "scope.sound.waveform")
@@ -2854,11 +2911,20 @@ impl Panel
             .backgroundStyle = .Transparent
         }
 
-        result.timer = result.addTimer(33_ms)
-        result.refreshTransport()
+        if load
+        {
+            result.refreshTransport()
+        }
+
         result.applyLayout()
         result.arrangeWave()
         result.openFileName = host.fileName()
+        if not load
+        {
+            return result
+        }
+
+        result.timer = result.addTimer(33_ms)
 
         // A worker allocates with the default allocator, so the owned packet table it builds can
         // be handed to the GUI thread.

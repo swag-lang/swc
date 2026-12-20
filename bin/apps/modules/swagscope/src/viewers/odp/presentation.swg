@@ -1342,21 +1342,21 @@ private impl Reader
 }
 
 // Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
-func loadGraphics(fileName, invalid, tooLarge, encrypted: string, textPreview = false)->Pptx.Presentation fail
+func loadGraphics(fileName, invalid, tooLarge, encrypted: string, textPreview = false, firstPage = false)->Pptx.Presentation fail
 {
-    if Swag.isCancelled() or (textPreview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if Swag.isCancelled() or ((textPreview or firstPage) and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
     {
         return {}
     }
 
     let archive     = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
     let parts       = Package.PartReader{fileName, ref archive, invalid, tooLarge}
-    let content     = try parts.text("content.xml", limit: textPreview ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
-    let styleSource = try parts.text("styles.xml", required: false, limit: textPreview ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64)
-    return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge, textPreview)
+    let content     = try parts.text("content.xml", limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
+    let styleSource = try parts.text("styles.xml", required: false, limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64)
+    return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge, textPreview, firstPage)
 }
 
-private func loadGraphicsSource(fileName, content, styleSource: string, archive: maybe *const Archive.Zip, invalid, tooLarge: string, textPreview: bool)->Pptx.Presentation fail
+private func loadGraphicsSource(fileName, content, styleSource: string, archive: maybe *const Archive.Zip, invalid, tooLarge: string, textPreview: bool, firstPage = false)->Pptx.Presentation fail
 {
     var styles: Styles
     if styleSource.count
@@ -1493,7 +1493,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 result.omittedImages += page.omittedImages
                 result.slides.add(page)
-                if textPreview
+                if textPreview or firstPage
                 {
                     return result
                 }
@@ -1536,7 +1536,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 }
 
 // Flat OpenDocument Graphics stores its page tree and styles in one bounded XML document.
-func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)->Pptx.Presentation fail
+func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, firstPage = false)->Pptx.Presentation fail
 {
     if Swag.isCancelled()
     {
@@ -1605,7 +1605,7 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)-
         fail Errors.InvalidFormatError{invalid}
     }
 
-    return try loadGraphicsSource(fileName, content, String{}, null, invalid, tooLarge, textPreview)
+    return try loadGraphicsSource(fileName, content, String{}, null, invalid, tooLarge, textPreview, firstPage)
 }
 
 // Impress pages adapt to the same fitted slide and text-reading controls as PowerPoint.
@@ -1614,9 +1614,9 @@ func load(fileName: string)->Pptx.Presentation fail
     return try loadPresentation(fileName, textPreview: false)
 }
 
-func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fail
+func loadPresentation(fileName: string, textPreview: bool, firstPage = false)->Pptx.Presentation fail
 {
-    if Swag.isCancelled() or (textPreview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if Swag.isCancelled() or ((textPreview or firstPage) and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
     {
         return {}
     }
@@ -1626,9 +1626,9 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
     // ODP stores all slide markup in this one member. The preview scans only a bounded member
     // and stops building the presentation after its first page.
-    let content = try parts.text("content.xml", limit: textPreview ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
+    let content = try parts.text("content.xml", limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
     var styles: Styles
-    try styles.read(try parts.text("styles.xml", required: false, limit: textPreview ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64))
+    try styles.read(try parts.text("styles.xml", required: false, limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64))
     try styles.read(content)
     styles.typography.finish()
     var reader: Reader
@@ -1764,7 +1764,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                 result.omittedImages += page.omittedImages
                 result.slides.add(page)
-                if textPreview
+                if textPreview or firstPage
                 {
                     return result
                 }

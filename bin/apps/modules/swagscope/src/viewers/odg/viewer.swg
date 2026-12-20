@@ -22,7 +22,9 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
     if not maxSide or Swag.isCancelled()
     {
@@ -35,6 +37,5 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         return {}
     }
 
-    let format = Path.lowercaseExtension(fileName) == ".fodg" ? "FODG" : "ODG"
-    return try Pptx.renderSlideThumbnail(ref drawing.slides[0], {drawing.width, drawing.height}, format, maxSide)
+    return try Pptx.renderSlideThumbnail(ref drawing.slides[0], {drawing.width, drawing.height}, maxSide, colors)
 }

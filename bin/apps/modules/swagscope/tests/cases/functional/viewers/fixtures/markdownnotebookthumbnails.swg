@@ -18,39 +18,20 @@ using Core, Gui, Viewers
         ```
         """
     discard expect File.writeAllText(path, source.toString())
-    let text = expect MarkdownText.loadPreviewText(path)
+    let text = Gui.Markdown.extractText(source)
     Swag.require(text == "Field notes\nVisible label\nPYTHON\nprint(\"<tag>\")", text)
     let thumbnail = unwrap MarkdownText.viewerPlugin().thumbnail
     let image     = expect thumbnail(path, 96)
     Swag.require(image.isValid() and image.height == 96 and image.width < image.height)
 }
 
-// A producer notebook previews its first source cell instead of JSON metadata or a later cell.
+// A producer notebook renders its document in the preview.
 #test
 {
     let path = scopeTestFixturePath("ipynb/field-notes.ipynb")
-    let text = expect Notebook.loadPreviewText(path)
-    Swag.require(Utf8.contains(text, "Wetland survey") and Utf8.contains(text, "The north marsh was sampled after rain."))
-    Swag.require(not Utf8.contains(text, "Python 3") and not Utf8.contains(text, "measurements ="))
-    Swag.require(not Utf8.contains(text, "<img"), text)
     let thumbnail = unwrap Notebook.viewerPlugin().thumbnail
     let image     = expect thumbnail(path, 96)
     Swag.require(image.isValid() and image.height == 96 and image.width < image.height)
-}
-
-// A nested C++ fence inside a Markdown notebook cell preserves its own code as text.
-#test
-{
-    let path = Testing.tempFilePath("scope-notebook-language-preview-", ".ipynb")
-    defer discard catch File.delete(path)
-    let json = #raw """
-        {"nbformat":4,"cells":[{"cell_type":"markdown","source":["\n"]},
-        {"cell_type":"markdown","source":"# Started\n\n```cpp\nstd::cout << \"<b>literal</b>\";\n```"},
-        {"cell_type":"code","source":"later_code = 42","outputs":[]}]}
-        """
-    discard expect File.writeAllText(path, json)
-    let text = expect Notebook.loadPreviewText(path)
-    Swag.require(text == "Started\nCPP\nstd::cout << \"<b>literal</b>\";", text)
 }
 
 // Metadata-only Markdown and damaged or oversized notebooks leave the existing fallback.

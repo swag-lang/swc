@@ -317,3 +317,26 @@ impl CellLook
         }
     }
 }
+
+// A left-aligned text cell can use empty, unstyled cells to its right.
+func canSpillRight(cell: *const Cell, look: *const CellLook)->bool
+{
+    return not cell.numeric and cell.text.count and
+           not look.alignment.wrap and not look.alignment.rotation and
+           (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
+           not look.fill and not look.hasBorder()
+}
+
+func spillStop(sheet: *const Sheet, styles: *const CellStyles, row: u32, neighbors: [..] const Cell)->u32
+{
+    for ref cell in neighbors
+    {
+        let look = sheet.namedLook({row, cell.column}, cell.style, styles, includeFont: false)
+        if cell.text.count or cell.merge != Swag.U32.Max or look.fill or look.hasBorder()
+        {
+            return cell.column
+        }
+    }
+
+    return cast(u32, sheet.columns.count)
+}

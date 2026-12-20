@@ -89,7 +89,7 @@ private func languageOverrideName(language: SourceLanguage, swag: bool)->string
 
 // Loads only a known language name and a record for the current file version. Damaged or
 // unsupported records are ignored and detection remains the fallback.
-private func readLanguageOverride(fileName: string)->String
+func readLanguageOverride(fileName: string)->String
 {
     let path     = languageOverridePath(fileName)
     let identity = languageOverrideIdentity(fileName)

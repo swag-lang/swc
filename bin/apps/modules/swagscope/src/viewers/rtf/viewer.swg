@@ -3,17 +3,17 @@
 
 using Core, Gui, Pixel
 
-private func loadThumbnail(fileName: string, _: u32)->Image fail
+func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
+
+func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    let source  = catch Document.load(fileName) { return {} }
-    let content = HtmlView.extractText(source.html.toString())
-    if not content.count
+    if not maxSide or Swag.isCancelled()
     {
         return {}
     }
 
-    var renderer = try ThumbnailRenderer.create()
-    return try renderer.renderContent("RTF", content.toString())
+    let doc = catch Document.load(fileName) { return {} }
+    return try renderRichDocumentThumbnail(doc.html, maxSide, colors: doc.paper ? null : colors)
 }
 
 // Reads formatted RTF body content before offering its raw source as basic text.

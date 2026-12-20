@@ -602,7 +602,7 @@ impl Document
         return #move result
     }
 
-    private func loadProjection(fileName: string, showMarkup: bool)->Document fail
+    func loadProjection(fileName: string, showMarkup: bool)->Document fail
     {
         let archive   = try Archive.Zip.load(fileName)
         let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}

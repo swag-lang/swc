@@ -13,9 +13,10 @@ using Core, Gui, Viewers
     let thumbnail = unwrap Odt.viewerPlugin().thumbnail
     var preview   = expect thumbnail(file, 320)
     Swag.require(preview.isValid())
+    let framing = ThumbnailFraming.fromImage(ref preview)
     explorer.entries.add({name: "Field notes.odt", path: file, attempted: true,
                           texture: host.app.renderer.addImage(ref preview),
-                          framing: ThumbnailFraming.analyze(ref preview)})
+                          framing: framing})
     showBoard(ref host, window, "Documents", "Field notes")
     let image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "explorer.odt.thumbnail.encre")

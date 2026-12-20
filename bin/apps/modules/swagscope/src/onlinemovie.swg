@@ -393,6 +393,9 @@ const MovieOverviewTag     = "ScopeWikiOverview"
 const MovieSourceTag       = "ScopeWikiSource"
 const MovieCachedAtTag     = "ScopeWikiCachedAt"
 const MovieSourcesTag      = "ScopeMovieSources"
+const MoviePreviewTag      = "ScopeMoviePreview"
+
+enum MoviePreviewKind { Unknown, Poster, Frame }
 
 struct MovieSummary
 {
@@ -406,6 +409,7 @@ struct MovieSummary
     overview:     String
     source:       String
     sources:      String
+    preview:      MoviePreviewKind
 }
 
 // Provider text is data: it is shown literally, and brings no layout control of its own.
@@ -475,9 +479,24 @@ impl MovieSummary
             {
                 result.sources = value
             }
+            else if record.isTag(cast([..] const u8, MoviePreviewTag))
+            {
+                switch value
+                {
+                case "poster": result.preview = .Poster
+                case "frame":  result.preview = .Frame
+                default:       break
+                }
+            }
         }
 
         return result
+    }
+
+    mtd const usesPoster()->bool
+    {
+        // Older thumbnails only recorded the film's catalogue attribution.
+        return .preview == .Poster or (.preview == .Unknown and (not .sources.isEmpty() or not .source.isEmpty()))
     }
 
     mtd text()->String
@@ -817,8 +836,9 @@ impl MovieQuery
 
 impl OnlineMovie
 {
-    mtd label(image: *Image)
+    mtd label(image: *Image, preview = MoviePreviewKind.Poster)
     {
+        addMovieTag(image, MoviePreviewTag, preview == .Poster ? "poster" : "frame")
         addMovieTag(image, MovieTitleTag, .title)
         addMovieTag(image, MovieDateTag, .releaseDate)
         addMovieTag(image, MovieOverviewTag, .overview)

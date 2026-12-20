@@ -44,7 +44,7 @@ using Core
 // A path's last level and the filter use the same full-width field, with no nested editor.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("folder-edit-%", Guid64.random()))
+    let root = Testing.tempFilePath("folder-edit-", "")
     expect Directory.create(Path.combine(root, "Child"), recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost

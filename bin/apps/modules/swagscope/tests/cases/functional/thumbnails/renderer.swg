@@ -2,18 +2,16 @@
 
 using Core, Pixel, Gui, Gui.Testing, Viewers
 
-private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
-
 // Native previews and timed media render using the packaged resources.
 #test
 {
     Swag.require(not FontFamily.hasSystemFontAccess())
     var service: ThumbnailService
-    let video = expect service.render(thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
+    let video = expect service.render(scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
-    let image = expect service.render(thumbnailFixture("svg/sample.svg"))
+    let image = expect service.render(scopeTestFixturePath("svg/sample.svg"))
     Swag.require(image.isValid())
-    let text = expect service.render(thumbnailFixture("txt/comprehensive.txt"))
+    let text = expect service.render(scopeTestFixturePath("txt/comprehensive.txt"))
     Swag.require(text.isValid())
 }
 
@@ -26,7 +24,7 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
     var service: ThumbnailService
     let subtitle = expect service.render(file)
     Swag.require(subtitle.width == 320 and subtitle.height == 240)
-    let video = expect service.render(thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
+    let video = expect service.render(scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
 }
 
@@ -35,31 +33,31 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
 {
     let registry = createViewerPluginRegistry()
 
-    let markdown = expect renderThumbnail(ref registry, thumbnailFixture("md/markdown-images.md"))
+    let markdown = expect renderThumbnail(ref registry, scopeTestFixturePath("md/markdown-images.md"))
     Swag.require(markdown.isValid() and markdown.height == 320 and markdown.width < markdown.height)
 
-    let htmlPath   = thumbnailFixture("html/sample.html")
+    let htmlPath   = scopeTestFixturePath("html/sample.html")
     let html       = expect renderThumbnail(ref registry, htmlPath)
     Swag.require(html.isValid())
 
-    let rtfPath   = thumbnailFixture("rtf/sample.rtf")
+    let rtfPath   = scopeTestFixturePath("rtf/sample.rtf")
     let rtf       = expect renderThumbnail(ref registry, rtfPath)
     Swag.require(rtf.isValid())
 
-    let pdf = expect renderThumbnail(ref registry, thumbnailFixture("pdf/sample.pdf"))
+    let pdf = expect renderThumbnail(ref registry, scopeTestFixturePath("pdf/sample.pdf"))
     Swag.require(pdf.isValid())
 
-    let image = expect renderThumbnail(ref registry, thumbnailFixture("svg/sample.svg"))
+    let image = expect renderThumbnail(ref registry, scopeTestFixturePath("svg/sample.svg"))
     Swag.require(image.isValid())
 
-    let video = expect renderThumbnail(ref registry, thumbnailFixture("mp4/glint-aac-mjpeg.mp4"))
+    let video = expect renderThumbnail(ref registry, scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
 
-    let comic = expect renderThumbnail(ref registry, thumbnailFixture("cbz/comic.cbz"))
+    let comic = expect renderThumbnail(ref registry, scopeTestFixturePath("cbz/comic.cbz"))
     Swag.require(comic.isValid())
-    let archive = expect renderThumbnail(ref registry, thumbnailFixture("7z/field-kit.7z"))
+    let archive = expect renderThumbnail(ref registry, scopeTestFixturePath("7z/field-kit.7z"))
     Swag.require(archive.isValid())
-    let sound = expect renderThumbnail(ref registry, thumbnailFixture("wav/pacman-beginning.wav"))
+    let sound = expect renderThumbnail(ref registry, scopeTestFixturePath("wav/pacman-beginning.wav"))
     Swag.require(sound.width == 320 and sound.height == 240)
     var colors: ThemeColors
     colors.setLight()
@@ -100,7 +98,7 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
     var checked  = 0_u64
     for ref plugin in registry.plugins where plugin.key != "model" and plugin.smokeFixture.count
     {
-        let file  = thumbnailFixture(plugin.smokeFixture)
+        let file  = scopeTestFixturePath(plugin.smokeFixture)
         let image = expect service.render(file)
         if image.isValid()
         {
@@ -161,8 +159,8 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
 {
     var dark = ThumbnailSettings{palette: .Encre}.encode()
     var light = ThumbnailSettings{palette: .Papier}.encode()
-    let path = thumbnailFixture("md/comprehensive.md")
-    let photo = thumbnailFixture("svg/sample.svg")
+    let path = scopeTestFixturePath("md/comprehensive.md")
+    let photo = scopeTestFixturePath("svg/sample.svg")
     Swag.require(ThumbnailSettings.cacheIdentity(dark, path, themed: true) !=
                  ThumbnailSettings.cacheIdentity(light, path, themed: true))
     Swag.require(ThumbnailSettings.cacheIdentity(dark, photo) ==
@@ -179,7 +177,7 @@ private func thumbnailFixture(name: string)->String => scopeTestFixturePath(name
 // A renamed file and a selected alternate reader go through the same classification as opening.
 #test
 {
-    let source = thumbnailFixture("png/title.png")
+    let source = scopeTestFixturePath("png/title.png")
     let path   = Testing.tempFilePath("scope-reader-preview-", ".unknown")
     defer discard catch File.delete(path)
     let bytes = expect File.readAllBytes(source)

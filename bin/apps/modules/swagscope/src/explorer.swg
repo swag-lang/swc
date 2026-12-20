@@ -2093,6 +2093,11 @@ impl Explorer
     private mtd showLocationMenu(path: string, position: Math.Point, directory = false, archive: string = "")
     {
         let menu = MenuCtrl.createPopup(me, owner: .window)
+        if directory and not archive.count
+        {
+            .window.addLocationViewerActions(menu, path)
+        }
+
         .window.addLocationActions(menu, directory, archive.count != 0)
         setPathMenuArguments(menu, path, archive: archive)
         discard menu.doModal(position, autoDestroy: true)

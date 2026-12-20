@@ -424,6 +424,30 @@ internal func remoteMountNative(mounts: string, mountId: u64)->bool
 // can still fail because of quotas or concurrent writes after this snapshot.
 func freeSpace(dirName: string)->u64 fail
 {
+    let space = try nativeVolumeSpace(dirName)
+    if space.f_bavail > Swag.U64.Max / space.f_frsize
+    {
+        fail Errors.OverflowError{}
+    }
+
+    return space.f_bavail * space.f_frsize
+}
+
+// Reports the capacity and available space of the filesystem containing `dirName`.
+func volumeSpace(dirName: string)->VolumeSpace fail
+{
+    let space = try nativeVolumeSpace(dirName)
+    let limit = Swag.U64.Max / space.f_frsize
+    if space.f_blocks > limit or space.f_bfree > limit or space.f_bavail > limit
+    {
+        fail Errors.OverflowError{}
+    }
+
+    return {space.f_blocks * space.f_frsize, space.f_bfree * space.f_frsize, space.f_bavail * space.f_frsize}
+}
+
+private func nativeVolumeSpace(dirName: string)->Linux.statvfs fail
+{
     let native = try Path.nativePath(dirName)
     var descriptor: s32 = -1
     for
@@ -462,10 +486,5 @@ func freeSpace(dirName: string)->u64 fail
         try Errors.failLinuxError(Linux.EIO, dirName)
     }
 
-    if space.f_bavail > Swag.U64.Max / space.f_frsize
-    {
-        fail Errors.OverflowError{}
-    }
-
-    return space.f_bavail * space.f_frsize
+    return space
 }

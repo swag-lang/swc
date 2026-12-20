@@ -97,20 +97,10 @@ impl CatalogCursor
     }
 }
 
-private func catalogWriteU32(bytes: *Array!{u8}, value: u32)
+private func catalogWriteLittleEndian!{T}(bytes: *Array!{u8}, value: T)
 {
-    for index in 4
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
-}
-
-private func catalogWriteU64(bytes: *Array!{u8}, value: u64)
-{
-    for index in 8
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
+    let encoded = Math.nativeToLittleEndian(value)
+    bytes.add(Swag.makeSlice(cast([*] const u8, ref encoded), #sizeof(T)))
 }
 
 private func catalogWriteString(bytes: *Array!{u8}, value: string) fail
@@ -120,7 +110,7 @@ private func catalogWriteString(bytes: *Array!{u8}, value: string) fail
         fail OverflowError{"File Store catalogue string exceeds its size limit"}
     }
 
-    catalogWriteU32(bytes, cast(u32, value.count))
+    catalogWriteLittleEndian!{u32}(bytes, cast(u32, value.count))
     bytes.add(cast([..] const u8, value))
 }
 
@@ -140,7 +130,7 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         fail OverflowError{"File Store catalogue collection exceeds its size limit"}
     }
 
-    catalogWriteU32(ref bytes, cast(u32, entry.info.tags.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.tags.count))
     for tag in entry.info.tags
     {
         try catalogWriteString(ref bytes, tag.toString())
@@ -151,7 +141,7 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         fail OverflowError{"File Store catalogue property count exceeds its size limit"}
     }
 
-    catalogWriteU32(ref bytes, cast(u32, entry.info.properties.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.properties.count))
     for ref property in entry.info.properties
     {
         try catalogWriteString(ref bytes, property.name.toString())
@@ -159,23 +149,23 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         switch property.kind
         {
         case PropertyText:     try catalogWriteString(ref bytes, property.textValue.toString())
-        case PropertySigned:   catalogWriteU64(ref bytes, cast #bit (u64, property.signedValue))
-        case PropertyUnsigned: catalogWriteU64(ref bytes, property.unsignedValue)
-        case PropertyFloat:    catalogWriteU64(ref bytes, cast #bit (u64, property.floatValue))
+        case PropertySigned:   catalogWriteLittleEndian!{u64}(ref bytes, cast #bit (u64, property.signedValue))
+        case PropertyUnsigned: catalogWriteLittleEndian!{u64}(ref bytes, property.unsignedValue)
+        case PropertyFloat:    catalogWriteLittleEndian!{u64}(ref bytes, cast #bit (u64, property.floatValue))
         case PropertyBoolean:  bytes.add(property.booleanValue ? 1_u8 : 0_u8)
         default: fail BadParameterError{"File Store property kind is invalid"}
         }
     }
 
-    catalogWriteU32(ref bytes, cast(u32, entry.info.indexData.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.indexData.count))
     bytes.add(entry.info.indexData.toSlice())
 
-    catalogWriteU32(ref bytes, cast(u32, entry.references.count))
+    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.references.count))
     for reference in entry.references
     {
         bytes.add(cast([..] const u8, reference.targetId.bytes))
         bytes.add(cast([..] const u8, reference.chunkId.bytes))
-        catalogWriteU64(ref bytes, reference.byteOffset)
+        catalogWriteLittleEndian!{u64}(ref bytes, reference.byteOffset)
     }
 
     try catalogWriteString(ref bytes, entry.versionToken.toString())
@@ -298,9 +288,9 @@ private func catalogHeader(checkpointOffset: u64 = CatalogHeaderSize)->Array!{u8
 {
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, CatalogMagic))
-    catalogWriteU32(ref bytes, CatalogVersion)
-    catalogWriteU64(ref bytes, checkpointOffset)
-    catalogWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    catalogWriteLittleEndian!{u32}(ref bytes, CatalogVersion)
+    catalogWriteLittleEndian!{u64}(ref bytes, checkpointOffset)
+    catalogWriteLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
     return bytes
 }
 

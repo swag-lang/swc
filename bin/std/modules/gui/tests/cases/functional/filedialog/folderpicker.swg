@@ -5,7 +5,7 @@ using Swag, Core, File
 // Enter belongs to the folder list while it has focus, including when the list is empty.
 #test
 {
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-folder-picker-%", Guid64.random().toString()))
+    let root   = Testing.tempFilePath("swag-folder-picker-", "")
     let folder = Path.combine(root, "sub")
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)

@@ -45,11 +45,14 @@ func versionHandleNative(handle: FileHandle)->Version fail
 
     with var result: #returntype
     {
-        .sizeBytes = cast(u64, standard.EndOfFile)
-        .host      = .Windows
-        .volume    = identity.VolumeSerialNumber
-        .modified  = [basic.LastWriteTime, 0]
-        .changed   = [basic.ChangeTime, 0]
+        .sizeBytes       = cast(u64, standard.EndOfFile)
+        .allocationKnown = standard.AllocationSize >= 0
+        .allocated       = .allocationKnown ? cast(u64, standard.AllocationSize) : 0
+        .linkCount       = standard.NumberOfLinks
+        .host            = .Windows
+        .volume          = identity.VolumeSerialNumber
+        .modified        = [basic.LastWriteTime, 0]
+        .changed         = [basic.ChangeTime, 0]
         Memory.copy(.id.buffer, identity.FileId.Identifier.buffer, #sizeof(FILE_ID_128))
     }
 

@@ -866,3 +866,7 @@ help_VideoTracks  Ouvrir la liste des pistes audio et des sous-titres.
 help_VideoSpeed  Ouvrir la liste des vitesses de lecture.
 help_VideoOptions  Ouvrir les options de lecture.
 help_SoundWaveformChannels  Choisir les canaux audio que montre la forme d’onde.
+
+location_PathHint Saisissez un chemin de dossier ou de volume par ligne.
+location_AddFolder Ajouter un dossier…
+help_ReturnToExplorer Afficher à nouveau le dossier et rétablir la liste précédente quand elle est disponible.

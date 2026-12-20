@@ -191,14 +191,15 @@ impl BackgroundLoad
     }
 
     // Starts a fallible load that captures its own inputs. The owner receives the completion
-    // event and takes the result through [[Viewer.BackgroundLoad.finish]].
-    mtd start(body: func||()->T fail, owner: maybe *Wnd = null)
+    // event and takes the result through [[Viewer.BackgroundLoad.finish]]. An optional executor
+    // runs the load on its own started thread.
+    mtd start(body: func||()->T fail, owner: maybe *Wnd = null, executor: maybe *Swag.Executor = null)
     {
         Swag.assert(not .started)
         .started  = true
         .owner    = owner
         .retiring = false
-        .task.submit(body, owner ? owner.taskNotifier(ref .task) : null)
+        .task.submit(body, owner ? owner.taskNotifier(ref .task) : null, executor: executor)
     }
 
     // Reports whether a started load has finished running on its worker.

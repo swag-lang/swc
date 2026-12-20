@@ -153,6 +153,7 @@ impl ViewerWindow
                   restoreResume = false,
                   archiveMember: string = "")
     {
+        .pendingLocation = {}
         .fileRequest     += 1
         .fileRequestedAt = Time.monotonicTicks()
         if .choiceLoad.started
@@ -316,7 +317,7 @@ impl ViewerWindow
         else if not .pendingEmpty.isEmpty()
         {
             let message = #move .pendingEmpty
-            .showEmpty(message)
+            .showEmpty(message, forExplorer: not .pendingLocation.key.isEmpty())
         }
         else if .pendingViewerChoice != Swag.U32.Max
         {
@@ -518,7 +519,8 @@ impl ViewerWindow
             .explorer.setShown(false, rememberFolder: rememberExplorer and not forExplorer)
         }
 
-        .fileRequest += 1
+        .pendingLocation = {}
+        .fileRequest     += 1
         if .choiceLoad.started
         {
             .choiceLoad.task.cancel()
@@ -634,11 +636,17 @@ impl ViewerWindow
         .updateSearchAvailability()
 
         .applyLayout()
+        .presentPendingLocation()
     }
 
     // Cooperatively retires every viewer without waiting on the GUI thread.
     mtd destroyInstances(preserveVisible = false)->bool
     {
+        if not .retireLocationViewer()
+        {
+            return false
+        }
+
         if not preserveVisible
         {
             .discardOutgoingViewer()

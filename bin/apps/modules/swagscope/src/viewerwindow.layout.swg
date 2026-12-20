@@ -175,7 +175,10 @@ impl ViewerWindow
             return false
         }
 
-        if .currentFile.isEmpty() and .pendingFile.isEmpty() and not .isExploring()
+        if .currentFile.isEmpty() and
+           .pendingFile.isEmpty() and
+           not .isExploring() and
+           not .isLocationViewer()
         {
             return false
         }
@@ -209,7 +212,11 @@ impl ViewerWindow
         let exploring = .isExploring()
         let footer    = .workspace?.usesCellCaptions() orelse false
         var path      = .logicalFile()
-        if exploring
+        if .isLocationViewer()
+        {
+            path = .locationRequest.paths[0]
+        }
+        else if exploring
         {
             let explorer = unwrap .explorer
             path = explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path

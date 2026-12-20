@@ -2,6 +2,8 @@
 
 using Core, Pixel
 
+const IconSource = #include("../../../../src/theme/icons.svg")
+
 // A source or rasterizer edit must regenerate the shipped derivatives. Compare the
 // decoded pixels, including transparent RGB, rather than PNG encoder choices.
 func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, units: f32, limit: s32)
@@ -39,10 +41,9 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
 
 #test
 {
-    const Source = #include("../../../../src/theme/icons.svg")
     for size in [16, 20, 24, 28, 32, 40, 48]
     {
-        checkThemeRaster(Source, unwrap themeIconRaster(size), size, 24, 8192)
+        checkThemeRaster(IconSource, unwrap themeIconRaster(size), size, 24, 8192)
     }
 
     Swag.require(themeIconRaster(37) == null)
@@ -74,8 +75,7 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
 
     var custom: IconAtlas
     custom.embedded = true
-    const Source = #include("../../../../src/theme/icons.svg")
-    custom.pendingSource = Swag.makeString(Source.buffer, Source.count)
+    custom.pendingSource = Swag.makeString(IconSource.buffer, IconSource.count)
     Swag.require(custom.image(32).width == 8 * 32)
     expect custom.setup("<svg width='24' height='24'><rect width='24' height='24' fill='red'/></svg>")
     let red = custom.image(32)
@@ -84,7 +84,7 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
 
     var supplied: IconAtlas
     supplied.embedded      = true
-    supplied.pendingSource = Swag.makeString(Source.buffer, Source.count)
+    supplied.pendingSource = Swag.makeString(IconSource.buffer, IconSource.count)
     expect supplied.setRaster(32, decoded)
     Swag.require(supplied.image(32).byteCount == decoded.byteCount)
 

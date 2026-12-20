@@ -239,6 +239,18 @@ func assertDateTime(value: Time.DateTime, year, month, day, hour, minute, second
     let unchecked = expect Time.DateTime.parse("Sunday January 1 0", checkDate: false)
     assertDateTime(unchecked.value, 0, 1, 1, 0, 0, 0, 0)
     Swag.require(unchecked.eat == 18)
+
+    const MaximumComponents = "Sunday January 255 65535"
+    let maximum = expect Time.DateTime.parse(MaximumComponents, checkDate: false)
+    assertDateTime(maximum.value, 65_535, 1, 255, 0, 0, 0, 0)
+    Swag.require(maximum.eat == MaximumComponents.count)
+
+    for text in ["Sunday January 256 65535", "Sunday January 255 65536"]
+    {
+        var error: Swag.Error
+        discard catch Time.DateTime.parse(text, checkDate: false) into error
+        Swag.require(error.value() is Errors.SyntaxError)
+    }
 }
 
 #test

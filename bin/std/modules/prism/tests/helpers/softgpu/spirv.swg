@@ -173,24 +173,6 @@ impl SoftGpu.Spirv.IBindings for TestBindings
     }
 }
 
-// Returns the root of the tests, the folder that holds `cases` and `fixtures`.
-func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
-{
-    var directory = Path.directoryName(loc.fileName)
-    while directory != null
-    {
-        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers"
-        {
-            return unwrap Path.directoryName(directory)
-        }
-
-        directory = Path.directoryName(directory)
-    }
-
-    Swag.require(false)
-    return String.from("")
-}
-
 // Loads and decodes the SPIR-V fixture `name`.
 func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
 {
@@ -201,7 +183,7 @@ func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->S
 // Loads the words of the SPIR-V fixture `name`, which may name a subfolder of the fixtures.
 func loadWords(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
 {
-    let path  = Path.combine(testSourceRoot(loc), "fixtures", "spirv", name)
+    let path  = Path.combine(Prism.testSourceRoot(loc), "fixtures", "spirv", name)
     let bytes = expect File.readAllBytes(path)
     Swag.require(bytes.count % 4 == 0)
     var words: Array!{u32}

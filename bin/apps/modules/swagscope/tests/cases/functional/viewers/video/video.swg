@@ -39,7 +39,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
 // Opening fades are excluded; histogram selection returns a representative later scene.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), "thumbnail-fade.y4m")
+    let path = Testing.tempFilePath("scope-thumbnail-fade-", ".y4m")
     defer catch File.delete(path)
     var clip = expect Clip.create(64, 48, expect FrameRate.create(24_000, 1_001))
     for index in 20
@@ -2037,7 +2037,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
 // its start without a jump to undo, and the timeline and the footer show it.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), "loop-passage.y4m")
+    let path = Testing.tempFilePath("scope-loop-passage-", ".y4m")
     defer catch File.delete(path)
     var clip = expect Clip.create(32, 24, expect FrameRate.create(24, 1))
     for index in 48

@@ -40,16 +40,17 @@ private const MuLawSamples: [256] s16 = #run
     return result
 }
 
+// Classify the bits before floating-point arithmetic so guarded builds treat NaNs the same way.
+private const Float64MagnitudeMask = 0x7FFF_FFFF_FFFF_FFFF_u64
+private const Float64InfinityBits  = 0x7FF0_0000_0000_0000_u64
+private const Float64UnityBits     = 0x3FF0_0000_0000_0000_u64
+
 private func float64ToPcm16(bits: u64)->s16
 {
-    // Classify the bits before floating-point arithmetic so guarded builds treat NaNs the same way.
-    const MagnitudeMask = 0x7FFF_FFFF_FFFF_FFFF_u64
-    const Infinity      = 0x7FF0_0000_0000_0000_u64
-    const Unity         = 0x3FF0_0000_0000_0000_u64
-    let magnitude = bits & MagnitudeMask
-    if magnitude >= Unity
+    let magnitude = bits & Float64MagnitudeMask
+    if magnitude >= Float64UnityBits
     {
-        if magnitude > Infinity
+        if magnitude > Float64InfinityBits
         {
             return 0
         }
@@ -109,11 +110,11 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
         }
 
     case .Float32:
-        let scale = Simd.splat(32768.0_f32)
+        let scale    = Simd.splat(32768.0_f32)
+        let minValue = Simd.splat(-32768.0_f32)
+        let maxValue = Simd.splat(32767.0_f32)
         while remainingSamples >= 8
         {
-            let minValue    = Simd.splat(-32768.0_f32)
-            let maxValue    = Simd.splat(32767.0_f32)
             let lowSamples  = Math.min(Math.max(Simd.load(cast([*] const f32, sourceBytes)) * scale, minValue), maxValue)
             let highSamples = Math.min(Math.max(Simd.load(cast([*] const f32, sourceBytes) + 4) * scale, minValue), maxValue)
             let low         = Simd.truncateToS32(lowSamples)
@@ -125,10 +126,8 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
         }
 
     case .Float64:
-        const MagnitudeMask = 0x7FFF_FFFF_FFFF_FFFF_u64
-        const Unity         = 0x3FF0_0000_0000_0000_u64
-        let unityMagnitude = Simd.splat(Unity)
-        let magnitudeMask  = Simd.splat(MagnitudeMask)
+        let unityMagnitude = Simd.splat(Float64UnityBits)
+        let magnitudeMask  = Simd.splat(Float64MagnitudeMask)
         while remainingSamples >= 2
         {
             let sourceWords = cast([*] const u64, sourceBytes)

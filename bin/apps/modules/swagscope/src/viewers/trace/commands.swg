@@ -1,0 +1,182 @@
+#global internal
+#global namespace Viewers.Trace
+
+using Core, Core.Errors, Gui, Pixel
+
+namespace TraceCommands
+{
+    const Fit     = "scope.trace.fit"
+    const ZoomIn  = "scope.trace.zoomIn"
+    const ZoomOut = "scope.trace.zoomOut"
+    const Frame   = "scope.trace.frameSelection"
+    const Clear   = "scope.trace.clearSelection"
+    const Select  = "scope.trace.selectEvent"
+    const Inspect = "scope.trace.getView"
+}
+
+private struct SelectEventRequest
+{
+    track, event: u32
+    reveal:       bool = true
+}
+
+struct TraceViewState
+{
+    startMicroseconds, spanMicroseconds, durationMicroseconds: f64
+    tracks, events: u64
+    selected:       bool
+    track, event:   u32
+    name:           String
+}
+
+struct CommandInfo
+{
+    title, description: string
+    glyph: ThemeIcons
+}
+
+func commandInfo(id: string)->CommandInfo
+{
+    let words = texts()
+    switch id
+    {
+    case TraceCommands.Fit:     return {words.cmd_Fit, words.desc_Fit, .FitView}
+    case TraceCommands.ZoomIn:  return {words.cmd_ZoomIn, words.desc_ZoomIn, .ZoomIn}
+    case TraceCommands.ZoomOut: return {words.cmd_ZoomOut, words.desc_ZoomOut, .ZoomOut}
+    case TraceCommands.Frame:   return {words.cmd_Frame, words.desc_Frame, .FitWidth}
+    case TraceCommands.Clear:   return {words.cmd_Clear, words.desc_Clear, .WndClose}
+    case TraceCommands.Select:  return {words.cmd_Select, words.desc_Select, .GoTo}
+    default: return {words.cmd_Inspect, words.desc_Inspect, .Information}
+    }
+}
+
+func sendSelection(wnd: *Wnd, location: Location, reveal: bool)
+{
+    let track = Format.toString("--track=%", location.track)
+    let event = Format.toString("--event=%", location.event)
+    wnd.sendCommandEvent(TraceCommands.Select, [track.toString(), event.toString(), reveal ? "--reveal=true" : "--reveal=false"])
+}
+
+impl Panel
+{
+    mtd describeLens(entries: *Viewer.LensEntries)
+    {
+        for id in [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut, TraceCommands.Frame, TraceCommands.Clear]
+        {
+            let info     = commandInfo(id)
+            let disabled = .commandDisabled(id)
+            entries.add(info.title, info.glyph, func|view = me, id|() { view.sendCommandEvent(id) }, disabled: disabled, bindId: id)
+        }
+
+        let select = commandInfo(TraceCommands.Select)
+        entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
+    }
+
+    mtd registerCommands(catalog: *Commands.Catalog, label: string) fail
+    {
+        let ids = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut, TraceCommands.Frame,
+                   TraceCommands.Clear, TraceCommands.Select, TraceCommands.Inspect]
+        var bindings: [ids.count] Commands.Binding
+        for id, index in ids
+        {
+            let info = commandInfo(id)
+            var spec = Commands.Spec{name: id, title: info.title, description: info.description}
+            if id == TraceCommands.Select
+            {
+                spec.argumentHelp     = texts().args_Select
+                spec.argumentRequired = true
+                spec.argumentType     = SelectEventRequest
+            }
+
+            bindings[index] = {
+                spec: spec,
+                disabled: .commandDisabled(id),
+                invoke: func|view = me, id|(_, args, receive) fail { try view.invoke(id, args, receive) }}
+        }
+
+        try catalog.join(.commandTarget, label, bindings)
+    }
+
+    mtd runCommand(id: string, arguments: [..] const string) fail
+    {
+        var catalog: Commands.Catalog
+        try .registerCommands(ref catalog, "")
+        try catalog.run(.commandTarget, id, arguments)
+    }
+
+    private mtd commandDisabled(id: string)->bool
+    {
+        if not .timeline
+        {
+            return true
+        }
+
+        let timeline = .timeline
+        if id == TraceCommands.Inspect
+        {
+            return false
+        }
+
+        if id == TraceCommands.Frame or id == TraceCommands.Clear
+        {
+            return not timeline.document.contains(timeline.selection)
+        }
+
+        return not timeline.document.count
+    }
+
+    private mtd invoke(id: string, arguments: [..] const string, receive: maybe Commands.Receive) fail
+    {
+        let view = unwrap .timeline
+        if id != TraceCommands.Select and arguments.count
+        {
+            fail BadParameterError{"This trace command takes no arguments"}
+        }
+
+        switch id
+        {
+        case TraceCommands.Fit:
+            view.fit()
+
+        case TraceCommands.ZoomIn:
+            view.zoom(0.625)
+
+        case TraceCommands.ZoomOut:
+            view.zoom(1.6)
+
+        case TraceCommands.Frame:
+            view.frame()
+
+        case TraceCommands.Clear:
+            view.select({})
+
+        case TraceCommands.Select:
+            var request: SelectEventRequest
+            let parsed   = try CommandLine.parse(ref request, arguments)
+            let location = Location{request.track, request.event}
+            if not parsed.isSet(ref request.track) or not parsed.isSet(ref request.event) or not view.document.contains(location)
+            {
+                fail BadParameterError{"A trace track and an event on that track are required"}
+            }
+
+            view.select(location, reveal: request.reveal)
+
+        case TraceCommands.Inspect:
+            if receive
+            {
+                let selected = view.document.contains(view.selection)
+                var report   = TraceViewState{
+                    startMicroseconds: view.start, spanMicroseconds: view.span, durationMicroseconds: view.document.duration,
+                    tracks: view.document.tracks.count, events: view.document.count, selected: selected}
+                if selected
+                {
+                    report.track = view.selection.track
+                    report.event = view.selection.event
+                    report.name  = view.document.eventName(view.selection)
+                }
+
+                try receive(report)
+            }
+        }
+    }
+}

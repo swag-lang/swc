@@ -31,6 +31,8 @@ cmd_StartProfiling Démarrer le profilage
 cmd_StopProfiling  Arrêter le profilage
 cmd_OpenProfileReport Ouvrir le dernier rapport de profilage
 ui_OpenProfileReportHelp Ouvre le dernier rapport de cette vue dans un nouvel onglet.
+cmd_OpenProfileTimeline Ouvrir la dernière trace de performances
+ui_OpenProfileTimelineHelp Ouvre la chronologie enregistrée dans Swag Scope.
 cmd_RevealProfileTimeline Afficher la dernière trace Perfetto
 ui_RevealProfileTimelineHelp Sélectionne la trace dans le gestionnaire de fichiers pour l’ouvrir dans Perfetto.
 ui_ProfileSaved Rapport de profilage enregistré

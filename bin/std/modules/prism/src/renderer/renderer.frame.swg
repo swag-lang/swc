@@ -743,12 +743,12 @@ private impl Renderer
     // preparation follows the frame before, once that frame has completed.
     mtd takeFrameSlot(slot: *FrameSlot)
     {
+        // Early preparation already reads these same settings on worker threads.
         if not slot.early
         {
             swap(ref .drawItems, ref slot.culled)
+            .settings = slot.request.settings
         }
-
-        .settings = slot.request.settings
     }
 
     // Moves the lists of the draws whose passes were just declared into `slot`, where the passes

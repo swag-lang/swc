@@ -194,6 +194,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     var device: RecordingDevice
     device.featureSet.primitiveIds         = true
     device.featureSet.fragmentInt64Atomics = true
+    device.featureSet.maxColorImages       = 3     // Keep visibility in its own pass while exercising the raster choices.
     let gpu: IDevice = ref device
     var renderer     = expect Renderer.create(gpu, {quality: .High, cook: {enabled: false}})
     var scene        = gridScene(3, 3)
@@ -213,7 +214,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     Swag.require(livePasses(ref renderer, "visibility raster") == 0, "a device without 64-bit atomics rasterizes in software")
 
     device.featureSet.primitiveIds = false
-    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a device without triangle indices draws a visibility buffer")
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a device without triangle indices uses forward rendering")
     Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "forward") == 1)
     Swag.require(renderer.settings.visibilityBuffer and
                  renderer.settings.softwareRaster and
@@ -225,7 +226,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     Swag.require(livePasses(ref renderer, "visibility raster") == 1)
 
     renderer.settings.samples = 4
-    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a multisampled frame draws a visibility buffer")
+    Swag.require(framePasses(ref renderer, ref world, camera, target, "visibility") == 0, "a multisampled frame uses forward rendering")
     Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "forward") == 1)
 }
 

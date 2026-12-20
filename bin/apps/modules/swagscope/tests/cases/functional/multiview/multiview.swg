@@ -557,7 +557,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let files = [scopeTestFixturePath("gif/animation.gif"), scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("wav/sample.wav")]
+    let files = [scopeTestFixturePath("gif/imageset-animation.gif"), scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("wav/sample.wav")]
     workspace.openScene(files, .Grid2)
     openViews(ref host, workspace)
     let scene     = unwrap workspace.scene()
@@ -686,7 +686,7 @@ using Core, Gui, Pixel, Audio
 // A narrow picture keeps its frame or item and its local commands through resizing and closing its peer.
 #test
 {
-    for name in ["gif/animation.gif", "ico/imageset-icons.ico"]
+    for name in ["gif/imageset-animation.gif", "ico/imageset-icons.ico"]
     {
         var host: Testing.HeadlessHost
         let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth)

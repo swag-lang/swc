@@ -58,7 +58,7 @@ using Core, Gui, Viewers
 #test
 {
     let fixtures: [..] const string = ["json/sample.json", "csv/sample.csv", "md/comprehensive.md", "html/page.html",
-                                       "xml/sample.xml", "gif/animation.gif", "jpg/icc-profile.jpg", "mid/groove.mid",
+                                       "xml/sample.xml", "gif/imageset-animation.gif", "jpg/icc-profile.jpg", "mid/groove.mid",
                                        "mp3/sample.mp3", "srt/sample.srt", "xlsx/chart-groups.xlsx", "pdf/document-outline.pdf",
                                        "gltf/cube.gltf", "ttf/arabic.ttf", "pptx/area-chart.pptx", "zip/archive.zip",
                                        "hex/sample.hex", "docx/anchored-text-box.docx", "cbz/comic.cbz", "epub/christmas-carol.epub",

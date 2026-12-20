@@ -208,8 +208,8 @@ func firstText(source: string)->{ text: String, damaged: bool }
     let halfSized = Package.embeddedImageHtml(jpg.toSlice(), "image/jpeg", 120, 0, "")
     Swag.require(not Utf8.contains(halfSized, "width=\"120\""))
 
-    let gif      = expect File.readAllBytes(scopeTestFixturePath("gif/sample.gif"))
-    let webp     = expect File.readAllBytes(scopeTestFixturePath("webp/sample.webp"))
+    let gif      = expect File.readAllBytes(scopeTestFixturePath("gif/imageset-animation.gif"))
+    let webp     = expect File.readAllBytes(scopeTestFixturePath("webp/imageset-animation.webp"))
     let gifHtml  = Package.embeddedImageHtml(gif.toSlice(), "image/gif", 0, 0, "")
     let webpHtml = Package.embeddedImageHtml(webp.toSlice(), "image/webp", 0, 0, "")
     Swag.require(Utf8.contains(gifHtml, "src=\"data:image/gif;base64,"))

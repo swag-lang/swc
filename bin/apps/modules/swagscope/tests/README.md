@@ -19,7 +19,7 @@ the source files' licences.
 
 | Virtual folder | Items and original fixtures |
 | --- | --- |
-| Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/sample.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
+| Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/imageset-animation.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
@@ -1009,9 +1009,9 @@ ICO has 16, 32 and 48 pixel variants. All files are covered by this repository's
 
 | Generated file(s) | Format properties | SHA-256 |
 | --- | --- | --- |
-| `apng/imageset-animation.apng`, `apng/animation.apng`, `apng/sample.apng` | 3-frame APNG, finite loop | `763cea335c91a67fa3e5cc8480d91faa93ca6bdbe1aeb76f75907c98ca1ff24b` |
-| `gif/imageset-animation.gif`, `gif/animation.gif`, `gif/sample.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
-| `webp/imageset-animation.webp`, `webp/animation.webp`, `webp/sample.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
+| `apng/imageset-animation.apng` | 3-frame APNG, finite loop | `763cea335c91a67fa3e5cc8480d91faa93ca6bdbe1aeb76f75907c98ca1ff24b` |
+| `gif/imageset-animation.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
+| `webp/imageset-animation.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
 | `ico/imageset-icons.ico`, `ico/sample.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
 | `tiff/imageset-pages-raw.tiff`, `tif/sample.tif`, `tiff/sample.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
 

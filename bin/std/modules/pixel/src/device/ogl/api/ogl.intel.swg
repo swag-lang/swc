@@ -18,6 +18,8 @@ const GL_CONSERVATIVE_RASTERIZATION_INTEL = 0x83FE
 const GL_INTEL_framebuffer_CMAA = 1
 
 // BEGIN GENERATED ogl.intel.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glApplyFramebufferAttachmentCMAAINTEL = func()
 internal var ext_glApplyFramebufferAttachmentCMAAINTEL: maybe extType_glApplyFramebufferAttachmentCMAAINTEL
@@ -26,6 +28,7 @@ public func glApplyFramebufferAttachmentCMAAINTEL()
     let exfn_ = unwrap ext_glApplyFramebufferAttachmentCMAAINTEL
     exfn_()
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_INTEL_performance_query ----------------------- */
@@ -53,6 +56,8 @@ const GL_PERFQUERY_COUNTER_DESC_LENGTH_MAX_INTEL = 0x94FF
 const GL_PERFQUERY_GPA_EXTENDED_COUNTERS_INTEL   = 0x9500
 
 // BEGIN GENERATED ogl.intel.swg 1
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBeginPerfQueryINTEL = func(queryHandle: GLuint)
 internal var ext_glBeginPerfQueryINTEL: maybe extType_glBeginPerfQueryINTEL
@@ -142,4 +147,5 @@ public func glGetPerfQueryInfoINTEL(queryId: GLuint, queryNameLength: GLuint, qu
     let exfn_ = unwrap ext_glGetPerfQueryInfoINTEL
     exfn_(queryId, queryNameLength, queryName, dataSize, noCounters, noInstances, capsMask)
 }
+// swc-format on
 // END GENERATED

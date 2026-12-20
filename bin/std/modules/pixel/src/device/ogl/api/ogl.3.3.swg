@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.3.3.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindFragDataLocationIndexed = func(program: GLuint, colorNumber: GLuint, index: GLuint, name: maybe *const GLchar)
 internal var ext_glBindFragDataLocationIndexed: maybe extType_glBindFragDataLocationIndexed
@@ -255,6 +257,7 @@ public func glVertexAttribP4uiv(index: GLuint, type: GLenum, normalized: GLboole
     let exfn_ = unwrap ext_glVertexAttribP4uiv
     exfn_(index, type, normalized, value)
 }
+// swc-format on
 // END GENERATED
 
 const GL_VERTEX_ATTRIB_ARRAY_DIVISOR  = 0x88FE

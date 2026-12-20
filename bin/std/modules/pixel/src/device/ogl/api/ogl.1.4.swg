@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.1.4.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBlendColor = func(red: GLclampf, green: GLclampf, blue: GLclampf, alpha: GLclampf)
 internal var ext_glBlendColor: maybe extType_glBlendColor
@@ -426,6 +428,7 @@ public func glWindowPos3sv(p: maybe *const GLshort)
     let exfn_ = unwrap ext_glWindowPos3sv
     exfn_(p)
 }
+// swc-format on
 // END GENERATED
 
 const GL_BLEND_DST_RGB                 = 0x80C8

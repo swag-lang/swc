@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.2.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindImageTexture = func(unit: GLuint, texture: GLuint, level: GLint, layered: GLboolean, layer: GLint, access: GLenum, format: GLenum)
 internal var ext_glBindImageTexture: maybe extType_glBindImageTexture
@@ -111,6 +113,7 @@ public func glTexStorage3D(target: GLenum, levels: GLsizei, internalformat: GLen
     let exfn_ = unwrap ext_glTexStorage3D
     exfn_(target, levels, internalformat, width, height, depth)
 }
+// swc-format on
 // END GENERATED
 
 const GL_TRANSFORM_FEEDBACK_PAUSED                                  = 0x8E23

@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.1.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glActiveShaderProgram = func(pipeline: GLuint, program: GLuint)
 internal var ext_glActiveShaderProgram: maybe extType_glActiveShaderProgram
@@ -795,6 +797,7 @@ public func glViewportIndexedfv(index: GLuint, v: maybe *const GLfloat)
     let exfn_ = unwrap ext_glViewportIndexedfv
     exfn_(index, v)
 }
+// swc-format on
 // END GENERATED
 
 const GL_FIXED                            = 0x140C

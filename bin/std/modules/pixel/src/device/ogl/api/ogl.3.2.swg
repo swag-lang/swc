@@ -6,6 +6,8 @@ using Swag
 alias GLsync = maybe *void
 
 // BEGIN GENERATED ogl.3.2.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glClientWaitSync = func(sync: GLsync, flags: GLbitfield, timeout: GLuint64)->GLenum
 internal var ext_glClientWaitSync: maybe extType_glClientWaitSync
@@ -176,6 +178,7 @@ public func glWaitSync(sync: GLsync, flags: GLbitfield, timeout: GLuint64)
     let exfn_ = unwrap ext_glWaitSync
     exfn_(sync, flags, timeout)
 }
+// swc-format on
 // END GENERATED
 
 const GL_CONTEXT_CORE_PROFILE_BIT                  = 0x00000001

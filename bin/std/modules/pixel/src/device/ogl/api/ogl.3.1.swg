@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.3.1.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCopyBufferSubData = func(readTarget: GLenum, writeTarget: GLenum, readOffset: GLintptr, writeOffset: GLintptr, size: GLsizeiptr)
 internal var ext_glCopyBufferSubData: maybe extType_glCopyBufferSubData
@@ -111,6 +113,7 @@ public func glUniformBlockBinding(program: GLuint, uniformBlockIndex: GLuint, un
     let exfn_ = unwrap ext_glUniformBlockBinding
     exfn_(program, uniformBlockIndex, uniformBlockBinding)
 }
+// swc-format on
 // END GENERATED
 
 const GL_TEXTURE_RECTANGLE                           = 0x84F5

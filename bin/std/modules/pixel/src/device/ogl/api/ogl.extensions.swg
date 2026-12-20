@@ -7,6 +7,7 @@
 // Call this again after switching to a context with different capabilities.
 public func glInitExtensions()
 {
+    // swc-format off
     ext_glCopyTexSubImage3D = cast(maybe extType_glCopyTexSubImage3D, getExtensionAddress(("glCopyTexSubImage3D").buffer))
     ext_glDrawRangeElements = cast(maybe extType_glDrawRangeElements, getExtensionAddress(("glDrawRangeElements").buffer))
     ext_glTexImage3D = cast(maybe extType_glTexImage3D, getExtensionAddress(("glTexImage3D").buffer))
@@ -1319,4 +1320,5 @@ public func glInitExtensions()
     ext_glViewportSwizzleNV = cast(maybe extType_glViewportSwizzleNV, getExtensionAddress(("glViewportSwizzleNV").buffer))
     ext_glFramebufferTextureMultiviewOVR = cast(maybe extType_glFramebufferTextureMultiviewOVR, getExtensionAddress(("glFramebufferTextureMultiviewOVR").buffer))
     ext_glNamedFramebufferTextureMultiviewOVR = cast(maybe extType_glNamedFramebufferTextureMultiviewOVR, getExtensionAddress(("glNamedFramebufferTextureMultiviewOVR").buffer))
+    // swc-format on
 }

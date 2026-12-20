@@ -8,6 +8,8 @@ using Swag
 const GL_NV_bindless_multi_draw_indirect = 1
 
 // BEGIN GENERATED ogl.nv.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMultiDrawArraysIndirectBindlessNV = func(mode: GLenum, indirect: maybe *const void, drawCount: GLsizei, stride: GLsizei, vertexBufferCount: GLint)
 internal var ext_glMultiDrawArraysIndirectBindlessNV: maybe extType_glMultiDrawArraysIndirectBindlessNV
@@ -25,6 +27,7 @@ public func glMultiDrawElementsIndirectBindlessNV(mode: GLenum, type: GLenum, in
     let exfn_ = unwrap ext_glMultiDrawElementsIndirectBindlessNV
     exfn_(mode, type, indirect, drawCount, stride, vertexBufferCount)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------- GL_NV_bindless_multi_draw_indirect_count ---------------- */
@@ -32,6 +35,8 @@ public func glMultiDrawElementsIndirectBindlessNV(mode: GLenum, type: GLenum, in
 const GL_NV_bindless_multi_draw_indirect_count = 1
 
 // BEGIN GENERATED ogl.nv.swg 1
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMultiDrawArraysIndirectBindlessCountNV = func(mode: GLenum, indirect: maybe *const void, drawCount: GLsizei, maxDrawCount: GLsizei, stride: GLsizei, vertexBufferCount: GLint)
 internal var ext_glMultiDrawArraysIndirectBindlessCountNV: maybe extType_glMultiDrawArraysIndirectBindlessCountNV
@@ -49,6 +54,7 @@ public func glMultiDrawElementsIndirectBindlessCountNV(mode: GLenum, type: GLenu
     let exfn_ = unwrap ext_glMultiDrawElementsIndirectBindlessCountNV
     exfn_(mode, type, indirect, drawCount, maxDrawCount, stride, vertexBufferCount)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_NV_bindless_texture ------------------------- */
@@ -56,6 +62,8 @@ public func glMultiDrawElementsIndirectBindlessCountNV(mode: GLenum, type: GLenu
 const GL_NV_bindless_texture = 1
 
 // BEGIN GENERATED ogl.nv.swg 2
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetImageHandleNV = func(texture: GLuint, level: GLint, layered: GLboolean, layer: GLint, format: GLenum)->GLuint64
 internal var ext_glGetImageHandleNV: maybe extType_glGetImageHandleNV
@@ -172,6 +180,7 @@ public func glUniformHandleui64vNV(location: GLint, count: GLsizei, value: maybe
     let exfn_ = unwrap ext_glUniformHandleui64vNV
     exfn_(location, count, value)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------------- GL_NV_blend_equation_advanced --------------------- */
@@ -228,6 +237,8 @@ const GL_VIVIDLIGHT_NV              = 0x92A6
 const GL_XOR_NV                     = 0x1506
 
 // BEGIN GENERATED ogl.nv.swg 3
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBlendBarrierNV = func()
 internal var ext_glBlendBarrierNV: maybe extType_glBlendBarrierNV
@@ -245,6 +256,7 @@ public func glBlendParameteriNV(pname: GLenum, value: GLint)
     let exfn_ = unwrap ext_glBlendParameteriNV
     exfn_(pname, value)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------- GL_NV_blend_equation_advanced_coherent ----------------- */
@@ -266,6 +278,8 @@ const GL_VIEWPORT_POSITION_W_SCALE_X_COEFF_NV = 0x937D
 const GL_VIEWPORT_POSITION_W_SCALE_Y_COEFF_NV = 0x937E
 
 // BEGIN GENERATED ogl.nv.swg 4
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glViewportPositionWScaleNV = func(index: GLuint, xcoeff: GLfloat, ycoeff: GLfloat)
 internal var ext_glViewportPositionWScaleNV: maybe extType_glViewportPositionWScaleNV
@@ -274,6 +288,7 @@ public func glViewportPositionWScaleNV(index: GLuint, xcoeff: GLfloat, ycoeff: G
     let exfn_ = unwrap ext_glViewportPositionWScaleNV
     exfn_(index, xcoeff, ycoeff)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------------- GL_NV_command_list --------------------------- */
@@ -300,6 +315,8 @@ const GL_SCISSOR_COMMAND_NV                 = 0x0011
 const GL_FRONT_FACE_COMMAND_NV              = 0x0012
 
 // BEGIN GENERATED ogl.nv.swg 5
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCallCommandListNV = func(list: GLuint)
 internal var ext_glCallCommandListNV: maybe extType_glCallCommandListNV
@@ -452,6 +469,7 @@ public func glStateCaptureNV(state: GLuint, mode: GLenum)
     let exfn_ = unwrap ext_glStateCaptureNV
     exfn_(state, mode)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_NV_compute_shader_derivatives -------------------- */
@@ -467,6 +485,8 @@ const GL_QUERY_BY_REGION_WAIT_NV    = 0x8E15
 const GL_QUERY_BY_REGION_NO_WAIT_NV = 0x8E16
 
 // BEGIN GENERATED ogl.nv.swg 6
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBeginConditionalRenderNV = func(id: GLuint, mode: GLenum)
 internal var ext_glBeginConditionalRenderNV: maybe extType_glBeginConditionalRenderNV
@@ -484,6 +504,7 @@ public func glEndConditionalRenderNV()
     let exfn_ = unwrap ext_glEndConditionalRenderNV
     exfn_()
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_NV_conservative_raster ----------------------- */
@@ -495,6 +516,8 @@ const GL_SUBPIXEL_PRECISION_BIAS_Y_BITS_NV   = 0x9348
 const GL_MAX_SUBPIXEL_PRECISION_BIAS_BITS_NV = 0x9349
 
 // BEGIN GENERATED ogl.nv.swg 7
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glSubpixelPrecisionBiasNV = func(xbits: GLuint, ybits: GLuint)
 internal var ext_glSubpixelPrecisionBiasNV: maybe extType_glSubpixelPrecisionBiasNV
@@ -503,6 +526,7 @@ public func glSubpixelPrecisionBiasNV(xbits: GLuint, ybits: GLuint)
     let exfn_ = unwrap ext_glSubpixelPrecisionBiasNV
     exfn_(xbits, ybits)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_NV_conservative_raster_dilate -------------------- */
@@ -513,6 +537,8 @@ const GL_CONSERVATIVE_RASTER_DILATE_RANGE_NV       = 0x937A
 const GL_CONSERVATIVE_RASTER_DILATE_GRANULARITY_NV = 0x937B
 
 // BEGIN GENERATED ogl.nv.swg 8
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glConservativeRasterParameterfNV = func(pname: GLenum, value: GLfloat)
 internal var ext_glConservativeRasterParameterfNV: maybe extType_glConservativeRasterParameterfNV
@@ -521,6 +547,7 @@ public func glConservativeRasterParameterfNV(pname: GLenum, value: GLfloat)
     let exfn_ = unwrap ext_glConservativeRasterParameterfNV
     exfn_(pname, value)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_NV_conservative_raster_pre_snap ------------------- */
@@ -536,6 +563,8 @@ const GL_CONSERVATIVE_RASTER_MODE_POST_SNAP_NV          = 0x954E
 const GL_CONSERVATIVE_RASTER_MODE_PRE_SNAP_TRIANGLES_NV = 0x954F
 
 // BEGIN GENERATED ogl.nv.swg 9
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glConservativeRasterParameteriNV = func(pname: GLenum, param: GLint)
 internal var ext_glConservativeRasterParameteriNV: maybe extType_glConservativeRasterParameteriNV
@@ -544,6 +573,7 @@ public func glConservativeRasterParameteriNV(pname: GLenum, param: GLint)
     let exfn_ = unwrap ext_glConservativeRasterParameteriNV
     exfn_(pname, param)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------- GL_NV_conservative_raster_underestimation --------------- */
@@ -559,6 +589,8 @@ const GL_FLOAT_32_UNSIGNED_INT_24_8_REV_NV = 0x8DAD
 const GL_DEPTH_BUFFER_FLOAT_MODE_NV        = 0x8DAF
 
 // BEGIN GENERATED ogl.nv.swg 10
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glClearDepthdNV = func(depth: GLdouble)
 internal var ext_glClearDepthdNV: maybe extType_glClearDepthdNV
@@ -585,6 +617,7 @@ public func glDepthRangedNV(zNear: GLdouble, zFar: GLdouble)
     let exfn_ = unwrap ext_glDepthRangedNV
     exfn_(zNear, zFar)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_NV_draw_vulkan_image ------------------------ */
@@ -594,6 +627,8 @@ alias GLVULKANPROCNV = maybe *void
 const GL_NV_draw_vulkan_image = 1
 
 // BEGIN GENERATED ogl.nv.swg 11
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDrawVkImageNV = func(vkImage: GLuint64, sampler: GLuint, x0: GLfloat, y0: GLfloat, x1: GLfloat, y1: GLfloat, z: GLfloat, s0: GLfloat, t0: GLfloat, s1: GLfloat, t1: GLfloat)
 internal var ext_glDrawVkImageNV: maybe extType_glDrawVkImageNV
@@ -638,6 +673,7 @@ public func glWaitVkSemaphoreNV(vkSemaphore: GLuint64)
     let exfn_ = unwrap ext_glWaitVkSemaphoreNV
     exfn_(vkSemaphore)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------- GL_NV_fill_rectangle -------------------------- */
@@ -652,6 +688,8 @@ const GL_FRAGMENT_COVERAGE_TO_COLOR_NV = 0x92DD
 const GL_FRAGMENT_COVERAGE_COLOR_NV    = 0x92DE
 
 // BEGIN GENERATED ogl.nv.swg 12
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFragmentCoverageColorNV = func(color: GLuint)
 internal var ext_glFragmentCoverageColorNV: maybe extType_glFragmentCoverageColorNV
@@ -660,6 +698,7 @@ public func glFragmentCoverageColorNV(color: GLuint)
     let exfn_ = unwrap ext_glFragmentCoverageColorNV
     exfn_(color)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_NV_fragment_shader_barycentric ------------------- */
@@ -683,6 +722,8 @@ const GL_COVERAGE_MODULATION_NV             = 0x9332
 const GL_COVERAGE_MODULATION_TABLE_SIZE_NV  = 0x9333
 
 // BEGIN GENERATED ogl.nv.swg 13
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCoverageModulationNV = func(components: GLenum)
 internal var ext_glCoverageModulationNV: maybe extType_glCoverageModulationNV
@@ -709,6 +750,7 @@ public func glGetCoverageModulationTableNV(bufSize: GLsizei, v: maybe *GLfloat)
     let exfn_ = unwrap ext_glGetCoverageModulationTableNV
     exfn_(bufSize, v)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------- GL_NV_framebuffer_multisample_coverage ----------------- */
@@ -720,6 +762,8 @@ const GL_MAX_MULTISAMPLE_COVERAGE_MODES_NV   = 0x8E11
 const GL_MULTISAMPLE_COVERAGE_MODES_NV       = 0x8E12
 
 // BEGIN GENERATED ogl.nv.swg 14
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glRenderbufferStorageMultisampleCoverageNV = func(target: GLenum, coverageSamples: GLsizei, colorSamples: GLsizei, internalformat: GLenum, width: GLsizei, height: GLsizei)
 internal var ext_glRenderbufferStorageMultisampleCoverageNV: maybe extType_glRenderbufferStorageMultisampleCoverageNV
@@ -728,6 +772,7 @@ public func glRenderbufferStorageMultisampleCoverageNV(target: GLenum, coverageS
     let exfn_ = unwrap ext_glRenderbufferStorageMultisampleCoverageNV
     exfn_(target, coverageSamples, colorSamples, internalformat, width, height)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_NV_geometry_shader_passthrough ------------------- */
@@ -769,6 +814,8 @@ const GL_FLOAT16_VEC3_NV        = 0x8FFA
 const GL_FLOAT16_VEC4_NV        = 0x8FFB
 
 // BEGIN GENERATED ogl.nv.swg 15
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetUniformi64vNV = func(program: GLuint, location: GLint, params: maybe *GLint64EXT)
 internal var ext_glGetUniformi64vNV: maybe extType_glGetUniformi64vNV
@@ -1065,6 +1112,7 @@ public func glUniform4ui64vNV(location: GLint, count: GLsizei, value: maybe *con
     let exfn_ = unwrap ext_glUniform4ui64vNV
     exfn_(location, count, value)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_NV_internalformat_sample_query ------------------- */
@@ -1076,6 +1124,8 @@ const GL_SUPERSAMPLE_SCALE_Y_NV         = 0x9373
 const GL_CONFORMANT_NV                  = 0x9374
 
 // BEGIN GENERATED ogl.nv.swg 16
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetInternalformatSampleivNV = func(target: GLenum, internalformat: GLenum, samples: GLsizei, pname: GLenum, count: GLsizei, params: maybe *GLint)
 internal var ext_glGetInternalformatSampleivNV: maybe extType_glGetInternalformatSampleivNV
@@ -1084,6 +1134,7 @@ public func glGetInternalformatSampleivNV(target: GLenum, internalformat: GLenum
     let exfn_ = unwrap ext_glGetInternalformatSampleivNV
     exfn_(target, internalformat, samples, pname, count, params)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_NV_memory_attachment ------------------------ */
@@ -1101,6 +1152,8 @@ const GL_MAX_DETACHED_TEXTURES_NV       = 0x95AC
 const GL_MAX_DETACHED_BUFFERS_NV        = 0x95AD
 
 // BEGIN GENERATED ogl.nv.swg 17
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBufferAttachMemoryNV = func(target: GLenum, memory: GLuint, offset: GLuint64)
 internal var ext_glBufferAttachMemoryNV: maybe extType_glBufferAttachMemoryNV
@@ -1154,6 +1207,7 @@ public func glTextureAttachMemoryNV(texture: GLuint, memory: GLuint, offset: GLu
     let exfn_ = unwrap ext_glTextureAttachMemoryNV
     exfn_(texture, memory, offset)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_NV_memory_object_sparse ----------------------- */
@@ -1161,6 +1215,8 @@ public func glTextureAttachMemoryNV(texture: GLuint, memory: GLuint, offset: GLu
 const GL_NV_memory_object_sparse = 1
 
 // BEGIN GENERATED ogl.nv.swg 18
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBufferPageCommitmentMemNV = func(target: GLenum, offset: GLintptr, size: GLsizeiptr, memory: GLuint, memOffset: GLuint64, commit: GLboolean)
 internal var ext_glBufferPageCommitmentMemNV: maybe extType_glBufferPageCommitmentMemNV
@@ -1196,6 +1252,7 @@ public func glTexturePageCommitmentMemNV(texture: GLuint, layer: GLint, level: G
     let exfn_ = unwrap ext_glTexturePageCommitmentMemNV
     exfn_(texture, layer, level, xoffset, yoffset, zoffset, width, height, depth, memory, offset, commit)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------------------- GL_NV_mesh_shader --------------------------- */
@@ -1251,6 +1308,8 @@ const GL_ATOMIC_COUNTER_BUFFER_REFERENCED_BY_MESH_SHADER_NV = 0x959E
 const GL_ATOMIC_COUNTER_BUFFER_REFERENCED_BY_TASK_SHADER_NV = 0x959F
 
 // BEGIN GENERATED ogl.nv.swg 19
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDrawMeshTasksIndirectNV = func(indirect: GLintptr)
 internal var ext_glDrawMeshTasksIndirectNV: maybe extType_glDrawMeshTasksIndirectNV
@@ -1286,6 +1345,7 @@ public func glMultiDrawMeshTasksIndirectNV(indirect: GLintptr, drawcount: GLsize
     let exfn_ = unwrap ext_glMultiDrawMeshTasksIndirectNV
     exfn_(indirect, drawcount, stride)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------- GL_NV_path_rendering -------------------------- */
@@ -1446,6 +1506,8 @@ const GL_PATH_TRANSPOSE_PROJECTION_MATRIX_NV     = 0x84E4
 const GL_FRAGMENT_INPUT_NV                       = 0x936D
 
 // BEGIN GENERATED ogl.nv.swg 20
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCopyPathNV = func(resultPath: GLuint, srcPath: GLuint)
 internal var ext_glCopyPathNV: maybe extType_glCopyPathNV
@@ -1958,6 +2020,7 @@ public func glWeightPathsNV(resultPath: GLuint, numPaths: GLsizei, paths: maybe 
     let exfn_ = unwrap ext_glWeightPathsNV
     exfn_(resultPath, numPaths, paths, weights)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_NV_path_rendering_shared_edge -------------------- */
@@ -1989,6 +2052,8 @@ const GL_FRAMEBUFFER_PROGRAMMABLE_SAMPLE_LOCATIONS_NV = 0x9342
 const GL_FRAMEBUFFER_SAMPLE_LOCATION_PIXEL_GRID_NV    = 0x9343
 
 // BEGIN GENERATED ogl.nv.swg 21
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferSampleLocationsfvNV = func(target: GLenum, start: GLuint, count: GLsizei, v: maybe *const GLfloat)
 internal var ext_glFramebufferSampleLocationsfvNV: maybe extType_glFramebufferSampleLocationsfvNV
@@ -2015,6 +2080,7 @@ public func glResolveDepthValuesNV()
     let exfn_ = unwrap ext_glResolveDepthValuesNV
     exfn_()
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_NV_sample_mask_override_coverage ------------------ */
@@ -2028,6 +2094,8 @@ const GL_SCISSOR_TEST_EXCLUSIVE_NV = 0x9555
 const GL_SCISSOR_BOX_EXCLUSIVE_NV  = 0x9556
 
 // BEGIN GENERATED ogl.nv.swg 22
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glScissorExclusiveArrayvNV = func(first: GLuint, count: GLsizei, v: maybe *const GLint)
 internal var ext_glScissorExclusiveArrayvNV: maybe extType_glScissorExclusiveArrayvNV
@@ -2045,6 +2113,7 @@ public func glScissorExclusiveNV(x: GLint, y: GLint, width: GLsizei, height: GLs
     let exfn_ = unwrap ext_glScissorExclusiveNV
     exfn_(x, y, width, height)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------------- GL_NV_shader_atomic_counters ---------------------- */
@@ -2075,6 +2144,8 @@ const GL_GPU_ADDRESS_NV               = 0x8F34
 const GL_MAX_SHADER_BUFFER_ADDRESS_NV = 0x8F35
 
 // BEGIN GENERATED ogl.nv.swg 23
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetBufferParameterui64vNV = func(target: GLenum, pname: GLenum, params: maybe *GLuint64EXT)
 internal var ext_glGetBufferParameterui64vNV: maybe extType_glGetBufferParameterui64vNV
@@ -2200,6 +2271,7 @@ public func glUniformui64vNV(location: GLint, count: GLsizei, value: maybe *cons
     let exfn_ = unwrap ext_glUniformui64vNV
     exfn_(location, count, value)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_NV_shader_buffer_store ----------------------- */
@@ -2253,6 +2325,8 @@ const GL_SHADING_RATE_SAMPLE_ORDER_PIXEL_MAJOR_NV    = 0x95AF
 const GL_SHADING_RATE_SAMPLE_ORDER_SAMPLE_MAJOR_NV   = 0x95B0
 
 // BEGIN GENERATED ogl.nv.swg 24
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindShadingRateImageNV = func(texture: GLuint)
 internal var ext_glBindShadingRateImageNV: maybe extType_glBindShadingRateImageNV
@@ -2315,6 +2389,7 @@ public func glShadingRateSampleOrderNV(order: GLenum)
     let exfn_ = unwrap ext_glShadingRateSampleOrderNV
     exfn_(order)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_NV_stereo_view_rendering ---------------------- */
@@ -2326,6 +2401,8 @@ const GL_NV_stereo_view_rendering = 1
 const GL_NV_texture_barrier = 1
 
 // BEGIN GENERATED ogl.nv.swg 25
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glTextureBarrierNV = func()
 internal var ext_glTextureBarrierNV: maybe extType_glTextureBarrierNV
@@ -2334,6 +2411,7 @@ public func glTextureBarrierNV()
     let exfn_ = unwrap ext_glTextureBarrierNV
     exfn_()
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_NV_texture_rectangle_compressed ------------------- */
@@ -2356,6 +2434,8 @@ const GL_UNIFORM_BUFFER_LENGTH_NV         = 0x9370
 const GL_NV_vertex_attrib_integer_64bit = 1
 
 // BEGIN GENERATED ogl.nv.swg 26
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetVertexAttribLi64vNV = func(index: GLuint, pname: GLenum, params: maybe *GLint64EXT)
 internal var ext_glGetVertexAttribLi64vNV: maybe extType_glGetVertexAttribLi64vNV
@@ -2526,6 +2606,7 @@ public func glVertexAttribLFormatNV(index: GLuint, size: GLint, type: GLenum, st
     let exfn_ = unwrap ext_glVertexAttribLFormatNV
     exfn_(index, size, type, stride)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_NV_vertex_buffer_unified_memory ------------------- */
@@ -2558,6 +2639,8 @@ const GL_DRAW_INDIRECT_ADDRESS_NV         = 0x8F41
 const GL_DRAW_INDIRECT_LENGTH_NV          = 0x8F42
 
 // BEGIN GENERATED ogl.nv.swg 27
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBufferAddressRangeNV = func(pname: GLenum, index: GLuint, address: GLuint64EXT, length: GLsizeiptr)
 internal var ext_glBufferAddressRangeNV: maybe extType_glBufferAddressRangeNV
@@ -2665,6 +2748,7 @@ public func glVertexFormatNV(size: GLint, type: GLenum, stride: GLsizei)
     let exfn_ = unwrap ext_glVertexFormatNV
     exfn_(size, type, stride)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------- GL_NV_viewport_array2 ------------------------- */
@@ -2688,6 +2772,8 @@ const GL_VIEWPORT_SWIZZLE_Z_NV          = 0x935A
 const GL_VIEWPORT_SWIZZLE_W_NV          = 0x935B
 
 // BEGIN GENERATED ogl.nv.swg 28
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glViewportSwizzleNV = func(index: GLuint, swizzlex: GLenum, swizzley: GLenum, swizzlez: GLenum, swizzlew: GLenum)
 internal var ext_glViewportSwizzleNV: maybe extType_glViewportSwizzleNV
@@ -2696,4 +2782,5 @@ public func glViewportSwizzleNV(index: GLuint, swizzlex: GLenum, swizzley: GLenu
     let exfn_ = unwrap ext_glViewportSwizzleNV
     exfn_(index, swizzlex, swizzley, swizzlez, swizzlew)
 }
+// swc-format on
 // END GENERATED

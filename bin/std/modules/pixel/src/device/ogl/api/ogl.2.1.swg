@@ -2,6 +2,8 @@
 #global namespace Ogl
 
 // BEGIN GENERATED ogl.2.1.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glUniformMatrix2x3fv = func(location: GLint, count: GLsizei, transpose: GLboolean, value: maybe *const GLfloat)
 internal var ext_glUniformMatrix2x3fv: maybe extType_glUniformMatrix2x3fv
@@ -55,6 +57,7 @@ public func glUniformMatrix4x3fv(location: GLint, count: GLsizei, transpose: GLb
     let exfn_ = unwrap ext_glUniformMatrix4x3fv
     exfn_(location, count, transpose, value)
 }
+// swc-format on
 // END GENERATED
 
 const GL_CURRENT_RASTER_SECONDARY_COLOR = 0x845F

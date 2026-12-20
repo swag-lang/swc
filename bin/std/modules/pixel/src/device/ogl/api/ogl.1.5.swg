@@ -7,6 +7,8 @@ alias GLintptr   = s64
 alias GLsizeiptr = s64
 
 // BEGIN GENERATED ogl.1.5.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBeginQuery = func(target: GLenum, id: GLuint)
 internal var ext_glBeginQuery: maybe extType_glBeginQuery
@@ -177,6 +179,7 @@ public func glUnmapBuffer(target: GLenum)->GLboolean
     let exfn_ = unwrap ext_glUnmapBuffer
     return exfn_(target)
 }
+// swc-format on
 // END GENERATED
 
 const GL_CURRENT_FOG_COORD                    = GL_CURRENT_FOG_COORDINATE

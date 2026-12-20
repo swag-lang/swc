@@ -104,6 +104,8 @@ const GL_MAX_FRAMEBUFFER_SAMPLES        = 0x9318
 const GL_ARB_framebuffer_no_attachments = 1
 
 // BEGIN GENERATED ogl.arb.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferParameteri = func(target: GLenum, pname: GLenum, param: GLint)
 internal var ext_glFramebufferParameteri: maybe extType_glFramebufferParameteri
@@ -139,6 +141,7 @@ public func glNamedFramebufferParameteriEXT(framebuffer: GLuint, pname: GLenum, 
     let exfn_ = unwrap ext_glNamedFramebufferParameteriEXT
     exfn_(framebuffer, pname, param)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_ARB_framebuffer_object ----------------------- */
@@ -219,6 +222,8 @@ const GL_MAX_SAMPLES                                  = 0x8D57
 const GL_ARB_framebuffer_object                       = 1
 
 // BEGIN GENERATED ogl.arb.swg 1
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindFramebuffer = func(target: GLenum, framebuffer: GLuint)
 internal var ext_glBindFramebuffer: maybe extType_glBindFramebuffer
@@ -398,6 +403,7 @@ public func glRenderbufferStorageMultisample(target: GLenum, samples: GLsizei, i
     let exfn_ = unwrap ext_glRenderbufferStorageMultisample
     exfn_(target, samples, internalformat, width, height)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_ARB_framebuffer_sRGB ------------------------ */
@@ -413,6 +419,8 @@ const GL_FRAMEBUFFER_SRGB             = 0x8DB9
 const GL_ARB_shading_language_include = 1
 
 // BEGIN GENERATED ogl.arb.swg 2
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCompileShaderIncludeARB = func(shader: GLuint, count: GLsizei, path: maybe *const maybe *GLchar, length: maybe *const GLint)
 internal var ext_glCompileShaderIncludeARB: maybe extType_glCompileShaderIncludeARB
@@ -466,6 +474,7 @@ public func glNamedStringARB(type: GLenum, namelen: GLint, name: maybe *const GL
     let exfn_ = unwrap ext_glNamedStringARB
     exfn_(type, namelen, name, stringlen, str)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_ARB_ES2_compatibility ------------------------ */
@@ -484,6 +493,8 @@ const GL_MULTISAMPLE_LINE_WIDTH_RANGE_ARB       = 0x9381
 const GL_MULTISAMPLE_LINE_WIDTH_GRANULARITY_ARB = 0x9382
 
 // BEGIN GENERATED ogl.arb.swg 3
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glPrimitiveBoundingBoxARB = func(minX: GLfloat, minY: GLfloat, minZ: GLfloat, minW: GLfloat, maxX: GLfloat, maxY: GLfloat, maxZ: GLfloat, maxW: GLfloat)
 internal var ext_glPrimitiveBoundingBoxARB: maybe extType_glPrimitiveBoundingBoxARB
@@ -492,6 +503,7 @@ public func glPrimitiveBoundingBoxARB(minX: GLfloat, minY: GLfloat, minZ: GLfloa
     let exfn_ = unwrap ext_glPrimitiveBoundingBoxARB
     exfn_(minX, minY, minZ, minW, maxX, maxY, maxZ, maxW)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_ARB_ES3_compatibility ------------------------ */
@@ -514,6 +526,8 @@ const GL_ARB_bindless_texture = 1
 const GL_UNSIGNED_INT64_ARB   = 0x140F
 
 // BEGIN GENERATED ogl.arb.swg 4
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetImageHandleARB = func(texture: GLuint, level: GLint, layered: GLboolean, layer: GLint, format: GLenum)->GLuint64
 internal var ext_glGetImageHandleARB: maybe extType_glGetImageHandleARB
@@ -657,6 +671,7 @@ public func glVertexAttribL1ui64vARB(index: GLuint, v: maybe *const GLuint64EXT)
     let exfn_ = unwrap ext_glVertexAttribL1ui64vARB
     exfn_(index, v)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_ARB_blend_func_extended ----------------------- */
@@ -677,6 +692,8 @@ const GL_SYNC_CL_EVENT_ARB = 0x8240
 const GL_SYNC_CL_EVENT_COMPLETE_ARB = 0x8241
 
 // BEGIN GENERATED ogl.arb.swg 5
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCreateSyncFromCLeventARB = func(context: maybe *GLclContext, event: maybe *GLclEvent, flags: GLbitfield)->GLsync
 internal var ext_glCreateSyncFromCLeventARB: maybe extType_glCreateSyncFromCLeventARB
@@ -685,6 +702,7 @@ public func glCreateSyncFromCLeventARB(context: maybe *GLclContext, event: maybe
     let exfn_ = unwrap ext_glCreateSyncFromCLeventARB
     return exfn_(context, event, flags)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_ARB_clear_buffer_object ----------------------- */
@@ -716,6 +734,8 @@ const GL_MAX_COMPUTE_VARIABLE_GROUP_SIZE_ARB        = 0x9345
 const GL_MAX_COMPUTE_FIXED_GROUP_SIZE_ARB           = 0x91BF
 
 // BEGIN GENERATED ogl.arb.swg 6
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDispatchComputeGroupSizeARB = func(num_groups_x: GLuint, num_groups_y: GLuint, num_groups_z: GLuint, group_size_x: GLuint, group_size_y: GLuint, group_size_z: GLuint)
 internal var ext_glDispatchComputeGroupSizeARB: maybe extType_glDispatchComputeGroupSizeARB
@@ -724,6 +744,7 @@ public func glDispatchComputeGroupSizeARB(num_groups_x: GLuint, num_groups_y: GL
     let exfn_ = unwrap ext_glDispatchComputeGroupSizeARB
     exfn_(num_groups_x, num_groups_y, num_groups_z, group_size_x, group_size_y, group_size_z)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_ARB_conditional_render_inverted ------------------- */
@@ -776,6 +797,8 @@ const GL_DEBUG_SEVERITY_MEDIUM_ARB            = 0x9147
 const GL_DEBUG_SEVERITY_LOW_ARB               = 0x9148
 
 // BEGIN GENERATED ogl.arb.swg 7
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDebugMessageCallbackARB = func(callback: GLDEBUGPROCARB, userParam: maybe *const void)
 internal var ext_glDebugMessageCallbackARB: maybe extType_glDebugMessageCallbackARB
@@ -811,6 +834,7 @@ public func glGetDebugMessageLogARB(count: GLuint, bufSize: GLsizei, sources: ma
     let exfn_ = unwrap ext_glGetDebugMessageLogARB
     return exfn_(count, bufSize, sources, types, ids, severities, lengths, messageLog)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_ARB_depth_buffer_float ----------------------- */
@@ -834,6 +858,8 @@ const GL_ARB_direct_state_access = 1
 const GL_ARB_draw_buffers_blend = 1
 
 // BEGIN GENERATED ogl.arb.swg 8
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBlendEquationSeparateiARB = func(buf: GLuint, modeRGB: GLenum, modeAlpha: GLenum)
 internal var ext_glBlendEquationSeparateiARB: maybe extType_glBlendEquationSeparateiARB
@@ -869,6 +895,7 @@ public func glBlendFunciARB(buf: GLuint, src: GLenum, dst: GLenum)
     let exfn_ = unwrap ext_glBlendFunciARB
     exfn_(buf, src, dst)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_ARB_draw_elements_base_vertex -------------------- */
@@ -884,6 +911,8 @@ const GL_ARB_draw_indirect = 1
 const GL_ARB_draw_instanced = 1
 
 // BEGIN GENERATED ogl.arb.swg 9
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDrawArraysInstancedARB = func(mode: GLenum, first: GLint, count: GLsizei, primcount: GLsizei)
 internal var ext_glDrawArraysInstancedARB: maybe extType_glDrawArraysInstancedARB
@@ -901,6 +930,7 @@ public func glDrawElementsInstancedARB(mode: GLenum, count: GLsizei, type: GLenu
     let exfn_ = unwrap ext_glDrawElementsInstancedARB
     exfn_(mode, count, type, indices, primcount)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_ARB_enhanced_layouts ------------------------ */
@@ -950,6 +980,8 @@ const GL_MAX_GEOMETRY_OUTPUT_VERTICES_ARB         = 0x8DE0
 const GL_MAX_GEOMETRY_TOTAL_OUTPUT_COMPONENTS_ARB = 0x8DE1
 
 // BEGIN GENERATED ogl.arb.swg 10
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferTextureARB = func(target: GLenum, attachment: GLenum, texture: GLuint, level: GLint)
 internal var ext_glFramebufferTextureARB: maybe extType_glFramebufferTextureARB
@@ -985,6 +1017,7 @@ public func glProgramParameteriARB(program: GLuint, pname: GLenum, value: GLint)
     let exfn_ = unwrap ext_glProgramParameteriARB
     exfn_(program, pname, value)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_ARB_get_program_binary ----------------------- */
@@ -1002,6 +1035,8 @@ const GL_SHADER_BINARY_FORMAT_SPIR_V_ARB = 0x9551
 const GL_SPIR_V_BINARY_ARB = 0x9552
 
 // BEGIN GENERATED ogl.arb.swg 11
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glSpecializeShaderARB = func(shader: GLuint, pEntryPoint: maybe *const GLchar, numSpecializationConstants: GLuint, pConstantIndex: maybe *const GLuint, pConstantValue: maybe *const GLuint)
 internal var ext_glSpecializeShaderARB: maybe extType_glSpecializeShaderARB
@@ -1010,6 +1045,7 @@ public func glSpecializeShaderARB(shader: GLuint, pEntryPoint: maybe *const GLch
     let exfn_ = unwrap ext_glSpecializeShaderARB
     exfn_(shader, pEntryPoint, numSpecializationConstants, pConstantIndex, pConstantValue)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------------- GL_ARB_gpu_shader5 --------------------------- */
@@ -1032,6 +1068,8 @@ const GL_UNSIGNED_INT64_VEC3_ARB = 0x8FF6
 const GL_UNSIGNED_INT64_VEC4_ARB = 0x8FF7
 
 // BEGIN GENERATED ogl.arb.swg 12
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetUniformi64vARB = func(program: GLuint, location: GLint, params: maybe *GLint64)
 internal var ext_glGetUniformi64vARB: maybe extType_glGetUniformi64vARB
@@ -1355,6 +1393,7 @@ public func glUniform4ui64vARB(location: GLint, count: GLsizei, value: maybe *co
     let exfn_ = unwrap ext_glUniform4ui64vARB
     exfn_(location, count, value)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_ARB_half_float_vertex ------------------------ */
@@ -1368,6 +1407,8 @@ const GL_PARAMETER_BUFFER_ARB         = 0x80EE
 const GL_PARAMETER_BUFFER_BINDING_ARB = 0x80EF
 
 // BEGIN GENERATED ogl.arb.swg 13
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMultiDrawArraysIndirectCountARB = func(mode: GLenum, indirect: maybe *const void, drawcount: GLintptr, maxdrawcount: GLsizei, stride: GLsizei)
 internal var ext_glMultiDrawArraysIndirectCountARB: maybe extType_glMultiDrawArraysIndirectCountARB
@@ -1385,6 +1426,7 @@ public func glMultiDrawElementsIndirectCountARB(mode: GLenum, type: GLenum, indi
     let exfn_ = unwrap ext_glMultiDrawElementsIndirectCountARB
     exfn_(mode, type, indirect, drawcount, maxdrawcount, stride)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_ARB_instanced_arrays ------------------------ */
@@ -1393,6 +1435,8 @@ const GL_ARB_instanced_arrays = 1
 const GL_VERTEX_ATTRIB_ARRAY_DIVISOR_ARB = 0x88FE
 
 // BEGIN GENERATED ogl.arb.swg 14
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glVertexAttribDivisorARB = func(index: GLuint, divisor: GLuint)
 internal var ext_glVertexAttribDivisorARB: maybe extType_glVertexAttribDivisorARB
@@ -1401,6 +1445,7 @@ public func glVertexAttribDivisorARB(index: GLuint, divisor: GLuint)
     let exfn_ = unwrap ext_glVertexAttribDivisorARB
     exfn_(index, divisor)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_ARB_internalformat_query ---------------------- */
@@ -1462,6 +1507,8 @@ const GL_MAX_SHADER_COMPILER_THREADS_ARB = 0x91B0
 const GL_COMPLETION_STATUS_ARB           = 0x91B1
 
 // BEGIN GENERATED ogl.arb.swg 15
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMaxShaderCompilerThreadsARB = func(count: GLuint)
 internal var ext_glMaxShaderCompilerThreadsARB: maybe extType_glMaxShaderCompilerThreadsARB
@@ -1470,6 +1517,7 @@ public func glMaxShaderCompilerThreadsARB(count: GLuint)
     let exfn_ = unwrap ext_glMaxShaderCompilerThreadsARB
     exfn_(count)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_ARB_pipeline_statistics_query -------------------- */
@@ -1530,6 +1578,8 @@ const GL_RESET_NOTIFICATION_STRATEGY_ARB    = 0x8256
 const GL_NO_RESET_NOTIFICATION_ARB          = 0x8261
 
 // BEGIN GENERATED ogl.arb.swg 16
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetGraphicsResetStatusARB = func()->GLenum
 internal var ext_glGetGraphicsResetStatusARB: maybe extType_glGetGraphicsResetStatusARB
@@ -1601,6 +1651,7 @@ public func glReadnPixelsARB(x: GLint, y: GLint, width: GLsizei, height: GLsizei
     let exfn_ = unwrap ext_glReadnPixelsARB
     exfn_(x, y, width, height, format, type, bufSize, data)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_ARB_robustness_isolation ---------------------- */
@@ -1620,6 +1671,8 @@ const GL_FRAMEBUFFER_PROGRAMMABLE_SAMPLE_LOCATIONS_ARB = 0x9342
 const GL_FRAMEBUFFER_SAMPLE_LOCATION_PIXEL_GRID_ARB    = 0x9343
 
 // BEGIN GENERATED ogl.arb.swg 17
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glEvaluateDepthValuesARB = func()
 internal var ext_glEvaluateDepthValuesARB: maybe extType_glEvaluateDepthValuesARB
@@ -1646,6 +1699,7 @@ public func glNamedFramebufferSampleLocationsfvARB(framebuffer: GLuint, start: G
     let exfn_ = unwrap ext_glNamedFramebufferSampleLocationsfvARB
     exfn_(framebuffer, start, count, v)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------- GL_ARB_sample_shading ------------------------- */
@@ -1655,6 +1709,8 @@ const GL_SAMPLE_SHADING_ARB = 0x8C36
 const GL_MIN_SAMPLE_SHADING_VALUE_ARB = 0x8C37
 
 // BEGIN GENERATED ogl.arb.swg 18
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMinSampleShadingARB = func(value: GLfloat)
 internal var ext_glMinSampleShadingARB: maybe extType_glMinSampleShadingARB
@@ -1663,6 +1719,7 @@ public func glMinSampleShadingARB(value: GLfloat)
     let exfn_ = unwrap ext_glMinSampleShadingARB
     exfn_(value)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_ARB_sampler_objects ------------------------- */
@@ -1756,6 +1813,8 @@ const GL_SPARSE_STORAGE_BIT_ARB      = 0x0400
 const GL_SPARSE_BUFFER_PAGE_SIZE_ARB = 0x82F8
 
 // BEGIN GENERATED ogl.arb.swg 19
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBufferPageCommitmentARB = func(target: GLenum, offset: GLintptr, size: GLsizeiptr, commit: GLboolean)
 internal var ext_glBufferPageCommitmentARB: maybe extType_glBufferPageCommitmentARB
@@ -1782,6 +1841,7 @@ public func glNamedBufferPageCommitmentEXT(buffer: GLuint, offset: GLintptr, siz
     let exfn_ = unwrap ext_glNamedBufferPageCommitmentEXT
     exfn_(buffer, offset, size, commit)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------- GL_ARB_sparse_texture ------------------------- */
@@ -1800,6 +1860,8 @@ const GL_MAX_SPARSE_ARRAY_TEXTURE_LAYERS_ARB        = 0x919A
 const GL_SPARSE_TEXTURE_FULL_ARRAY_CUBE_MIPMAPS_ARB = 0x91A9
 
 // BEGIN GENERATED ogl.arb.swg 20
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glTexPageCommitmentARB = func(target: GLenum, level: GLint, xoffset: GLint, yoffset: GLint, zoffset: GLint, width: GLsizei, height: GLsizei, depth: GLsizei, commit: GLboolean)
 internal var ext_glTexPageCommitmentARB: maybe extType_glTexPageCommitmentARB
@@ -1808,6 +1870,7 @@ public func glTexPageCommitmentARB(target: GLenum, level: GLint, xoffset: GLint,
     let exfn_ = unwrap ext_glTexPageCommitmentARB
     exfn_(target, level, xoffset, yoffset, zoffset, width, height, depth, commit)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------ GL_ARB_sparse_texture2 ------------------------- */
@@ -1853,6 +1916,8 @@ const GL_TEXTURE_BUFFER_DATA_STORE_BINDING_ARB = 0x8C2D
 const GL_TEXTURE_BUFFER_FORMAT_ARB   = 0x8C2E
 
 // BEGIN GENERATED ogl.arb.swg 21
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glTexBufferARB = func(target: GLenum, internalformat: GLenum, buffer: GLuint)
 internal var ext_glTexBufferARB: maybe extType_glTexBufferARB
@@ -1861,6 +1926,7 @@ public func glTexBufferARB(target: GLenum, internalformat: GLenum, buffer: GLuin
     let exfn_ = unwrap ext_glTexBufferARB
     exfn_(target, internalformat, buffer)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_ARB_texture_buffer_object_rgb32 ------------------- */
@@ -2019,6 +2085,8 @@ const GL_ARB_vertex_type_2_10_10_10_rev = 1
 const GL_ARB_viewport_array = 1
 
 // BEGIN GENERATED ogl.arb.swg 22
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDepthRangeArraydvNV = func(first: GLuint, count: GLsizei, v: maybe *const GLdouble)
 internal var ext_glDepthRangeArraydvNV: maybe extType_glDepthRangeArraydvNV
@@ -2036,4 +2104,5 @@ public func glDepthRangeIndexeddNV(index: GLuint, n: GLdouble, f: GLdouble)
     let exfn_ = unwrap ext_glDepthRangeIndexeddNV
     exfn_(index, n, f)
 }
+// swc-format on
 // END GENERATED

@@ -12,6 +12,8 @@ const GL_MAX_VIEWS_OVR                                      = 0x9631
 const GL_FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR            = 0x9633
 
 // BEGIN GENERATED ogl.ovr.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferTextureMultiviewOVR = func(target: GLenum, attachment: GLenum, texture: GLuint, level: GLint, baseViewIndex: GLint, numViews: GLsizei)
 internal var ext_glFramebufferTextureMultiviewOVR: maybe extType_glFramebufferTextureMultiviewOVR
@@ -29,6 +31,7 @@ public func glNamedFramebufferTextureMultiviewOVR(framebuffer: GLuint, attachmen
     let exfn_ = unwrap ext_glNamedFramebufferTextureMultiviewOVR
     exfn_(framebuffer, attachment, texture, level, baseViewIndex, numViews)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------------------- GL_OVR_multiview2 --------------------------- */

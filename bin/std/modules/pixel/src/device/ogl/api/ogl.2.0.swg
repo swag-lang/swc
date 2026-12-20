@@ -2,6 +2,8 @@
 #global namespace Ogl
 
 // BEGIN GENERATED ogl.2.0.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glAttachShader = func(program: GLuint, shader: GLuint)
 internal var ext_glAttachShader: maybe extType_glAttachShader
@@ -838,6 +840,7 @@ public func glVertexAttribPointer(index: GLuint, size: GLint, type: GLenum, norm
     let exfn_ = unwrap ext_glVertexAttribPointer
     exfn_(index, size, type, normalized, stride, pointer)
 }
+// swc-format on
 // END GENERATED
 
 const GL_BLEND_EQUATION_RGB               = GL_BLEND_EQUATION

@@ -14,6 +14,8 @@ const GL_MESA_framebuffer_flip_y = 1
 const GL_FRAMEBUFFER_FLIP_Y_MESA = 0x8BBB
 
 // BEGIN GENERATED ogl.mesa.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferParameteriMESA = func(target: GLenum, pname: GLenum, param: GLint)
 internal var ext_glFramebufferParameteriMESA: maybe extType_glFramebufferParameteriMESA
@@ -31,6 +33,7 @@ public func glGetFramebufferParameterivMESA(target: GLenum, pname: GLenum, param
     let exfn_ = unwrap ext_glGetFramebufferParameterivMESA
     exfn_(target, pname, params)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_MESA_framebuffer_swap_xy ---------------------- */

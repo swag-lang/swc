@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.1.3.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glActiveTexture = func(texture: GLenum)
 internal var ext_glActiveTexture: maybe extType_glActiveTexture
@@ -417,6 +419,7 @@ public func glSampleCoverage(value: GLclampf, invert: GLboolean)
     let exfn_ = unwrap ext_glSampleCoverage
     exfn_(value, invert)
 }
+// swc-format on
 // END GENERATED
 
 const GL_MULTISAMPLE                    = 0x809D

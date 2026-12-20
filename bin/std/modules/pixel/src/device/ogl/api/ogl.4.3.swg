@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.3.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindVertexBuffer = func(bindingindex: GLuint, buffer: GLuint, offset: GLintptr, stride: GLsizei)
 internal var ext_glBindVertexBuffer: maybe extType_glBindVertexBuffer
@@ -282,6 +284,7 @@ public func glVertexBindingDivisor(bindingindex: GLuint, divisor: GLuint)
     let exfn_ = unwrap ext_glVertexBindingDivisor
     exfn_(bindingindex, divisor)
 }
+// swc-format on
 // END GENERATED
 
 const GL_NUM_SHADING_LANGUAGE_VERSIONS                      = 0x82E9

@@ -10,6 +10,8 @@ alias GLeglImageOES = maybe *void
 const GL_EXT_EGL_image_storage = 1
 
 // BEGIN GENERATED ogl.ext.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glEGLImageTargetTexStorageEXT = func(target: GLenum, image: GLeglImageOES, attrib_list: maybe *const GLint)
 internal var ext_glEGLImageTargetTexStorageEXT: maybe extType_glEGLImageTargetTexStorageEXT
@@ -27,6 +29,7 @@ public func glEGLImageTargetTextureStorageEXT(texture: GLuint, image: GLeglImage
     let exfn_ = unwrap ext_glEGLImageTargetTextureStorageEXT
     exfn_(texture, image, attrib_list)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------------- GL_EXT_EGL_sync ---------------------------- */
@@ -44,6 +47,8 @@ const GL_QUERY_OBJECT_EXT            = 0x9153
 const GL_VERTEX_ARRAY_OBJECT_EXT     = 0x9154
 
 // BEGIN GENERATED ogl.ext.swg 1
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetObjectLabelEXT = func(type: GLenum, object: GLuint, bufSize: GLsizei, length: maybe *GLsizei, label: maybe *GLchar)
 internal var ext_glGetObjectLabelEXT: maybe extType_glGetObjectLabelEXT
@@ -61,6 +66,7 @@ public func glLabelObjectEXT(type: GLenum, object: GLuint, length: GLsizei, labe
     let exfn_ = unwrap ext_glLabelObjectEXT
     exfn_(type, object, length, label)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------------- GL_EXT_debug_marker -------------------------- */
@@ -68,6 +74,8 @@ public func glLabelObjectEXT(type: GLenum, object: GLuint, length: GLsizei, labe
 const GL_EXT_debug_marker = 1
 
 // BEGIN GENERATED ogl.ext.swg 2
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glInsertEventMarkerEXT = func(length: GLsizei, marker: maybe *const GLchar)
 internal var ext_glInsertEventMarkerEXT: maybe extType_glInsertEventMarkerEXT
@@ -94,6 +102,7 @@ public func glPushGroupMarkerEXT(length: GLsizei, marker: maybe *const GLchar)
     let exfn_ = unwrap ext_glPushGroupMarkerEXT
     exfn_(length, marker)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_EXT_direct_state_access ----------------------- */
@@ -104,6 +113,8 @@ const GL_TRANSPOSE_PROGRAM_MATRIX_EXT   = 0x8E2E
 const GL_PROGRAM_MATRIX_STACK_DEPTH_EXT = 0x8E2F
 
 // BEGIN GENERATED ogl.ext.swg 3
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindMultiTextureEXT = func(texunit: GLenum, target: GLenum, texture: GLuint)
 internal var ext_glBindMultiTextureEXT: maybe extType_glBindMultiTextureEXT
@@ -2362,6 +2373,7 @@ public func glVertexArrayVertexOffsetEXT(vaobj: GLuint, buffer: GLuint, size: GL
     let exfn_ = unwrap ext_glVertexArrayVertexOffsetEXT
     exfn_(vaobj, buffer, size, type, stride, offset)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------------- GL_EXT_draw_instanced ------------------------- */
@@ -2369,6 +2381,8 @@ public func glVertexArrayVertexOffsetEXT(vaobj: GLuint, buffer: GLuint, size: GL
 const GL_EXT_draw_instanced = 1
 
 // BEGIN GENERATED ogl.ext.swg 4
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDrawArraysInstancedEXT = func(mode: GLenum, start: GLint, count: GLsizei, primcount: GLsizei)
 internal var ext_glDrawArraysInstancedEXT: maybe extType_glDrawArraysInstancedEXT
@@ -2386,6 +2400,7 @@ public func glDrawElementsInstancedEXT(mode: GLenum, count: GLsizei, type: GLenu
     let exfn_ = unwrap ext_glDrawElementsInstancedEXT
     exfn_(mode, count, type, indices, primcount)
 }
+// swc-format on
 // END GENERATED
 
 /* --------------------- GL_EXT_fragment_shading_rate ---------------------- */
@@ -2420,6 +2435,8 @@ const GL_FRAGMENT_SHADING_RATE_NON_TRIVIAL_COMBINERS_SUPPORTED_EXT              
 const GL_FRAGMENT_SHADING_RATE_PRIMITIVE_RATE_WITH_MULTI_VIEWPORT_SUPPORTED_EXT  = 0x9780
 
 // BEGIN GENERATED ogl.ext.swg 5
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferShadingRateEXT = func(target: GLenum, attachment: GLenum, texture: GLuint, baseLayer: GLint, numLayers: GLsizei, texelWidth: GLsizei, texelHeight: GLsizei)
 internal var ext_glFramebufferShadingRateEXT: maybe extType_glFramebufferShadingRateEXT
@@ -2455,6 +2472,7 @@ public func glShadingRateEXT(rate: GLenum)
     let exfn_ = unwrap ext_glShadingRateEXT
     exfn_(rate)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------------- GL_EXT_mesh_shader --------------------------- */
@@ -2528,6 +2546,8 @@ const GL_ATOMIC_COUNTER_BUFFER_REFERENCED_BY_MESH_SHADER_EXT = 0x959E
 const GL_ATOMIC_COUNTER_BUFFER_REFERENCED_BY_TASK_SHADER_EXT = 0x959F
 
 // BEGIN GENERATED ogl.ext.swg 6
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDrawMeshTasksEXT = func(num_groups_x: GLuint, num_groups_y: GLuint, num_groups_z: GLuint)
 internal var ext_glDrawMeshTasksEXT: maybe extType_glDrawMeshTasksEXT
@@ -2563,6 +2583,7 @@ public func glMultiDrawMeshTasksIndirectEXT(indirect: GLintptr, drawcount: GLsiz
     let exfn_ = unwrap ext_glMultiDrawMeshTasksIndirectEXT
     exfn_(indirect, drawcount, stride)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------- GL_EXT_multiview_tessellation_geometry_shader ------------- */
@@ -2583,6 +2604,8 @@ const GL_EXT_polygon_offset_clamp = 1
 const GL_POLYGON_OFFSET_CLAMP_EXT = 0x8E1B
 
 // BEGIN GENERATED ogl.ext.swg 7
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glPolygonOffsetClampEXT = func(factor: GLfloat, units: GLfloat, clamp: GLfloat)
 internal var ext_glPolygonOffsetClampEXT: maybe extType_glPolygonOffsetClampEXT
@@ -2591,6 +2614,7 @@ public func glPolygonOffsetClampEXT(factor: GLfloat, units: GLfloat, clamp: GLfl
     let exfn_ = unwrap ext_glPolygonOffsetClampEXT
     exfn_(factor, units, clamp)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_EXT_post_depth_coverage ----------------------- */
@@ -2608,6 +2632,8 @@ const GL_MULTISAMPLE_RASTERIZATION_ALLOWED_EXT = 0x932B
 const GL_EFFECTIVE_RASTER_SAMPLES_EXT          = 0x932C
 
 // BEGIN GENERATED ogl.ext.swg 8
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glRasterSamplesEXT = func(samples: GLuint, fixedsamplelocations: GLboolean)
 internal var ext_glRasterSamplesEXT: maybe extType_glRasterSamplesEXT
@@ -2616,6 +2642,7 @@ public func glRasterSamplesEXT(samples: GLuint, fixedsamplelocations: GLboolean)
     let exfn_ = unwrap ext_glRasterSamplesEXT
     exfn_(samples, fixedsamplelocations)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------- GL_EXT_separate_shader_objects --------------------- */
@@ -2624,6 +2651,8 @@ const GL_EXT_separate_shader_objects = 1
 const GL_ACTIVE_PROGRAM_EXT = 0x8B8D
 
 // BEGIN GENERATED ogl.ext.swg 9
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glActiveProgramEXT = func(program: GLuint)
 internal var ext_glActiveProgramEXT: maybe extType_glActiveProgramEXT
@@ -2650,6 +2679,7 @@ public func glUseShaderProgramEXT(type: GLenum, program: GLuint)
     let exfn_ = unwrap ext_glUseShaderProgramEXT
     exfn_(type, program)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------- GL_EXT_shader_framebuffer_fetch -------------------- */
@@ -2662,6 +2692,8 @@ const GL_FRAGMENT_SHADER_DISCARDS_SAMPLES_EXT = 0x8A52
 const GL_EXT_shader_framebuffer_fetch_non_coherent = 1
 
 // BEGIN GENERATED ogl.ext.swg 10
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glFramebufferFetchBarrierEXT = func()
 internal var ext_glFramebufferFetchBarrierEXT: maybe extType_glFramebufferFetchBarrierEXT
@@ -2670,6 +2702,7 @@ public func glFramebufferFetchBarrierEXT()
     let exfn_ = unwrap ext_glFramebufferFetchBarrierEXT
     exfn_()
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_EXT_shader_integer_mix ----------------------- */
@@ -2753,6 +2786,8 @@ const GL_R16F_EXT                     = 0x822D
 const GL_RG16F_EXT                    = 0x822F
 
 // BEGIN GENERATED ogl.ext.swg 11
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glTexStorage1DEXT = func(target: GLenum, levels: GLsizei, internalformat: GLenum, width: GLsizei)
 internal var ext_glTexStorage1DEXT: maybe extType_glTexStorage1DEXT
@@ -2779,6 +2814,7 @@ public func glTexStorage3DEXT(target: GLenum, levels: GLsizei, internalformat: G
     let exfn_ = unwrap ext_glTexStorage3DEXT
     exfn_(target, levels, internalformat, width, height, depth)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------------- GL_EXT_window_rectangles ------------------------ */
@@ -2792,6 +2828,8 @@ const GL_MAX_WINDOW_RECTANGLES_EXT = 0x8F14
 const GL_NUM_WINDOW_RECTANGLES_EXT = 0x8F15
 
 // BEGIN GENERATED ogl.ext.swg 12
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glWindowRectanglesEXT = func(mode: GLenum, count: GLsizei, box: maybe *const GLint)
 internal var ext_glWindowRectanglesEXT: maybe extType_glWindowRectanglesEXT
@@ -2800,6 +2838,7 @@ public func glWindowRectanglesEXT(mode: GLenum, count: GLsizei, box: maybe *cons
     let exfn_ = unwrap ext_glWindowRectanglesEXT
     exfn_(mode, count, box)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_EXT_external_objects ------------------------- */
@@ -2813,6 +2852,8 @@ const GL_DEVICE_UUID_EXT             = 0x9597
 const GL_DRIVER_UUID_EXT             = 0x9598
 
 // BEGIN GENERATED ogl.ext.swg 13
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glGetUnsignedBytevEXT = func(pname: GLenum, data: maybe *GLubyte)
 internal var ext_glGetUnsignedBytevEXT: maybe extType_glGetUnsignedBytevEXT
@@ -2902,6 +2943,7 @@ public func glSignalSemaphoreEXT(semaphore: GLuint, bufferCount: GLuint, buffers
     let exfn_ = unwrap ext_glSignalSemaphoreEXT
     exfn_(semaphore, bufferCount, buffers, textureCount, textures, destinationLayouts)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------- GL_EXT_external_objects_fd ------------------------- */
@@ -2910,6 +2952,8 @@ const GL_EXT_memory_object_fd      = 1
 const GL_HANDLE_TYPE_OPAQUE_FD_EXT = 0x9586
 
 // BEGIN GENERATED ogl.ext.swg 14
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glImportMemoryFdEXT = func(memory: GLuint, size: GLuint64, handleType: GLenum, fd: GLint)
 internal var ext_glImportMemoryFdEXT: maybe extType_glImportMemoryFdEXT
@@ -2927,6 +2971,7 @@ public func glImportSemaphoreFdEXT(semaphore: GLuint, handleType: GLenum, fd: GL
     let exfn_ = unwrap ext_glImportSemaphoreFdEXT
     exfn_(semaphore, handleType, fd)
 }
+// swc-format on
 // END GENERATED
 
 /* ------------------ GL_EXT_external_objects_win32 ----------------------- */
@@ -2936,6 +2981,8 @@ const GL_EXT_semaphore_win32          = 1
 const GL_HANDLE_TYPE_OPAQUE_WIN32_EXT = 0x9587
 
 // BEGIN GENERATED ogl.ext.swg 15
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glImportMemoryWin32HandleEXT = func(memory: GLuint, size: GLuint64, handleType: GLenum, handle: maybe *void)
 internal var ext_glImportMemoryWin32HandleEXT: maybe extType_glImportMemoryWin32HandleEXT
@@ -2971,4 +3018,5 @@ public func glImportSemaphoreWin32NameEXT(semaphore: GLuint, handleType: GLenum,
     let exfn_ = unwrap ext_glImportSemaphoreWin32NameEXT
     exfn_(semaphore, handleType, name)
 }
+// swc-format on
 // END GENERATED

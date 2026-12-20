@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.1.2.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glCopyTexSubImage3D = func(target: GLenum, level: GLint, xoffset: GLint, yoffset: GLint, zoffset: GLint, x: GLint, y: GLint, width: GLsizei, height: GLsizei)
 internal var ext_glCopyTexSubImage3D: maybe extType_glCopyTexSubImage3D
@@ -39,6 +41,7 @@ public func glTexSubImage3D(target: GLenum, level: GLint, xoffset: GLint, yoffse
     let exfn_ = unwrap ext_glTexSubImage3D
     exfn_(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels)
 }
+// swc-format on
 // END GENERATED
 
 const GL_SMOOTH_POINT_SIZE_RANGE       = 0x0B12

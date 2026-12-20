@@ -6,6 +6,8 @@ using Swag
 alias GLhalf = u16
 
 // BEGIN GENERATED ogl.3.0.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBeginConditionalRender = func(id: GLuint, mode: GLenum)
 internal var ext_glBeginConditionalRender: maybe extType_glBeginConditionalRender
@@ -581,6 +583,7 @@ public func glVertexAttribIPointer(index: GLuint, size: GLint, type: GLenum, str
     let exfn_ = unwrap ext_glVertexAttribIPointer
     exfn_(index, size, type, stride, pointer)
 }
+// swc-format on
 // END GENERATED
 
 const GL_CLIP_DISTANCE0                                = GL_CLIP_PLANE0

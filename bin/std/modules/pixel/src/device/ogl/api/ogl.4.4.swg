@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.4.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindBuffersBase = func(target: GLenum, first: GLuint, count: GLsizei, buffers: maybe *const GLuint)
 internal var ext_glBindBuffersBase: maybe extType_glBindBuffersBase
@@ -84,6 +86,7 @@ public func glClearTexSubImage(texture: GLuint, level: GLint, xoffset: GLint, yo
     let exfn_ = unwrap ext_glClearTexSubImage
     exfn_(texture, level, xoffset, yoffset, zoffset, width, height, depth, format, type, data)
 }
+// swc-format on
 // END GENERATED
 
 const GL_PRIMITIVE_RESTART_FOR_PATCHES_SUPPORTED = 0x8221

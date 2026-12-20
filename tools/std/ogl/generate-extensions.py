@@ -13,7 +13,8 @@ files under `bin/std/modules/pixel/src/device/ogl/api/`, plus `ogl.extensions.sw
 
 Add an entry point by adding its signature to the right block of `extensions.decl` and running the
 tool. Each region is bracketed by `// BEGIN GENERATED` and `// END GENERATED` lines naming its
-block, and the blocks of a file are numbered in file order.
+block, and the blocks of a file are numbered in file order. The generator inserts formatter
+directives to keep the generated code stable during a repository-wide format pass.
 """
 import argparse
 import re
@@ -102,12 +103,13 @@ def init_source(blocks):
         '// Call this again after switching to a context with different capabilities.',
         'public func glInitExtensions()',
         '{',
+        '    // swc-format off',
     ]
     for key in sorted(blocks, key=lambda item: (item[0], item[1])):
         for match in signatures(blocks[key]):
             name = match.group(1)
             out.append(f'    ext_{name} = cast(maybe extType_{name}, getExtensionAddress(("{name}").buffer))')
-    out.append('}')
+    out += ['    // swc-format on', '}']
     return out
 
 
@@ -119,7 +121,7 @@ def render(path, blocks):
         begin = BEGIN.match(line)
         if begin:
             key = (begin.group(1), int(begin.group(2)))
-            result.append(line)
+            result += [line, '// swc-format off', '']
             result += wrapper(blocks[key])
             inside = True
         elif inside:
@@ -127,7 +129,7 @@ def render(path, blocks):
                 inside = False
                 if result[-1] == '':
                     result.pop()
-                result.append(line)
+                result += ['// swc-format on', line]
         else:
             result.append(line)
     return NL.join(result).encode('utf-8')

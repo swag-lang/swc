@@ -49,6 +49,8 @@ const GL_DEBUG_OUTPUT                     = 0x92E0
 const GL_KHR_debug                        = 1
 
 // BEGIN GENERATED ogl.khr.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glDebugMessageCallback = func(callback: GLDEBUGPROC, userParam: maybe *const void)
 internal var ext_glDebugMessageCallback: maybe extType_glDebugMessageCallback
@@ -138,6 +140,7 @@ public func glPushDebugGroup(source: GLenum, id: GLuint, length: GLsizei, messag
     let exfn_ = unwrap ext_glPushDebugGroup
     exfn_(source, id, length, message)
 }
+// swc-format on
 // END GENERATED
 
 /* -------------------- GL_KHR_blend_equation_advanced --------------------- */
@@ -160,6 +163,8 @@ const GL_HSL_COLOR_KHR      = 0x92AF
 const GL_HSL_LUMINOSITY_KHR = 0x92B0
 
 // BEGIN GENERATED ogl.khr.swg 1
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBlendBarrierKHR = func()
 internal var ext_glBlendBarrierKHR: maybe extType_glBlendBarrierKHR
@@ -168,6 +173,7 @@ public func glBlendBarrierKHR()
     let exfn_ = unwrap ext_glBlendBarrierKHR
     exfn_()
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------- GL_KHR_blend_equation_advanced_coherent ---------------- */
@@ -191,6 +197,8 @@ const GL_MAX_SHADER_COMPILER_THREADS_KHR = 0x91B0
 const GL_COMPLETION_STATUS_KHR           = 0x91B1
 
 // BEGIN GENERATED ogl.khr.swg 2
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMaxShaderCompilerThreadsKHR = func(count: GLuint)
 internal var ext_glMaxShaderCompilerThreadsKHR: maybe extType_glMaxShaderCompilerThreadsKHR
@@ -199,6 +207,7 @@ public func glMaxShaderCompilerThreadsKHR(count: GLuint)
     let exfn_ = unwrap ext_glMaxShaderCompilerThreadsKHR
     exfn_(count)
 }
+// swc-format on
 // END GENERATED
 
 /* ----------------- GL_KHR_robust_buffer_access_behavior ------------------ */

@@ -14,6 +14,8 @@ const GL_NUM_SUPPORTED_MULTISAMPLE_MODES_AMD       = 0x91B6
 const GL_SUPPORTED_MULTISAMPLE_MODES_AMD           = 0x91B7
 
 // BEGIN GENERATED ogl.amd.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glNamedRenderbufferStorageMultisampleAdvancedAMD = func(renderbuffer: GLuint, samples: GLsizei, storageSamples: GLsizei, internalformat: GLenum, width: GLsizei, height: GLsizei)
 internal var ext_glNamedRenderbufferStorageMultisampleAdvancedAMD: maybe extType_glNamedRenderbufferStorageMultisampleAdvancedAMD
@@ -31,6 +33,7 @@ public func glRenderbufferStorageMultisampleAdvancedAMD(target: GLenum, samples:
     let exfn_ = unwrap ext_glRenderbufferStorageMultisampleAdvancedAMD
     exfn_(target, samples, storageSamples, internalformat, width, height)
 }
+// swc-format on
 // END GENERATED
 
 /* ---------------------- GL_AMD_performance_monitor ----------------------- */
@@ -45,6 +48,8 @@ const GL_PERFMON_RESULT_SIZE_AMD      = 0x8BC5
 const GL_PERFMON_RESULT_AMD           = 0x8BC6
 
 // BEGIN GENERATED ogl.amd.swg 1
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBeginPerfMonitorAMD = func(monitor: GLuint)
 internal var ext_glBeginPerfMonitorAMD: maybe extType_glBeginPerfMonitorAMD
@@ -143,4 +148,5 @@ public func glSelectPerfMonitorCountersAMD(monitor: GLuint, enable: GLboolean, g
     let exfn_ = unwrap ext_glSelectPerfMonitorCountersAMD
     exfn_(monitor, enable, group, numCounters, counterList)
 }
+// swc-format on
 // END GENERATED

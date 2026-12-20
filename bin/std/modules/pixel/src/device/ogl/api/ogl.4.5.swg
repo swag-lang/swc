@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.5.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBindTextureUnit = func(unit: GLuint, texture: GLuint)
 internal var ext_glBindTextureUnit: maybe extType_glBindTextureUnit
@@ -975,6 +977,7 @@ public func glVertexArrayVertexBuffers(vaobj: GLuint, first: GLuint, count: GLsi
     let exfn_ = unwrap ext_glVertexArrayVertexBuffers
     exfn_(vaobj, first, count, buffers, offsets, strides)
 }
+// swc-format on
 // END GENERATED
 
 const GL_CONTEXT_FLAG_ROBUST_ACCESS_BIT       = 0x00000004

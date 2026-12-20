@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.6.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glMultiDrawArraysIndirectCount = func(mode: GLenum, indirect: maybe *const GLvoid, drawcount: GLintptr, maxdrawcount: GLsizei, stride: GLsizei)
 internal var ext_glMultiDrawArraysIndirectCount: maybe extType_glMultiDrawArraysIndirectCount
@@ -39,6 +41,7 @@ public func glSpecializeShader(shader: GLuint, pEntryPoint: maybe *const GLchar,
     let exfn_ = unwrap ext_glSpecializeShader
     exfn_(shader, pEntryPoint, numSpecializationConstants, pConstantIndex, pConstantValue)
 }
+// swc-format on
 // END GENERATED
 
 const GL_CONTEXT_FLAG_NO_ERROR_BIT          = 0x00000008

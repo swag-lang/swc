@@ -4,6 +4,8 @@
 using Swag
 
 // BEGIN GENERATED ogl.4.0.swg 0
+// swc-format off
+
 #[Swag.CallingConvention(.C)]
 internal alias extType_glBeginQueryIndexed = func(target: GLenum, index: GLuint, id: GLuint)
 internal var ext_glBeginQueryIndexed: maybe extType_glBeginQueryIndexed
@@ -417,6 +419,7 @@ public func glUniformSubroutinesuiv(shadertype: GLenum, count: GLsizei, indices:
     let exfn_ = unwrap ext_glUniformSubroutinesuiv
     exfn_(shadertype, count, indices)
 }
+// swc-format on
 // END GENERATED
 
 const GL_SAMPLE_SHADING                                     = 0x8C36

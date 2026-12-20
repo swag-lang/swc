@@ -116,6 +116,12 @@ func onResize(window: *Env.Window, width, height: s32)
     g_RC.width  = width
     g_RC.height = height
     g_Painter.setContentScale(window.dpiScale())
+    g_NeedsPaint = true
+}
+
+func onPaint(_: *Env.Window)
+{
+    g_NeedsPaint = true
 }
 
 var g_Window:      Env.Window
@@ -123,6 +129,7 @@ var g_Renderer:    Pixel.RenderOgl
 late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
 var g_RC:          Pixel.RenderContext
+var g_NeedsPaint = true
 
 #main
 {
@@ -146,12 +153,22 @@ var g_RC:          Pixel.RenderContext
     g_LabelFont = g_Renderer.fonts.createFont(typeface, 15)
 
     g_Window.callbacks.onResize = ref onResize
+    g_Window.callbacks.onPaint  = ref onPaint
 
     try g_Window.show()
 
+    let smoke = Env.isSmokeRun()
     var loop: Env.WindowLoop
     while loop.next()
     {
-        try display()
+        if g_NeedsPaint or smoke
+        {
+            g_NeedsPaint = false
+            try display()
+        }
+        else
+        {
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(8))
+        }
     }
 }

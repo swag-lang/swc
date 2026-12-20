@@ -888,7 +888,10 @@ impl Explorer
         }
 
         page.addCommand(ViewerCommands.Refresh, .window)
-        page.addCommand(ViewerCommands.PinFolder, .window)
+        if not .pinFolder.isLocallyVisible()
+        {
+            page.addCommand(ViewerCommands.PinFolder, .window)
+        }
     }
 
     // Reports whether the page lists files in columns the reader can choose. The listing of an

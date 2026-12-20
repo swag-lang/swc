@@ -40,6 +40,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     }
 
     // At full width the sort and match controls have their own anchors.
+    Swag.require(explorer.pinFolder.isLocallyVisible())
     let text  = appStrings()
     let sheet = explorer.createViewOptionsSheet()
     defer sheet.destroy()
@@ -101,6 +102,14 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                         overflow = true
                         Swag.require(row.icon.index == cast(s32, ThemeIcons.ChevronDown))
                     }
+
+                    var pinOffered = false
+                    for ref row in page.rows where row.label.text == appStrings().explore_PinFolder
+                    {
+                        pinOffered = true
+                    }
+
+                    Swag.require(pinOffered == not explorer.pinFolder.isLocallyVisible())
 
                     let sortVisible = explorer.sortButton.isLocallyVisible()
                     Swag.require(overflow == (mode != .Details and not sortVisible))
@@ -290,7 +299,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     window.applyLayout()
     explorer.layoutTools()
     Swag.require(explorer.upButton.isVisible() and not explorer.forwardButton.isVisible())
-    Swag.require(explorer.modeMenu.isVisible())
+    Swag.require(explorer.modeMenu.isVisible() and not explorer.pinFolder.isLocallyVisible())
     Swag.require(explorer.address.isVisible() and explorer.address.position.width >= Explorer.CrumbMinimum)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
 }

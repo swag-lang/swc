@@ -53,6 +53,7 @@ struct CoffObject
     std::vector<CoffInputSection> sections;
     std::vector<CoffInputSymbol>  definedSymbols;
     std::vector<CoffWeakExternal> weakExternals;
+    std::vector<Utf8>             forcedSymbols;
 };
 
 inline uint32_t coffSectionAlignmentFromCharacteristics(uint32_t characteristics)

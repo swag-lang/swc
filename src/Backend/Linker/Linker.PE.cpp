@@ -847,7 +847,7 @@ namespace
     // pulled member that holds one function or one constant; the image and every other member
     // are roots, and so are the first 'ownObjectCount' objects, which are the executable's own.
     // 'ioAliases' must name survivors only.
-    void discardUnreachableContent(std::vector<CoffObject>& objects, const std::vector<FunctionFoldCandidate>& functionCandidates, const LinkImage& image, const size_t ownObjectCount, std::unordered_map<Utf8, Utf8>& ioAliases, std::unordered_set<std::string_view>& outDroppedFunctions)
+    void discardUnreachableContent(std::vector<CoffObject>& objects, const std::vector<FunctionFoldCandidate>& functionCandidates, const LinkImage& image, const size_t ownObjectCount, std::unordered_map<Utf8, Utf8>& ioAliases, std::unordered_set<std::string_view>& outDroppedFunctions, const std::span<const Utf8> forcedSymbols)
     {
         struct Unit
         {
@@ -902,6 +902,8 @@ namespace
                 visitName(relocation.symbolName, addRoot);
         for (const LinkExport& exported : image.exports)
             visitName(exported.symbolName, addRoot);
+        for (const Utf8& symbol : forcedSymbols)
+            visitName(symbol, addRoot);
         visitName(image.entrySymbol, addRoot);
 
         const std::vector<bool>              reached = reachContent(units.size(), roots, [&](const size_t unit, const auto& visit) { visitObject(objects[units[unit].objectIndex], visit); });
@@ -928,12 +930,12 @@ namespace
     // archive members before they merge into the image: fold what is identical, keep one
     // descriptor per type, then leave out the members the image no longer reaches. Each alias
     // names the survivor of a symbol that was folded away.
-    void reduceArchiveContent(std::vector<CoffObject>& objects, const std::vector<FunctionFoldCandidate>& functionCandidates, const LinkImage& image, const size_t ownObjectCount, std::unordered_map<Utf8, Utf8>& outAliases, std::unordered_set<std::string_view>& outDroppedFunctions)
+    void reduceArchiveContent(std::vector<CoffObject>& objects, const std::vector<FunctionFoldCandidate>& functionCandidates, const LinkImage& image, const size_t ownObjectCount, std::unordered_map<Utf8, Utf8>& outAliases, std::unordered_set<std::string_view>& outDroppedFunctions, const std::span<const Utf8> forcedSymbols = {})
     {
         foldIdenticalContent(objects, functionCandidates, image, outAliases, outDroppedFunctions);
         if (unifyArchiveTypeDescriptors(objects, outAliases))
             foldIdenticalContent(objects, functionCandidates, image, outAliases, outDroppedFunctions);
-        discardUnreachableContent(objects, functionCandidates, image, ownObjectCount, outAliases, outDroppedFunctions);
+        discardUnreachableContent(objects, functionCandidates, image, ownObjectCount, outAliases, outDroppedFunctions, forcedSymbols);
     }
 
     // Folded names resolve to the surviving function. Drop their debug records so
@@ -1409,13 +1411,19 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
     std::vector<CoffObject>                    pulledObjects = std::move(ownObjects);
     std::vector<FunctionFoldCandidate>         functionCandidates;
     std::unordered_map<Utf8, CoffWeakExternal> weakExternals;
-    const auto                                 collectWeakExternals = [&](const CoffObject& object) {
+    std::vector<Utf8>                          forcedSymbols;
+    const auto                                 collectDirectives = [&](const CoffObject& object, std::unordered_set<Utf8>& references) {
         for (const CoffWeakExternal& weak : object.weakExternals)
             weakExternals.try_emplace(weak.name, weak);
+        for (const Utf8& forced : object.forcedSymbols)
+        {
+            references.insert(forced);
+            forcedSymbols.push_back(forced);
+        }
     };
     for (size_t index = 0; index < ownObjectCount; ++index)
     {
-        collectWeakExternals(pulledObjects[index]);
+        collectDirectives(pulledObjects[index], undefined);
         FunctionFoldCandidate functionCandidate;
         collectUndefinedAndFunctionCandidate(undefined, pulledObjects[index], defined, functionCandidate);
         if (functionCandidate.symbolName.empty())
@@ -1461,12 +1469,12 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
             if (!readCoffObject(pulled, diag, memberBytes, localNamePrefix))
                 continue;
 
-            collectWeakExternals(pulled);
             for (const CoffInputSymbol& sym : pulled.definedSymbols)
                 defined.insert(pulledDefinedNames.emplace_back(sym.name));
 
             std::unordered_set<Utf8> newUndefined;
-            FunctionFoldCandidate    functionCandidate;
+            collectDirectives(pulled, newUndefined);
+            FunctionFoldCandidate functionCandidate;
             collectUndefinedAndFunctionCandidate(newUndefined, pulled, defined, functionCandidate);
             for (const Utf8& u : newUndefined)
                 if (!imported.contains(u))
@@ -1546,9 +1554,17 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
             redirectWeakRelocations(object.sections);
     }
 
+    for (Utf8& symbol : forcedSymbols)
+    {
+        if (const auto fallback = weakTargets.find(symbol); fallback != weakTargets.end())
+            symbol = fallback->second;
+        if (!defined.contains(symbol) && !imported.contains(symbol))
+            return builder_->reportError(DiagnosticId::cmd_err_link_unresolved_symbol, Diagnostic::ARG_SYM, symbol);
+    }
+
     std::unordered_map<Utf8, Utf8>       aliasMap;
     std::unordered_set<std::string_view> foldedFunctionSymbols;
-    reduceArchiveContent(pulledObjects, functionCandidates, image, ownObjectCount, aliasMap, foldedFunctionSymbols);
+    reduceArchiveContent(pulledObjects, functionCandidates, image, ownObjectCount, aliasMap, foldedFunctionSymbols, forcedSymbols);
 
     std::vector<LinkSymbolAlias> aliases;
     aliases.reserve(aliasMap.size());

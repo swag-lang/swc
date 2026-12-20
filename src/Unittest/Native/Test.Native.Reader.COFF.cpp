@@ -244,10 +244,10 @@ SWC_TEST_BEGIN(CoffReader_SeparatesLocalSymbolsWithTheSameName)
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(CoffReader_ReadsAlternateNameDirectives)
+SWC_TEST_BEGIN(CoffReader_ReadsSymbolDirectives)
 {
     ByteArray                  bytes = makeCoffReaderObject(false);
-    constexpr std::string_view options{" /DEFAULTLIB:ignored \"/ALTERNATENAME:external=local\"\n"};
+    constexpr std::string_view options{" /DEFAULTLIB:ignored \"/ALTERNATENAME:external=local\" /INCLUDE:initializer\n"};
     PE::SectionHeader          section{};
     std::memcpy(section.Name, ".drectve", PE::SIZEOF_SHORT_NAME);
     section.PointerToRawData = static_cast<uint32_t>(bytes.size());
@@ -262,6 +262,8 @@ SWC_TEST_BEGIN(CoffReader_ReadsAlternateNameDirectives)
         return Result::Error;
     const CoffWeakExternal& alternate = object.weakExternals.front();
     if (alternate.name != "external" || alternate.fallback != "local" || !alternate.searchLibrary)
+        return Result::Error;
+    if (object.forcedSymbols.size() != 1 || object.forcedSymbols.front() != "initializer")
         return Result::Error;
 }
 SWC_TEST_END()

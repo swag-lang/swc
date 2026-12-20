@@ -108,7 +108,7 @@ namespace
         uint32_t         value         = 0;
     };
 
-    void readCoffAlternateNames(std::vector<CoffWeakExternal>& outWeakExternals, const std::span<const std::byte> bytes)
+    void readCoffDirectives(CoffObject& object, const std::span<const std::byte> bytes)
     {
         std::string_view directives{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
         if (directives.starts_with("\xEF\xBB\xBF"))
@@ -126,18 +126,26 @@ namespace
             const size_t           end    = quoted ? directives.find('"', 1) : directives.find_first_of(whitespace);
             const std::string_view token  = directives.substr(skip, end == std::string_view::npos ? end : end - skip);
             directives.remove_prefix(end == std::string_view::npos ? directives.size() : end + skip);
-            Utf8 option(token.substr(0, alternateName.size()));
+            const size_t colon = token.find(':');
+            if (colon == std::string_view::npos || colon + 1 == token.size())
+                continue;
+            Utf8 option(token.substr(0, colon + 1));
             option.make_lower();
+            if (option == "/include:")
+            {
+                object.forcedSymbols.emplace_back(token.substr(colon + 1));
+                continue;
+            }
             if (option != alternateName)
                 continue;
-            const std::string_view names = token.substr(alternateName.size());
+            const std::string_view names = token.substr(colon + 1);
             const size_t           split = names.find('=');
             if (split != 0 && split != std::string_view::npos && split + 1 < names.size())
-                outWeakExternals.push_back({Utf8{names.substr(0, split)}, Utf8{names.substr(split + 1)}, true});
+                object.weakExternals.push_back({Utf8{names.substr(0, split)}, Utf8{names.substr(split + 1)}, true});
         }
     }
 
-    bool readCoffContent(std::vector<CoffInputSymbol>& outSymbols, std::vector<CoffInputSection>* outSections, std::vector<CoffWeakExternal>* outWeakExternals, Diagnostic& outDiag, const std::span<const std::byte> bytes, const bool requireLocalRelocations = false, const std::string_view localNamePrefix = {})
+    bool readCoffContent(std::vector<CoffInputSymbol>& outSymbols, CoffObject* outObject, Diagnostic& outDiag, const std::span<const std::byte> bytes, const bool requireLocalRelocations = false, const std::string_view localNamePrefix = {})
     {
         PE::FileHeader fileHeader{};
         if (!tryReadValue(fileHeader, bytes, 0))
@@ -208,14 +216,14 @@ namespace
                 outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_reloc_symbol_out_of_range);
                 return false;
             }
-            if (outWeakExternals && !records[index].name.empty() &&
+            if (outObject && !records[index].name.empty() &&
                 (aux.Characteristics == PE::WEAK_SEARCH_NOLIBRARY || aux.Characteristics == PE::WEAK_SEARCH_LIBRARY || aux.Characteristics == PE::WEAK_SEARCH_ALIAS))
-                outWeakExternals->push_back({Utf8{records[index].name}, Utf8{records[aux.TagIndex].name}, aux.Characteristics == PE::WEAK_SEARCH_LIBRARY});
+                outObject->weakExternals.push_back({Utf8{records[index].name}, Utf8{records[aux.TagIndex].name}, aux.Characteristics == PE::WEAK_SEARCH_LIBRARY});
         }
 
         // Validate every section and relocation, even when the caller only needs defined symbols.
-        if (outSections)
-            outSections->resize(sectionCount);
+        if (outObject)
+            outObject->sections.resize(sectionCount);
 
         for (size_t s = 0; s < sectionCount; ++s)
         {
@@ -248,7 +256,7 @@ namespace
                 }
             }
 
-            CoffInputSection* section = outSections ? &(*outSections)[s] : nullptr;
+            CoffInputSection* section = outObject ? &outObject->sections[s] : nullptr;
             if (section)
             {
                 section->name            = Utf8{name};
@@ -272,8 +280,8 @@ namespace
                     const auto rawEnd   = rawBegin + header.SizeOfRawData;
                     section->bytes.assign(rawBegin, rawEnd);
                 }
-                if (section && outWeakExternals && section->name == ".drectve")
-                    readCoffAlternateNames(*outWeakExternals, bytes.subspan(header.PointerToRawData, header.SizeOfRawData));
+                if (outObject && name == ".drectve")
+                    readCoffDirectives(*outObject, bytes.subspan(header.PointerToRawData, header.SizeOfRawData));
             }
 
             if (header.NumberOfRelocations == 0 && (header.Characteristics & PE::SCN_LNK_NRELOC_OVFL) == 0)
@@ -358,20 +366,20 @@ bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, const ByteArray&
 bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, const std::span<const std::byte> bytes, const std::string_view localNamePrefix)
 {
     outObject = {};
-    return readCoffContent(outObject.definedSymbols, &outObject.sections, &outObject.weakExternals, outDiag, bytes, false, localNamePrefix);
+    return readCoffContent(outObject.definedSymbols, &outObject, outDiag, bytes, false, localNamePrefix);
 }
 
 bool readCoffDefinedSymbols(std::vector<CoffInputSymbol>& outSymbols, Diagnostic& outDiag, const std::span<const std::byte> bytes)
 {
     outSymbols.clear();
-    return readCoffContent(outSymbols, nullptr, nullptr, outDiag, bytes);
+    return readCoffContent(outSymbols, nullptr, outDiag, bytes);
 }
 
 bool isSelfContainedCoffObject(const std::span<const std::byte> bytes, const std::string_view requiredSymbol)
 {
     std::vector<CoffInputSymbol> symbols;
     Diagnostic                   diag;
-    return readCoffContent(symbols, nullptr, nullptr, diag, bytes, true) &&
+    return readCoffContent(symbols, nullptr, diag, bytes, true) &&
            std::ranges::any_of(symbols, [&](const CoffInputSymbol& symbol) { return symbol.name == requiredSymbol; });
 }
 

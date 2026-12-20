@@ -150,6 +150,25 @@ SWC_TEST_BEGIN(CoffReader_DefinedSymbolsPreserveObjectSemantics)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(CoffReader_MergesRelativeRelocationsWithTrailingBytes)
+{
+    for (uint16_t type = PE::REL_AMD64_REL32; type <= PE::REL_AMD64_REL32_5; ++type)
+    {
+        ByteArray bytes = makeCoffReaderObject(false);
+        bytes.writeLe16(RELOC_DATA + offsetof(PE::Relocation, Type), type);
+        std::vector<CoffObject> objects(1);
+        Diagnostic              diag;
+        LinkImage               image;
+        if (!readCoffObject(objects.front(), diag, bytes) || !mergeCoffObjectsIntoImage(image, diag, std::move(objects)))
+            return Result::Error;
+        const LinkReloc& reloc = image.sections.front().relocs.front();
+        if (reloc.kind != LinkRelocKind::Rel32 || reloc.addend != PE::REL_AMD64_REL32 - type ||
+            reloc.offset != 1 || reloc.symbolName != "external" || image.sections.front().bytes.readLe32(0) != 0x12345678)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(CoffReader_FunctionObjectsRequireLocalRelocations)
 {
     constexpr std::string_view function = "defined_function_name";

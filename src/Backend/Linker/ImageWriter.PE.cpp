@@ -532,9 +532,8 @@ bool PEWriter::applyRelocations(Diagnostic& outDiag)
                         return false;
                     }
 
-                    // Measured from the end of the four patched bytes, which is
-                    // where the instruction ends and therefore what the
-                    // processor has in RIP while it executes.
+                    // The relocation addend includes the distance from the patched
+                    // field to any trailing instruction bytes.
                     const int64_t inPlace = static_cast<int32_t>(out.bytes.readLe32(reloc.offset));
                     const int64_t site    = static_cast<int64_t>(out.rva) + reloc.offset + static_cast<int64_t>(sizeof(uint32_t));
                     const int64_t value   = static_cast<int64_t>(targetRva) + inPlace + reloc.addend - site;

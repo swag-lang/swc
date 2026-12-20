@@ -84,6 +84,11 @@ bool linkRelocKindFromCoffType(LinkRelocKind& outKind, uint16_t type)
             outKind = LinkRelocKind::Rva32;
             return true;
         case PE::REL_AMD64_REL32:
+        case PE::REL_AMD64_REL32_1:
+        case PE::REL_AMD64_REL32_2:
+        case PE::REL_AMD64_REL32_3:
+        case PE::REL_AMD64_REL32_4:
+        case PE::REL_AMD64_REL32_5:
             outKind = LinkRelocKind::Rel32;
             return true;
         default:
@@ -385,6 +390,9 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
                 out.offset     = base + reloc.offset;
                 out.symbolName = std::move(reloc.symbolName);
                 out.kind       = kind;
+                // REL32_1 through REL32_5 measure from after the trailing instruction bytes.
+                if (kind == LinkRelocKind::Rel32)
+                    out.addend = PE::REL_AMD64_REL32 - reloc.type;
                 merged.relocs.push_back(std::move(out));
             }
 

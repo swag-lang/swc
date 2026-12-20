@@ -27,6 +27,11 @@ namespace swc::PE
     constexpr uint16_t REL_AMD64_ADDR64   = 0x0001;
     constexpr uint16_t REL_AMD64_ADDR32NB = 0x0003;
     constexpr uint16_t REL_AMD64_REL32    = 0x0004;
+    constexpr uint16_t REL_AMD64_REL32_1  = 0x0005;
+    constexpr uint16_t REL_AMD64_REL32_2  = 0x0006;
+    constexpr uint16_t REL_AMD64_REL32_3  = 0x0007;
+    constexpr uint16_t REL_AMD64_REL32_4  = 0x0008;
+    constexpr uint16_t REL_AMD64_REL32_5  = 0x0009;
     constexpr uint16_t REL_AMD64_SECTION  = 0x000a;
     constexpr uint16_t REL_AMD64_SECREL   = 0x000b;
     constexpr uint8_t  SYM_CLASS_EXTERNAL = 2;

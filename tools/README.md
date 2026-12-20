@@ -219,6 +219,8 @@ Declare the library's C entry points with `#[Swag.Foreign(..., callconv: .C)]`. 
 export those entry points with `extern "C"`. The `link` attribute can name a host archive by its
 absolute path. On Windows, compile the C++ archive with `/MT` and pass
 `--tag Swag.StaticWindowsRuntime` to select the static MSVC runtime and its startup code.
+For a workspace build, pass `--tag "Swag.StaticWindowsRuntime: string = appname"` to select it
+only for the executable whose artifact name is `appname`.
 On Linux, declare the C++ runtime libraries with `#foreignlib`. Use `--rebuild-module` when
 replacing a native archive used by a workspace executable.
 

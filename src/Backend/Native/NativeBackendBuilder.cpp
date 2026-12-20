@@ -1223,9 +1223,18 @@ NativeBackendBuilder::~NativeBackendBuilder()
 
 bool NativeBackendBuilder::usesStaticWindowsRuntime() const
 {
-    return compiler_->cmdLine().targetOs == Runtime::TargetOs::Windows &&
-           compiler_->buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
-           compiler_->findCompilerTag("Swag.StaticWindowsRuntime");
+    if (compiler_->cmdLine().targetOs != Runtime::TargetOs::Windows ||
+        compiler_->buildCfg().backendKind != Runtime::BuildCfgBackendKind::Executable)
+        return false;
+
+    const CompilerTag* tag = compiler_->findCompilerTag("Swag.StaticWindowsRuntime");
+    if (!tag)
+        return false;
+
+    const ConstantValue& value = compiler_->cstMgr().get(tag->cstRef);
+    if (value.isString())
+        return value.getString() == compiler_->artifactName().view();
+    return value.isBool() && value.getBool();
 }
 
 void NativeBackendBuilder::prepareFunctionCache(const bool preparesArtifact)

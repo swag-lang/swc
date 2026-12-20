@@ -86,6 +86,28 @@ using Core, Gui, Gui.Testing, Viewers.Trace
                         " ms, 24 CPU repaints ", renderTime.elapsedMilliseconds(), " ms")
     }
 
+    // A selected slice must still paint at full trace width even when it shares a pixel.
+    const Selected = Location{0, 13741}
+    let event = timeline.document.event(Selected)
+    sendSelection(view, Selected, true, frame: false)
+    let plot = timeline.plot()
+    let rowIndex = timeline.tracks[Selected.track].firstRow
+    let row = timeline.rows[rowIndex]
+    let band = timeline.eventBand(row, timeline.rowTop(plot, rowIndex))
+    let point = timeline.localToSurface(Math.Point{plot.x + plot.width * cast(f32, event.start / timeline.span), band.top + band.height * 0.5})
+    let selected = host.render(window)
+    let x = cast(s32, point.x)
+    let y = cast(s32, point.y)
+    let ink = timeline.themeColors().arc
+    var found = false
+    for px in x until x + 3 where selected.pixelColor(px, y) == ink
+    {
+        found = true
+    }
+
+    Swag.require(found, "the selected slice must retain its accent at full trace width")
+    expect view.runCommand(TraceCommands.Clear, [])
+
     expect view.runCommand(TraceCommands.ToggleOccurrences, [])
     let pane = unwrap view.occurrences
     window.searchBox.setText("sample")

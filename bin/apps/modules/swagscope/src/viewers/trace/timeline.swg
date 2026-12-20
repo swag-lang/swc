@@ -3,6 +3,11 @@
 
 using Core, Gui, Pixel
 
+private struct EventPaintColors
+{
+    tints, hoverTints, inks, hoverInks: [NameColorCount] Color
+}
+
 private enum Drag
 {
     None
@@ -10,6 +15,12 @@ private enum Drag
     Measure
     Pan
     Scrollbar
+}
+
+private struct MeasurementBand
+{
+    bounds: Math.Rectangle
+    startVisible, endVisible: bool
 }
 
 private enum MeasureEdge
@@ -827,38 +838,45 @@ impl Timeline
         painter.drawString(left, top, heading, .headingFont, colors.softText)
     }
 
-    private mtd paintMeasurement(painter: *Painter, plot: Math.Rectangle)
+    private mtd measurementBand(plot: Math.Rectangle)->MeasurementBand
     {
         let measure = .displayedMeasurement()
-        if not measure.hasDuration() or
-           plot.width < 1 or
-           measure.endUs <= .start or
-           measure.startUs >= .start + .span
+        if not measure.hasDuration() or plot.width < 1 or
+           measure.endUs <= .start or measure.startUs >= .start + .span
+        {
+            return {}
+        }
+
+        let x1 = Math.round(.xAt(plot, measure.startUs))
+        let x2 = Math.round(.xAt(plot, measure.endUs))
+        let top = plot.y - .themeMetrics().action_Gap
+        let left = Math.clamp(x1, plot.x, plot.right() - 1)
+        let right = Math.min(plot.right(), Math.max(left + 1, x2))
+        return {{left, top, right - left, plot.bottom() - top - 1}, x1 >= plot.x, x2 <= plot.right()}
+    }
+
+    private mtd paintMeasurementEdges(painter: *Painter, band: MeasurementBand)
+    {
+        let box = band.bounds
+        if box.isEmpty()
         {
             return
         }
 
-        let x1     = Math.round(.xAt(plot, measure.startUs))
-        let x2     = Math.round(.xAt(plot, measure.endUs))
-        let colors = .themeColors()
-        let gap    = .themeMetrics().action_Gap
-        let top    = plot.y - gap
-        let left   = Math.clamp(x1, plot.x, plot.right() - 1)
-        let right  = Math.min(plot.right(), Math.max(left + 1, x2))
-        let height = plot.bottom() - top - 1
-        painter.fillRect({left, top, right - left, height}, colors.arc.withAlphaF32(0.10))
-        painter.fillRect({left, top, right - left, 1}, colors.arc)
-        if x1 >= plot.x
+        let arc = .themeColors().arc
+        let gap = .themeMetrics().action_Gap
+        let grip = Math.min(gap, box.width)
+        painter.fillRect({box.x, box.y, box.width, 1}, arc)
+        if band.startVisible
         {
-            painter.fillRect({left, top, 1, height}, colors.arc.withAlphaF32(0.65))
-            painter.fillRect({left, top, Math.min(gap, right - left), gap}, colors.arc)
+            painter.fillRect({box.x, box.y, 1, box.height}, arc.withAlphaF32(0.65))
+            painter.fillRect({box.x, box.y, grip, gap}, arc)
         }
 
-        if x2 <= plot.right()
+        if band.endVisible
         {
-            painter.fillRect({right - 1, top, 1, height}, colors.arc.withAlphaF32(0.65))
-            let handle = Math.min(gap, right - left)
-            painter.fillRect({right - handle, top, handle, gap}, colors.arc)
+            painter.fillRect({box.right() - 1, box.y, 1, box.height}, arc.withAlphaF32(0.65))
+            painter.fillRect({box.right() - grip, box.y, grip, gap}, arc)
         }
     }
 
@@ -938,6 +956,12 @@ impl Timeline
         painter.fillRect({plot.x - 1, plot.y, 1, rows.height}, colors.line)
         painter.fillRect({box.x, rows.bottom(), box.width, 1}, colors.line)
         .paintRuler(painter, rows)
+        let measure = .measurementBand(plot)
+        if not measure.bounds.isEmpty()
+        {
+            painter.fillRect(measure.bounds, colors.arc.withAlphaF32(0.10))
+        }
+
         painter.pushClippingRect(rows)
 
         var linked: Location
@@ -971,6 +995,7 @@ impl Timeline
             }
         }
 
+        let eventColors = .eventPaintColors()
         for pinned in [false, true]
         {
             let area = .rowsArea(plot, pinned)
@@ -993,7 +1018,7 @@ impl Timeline
                     }
                     else
                     {
-                        .paintEvents(painter, plot, deref row, y, linked, selectedFrame)
+                        .paintEvents(painter, plot, deref row, y, ref eventColors, linked, selectedFrame)
                     }
                 }
             }
@@ -1003,7 +1028,7 @@ impl Timeline
 
         .paintFlows(painter, plot)
         painter.popClippingRect()
-        .paintMeasurement(painter, plot)
+        .paintMeasurementEdges(painter, measure)
         if fixed.height
         {
             painter.fillRect({box.x, fixed.bottom(), box.width, 1}, colors.strongLine)
@@ -1025,7 +1050,36 @@ impl Timeline
         painter.drawRoundRect(box, size.corner_Control, size.corner_Control, colors.line)
     }
 
-    private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32, linked: Location, selectedFrame: s64)
+    private mtd eventPaintColors()->EventPaintColors
+    {
+        let colors = .themeColors()
+        var result: EventPaintColors
+        for color in NameColorCount
+        {
+            result.tints[color]      = Color.lerp(colors.ground, colors.series[color], 0.46)
+            result.hoverTints[color] = Color.lerp(colors.ground, colors.series[color], 0.62)
+            result.inks[color]       = colors.text
+            result.hoverInks[color]  = colors.text
+            result.inks[color].ensureContrast(result.tints[color], 4.5)
+            result.hoverInks[color].ensureContrast(result.hoverTints[color], 4.5)
+        }
+
+        return result
+    }
+
+    private mtd paintPriority(row: DisplayRow, location: Location)->u64
+    {
+        if location.track != row.track or not .document.contains(location) or .document.event(location).row != row.row
+        {
+            return Swag.U64.Max
+        }
+
+        let events = ref .document.tracks[row.track].rows[row.row].events
+        return Slice.findSorted(events.toSlice(), location.event)
+    }
+
+    private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32,
+                            paletteColors: *const EventPaintColors, linked: Location, selectedFrame: s64)
     {
         let colors  = .themeColors()
         let size    = .themeMetrics()
@@ -1036,16 +1090,7 @@ impl Timeline
         let inset   = size.action_Gap
         let band    = .eventBand(row, y)
         let radius  = size.corner_Chip
-        var tints, hoverTints, inks, hoverInks: [NameColorCount] Color
-        for color in NameColorCount
-        {
-            tints[color]      = Color.lerp(colors.ground, colors.series[color], 0.46)
-            hoverTints[color] = Color.lerp(colors.ground, colors.series[color], 0.62)
-            inks[color]       = colors.text
-            hoverInks[color]  = colors.text
-            inks[color].ensureContrast(tints[color], 4.5)
-            hoverInks[color].ensureContrast(hoverTints[color], 4.5)
-        }
+        let priority = [.paintPriority(row, .selection), .paintPriority(row, .hovered), .paintPriority(row, linked)]
 
         var at = track.firstEndingAt(row.row, .start)
         while at < indexes.count
@@ -1071,7 +1116,7 @@ impl Timeline
             if track.role == .Opening and event.start == event.end and event.flowNode >= .document.flows.nodes.count
             {
                 let center = .markerCenter(row, y, at)
-                let marker = selected ? colors.arc : hover ? hoverTints[palette] : colors.series[palette]
+                let marker = selected ? colors.arc : hover ? paletteColors.hoverTints[palette] : colors.series[palette]
                 painter.fillRect({left, center - 2 * inset, 1, 4 * inset}, marker)
                 painter.fillRoundRect({left - inset * 0.5, center - inset * 0.5, inset, inset}, radius, radius, marker)
                 let next = at + 2 < indexes.count ? Math.min(plot.right(), .xAt(plot, track.events[indexes[at + 2]].start)) : plot.right()
@@ -1096,8 +1141,8 @@ impl Timeline
                 continue
             }
 
-            let width = Math.max(Math.isFinite(event.value) or (event.end == event.start and (selected or hover)) ? 3 : 1, right - left)
-            let color = selected ? colors.arc : hover ? hoverTints[palette] : tints[palette]
+            let width = Math.max(Math.isFinite(event.value) or selected or hover ? 3 : 1, right - left)
+            let color = selected ? colors.arc : hover ? paletteColors.hoverTints[palette] : paletteColors.tints[palette]
             let box   = Math.Rectangle{left, band.top, Math.max(1, width - (width >= 3 ? 1 : 0)), band.height}
             if box.width >= 2 * radius
             {
@@ -1132,7 +1177,7 @@ impl Timeline
                                    band.top + (band.height - .monoFont.height) * 0.5,
                                    clipped,
                                    .monoFont,
-                                   selected ? colors.onArc : hover ? hoverInks[palette] : inks[palette])
+                                   selected ? colors.onArc : hover ? paletteColors.hoverInks[palette] : paletteColors.inks[palette])
             }
 
             at += 1
@@ -1141,7 +1186,13 @@ impl Timeline
                at < indexes.count and
                track.events[indexes[at]].end < event.end + pixel
             {
-                at = Math.max(at, track.firstEndingAt(row.row, event.end + pixel))
+                var next = track.firstEndingAt(row.row, event.end + pixel, first: at)
+                for position in priority where position >= at
+                {
+                    next = Math.min(next, position)
+                }
+
+                at = next
             }
         }
     }

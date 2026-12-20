@@ -26,6 +26,17 @@ struct Event
     wait, isFrame, gpuWork, submissionEnd: bool
 }
 
+impl Event
+{
+    mtd shiftOrigin(origin: f64)
+    {
+        .start   -= origin
+        .end     -= origin
+        .own      = .end - .start
+        .covered  = .start
+    }
+}
+
 struct EventArgument
 {
     name, value: String
@@ -109,8 +120,53 @@ impl Track
         }
     }
 
-    mtd index(origin: f64)
+    private mtd const canIndexInOneRow()->bool fail
     {
+        var previousStart = Swag.F64.NegInf
+        var previousEnd = Swag.F64.NegInf
+        for ref event, index in .events
+        {
+            if not (index & 4095)
+            {
+                try checkCancelled()
+            }
+
+            // Equal starts may reorder by duration, even when one event is instantaneous.
+            if event.start <= previousStart or event.start < previousEnd
+            {
+                return false
+            }
+
+            previousStart = event.start
+            previousEnd   = event.end
+        }
+
+        return true
+    }
+
+    mtd index(origin: f64) fail
+    {
+        if not .isFrame and try .canIndexInOneRow()
+        {
+            // Ordered disjoint spans never need a heap or parent links.
+            var row: Row
+            row.events.resize(.events.count)
+            for ref event, index in .events
+            {
+                if not (index & 4095)
+                {
+                    try checkCancelled()
+                }
+
+                event.shiftOrigin(origin)
+                event.row = 0
+                row.events[index] = cast(u32, index)
+            }
+
+            .rows.add(#move row)
+            return
+        }
+
         .events.sort(func(a, b)
         {
             if a.start != b.start
@@ -139,10 +195,12 @@ impl Track
         lastChild.resize(.events.count)
         for ref event, index in .events
         {
-            event.start   -= origin
-            event.end     -= origin
-            event.own     = event.end - event.start
-            event.covered = event.start
+            if not (index & 4095)
+            {
+                try checkCancelled()
+            }
+
+            event.shiftOrigin(origin)
 
             if .isFrame
             {
@@ -204,10 +262,10 @@ impl Track
         }
     }
 
-    mtd const firstEndingAt(row: u32, time: f64)->u64
+    mtd const firstEndingAt(row: u32, time: f64, first = 0_u64)->u64
     {
         let indexes = ref .rows[row].events
-        var low     = 0_u64
+        var low     = first
         var high    = indexes.count
         while low < high
         {
@@ -380,7 +438,7 @@ impl Document
         for ref track in .tracks
         {
             try checkCancelled()
-            track.index(first)
+            try track.index(first)
             if track.role == .Counter
             {
                 try track.indexCounter()

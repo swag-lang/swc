@@ -32,7 +32,7 @@ impl Overview
     func create(parent: *Wnd, timeline: *Timeline)->*Overview
     {
         let size   = parent.themeMetrics()
-        let height = size.toast_Height + 2 * size.inspector_Padding
+        let height = size.toast_Height + size.inspector_Padding + size.action_Gap
         with let result = Wnd.create!{Overview}(parent, "scope.trace.overview", {0, 0, 0, height})
         {
             .timeline  = timeline
@@ -63,8 +63,10 @@ impl Overview
             let size  = .themeMetrics()
             let graph = .graph()
             let width = size.control_InspectorHeight
-            let x = graph.x + Painter.measureString(texts().ui_Overview, .labelFont).width + size.action_Gap
-            button.setPosition(x, Math.max(0, (graph.y - width) * 0.5), width, width)
+            let height = Math.min(width, button.maxSize.y)
+            let labelEnd = graph.x + Math.ceil(Painter.measureString(texts().ui_Overview, .labelFont).width)
+            let x = Math.min(labelEnd + size.action_Gap, Math.max(graph.x, graph.right() - width))
+            button.setPosition(x, Math.round((graph.y - height) * 0.5), width, height)
             button.toolTip = texts().cmd_ToggleFrameAnalysis
         }
     }
@@ -175,10 +177,12 @@ impl Overview
         painter.pushClippingRect(box)
         defer painter.popClippingRect()
 
+        var run: Math.Rectangle
+        var inView: bool
         for activity, index in .timeline.document.overview where activity > 0
         {
-            let first  = Math.floor(box.x + step * cast(f32, index))
-            let next   = Math.floor(box.x + step * cast(f32, index + 1))
+            let first = Math.floor(box.x + step * cast(f32, index))
+            let next  = Math.floor(box.x + step * cast(f32, index + 1))
             if first == next
             {
                 continue
@@ -186,7 +190,26 @@ impl Overview
 
             let height = activity * box.height
             let focus  = zoomed and first >= left and first < right
-            painter.fillRect({first, bottom - height, next - first, height}, focus ? active : muted)
+            // Adjacent bins with the same height and ink form one bar.
+            if run.width and run.right() == first and run.height == height and inView == focus
+            {
+                run.width = next - run.x
+            }
+            else
+            {
+                if run.width
+                {
+                    painter.fillRect(run, inView ? active : muted)
+                }
+
+                run = {first, bottom - height, next - first, height}
+                inView = focus
+            }
+        }
+
+        if run.width
+        {
+            painter.fillRect(run, inView ? active : muted)
         }
     }
 
@@ -251,13 +274,19 @@ private impl IWnd for Overview
         let radius  = size.corner_Control
         painter.fillRoundRect(rect, radius, radius, colors.surface)
         painter.drawRoundRect(rect, radius, radius, colors.line)
-        let range   = Format.toString("% – %", timeText(.timeline.start), timeText(.timeline.start + .timeline.span))
-        let width   = Painter.measureString(range, .monoFont).width
-        let label   = Painter.elideString(texts().ui_Overview, .labelFont, Math.max(0, box.width - width - size.action_Gap))
-        painter.drawString(box.x, rect.y + size.inspector_LabelGap, label, .labelFont, colors.softText)
-        if width < box.width
+        let range = Format.toString("% – %", timeText(.timeline.start), timeText(.timeline.start + .timeline.span))
+        let gap = size.action_Gap
+        let center = (rect.y + box.y) * 0.5
+        let labelText = texts().ui_Overview
+        let labelEnd = .frameButton ? .frameButton.position.x - gap : box.right()
+        let label = Painter.elideString(labelText, .labelFont, Math.max(0, labelEnd - box.x))
+        let rangeStart = (.frameButton ? .frameButton.position.right() : box.x + Painter.measureString(label, .labelFont).width) + gap
+        painter.drawString(box.x, Math.round(center - .labelFont.height * 0.5), label, .labelFont, colors.softText)
+        if rangeStart < box.right()
         {
-            painter.drawString(box.right() - width, rect.y + size.inspector_LabelGap, range, .monoFont, colors.softText)
+            let time = Painter.elideStringMiddle(range, .monoFont, box.right() - rangeStart)
+            let width = Painter.measureString(time, .monoFont).width
+            painter.drawString(box.right() - width, Math.round(center - .monoFont.height * 0.5), time, .monoFont, colors.softText)
         }
 
         .paintActivity(painter, box)

@@ -67,7 +67,7 @@
     Swag.require(not Directory.isRemote(Path.combine(root, "not-created-yet/volume.svlt")))
     Swag.require(not Directory.isRemote(""))
     Swag.require(not Directory.isRemote("/tmp\0not-a-path"))
-    let link   = Path.combine(root, Format.toString("remote-query-%", Guid64.random()))
+    let link   = CoreTests.makeFilesystemTestPath("remote_query")
     let linked = Linux.symlinkat(root.storage(), Linux.AT_FDCWD, link.storage())
     Swag.require(linked == 0)
     defer discard Linux.unlinkat(Linux.AT_FDCWD, link.storage(), 0)
@@ -83,7 +83,7 @@
     Swag.require(available > 0, "filesystem integration requires free temporary storage")
     let procAvailable = expect Directory.freeSpace("/proc")
     Swag.require(procAvailable == 0)
-    let file = Path.combine(root, Format.toString("space-query-%", Guid64.random()))
+    let file = CoreTests.makeFilesystemTestPath("space_query")
     expect File.writeAllText(file, "content")
     defer expect File.delete(file)
     let notDirectory = Path.combine(file, "not-a-directory")
@@ -94,7 +94,7 @@
         Swag.require(not outcome.isEmpty())
     }
 
-    let missing = Path.combine(root, Format.toString("missing-space-query-%", Guid64.random()))
+    let missing = CoreTests.makeFilesystemTestPath("missing_space_query")
     var missingOutcome: Swag.Error
     discard catch Directory.freeSpace(missing) into missingOutcome
     Swag.require(not missingOutcome.isEmpty())

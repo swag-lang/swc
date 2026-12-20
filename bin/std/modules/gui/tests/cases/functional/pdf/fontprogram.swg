@@ -89,11 +89,10 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // An embedded outline keeps its holes and PDF advances through a rotated text matrix.
 #test
 {
-    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
-    addStreamObject(ref objects, 7, "", FontBytes)
+    addStreamObject(ref objects, 7, "", PdfInterRegularBytes)
 
     let text     = "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
     var document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, text), objects.toSlice()).toSlice())
@@ -122,12 +121,11 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Large horizontal glyphs keep their holes and the authored advance at high zoom.
 #test
 {
-    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
-    const Scale     = 12
+    const Scale = 12
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
-    addStreamObject(ref objects, 7, "", FontBytes)
+    addStreamObject(ref objects, 7, "", PdfInterRegularBytes)
 
     let text     = "BT /F0 24 Tf 1 0 0 1 20 36 Tm (OO) Tj ET"
     let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, text), objects.toSlice(), "[0 0 100 80]")
@@ -157,11 +155,10 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // the preceding clip so the blue mark beside the image is still painted.
 #test
 {
-    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
-    addStreamObject(ref objects, 7, "", FontBytes)
+    addStreamObject(ref objects, 7, "", PdfInterRegularBytes)
     addStreamObject(ref objects, 8, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", [255_u8, 0, 0])
     addObject(ref objects, 9, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 
@@ -216,13 +213,12 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Saving decoded CID text retains its character mapping, outlines and advances.
 #test
 {
-    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 9 0 R >>")
     addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [1000 720]] /CIDToGIDMap 10 0 R >>")
     addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /ItalicAngle 0 /StemV 80 /FontFile2 8 0 R >>")
     var zlib: Compress.ZLib
-    let packed = expect zlib.compress(FontBytes, .BestSpeed)
+    let packed = expect zlib.compress(PdfInterRegularBytes, .BestSpeed)
     addStreamObject(ref objects, 8, "/Filter /FlateDecode", packed.toSlice())
     let unicode = "2 beginbfchar\n<0002> <004F>\n<0003> <03A9>\nendbfchar\n"
     addStreamObject(ref objects, 9, "", cast([..] const u8, unicode))
@@ -249,7 +245,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     var afterText  = #move loadAfterText(path.toString())
     let loadedRun  = onlyItem(afterText, .Text)
     let loadedFont = ref afterText.fonts[loadedRun.fontIndex]
-    Swag.require(Slice.equals(loadedFont.programBytes(), FontBytes))
+    Swag.require(Slice.equals(loadedFont.programBytes(), PdfInterRegularBytes))
     Swag.require(loadedFont.hasCidDescriptor and loadedFont.glyphIndices[3] == 1042)
 
     var document = #move expect Document.decode(source.toSlice())
@@ -269,7 +265,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     Swag.require(item.textAdvances.count == 2 and
                  item.textAdvances[0] == 24 and
                  Math.abs(item.textAdvances[1] - 17.28) < 0.001)
-    Swag.require(Slice.equals(font.programBytes(), FontBytes))
+    Swag.require(Slice.equals(font.programBytes(), PdfInterRegularBytes))
     Swag.require(font.glyphIndices[2] == 321 and font.glyphIndices[3] == 1042)
     var originalPage  = document.pages[0]
     var roundTripPage = rewritten.pages[0]
@@ -286,10 +282,9 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Quarter-turn and upside-down substitutes keep their baselines, spacing and open counters.
 #test
 {
-    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     let fontPath = Testing.tempFilePath("pdf-outline-substitute-", ".ttf")
     defer catch { try File.delete(fontPath) }
-    expect File.writeAllBytes(fontPath, FontBytes)
+    expect File.writeAllBytes(fontPath, PdfInterRegularBytes)
 
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] >>")
@@ -340,7 +335,6 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Distinct font dictionaries and pages can refer to one program. Each page retains its bytes.
 #test
 {
-    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     let file = Testing.tempFilePath("pdf-shared-font-", ".pdf")
     defer discard catch File.delete(file)
 
@@ -348,7 +342,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /FontDescriptor 7 0 R >>")
     addObject(ref objects, 6, "<< /Type /Font /Subtype /TrueType /BaseFont /InterAlternate /FontDescriptor 7 0 R >>")
     addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 8 0 R >>")
-    addStreamObject(ref objects, 8, "", FontBytes)
+    addStreamObject(ref objects, 8, "", PdfInterRegularBytes)
     let content = "BT /F0 20 Tf 10 20 Td (A) Tj /F1 20 Tf (B) Tj ET"
     let source  = singlePagePdf("/Font << /F0 5 0 R /F1 6 0 R >>", cast([..] const u8, content), objects.toSlice())
     expect File.writeAllBytes(file, source.toSlice())
@@ -370,6 +364,6 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     let page = laterPage(file)
     for font in page.fonts
     {
-        Swag.require(Slice.equals(font.programBytes(), FontBytes))
+        Swag.require(Slice.equals(font.programBytes(), PdfInterRegularBytes))
     }
 }

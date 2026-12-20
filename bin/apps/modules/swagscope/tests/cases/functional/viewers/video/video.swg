@@ -487,7 +487,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 // preferences and manual synchronization are available from the same track menu.
 #test
 {
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-subtitle-%.mp4", Guid64.random()))
+    let fileName = expect videoPreviewFile("scope-video-subtitle-", ".mp4")
     let folder   = unwrap Path.directoryName(fileName)
     let stem     = unwrap Path.fileNameWithoutExtension(fileName)
     let sidecar  = Path.combine(folder, Format.toString("%.fr.SRT", stem))
@@ -665,7 +665,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
         return
     }
 
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-clock-%.mp4", Guid64.random()), 12)
+    let fileName = expect videoPreviewFile("scope-video-clock-", ".mp4", 12)
     defer discard catch File.delete(fileName)
 
     Swag.require(Sound.acquireEngine(.NoSound))
@@ -748,7 +748,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
 #test
 {
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-%.mp4", Guid64.random()))
+    let fileName = expect videoPreviewFile("scope-video-", ".mp4")
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
@@ -902,7 +902,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 // timeline seeks there, and the chips open the page of the options they name.
 #test
 {
-    let fileName = expect videoPreviewFile("viewer.video.veils.y4m")
+    let fileName = expect videoPreviewFile("viewer.video.veils-", ".y4m")
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
@@ -1021,7 +1021,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 // bright picture as over a dark one, and leaves on its own.
 #test
 {
-    let fileName = expect videoPreviewFile("viewer.video.seek.y4m")
+    let fileName = expect videoPreviewFile("viewer.video.seek-", ".y4m")
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
@@ -1217,7 +1217,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
 // answer parks it on the last picture.
 #test
 {
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-loop-%.mp4", Guid64.random()))
+    let fileName = expect videoPreviewFile("scope-video-loop-", ".mp4")
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
@@ -1630,7 +1630,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
 
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-audio-range-%.mp4", Guid64.random()), 12)
+    let fileName = expect videoPreviewFile("scope-video-audio-range-", ".mp4", 12)
     defer discard catch File.delete(fileName)
     let soundPath = Gui.Testing.tempFilePath("scope-video-audio-range-", ".pcm")
     defer discard catch File.delete(soundPath)
@@ -1802,7 +1802,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
         return
     }
 
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-queue-%.mp4", Guid64.random()), 40)
+    let fileName = expect videoPreviewFile("scope-video-queue-", ".mp4", 40)
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
@@ -1881,7 +1881,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
 // A silent film holds the next frame time while the decoder is late and then shows that frame.
 #test
 {
-    let fileName = expect videoPreviewFile(Format.toString("scope-video-buffer-%.mp4", Guid64.random()), 40)
+    let fileName = expect videoPreviewFile("scope-video-buffer-", ".mp4", 40)
     defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost

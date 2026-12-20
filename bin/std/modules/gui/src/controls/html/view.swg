@@ -2606,7 +2606,7 @@ internal impl HtmlView
         .layout.root = HtmlNoNode
 
         .fileName             = fileName
-        .images.basePath      = Path.directoryName(fileName) orelse ""
+        .images.basePath      = fileName.count ? (Path.directoryName(fileName) orelse "") : ""
         .localResourceRoot    = resourceRoot
         .images.resourceRoot  = resourceRoot
         .fileSize             = 0

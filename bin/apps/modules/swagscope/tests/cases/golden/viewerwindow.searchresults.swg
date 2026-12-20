@@ -7,7 +7,7 @@ using Core, Gui, Gui.Testing
 #test
 {
     let path = goldenTempFile("Field notes.txt")
-    defer discard catch File.delete(path)
+    defer discardIsolatedScopeFixture(path)
     const Source = """
 Lake survey
 
@@ -47,7 +47,7 @@ The survey continues tomorrow.
 #test
 {
     let path = goldenTempFile("Relevé de rivière.txt")
-    defer discard catch File.delete(path)
+    defer discardIsolatedScopeFixture(path)
     const Source = "La rive garde les traces de la dernière crue. Notre repère est près du chemin. Plus loin, la rivière se divise autour de deux îles.\n"
     discard expect File.writeAllText(path, Source)
 
@@ -107,7 +107,7 @@ The survey continues tomorrow.
 #test
 {
     let path = goldenTempFile("Observations.txt")
-    defer discard catch File.delete(path)
+    defer discardIsolatedScopeFixture(path)
     const Source = "Observation log\nBefore sunrise a heron crossed the marsh.\nThe water was still.\nTwo cranes landed by the far bank.\nClouds gathered offshore.\nThe heron returned after sunset.\n"
     discard expect File.writeAllText(path, Source)
 

@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     let file = goldenTempFile("scope-html-centered.html")
-    defer discard catch File.delete(file)
+    defer discardIsolatedScopeFixture(file)
     const Source = """<!doctype html><html><meta charset='utf-8'><title>Reading</title>
                    <style>
                    body { font:18px/1.55 Georgia,serif; max-width:860px; margin:2rem auto;

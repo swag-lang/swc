@@ -59,7 +59,7 @@ using Core, Gui, Viewers
         <draw:custom-shape draw:style-name="downArrow" svg:x="20.5cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="down-arrow"/></draw:custom-shape>
         """
     let path   = goldenTempFile("scope-odg-regular-polygons.odg")
-    defer discard catch File.delete(path)
+    defer discardIsolatedScopeFixture(path)
     let package = odgTestPackage(body, styles, destination: path)
     var host: Testing.HeadlessHost
     let window  = framedViewerWindow(ref host, package, true, 1040, 720)

@@ -19,7 +19,7 @@ using Core, Gui, Viewers
         </draw:g>
         """
     let path   = goldenTempFile("scope-odg-translated-groups.odg")
-    defer discard catch File.delete(path)
+    defer discardIsolatedScopeFixture(path)
     var host: Testing.HeadlessHost
     let package = odgTestPackage(body, styles, destination: path)
     let window  = framedViewerWindow(ref host, package, false, 1040, 720)

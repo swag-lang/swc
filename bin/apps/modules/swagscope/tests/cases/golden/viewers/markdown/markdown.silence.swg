@@ -9,8 +9,8 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
     defer MarkdownText.g_ViewerSettings = previous
     MarkdownText.g_ViewerSettings = {themeIndex: appearance}
     let fileName = goldenTempFile("scope-silence.md")
+    defer discardIsolatedScopeFixture(fileName)
     discard expect File.writeAllText(fileName, "# Reading quietly\n\nA document keeps **emphasis**, `inline code` and [links](https://example.org) in the same reading line.\n\n## A second section\n\nThe outline stays beside the work.\n")
-    defer discard catch File.delete(fileName)
 
     var host: HeadlessHost
     host.setup(1280, 560)
@@ -81,8 +81,8 @@ func assertMarkdownPlanAppearance(light: bool, readerTheme: u32, title, source, 
     MarkdownText.g_ViewerSettings = {themeIndex: readerTheme}
 
     let fileName = goldenTempFile("scope-plan-appearance.md")
+    defer discardIsolatedScopeFixture(fileName)
     discard expect File.writeAllText(fileName, source)
-    defer discard catch File.delete(fileName)
 
     var host: HeadlessHost
     host.setup(1280, 720)

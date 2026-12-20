@@ -10,9 +10,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     defer MarkdownText.g_ViewerSettings = previous
     MarkdownText.g_ViewerSettings = {}
     let fileName = goldenTempFile("scope-outline.md")
+    defer discardIsolatedScopeFixture(fileName)
     let source   = "# Document guide\n\nAn introduction to this document.\n\n## Getting started\n\nRead the first steps.\n\n### Installation\n\nInstall the application.\n\n### Configuration\n\nChoose your preferences.\n\n## Reference\n\nThe complete reference.\n\n### Commands\n\nThe available commands.\n\n###### Literal <b>tags</b> remain part of the heading, with a deliberately long title that continues well beyond the width of the outline panel and must remain available in full when the row is hovered.\n"
     discard expect File.writeAllBytes(fileName, source)
-    defer discard catch File.delete(fileName)
     var host: HeadlessHost
     host.setup(880, 560)
     shipFrame(ref host)

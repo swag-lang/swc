@@ -32,7 +32,7 @@ func swagSampleSource()->String
 {
     let source   = swagSampleSource()
     let fileName = goldenTempFile("scope-code.swg")
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
     discard expect File.writeAllText(fileName, source)
 
     var host: Testing.HeadlessHost
@@ -68,7 +68,7 @@ func swagSampleSource()->String
 #test
 {
     let fileName = goldenTempFile("scope-lens.swg")
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
     discard expect File.writeAllText(fileName, swagSampleSource())
 
     var host: Testing.HeadlessHost

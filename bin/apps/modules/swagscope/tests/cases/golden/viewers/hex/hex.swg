@@ -88,7 +88,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #test
 {
     let fileName = goldenTempFile("viewer-hex-inspector.bin")
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
     var payload: Array!{u8}
     payload.resize(512)
     for index in payload.count
@@ -123,7 +123,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #test
 {
     let fileName = goldenTempFile("scope-hex-search.bin")
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
 
     var payload: Array!{u8}
     payload.resize(ViewerWindow.SearchChunkSize + 256)
@@ -215,7 +215,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #test
 {
     let fileName = writePreviewFile()
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
 
     var host: Testing.HeadlessHost
     host.setup(1_100, 700)
@@ -284,7 +284,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 {
     const BlockSize = 64 * 1024_u64
     let fileName = goldenTempFile("viewer-hex-repeated-blocks.bin")
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
 
     var payload: Array!{u8}
     payload.resize(BlockSize * 4)
@@ -367,7 +367,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #test
 {
     let fileName = writePreviewFile()
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
 
     var host: Testing.HeadlessHost
     host.setup(860, 460)

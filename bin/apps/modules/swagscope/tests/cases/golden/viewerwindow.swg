@@ -175,8 +175,8 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     shipFrame(ref host)
 
     let fileName = goldenTempFile("scope-loading.html")
+    defer discardIsolatedScopeFixture(fileName)
     expect File.writeAllText(fileName, "<p>ready</p>")
-    defer discard catch File.delete(fileName)
 
     var index = createViewerPluginRegistry()
 
@@ -389,8 +389,8 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     MarkdownText.g_ViewerSettings = {}
 
     let fileName = goldenTempFile("scope-lens-markdown.md")
+    defer discardIsolatedScopeFixture(fileName)
     discard expect File.writeAllBytes(fileName, "# Guide\n\n## Getting started\n")
-    defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
     host.setup(960, 680)

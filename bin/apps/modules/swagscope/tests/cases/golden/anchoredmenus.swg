@@ -202,8 +202,8 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     let fileName = goldenTempFile("scope-appearance.html")
+    defer discardIsolatedScopeFixture(fileName)
     expect File.writeAllText(fileName, "<html><body style='background:#fff;color:#262626'><h1>Reading a web page</h1><p>This document defines its own paper and ink.</p></body></html>")
-    defer discard catch File.delete(fileName)
 
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, false)
@@ -313,7 +313,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #test
 {
     let file = createPdfFixture("scope-pdf.pdf")
-    defer discard catch File.delete(file)
+    defer discardIsolatedScopeFixture(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false)
     host.surface.setTitle("pdf/sample.pdf")

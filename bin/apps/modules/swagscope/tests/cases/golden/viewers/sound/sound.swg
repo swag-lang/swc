@@ -9,7 +9,7 @@ using Core, Pixel, Gui, Audio, Viewers
 {
     let fileName = goldenTempFile("viewer.sound.preview.wav")
     let folder   = unwrap Path.directoryName(fileName)
-    defer discard catch Directory.delete(folder, recurse: true)
+    defer discardIsolatedScopeFixture(fileName)
     let wav = previewWav()
     expect File.writeAllBytes(Path.combine(folder, "earlier.wav"), wav.toSlice())
     expect File.writeAllBytes(fileName, wav.toSlice())

@@ -46,7 +46,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     let fileName = goldenTempFile("scope-pdf-page.pdf")
-    defer discard catch File.delete(fileName)
+    defer discardIsolatedScopeFixture(fileName)
     var document = Pdf.Document.create()
     for title in ["Introduction", "Results"]
     {

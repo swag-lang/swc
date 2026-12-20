@@ -2,7 +2,7 @@ using Core
 
 impl Image
 {
-    mtd const getWH(l, t, r, b: s32)->{ w, h: s32 }
+    mtd const expandedSize(l, t, r, b: s32)->{ w, h: s32 }
     {
         let width  = cast(s64, .width) + l + r
         let height = cast(s64, .height) + t + b
@@ -31,18 +31,16 @@ impl Image
         let srcX = l < 0 ? -l : 0
         let srcY = b < 0 ? -b : 0
 
-        let srcW = retainedWidth * .bytesPerPixel
-        let srcH = retainedHeight
+        let pixelBytes   = cast(u64, .bytesPerPixel)
+        let sourceStride = cast(u64, .rowStride)
+        let targetStride = cast(u64, dstImage.rowStride)
+        let copyBytes    = cast(u64, retainedWidth) * pixelBytes
+        let source       = .pixels.storage() + cast(u64, srcY) * sourceStride + cast(u64, srcX) * pixelBytes
+        let target       = dstImage.pixels.storage() + cast(u64, dstY) * targetStride + cast(u64, dstX) * pixelBytes
 
-        var dstPix = dstImage.pixels.storage() + dstY * dstImage.rowStride
-        dstPix += dstX * .bytesPerPixel
-
-        for cy in srcH
+        for row in cast(u64, retainedHeight)
         {
-            var srcPix = .pixels.storage() + (srcY + cy) * .rowStride
-            srcPix += cast(u64, (srcX * .bytesPerPixel))
-            Memory.copy(dstPix, srcPix, srcW)
-            dstPix += dstImage.rowStride
+            Memory.copy(target + row * targetStride, source + row * sourceStride, copyBytes)
         }
     }
 
@@ -53,7 +51,7 @@ impl Image
     // side instead. The resulting width and height must each be positive and fit in `s32`.
     public mtd expand(l, t, r, b: s32, color: Color = Color.fromArgb(Argb.White))
     {
-        let {w: cw, h: ch} = .getWH(l, t, r, b)
+        let {w: cw, h: ch} = .expandedSize(l, t, r, b)
         .allocWorkingBuffer(cw, ch, .pixelFormat)
         .doExpand(.safeWorkingBuffer(), l, t, r, b, color)
         .applyWorkingBuffer()
@@ -62,7 +60,7 @@ impl Image
     // Returns a copy expanded under the dimension and margin rules of [[Pixel.Image.expand]].
     public mtd const expanded(l, t, r, b: s32, color: Color = Color.fromArgb(Argb.White))->Image
     {
-        let {w: cw, h: ch}      = .getWH(l, t, r, b)
+        let {w: cw, h: ch}      = .expandedSize(l, t, r, b)
         var result: #returntype = create(cw, ch, .pixelFormat, alphaMode: me.alphaMode)
         .doExpand(ref result, l, t, r, b, color)
         result.metadata = .metadata

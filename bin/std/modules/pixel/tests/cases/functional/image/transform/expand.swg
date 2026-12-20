@@ -42,17 +42,17 @@ using Swag, Core
     let source  = Image.create(3, 3, .RGBA8)
     let maximum = Swag.S32.Max
 
-    let largest = source.getWH(maximum - source.width, maximum - source.height, 0, 0)
+    let largest = source.expandedSize(maximum - source.width, maximum - source.height, 0, 0)
     Swag.require(largest.w == maximum and largest.h == maximum)
 
     let sourcePointer = ref source
     let rejectedWidth = Swag.catchPanic(func|sourcePointer, maximum|()
     {
-        discard (deref sourcePointer).getWH(maximum, 0, maximum, 0)
+        discard (deref sourcePointer).expandedSize(maximum, 0, maximum, 0)
     })
     let rejectedHeight = Swag.catchPanic(func|sourcePointer, maximum|()
     {
-        discard (deref sourcePointer).getWH(0, maximum, 0, maximum)
+        discard (deref sourcePointer).expandedSize(0, maximum, 0, maximum)
     })
     Swag.require(rejectedWidth.raised and rejectedHeight.raised)
 }

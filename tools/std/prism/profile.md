@@ -32,8 +32,10 @@ tab for capture counts and paths.
   sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
   their own tracks.
 - Streaming plans, read dispatch, file reads and decodes appear on the threads that performed
-  them. These operations can span frames. Decode and cache lookup boxes show the asset name and
-  type when the loader knows them. Read byte counts appear in the event details.
+  them. These operations can span frames. Reads, decodes and cache lookups show the asset name
+  and type when the loader knows them. Read byte counts appear in the event details.
+- **Look up cooked asset** separates making the key, finding the local pack, reading its index,
+  checking the file length and updating cache recency. A lookup can include a shared-tier read.
 - Cooked textures read directly from a shared cache are checked during the read.
   **Verify cooked texture** breaks down time waiting for loader locks, checking chunks,
   publishing results, scheduling work and submitting reads. **Check texture chunks** reports
@@ -44,8 +46,9 @@ tab for capture counts and paths.
   Mesh packs keep their format and range checks, and chunks read directly from a shared
   cache are verified.
 - **Opening** shows when the host requested the model, when scene import finished, when the
-  first frame was presented and when opening streaming stopped needing service. Milestones can
-  precede F9, as can the start of a frame that was already in flight.
+  graphics device and renderer were ready, when the first frame was presented and when opening
+  streaming stopped needing service. Milestones can precede F9, as can the start of a frame that
+  was already in flight.
 - Explicit waits appear on the thread that called the wait. View and read-dispatch waits shorter
   than 0.5 ms are omitted. A blank interval has no recorded event on that track.
 - **Prism GPU** has one track per queue. Each box is a named GPU pass. For an uncalibrated GPU

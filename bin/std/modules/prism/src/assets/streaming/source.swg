@@ -77,13 +77,40 @@ struct Read
 
     owner:               maybe *void     // The request the read belongs to.
     profileCapture:      maybe *ProfileSnapshot
+    profileAsset:        String
+    profileType:         ProfileAssetType = .Unspecified
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
     checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
     skipChunkHashes:     bool     // The pack source trusts the payload of a regenerable local cook.
 }
 
+internal struct ReadProfile
+{
+    work:      ProfileWork
+    asset:     String
+    assetType: ProfileAssetType = .Unspecified
+    bytes:     u64
+}
+
+internal impl ReadProfile
+{
+    mtd const finish() => .work.finish(.asset, .bytes, .assetType)
+}
+
 impl Read
 {
+    internal mtd const beginProfile(name: string)->ReadProfile
+    {
+        let work = .profileCapture?.beginWork(name) orelse ProfileWork{}
+        if not work.capture
+        {
+            return {}
+        }
+
+        // A completion can publish and recycle the read before the event is written.
+        return {work, .profileAsset, .profileType, .size}
+    }
+
     // Records that the read failed with `message`; the source then pushes it as usual.
     mtd setFailed(message: string)
     {

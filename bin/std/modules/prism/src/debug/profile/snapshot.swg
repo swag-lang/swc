@@ -99,6 +99,33 @@ struct StreamingPhase
     hashTicks: u64
 }
 
+struct StreamingPhases
+{
+    enabled: bool
+    entries: Array!{StreamingPhase}
+}
+
+impl StreamingPhases
+{
+    mtd const now()->u64 => .enabled ? snapshotNow() : 0
+
+    mtd finish(name: string, start: u64)
+    {
+        if start
+        {
+            .entries.add({name: name, interval: {start, snapshotNow()}})
+        }
+    }
+}
+
+enum ProfileStartupStage
+{
+    DeviceReady
+    RendererReady
+}
+
+private const StartupNames = ["Graphics device ready", "Renderer ready"]
+
 struct StreamingSpan
 {
     name:       string = ""
@@ -187,6 +214,7 @@ struct ProfileSnapshot
     waits:            Array!{StreamingSpan}
     waitSession:      u64
     opening:          [OpeningMarkCount] u64
+    startup:          [StartupNames.count] u64
     nextHudNs:        u64
     skippedStreaming: u64
     timingBytes:      u64
@@ -352,6 +380,13 @@ impl ProfileSnapshot
         }
     }
 
+    mtd recordStartup(stage: ProfileStartupStage)
+    {
+        let time = snapshotNow()
+        Sync.scopedLock(ref .mutex)
+        .startup[cast(u64, stage)] = time
+    }
+
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
     {
@@ -493,6 +528,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var streaming:        Array!{StreamingSpan}
     var waits:            Array!{StreamingSpan}
     var opening:          [OpeningMarkCount] u64
+    var startup:          [StartupNames.count] u64
     var skippedStreaming: u64
     var origin:           u64
     var metadata:         String
@@ -512,6 +548,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         snapshot.show("Writing profile")
         origin  = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
         opening = snapshot.opening
+        startup = snapshot.startup
         for time in opening where time and time <= end
         {
             origin = Math.min(origin, time)
@@ -554,6 +591,12 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     for stage, index in OpeningStages where opening[index] and opening[index] <= end
     {
         trace.addOpeningMark(stage, opening[index])
+    }
+
+    let requested = opening[cast(u64, OpeningStage.Requested)]
+    for time, index in startup where requested and time >= requested and time <= end
+    {
+        trace.addNamedOpeningMark(StartupNames[index], time)
     }
 
     for ref timing in timings

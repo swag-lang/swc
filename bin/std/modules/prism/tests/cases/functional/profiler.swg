@@ -459,9 +459,12 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     trace.addStreamingSpan(ref decode)
     let mesh = StreamingSpan{"Decode streamed asset", 3, 30_000, 31_000, String.from("Balcony"), 256, .Mesh}
     trace.addStreamingSpan(ref mesh)
+    let read = StreamingSpan{"Read streamed asset", 3, 20_000, 22_000, {}, 512}
+    trace.addStreamingSpan(ref read)
     let wait = StreamingSpan{"Wait for streaming requests", 3, 30_000, 130_000}
     trace.addWaitSpan(ref wait)
     trace.addOpeningMark(.Presented, 90_000)
+    trace.addNamedOpeningMark("Graphics device ready", 80_000)
     var names: HashTable!{u64, String}
     discard names.add(5, String.from("Prism Stream"))
     discard names.add(4, String.from("prism audio"))
@@ -482,11 +485,13 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(json.contains("\"asset\":\"Brick \\\"wall\\\"\",\"read_bytes\":4096,\"asset_type\":\"Texture\""))
     Swag.require(json.contains("Verify cooked texture · Texture: Brick"))
     Swag.require(json.contains("Decode streamed asset · Mesh: Balcony"))
+    Swag.require(json.contains("\"name\":\"Read streamed asset\"") and json.contains("\"args\":{\"read_bytes\":512}"))
     Swag.require(json.contains("Check texture chunks · Texture: Brick"))
     Swag.require(json.contains("Wait for loader lock · Texture: Brick"))
     Swag.require(json.contains("\"hash_us\":"))
     Swag.require(json.contains("\"name\":\"Wait for streaming requests\",\"cat\":\"wait\""))
     Swag.require(json.contains("\"name\":\"First frame presented\",\"cat\":\"opening\",\"ph\":\"I\""))
+    Swag.require(json.contains("\"name\":\"Graphics device ready\",\"cat\":\"opening\",\"ph\":\"I\""))
     Swag.require(not json.contains("\"name\":\"Record GPU commands\""))
 }
 

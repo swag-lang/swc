@@ -302,7 +302,7 @@ private impl FileLane
     // Reads one range into its destination.
     mtd perform(read: *Read)
     {
-        let span = read.profileCapture?.beginWork("Read streamed asset") orelse ProfileWork{}
+        let span = read.beginProfile("Read streamed asset")
         defer span.finish()
         let stream = catch .open(read.resource) as e
         {

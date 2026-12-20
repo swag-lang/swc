@@ -43,7 +43,8 @@ impl FrameTrace
         let end   = .microseconds(span.end)
         if span.asset.isEmpty()
         {
-            .event(span.name, "streaming", 1, span.thread, start, end - start, "{}")
+            let args = span.bytes ? Format.toString("{\"read_bytes\":%}", span.bytes) : String.from("{}")
+            .event(span.name, "streaming", 1, span.thread, start, end - start, args)
             return
         }
 
@@ -87,8 +88,11 @@ impl FrameTrace
     internal mtd addOpeningMark(stage: OpeningStage, time: u64)
     {
         const Names = ["Model opening started", "Scene import complete", "First frame presented", "Opening streaming settled"]
-        .event(Names[cast(u64, stage)], "opening", 4, 0, .microseconds(time), 0, "{}", instant: true)
+        .addNamedOpeningMark(Names[cast(u64, stage)], time)
     }
+
+    internal mtd addNamedOpeningMark(name: string, time: u64)
+        => .event(name, "opening", 4, 0, .microseconds(time), 0, "{}", instant: true)
 
     private mtd addFrame(stats: *const FrameStats, timeline: bool)
     {

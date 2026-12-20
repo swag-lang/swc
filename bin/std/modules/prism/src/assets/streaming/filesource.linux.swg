@@ -383,7 +383,7 @@ private impl FileRing
     // Opens the file of `read` and places the read in the ring, or completes it at once.
     mtd start(read: *Read, queue: *CompletionQueue)
     {
-        let span = read.profileCapture?.beginWork("Queue streaming file read") orelse ProfileWork{}
+        let span = read.beginProfile("Queue streaming file read")
         defer span.finish()
         if read.size > read.destination.count
         {
@@ -488,7 +488,8 @@ private impl FileRing
         let index = cast(u32, tag - 1)
         let slot  = ref .slots[index]
         let read  = unwrap slot.read
-        let span  = read.profileCapture?.beginWork("Complete streaming file read") orelse ProfileWork{}
+        var span  = read.beginProfile("Complete streaming file read")
+        span.bytes = result > 0 ? cast(u64, result) : 0
         defer span.finish()
         if result > 0
         {

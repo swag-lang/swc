@@ -330,10 +330,13 @@ impl Cache
     //
     // A shared tier is waited for at most [[Prism.Cook.CacheOptions.sharedTimeout]].
     mtd lookup(cooker: Cooker, key: Key)->Lookup
+        => .lookup(cooker, key, null)
+
+    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases)->Lookup
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
-        let found  = .find(name, cooker.producer(), key.value64())
+        let found  = .find(name, cooker.producer(), key.value64(), profile)
         if found.tier != Lookup.NoTier
         {
             result.path = #move found.path
@@ -608,6 +611,7 @@ internal impl Cache
     // Computes the key a lookup request describes and looks it up.
     mtd decodeLookup(context: *Streaming.DecodeContext) fail
     {
+        let start   = context.profile.now()
         var reader  = ByteReader{bytes: context.parameters}
         let version = try reader.value!{u32}()
         let name    = cast(string, try reader.take(try reader.value!{u32}()))
@@ -640,14 +644,16 @@ internal impl Cache
             recipe.inputs.add(Input{})
         }
 
-        let found = .lookup(recipe.cooker, recipe.sourceKey(digests.toSlice(), []))
+        let key = recipe.sourceKey(digests.toSlice(), [])
+        context.profile.finish("Build cooked cache key", start)
+        let found = .lookup(recipe.cooker, key, ref context.profile)
         context.output = found.encode()
     }
 
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64)->{tier: u32, path: String}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null)->{tier: u32, path: String}
     {
         var result: #returntype
         result.tier = Lookup.NoTier
@@ -657,12 +663,15 @@ internal impl Cache
             let path = Path.combine(tier.path, name)
             if not tier.shared
             {
-                if not File.exists(path)
+                let probing = profile?.now() orelse 0
+                let exists  = File.exists(path)
+                profile?.finish("Find cached pack file", probing)
+                if not exists
                 {
                     continue
                 }
 
-                if producer and not .acceptsLocal(path, producer, key)
+                if producer and not .acceptsLocal(path, producer, key, profile)
                 {
                     .mutex.lock()
                     .counters.damaged += 1
@@ -671,14 +680,18 @@ internal impl Cache
                 }
 
                 // The write time orders eviction: a result found is recently used.
+                let touching = profile?.now() orelse 0
                 catch File.touch(path)
+                profile?.finish("Touch cooked pack", touching)
                 result.tier = cast(u32, index)
                 result.path = path
                 return result
             }
 
             let copying = copyTo != null
+            let waiting = profile?.now() orelse 0
             let job     = .askShared(tier, path, producer, key, copying)
+            profile?.finish("Read shared cooked pack", waiting)
             if not job
             {
                 continue
@@ -732,15 +745,19 @@ internal impl Cache
 
     // Returns whether the local pack `path` has a valid index of `producer` and `key`, and the
     // size its index gives.
-    func acceptsLocal(path: string, producer, key: u64)->bool
+    func acceptsLocal(path: string, producer, key: u64, profile: maybe *StreamingPhases = null)->bool
     {
+        let reading = profile?.now() orelse 0
         let index = catch Streaming.Pack.Index.load(path) orelse Streaming.Pack.Index{}
+        profile?.finish("Read cooked pack index", reading)
         if index.producer != producer or index.key != key
         {
             return false
         }
 
+        let checking = profile?.now() orelse 0
         let info = catch File.info(path) orelse File.FileInfo{}
+        profile?.finish("Check cooked pack size", checking)
         return info.size == index.fileSize()
     }
 

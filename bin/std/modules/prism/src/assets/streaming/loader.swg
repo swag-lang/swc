@@ -85,11 +85,11 @@ private impl TextureVerificationProfile
 {
     mtd const now()->u64 => .enabled ? snapshotNow() : 0
 
-    mtd const finish(span: *const ProfileWork, asset: string, bytes: u64, assetType: ProfileAssetType)
+    mtd const finish(span: *const ProfileWork, asset: string, bytes: u64, assetType: ProfileAssetType, stages: [..] const StreamingPhase)
     {
         if not .enabled
         {
-            span.finish(asset, bytes, assetType)
+            span.finish(asset, bytes, assetType, stages)
             return
         }
 
@@ -208,6 +208,7 @@ struct DecodeContext
 
     dependencies: Array!{[..] const u8}
     entry:        maybe *LoadEntry
+    profile:      StreamingPhases
 }
 
 impl DecodeContext
@@ -249,9 +250,7 @@ struct LoaderStats
 #[Swag.NoCopy]
 struct LoadEntry
 {
-    profileAsset:       String
     profileStage:       string = ""
-    profileType:        ProfileAssetType = .Unspecified
     read:               Read
     work:               Work
     source:             maybe ISource
@@ -754,9 +753,9 @@ private impl Loader
         let entry = .newEntry()
         entry.source                   = desc.source
         entry.decode                   = desc.decode
-        entry.profileAsset             = desc.profileAsset
+        entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
-        entry.profileType              = desc.profileType
+        entry.read.profileType         = desc.profileType
         entry.key                      = desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority
@@ -1008,7 +1007,7 @@ private impl Loader
         entry.output.free()
         entry.parameters.free()
         entry.read.resource.clear()
-        entry.profileAsset.clear()
+        entry.read.profileAsset.clear()
         entry.read.destination         = []
         entry.read.borrowedDestination = false
         if let released = entry.releaseDestination
@@ -1530,17 +1529,18 @@ private impl Loader
         var asset: String
         if span.capture
         {
-            asset = not entry.profileAsset.isEmpty() ? entry.profileAsset.toString() : entry.read.resource.toString()
+            asset = not entry.read.profileAsset.isEmpty() ? entry.read.profileAsset.toString() : entry.read.resource.toString()
         }
 
         let readBytes = entry.read.size
-        let assetType = entry.profileType
+        let assetType = entry.read.profileType
         var profile = TextureVerificationProfile{enabled: span.capture != null and assetType == .Texture and entry.read.borrowedDestination and entry.read.chunks.count != 0 and not entry.read.skipChunkHashes}
-        defer profile.finish(ref span, asset, readBytes, assetType)
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry      = entry
         context.parameters = entry.parameters.toSlice()
+        context.profile.enabled = span.capture != null
+        defer profile.finish(ref span, asset, readBytes, assetType, context.profile.entries.toSlice())
         var failure: String
         if not entry.cancelled.isRaised()
         {

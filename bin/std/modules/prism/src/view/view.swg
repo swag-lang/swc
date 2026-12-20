@@ -691,6 +691,7 @@ internal impl View
         }
 
         defer closeDevice(device)
+        view.snapshot.recordStartup(.DeviceReady)
         if thread.requestEnd.isRaised()
         {
             return
@@ -703,6 +704,8 @@ internal impl View
             view.failStartup(Format.toString("cannot prepare the 3D renderer: %", Errors.message(error)))
             return
         }
+
+        view.snapshot.recordStartup(.RendererReady)
 
         // The view's own text draws after the owner's overlays, and is released with them.
         view.activity.hud = ref view.hud

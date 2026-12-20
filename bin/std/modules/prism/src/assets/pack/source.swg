@@ -195,6 +195,8 @@ impl ISource for Source
                 .destination    = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
                 .owner          = cast(*void, job)
                 .profileCapture = read.profileCapture
+                .profileAsset   = read.profileAsset
+                .profileType    = read.profileType
             }
 
             batch.add(ref job.stored)

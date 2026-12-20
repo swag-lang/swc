@@ -1,5 +1,23 @@
 using Core, Pixel
 
+const PageLabels = [
+    {title: "BMP encoder and decoder",
+     description: "The bundled BMP is decoded, converted to four pixel layouts, encoded by Swag, then decoded again."},
+    {title: "TGA encoder and decoder",
+     description: "The bundled TGA is regenerated as raw and RLE-compressed true-color images from RGB and BGR layouts."},
+    {title: "JPEG encoder and decoder",
+     description: "The bundled JPEG is regenerated at four quality levels and each encoded buffer is decoded for display."},
+    {title: "PNG encoder and decoder",
+     description: "The bundled PNG is regenerated with filtered, Adam7-interlaced, stored and alpha-bearing encodings."},
+    {title: "GIF encoder and decoder",
+     description: "The bundled GIF is regenerated with exact, transparent and quantized palettes before LZW decoding."},
+    {title: "TIFF encoder and decoder",
+     description: "The bundled TIFF is regenerated as uncompressed, PackBits and LZW-compressed RGB and RGBA data."},
+    {title: "ICO encoder and decoder",
+     description: "The bundled icon is regenerated as four 32-bit DIB entries with different sizes and alpha layouts."},
+    {title: "WebP encoder and decoder",
+     description: "The bundled WebP is regenerated as lossless VP8L data from RGB, BGR and alpha-bearing layouts."}]
+
 const NavigationWidth = 112.0
 const NavigationGap   = 8.0
 
@@ -8,7 +26,7 @@ const H                = 860
 const GalleryCols      = 2
 const GalleryRows      = 2
 const CardsPerPage     = GalleryCols * GalleryRows
-const PageCount        = 8
+const PageCount        = cast(s32, PageLabels.count)
 const CardHeaderHeight = 78.0
 const MaxSourceSide    = 192.0
 const AlphaFadeStep    = 16
@@ -169,38 +187,6 @@ func buildPages() fail
     buildWebpPage()
 }
 
-func pageTitle(page: s32)->string
-{
-    switch page
-    {
-    case PageBmp:  return "BMP encoder and decoder"
-    case PageTga:  return "TGA encoder and decoder"
-    case PageJpg:  return "JPEG encoder and decoder"
-    case PagePng:  return "PNG encoder and decoder"
-    case PageGif:  return "GIF encoder and decoder"
-    case PageTiff: return "TIFF encoder and decoder"
-    case PageIco:  return "ICO encoder and decoder"
-    case PageWebp: return "WebP encoder and decoder"
-    default:       unreachable
-    }
-}
-
-func pageDescription(page: s32)->string
-{
-    switch page
-    {
-    case PageBmp:  return "The bundled BMP is decoded, converted to four pixel layouts, encoded by Swag, then decoded again."
-    case PageTga:  return "The bundled TGA is regenerated as raw and RLE-compressed true-color images from RGB and BGR layouts."
-    case PageJpg:  return "The bundled JPEG is regenerated at four quality levels and each encoded buffer is decoded for display."
-    case PagePng:  return "The bundled PNG is regenerated with filtered, Adam7-interlaced, stored and alpha-bearing encodings."
-    case PageGif:  return "The bundled GIF is regenerated with exact, transparent and quantized palettes before LZW decoding."
-    case PageTiff: return "The bundled TIFF is regenerated as uncompressed, PackBits and LZW-compressed RGB and RGBA data."
-    case PageIco:  return "The bundled icon is regenerated as four 32-bit DIB entries with different sizes and alpha layouts."
-    case PageWebp: return "The bundled WebP is regenerated as lossless VP8L data from RGB, BGR and alpha-bearing layouts."
-    default:       unreachable
-    }
-}
-
 func drawWrappedText(painter: *Pixel.Painter, rect: Math.Rectangle, text: string, font: *Pixel.Font, color: Color)
 {
     var richText: RichString = text
@@ -299,8 +285,9 @@ func drawScene(painter: *Pixel.Painter)
     painter.clear(Color.fromArgb(255, 245, 246, 249))
     painter.setColorMaskColor()
     painter.setParams(.Antialiased)
-    painter.drawString(28, 22, pageTitle(g_Page), g_TitleFont, Argb.MidnightBlue)
-    drawWrappedText(painter, {30, 64, W - 60, 42}, pageDescription(g_Page), g_HelpFont, Argb.DimGray)
+    let page = PageLabels[g_Page]
+    painter.drawString(28, 22, page.title, g_TitleFont, Argb.MidnightBlue)
+    drawWrappedText(painter, {30, 64, W - 60, 42}, page.description, g_HelpFont, Argb.DimGray)
 
     for i in CardsPerPage
     {

@@ -522,7 +522,7 @@ for reproducible output. The TTC contains the Regular face at index 0 and Bold a
   copies are from Debian `fonts-noto-core`.
 - Source input hashes: Regular `504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e`,
   Bold `ded6fc7359ca36d15d7aab9ef0c066e21ce48b26a069994d6602fa2cb9a1b952`.
-The full OFL text is in `txt/arabic-font-license.txt`.
+The full OFL text is in [txt/noto-font-license.txt](fixtures/txt/noto-font-license.txt).
 - `ttf/arabic.ttf` SHA-256: `612831f6faf1e8c712a69bbc321623f75ad3fe5387f7c3ecf2245e0161d9b5fa`.
 - `ttc/arabic.ttc` SHA-256: `0dfa5f0b46c0edf1c6e8e1cfb3ccc344ca84c8ad9e932feb3c17fe96b6ec93e7`.
 
@@ -540,7 +540,7 @@ font-viewer path as TrueType outlines.
   Retrieved 2026-11-17; subset with FontTools 4.65.0, retaining layout tables and name records.
   Original SHA-256: `6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a`.
   Subset SHA-256: `190b8aa15ff6f2a1393a1259393b26f60ac65c705c5f2e48b12be429272d1bbb`.
-  License: SIL Open Font License 1.1, reproduced in `txt/cjk-font-license.txt`.
+  License: SIL Open Font License 1.1, reproduced in [txt/noto-font-license.txt](fixtures/txt/noto-font-license.txt).
 - `woff/arabic.woff`: `ttf/arabic.ttf` rewrapped as WOFF1 (zlib level 9 per table, no metadata or private
   block), generated with a short Python script, so it carries the same glyphs under the same OFL 1.1
   licence. SHA-256: `4e98c23c381f7e3bb12a2c13d56e93de98ef6310c8356333785255edf4688b46`.
@@ -1185,10 +1185,10 @@ descriptors, using `force_zip64` for the two wide records. `unzip -t` verifies a
 repository's generated Noto Sans Arabic Regular and Regular/Bold collection. FontTools copies
 three licensed faces, then invalidates only the middle face's scaler signature so it is rejected
 before table allocation; the valid faces are unchanged in character data and remain subject to
-the same SIL Open Font License 1.1 terms reproduced in `txt/arabic-font-license.txt`.
+the same SIL Open Font License 1.1 terms reproduced in [txt/noto-font-license.txt](fixtures/txt/noto-font-license.txt).
 
 - SHA-256: `181fcb3b8e55e9fdeb577ab58e5b5ac0a900c61fb569da957779cf453b6851f7`
-- License: SIL Open Font License 1.1; see `txt/arabic-font-license.txt`.
+- License: SIL Open Font License 1.1; see [txt/noto-font-license.txt](fixtures/txt/noto-font-license.txt).
 
 
 ## Generated CUR, QOI, archive and nested-comic fixtures

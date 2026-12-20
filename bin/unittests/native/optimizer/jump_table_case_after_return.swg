@@ -264,7 +264,7 @@ func run(m: *Machine, code: [*] u32, count: u32)->u32
     {
         for i in 16
         {
-            sum = sum * 31 + m.mem[lane][i]
+            sum = sum * #wrap 31 + #wrap m.mem[lane][i]
         }
     }
 

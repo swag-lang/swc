@@ -233,17 +233,3 @@ func loadFixtureWords(fileName: string)->Array!{u32}
 {
     return expect Vulkan.Shader.wordsFromBytes(expect File.readAllBytes(testFixturePath(fileName)).toSlice())
 }
-
-// Returns an empty directory for the test `name` under the temporary directory.
-func emptyTestDirectory(name: string)->String
-{
-    let root   = Path.combine(Env.getSpecialDirectory(Env.SpecialDirectory.Temp).toString(), "swag-shader-tests")
-    let folder = Path.combine(root, Format.toString("%-%", name, Env.Process.currentProcessId()))
-    if Directory.exists(folder)
-    {
-        expect Directory.delete(folder, recurse: true)
-    }
-
-    expect Directory.create(folder, recurse: true)
-    return folder
-}

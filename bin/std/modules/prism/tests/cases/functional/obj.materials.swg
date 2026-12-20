@@ -28,7 +28,7 @@ const Library = """
 
 #test
 {
-    let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-obj-%", Guid64.random()))
+    let folder = makeTestPath("obj")
     expect Directory.create(Path.combine(folder, "materials"), recurse: true)
     defer discard catch Directory.delete(folder, recurse: true)
     expect Directory.create(Path.combine(folder, "textures"))
@@ -96,7 +96,7 @@ const Library = """
                        norm ../textures/unavailable.png
                        map_Bump -imfchan g -bm 2 -clamp on ../textures/channels.png
                        """
-    let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-obj-%", Guid64.random()))
+    let folder = makeTestPath("obj")
     expect Directory.create(Path.combine(folder, "materials"), recurse: true)
     defer discard catch Directory.delete(folder, recurse: true)
     expect Directory.create(Path.combine(folder, "textures"))

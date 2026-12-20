@@ -472,12 +472,11 @@ namespace
 
         struct Candidate
         {
-            uint32_t      index;
-            MicroInstrRef callRef;
-            GuardCall     guard;
-            uint32_t      value;
-            int64_t       offset;
-            uint64_t      size;
+            uint32_t  index;
+            GuardCall guard;
+            uint32_t  value;
+            int64_t   offset;
+            uint64_t  size;
         };
 
         const MicroSsaState&   ssa = *MicroSsaState::ensureFor(context, ssaStorage);
@@ -485,8 +484,7 @@ namespace
         for (const MicroInstrRef callRef : calls)
         {
             Candidate candidate;
-            candidate.callRef = callRef;
-            candidate.index   = cfg.indexOf(callRef);
+            candidate.index = cfg.indexOf(callRef);
             if (candidate.index == MicroControlFlowGraph::K_NO_INDEX || !dom.reachable(candidate.index))
                 continue;
             if (!readGuardCall(candidate.guard, *context.instructions, *context.operands, callRef))
@@ -540,6 +538,7 @@ namespace
                 kept.push_back({candidate.index, candidate.value, candidate.offset, candidate.size});
         }
 
+        // The caller prunes relocations for the erased instructions in one pass.
         for (const Candidate& candidate : removed)
         {
             MicroInstrRef ref = candidate.guard.firstRef;
@@ -547,7 +546,6 @@ namespace
             {
                 const MicroInstrRef next = context.instructions->findNextInstructionRef(ref);
                 const bool          last = ref == candidate.guard.lastRef;
-                context.builder->invalidateRelocationForInstruction(ref);
                 context.instructions->erase(ref);
                 if (last)
                     break;
@@ -560,7 +558,7 @@ namespace
             SmallVector<MicroInstrRef> remaining;
             for (const MicroInstrRef ref : calls)
             {
-                if (!std::ranges::any_of(removed, [&](const Candidate& candidate) { return candidate.callRef == ref; }))
+                if (context.instructions->ptr(ref))
                     remaining.push_back(ref);
             }
 

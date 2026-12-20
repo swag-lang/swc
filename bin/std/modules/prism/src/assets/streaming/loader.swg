@@ -291,6 +291,9 @@ impl Loader
 {
     // Creates a loader with `options`.
     func create(options: LoaderOptions = {})->Loader
+        => create(options, "Prism Load")
+
+    internal func create(options: LoaderOptions, dispatcherName: string)->Loader
     {
         var result: #returntype
         result.options = options
@@ -303,7 +306,7 @@ impl Loader
         if options.submitOnWorker and not options.manual and not Swag.jit()
         {
             let dispatcher = Memory.new!{ReadDispatcher}()
-            dispatcher.executor.start("Prism Load")
+            dispatcher.executor.start(dispatcherName)
             result.dispatcher = dispatcher
         }
 

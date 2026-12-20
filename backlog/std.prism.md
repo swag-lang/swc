@@ -7042,6 +7042,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.139 — Pick a render scale for a weak GPU
 
+- Evidence: in a warm Windows Bistro capture at the settled view, the graphics queue was busy
+  for a median 37 ms per frame over 198 frames. The G-buffer pass averaged 6.9 ms and had the
+  largest total, ahead of the forward pass at 5.2 ms and emissive samples at 4.3 ms. Measure the
+  graphics pass at fixed render scales and separate raster work from barriers before changing it.
+  A separate orbit capture started at 739×384 internal pixels for a 1478×768 output, the 0.5
+  scale floor.
 - Evidence: at High, `maxPixels` is 1920x1080 (`rendersettings.swg`), so Swag Scope rendered the
   Bistro exterior at its full 1280x800 on the integrated Arc, about 85 to 95 ms a frame at rest.
   About 70 ms of that frame scales with the pixels (forward, final gather, emissive samples, traced
@@ -7218,3 +7224,16 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   retain capacity only after its borrowed recorders are no longer in use.
 - Done when: warmed frames reuse pass-array storage across views without changing recorder
   lifetimes or the commands submitted by the graph.
+
+### std.prism.148 — Reduce the time to open a graphics device for an interactive view
+
+- Evidence: a warm-cache Bistro opening in a fresh Swag Scope process on Windows presented its
+  first frame at 2.32 s. The Prism View thread spent 867 ms inside `vkCreateInstance`, 220 ms
+  reading the graphics pipeline cache file, and 98 ms creating the native pipeline cache object.
+  The first submitted frame included 191 ms declaring passes and 167 ms uploading scene resources.
+- Next: compare reopening a model in the same process with a fresh process. Test instance reuse
+  and overlapping the pipeline-cache file read with device setup. Keep adapter and validation
+  selection observable and measure the first presented frame in both scenarios.
+- Done when: warm openings measurably reach the first presented frame sooner with the same
+  rendering features and without delaying an unrelated view or retaining resources after close.
+- Related: std.prism.024, std.prism.026

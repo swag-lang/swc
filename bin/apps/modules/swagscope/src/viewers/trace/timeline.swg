@@ -405,7 +405,7 @@ impl Timeline
             if x >= plot.x
             {
                 painter.fillRect({x, plot.y - gap, 1, plot.height + gap}, colors.line)
-                let label = axisTimeText(time, step)
+                let label = axisTimeText(time, step, .start >= 1_000_000.0)
                 let width = Painter.measureString(label, .monoFont).width
                 if x + gap + width <= plot.right()
                 {
@@ -576,11 +576,11 @@ impl Timeline
             let right    = Math.min(plot.right(), .xAt(plot, event.end))
             if track.role == .Opening and event.start == event.end
             {
-                let center = top + band * 0.5
+                let center = y + height * (at % 2 ? 0.73 : 0.27)
                 let marker = selected ? colors.arc : hover ? colors.text : series
-                painter.fillRect({left, top, 1, band}, marker)
+                painter.fillRect({left, center - 2 * inset, 1, 4 * inset}, marker)
                 painter.fillRoundRect({left - inset * 0.5, center - inset * 0.5, inset, inset}, radius, radius, marker)
-                let next = at + 1 < indexes.count ? Math.min(plot.right(), .xAt(plot, track.events[indexes[at + 1]].start)) : plot.right()
+                let next = at + 2 < indexes.count ? Math.min(plot.right(), .xAt(plot, track.events[indexes[at + 2]].start)) : plot.right()
                 let room = next - left - 2 * inset
                 if room > 5 * size.keycap_Padding
                 {
@@ -732,7 +732,7 @@ func timeText(microseconds: f64)->String
     return Format.toString("%{f0} ns", microseconds * 1_000.0)
 }
 
-private func axisTimeText(time, step: f64)->String
+private func axisTimeText(time, step: f64, seconds: bool)->String
 {
     if step >= 1_000_000.0
     {
@@ -741,6 +741,11 @@ private func axisTimeText(time, step: f64)->String
 
     if step >= 1_000.0
     {
+        if seconds
+        {
+            return Format.toString("%{f3} s", time / 1_000_000.0)
+        }
+
         return Format.toString("%{f0} ms", time / 1_000.0)
     }
 

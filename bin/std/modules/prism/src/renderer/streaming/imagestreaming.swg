@@ -251,7 +251,7 @@ internal impl ImageStreaming
 
         result.source                = scheduler ? ref scheduler.files : ref result.localFiles
         result.uploads.device        = device
-        result.loader                = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null})
+        result.loader                = Streaming.Loader.create({maxReadsInFlight: 32, decodePriority: .Normal, submitOnWorker: device != null}, "Texture Loader")
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
         {

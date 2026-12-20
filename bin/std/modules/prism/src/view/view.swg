@@ -698,7 +698,7 @@ internal impl View
         let view     = cast(*View, unwrap thread.userParam)
         let activity = ref view.activity
         let device   = catch openObservedDevice({shaderFallbacks: view.fallbacks, shaderCompiler: view.shaderCompiler},
-                                                func|activity|() { reportViewActivity(activity, .Shaders) }) as error
+                                                func|activity|() { reportViewActivity(activity, .Shaders) }, ref view.snapshot) as error
         {
             view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
             return
@@ -713,12 +713,14 @@ internal impl View
 
         let vulkan = assume cast(*VulkanDevice, device)
 
+        let rendererStart = snapshotNow()
         var renderer = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
         {
             view.failStartup(Format.toString("cannot prepare the 3D renderer: %", Errors.message(error)))
             return
         }
 
+        discard view.snapshot.recordStartupWork("Create renderer", rendererStart)
         view.snapshot.recordStartup(.RendererReady)
 
         // The view's own text draws after the owner's overlays, and is released with them.

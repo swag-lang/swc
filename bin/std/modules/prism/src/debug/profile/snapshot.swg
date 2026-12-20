@@ -215,6 +215,7 @@ struct ProfileSnapshot
     waitSession:      u64
     opening:          [OpeningMarkCount] u64
     startup:          [StartupNames.count] u64
+    startupWork:      Array!{StreamingSpan}
     nextHudNs:        u64
     skippedStreaming: u64
     timingBytes:      u64
@@ -387,6 +388,15 @@ impl ProfileSnapshot
         .startup[cast(u64, stage)] = time
     }
 
+    mtd recordStartupWork(name: string, start: u64)->u64
+    {
+        let end    = snapshotNow()
+        let thread = Env.Process.currentThreadId()
+        Sync.scopedLock(ref .mutex)
+        .startupWork.add({name: name, thread: thread, start: start, end: end})
+        return end
+    }
+
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
     {
@@ -529,6 +539,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var waits:            Array!{StreamingSpan}
     var opening:          [OpeningMarkCount] u64
     var startup:          [StartupNames.count] u64
+    var startupWork:      Array!{StreamingSpan}
     var skippedStreaming: u64
     var origin:           u64
     var metadata:         String
@@ -547,8 +558,17 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         snapshot.status.phase = .Writing
         snapshot.show("Writing profile")
         origin  = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
-        opening = snapshot.opening
-        startup = snapshot.startup
+        let settled = snapshot.opening[cast(u64, OpeningStage.StreamingSettled)]
+        if not settled or settled >= snapshot.startNs
+        {
+            opening = snapshot.opening
+            startup = snapshot.startup
+            let requested = opening[cast(u64, OpeningStage.Requested)]
+            for ref span in snapshot.startupWork where requested and span.start >= requested and span.end <= end
+            {
+                startupWork.add(deref span)
+            }
+        }
         for time in opening where time and time <= end
         {
             origin = Math.min(origin, time)
@@ -597,6 +617,15 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     for time, index in startup where requested and time >= requested and time <= end
     {
         trace.addNamedOpeningMark(StartupNames[index], time)
+    }
+
+    for ref span in startupWork
+    {
+        trace.addStartupSpan(span)
+        if not names.contains(span.thread)
+        {
+            discard names.add(span.thread, Env.Process.threadName(span.thread))
+        }
     }
 
     for ref timing in timings

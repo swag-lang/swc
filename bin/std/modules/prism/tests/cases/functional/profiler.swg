@@ -465,6 +465,8 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     trace.addWaitSpan(ref wait)
     trace.addOpeningMark(.Presented, 90_000)
     trace.addNamedOpeningMark("Graphics device ready", 80_000)
+    let startup = StreamingSpan{"Create graphics device and queues", 2, 67_000, 80_000}
+    trace.addStartupSpan(ref startup)
     var names: HashTable!{u64, String}
     discard names.add(5, String.from("Prism Stream"))
     discard names.add(4, String.from("prism audio"))
@@ -492,6 +494,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(json.contains("\"name\":\"Wait for streaming requests\",\"cat\":\"wait\""))
     Swag.require(json.contains("\"name\":\"First frame presented\",\"cat\":\"opening\",\"ph\":\"I\""))
     Swag.require(json.contains("\"name\":\"Graphics device ready\",\"cat\":\"opening\",\"ph\":\"I\""))
+    Swag.require(json.contains("\"name\":\"Create graphics device and queues\",\"cat\":\"startup\",\"ph\":\"X\",\"pid\":1,\"tid\":2"))
     Swag.require(not json.contains("\"name\":\"Record GPU commands\""))
 }
 

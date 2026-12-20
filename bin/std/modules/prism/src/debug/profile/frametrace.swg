@@ -85,6 +85,13 @@ impl FrameTrace
         .event(span.name, "wait", 1, span.thread, start, end - start, "{}")
     }
 
+    internal mtd addStartupSpan(span: *const StreamingSpan)
+    {
+        let start = .microseconds(span.start)
+        let end   = .microseconds(span.end)
+        .event(span.name, "startup", 1, span.thread, start, end - start, "{}")
+    }
+
     internal mtd addOpeningMark(stage: OpeningStage, time: u64)
     {
         const Names = ["Model opening started", "Scene import complete", "First frame presented", "Opening streaming settled"]

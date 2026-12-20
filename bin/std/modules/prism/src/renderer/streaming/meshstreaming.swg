@@ -450,7 +450,7 @@ internal impl MeshStreaming
     // hierarchies of traced proxies, which the pool admits one at a time on a busy processor.
     func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32,
                                                                                       decodePriority: .Normal,
-                                                                                      submitOnWorker: submitOnWorker})
+                                                                                      submitOnWorker: submitOnWorker}, "Mesh Loader")
 
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()

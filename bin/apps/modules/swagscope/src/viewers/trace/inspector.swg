@@ -8,6 +8,7 @@ private struct InspectorRow
     label, value: String
     target:       Location
     heading:      bool
+    wide:         bool
 }
 
 private struct InspectorReadings
@@ -32,6 +33,7 @@ struct Inspector
     }
 
     rows:        Array!{InspectorRow}
+    title:       String
     hover:       u32 = NoIndex
     ready:       bool
 }
@@ -92,11 +94,25 @@ impl Inspector
         let event = .timeline.document.event(location)
         let track = ref .timeline.document.tracks[location.track]
         let details = catch .timeline.document.eventArguments(location) orelse Array!{EventArgument}{}
+        let name = .timeline.document.eventName(location)
+        .title = name
         for field in ["asset_type", "asset", "read_bytes"]
         {
             for ref detail in details where detail.name == field
             {
-                .rows.add({label: String.from(argumentLabel(field)), value: safeMediaText(detail.value)})
+                if field == "asset"
+                {
+                    .rows.add({value: safeMediaText(detail.value), wide: true})
+                    let separator = Utf8.indexOf(name, " · ")
+                    if separator != Swag.U64.Max and Utf8.endsWith(name, detail.value)
+                    {
+                        .title = name[until separator]
+                    }
+                }
+                else
+                {
+                    .rows.add({label: String.from(argumentLabel(field)), value: safeMediaText(detail.value)})
+                }
             }
         }
 
@@ -169,7 +185,6 @@ impl Inspector
         let copy = texts()
         switch name
         {
-        case "asset":       return copy.ui_Asset
         case "asset_type":  return copy.ui_AssetType
         case "read_bytes":  return copy.ui_BytesRead
         default:           return name
@@ -245,8 +260,7 @@ impl Inspector
         painter.drawRoundRect(box, radius, radius, colors.line)
         let heading = Painter.elideString(texts().ui_Selection, .monoFont, Math.max(0, .close.position.x - left - size.action_Gap))
         painter.drawString(left, y + size.action_Gap, heading, .monoFont, colors.softText)
-        let label = .timeline.document.eventName(location)
-        let title = Painter.elideStringMiddle(label.count ? label : texts().ui_Unnamed, .titleFont, width)
+        let title = Painter.elideStringMiddle(.title.isEmpty() ? texts().ui_Unnamed : .title.toString(), .titleFont, width)
         painter.drawString(left, y + row + size.action_Gap, title, .titleFont, colors.text)
         let dot = size.corner_Control
         let detail = track.displayDetail()
@@ -284,6 +298,15 @@ impl Inspector
             {
                 painter.fillRect({left, bounds.y, width, 1}, colors.line)
                 painter.drawString(left, top, reading.label, .monoFont, colors.softText)
+                continue
+            }
+
+            if reading.wide
+            {
+                let measured = Painter.measureString(reading.value, .monoFont).width
+                let scale    = measured > width ? Math.max(0.8, width / measured) : 1.0
+                let text     = Painter.elideStringMiddle(reading.value, .monoFont, width / scale)
+                painter.drawString(left, bounds.y + (height - .monoFont.height * scale) * 0.5, text, .monoFont, colors.text, zoom: scale)
                 continue
             }
 

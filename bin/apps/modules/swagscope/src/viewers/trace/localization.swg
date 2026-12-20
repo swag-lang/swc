@@ -32,7 +32,6 @@ struct Texts
     ui_Value:          string = "Value"
     ui_Children:       string = "Nested Events"
     ui_Arguments:      string = "Event Details"
-    ui_Asset:          string = "Asset"
     ui_AssetType:      string = "Asset type"
     ui_BytesRead:      string = "Bytes read"
     ui_Find:           string = "Find an Event"

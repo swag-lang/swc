@@ -34,6 +34,7 @@ tab for capture counts and paths.
 - Streaming plans, read dispatch, file reads and decodes appear on the threads that performed
   them. These operations can span frames. Reads, decodes and cache lookups show the asset name
   and type when the loader knows them. Read byte counts appear in the event details.
+  **Texture Loader** and **Mesh Loader** dispatch reads for their respective asset types.
 - **Look up cooked asset** separates making the key, reading the local file metadata and pack
   index, and recording recency for eviction. A lookup can include a shared-tier read. With a
   bounded local cache, a streaming hit refreshes the disk timestamp when it is at least ten
@@ -49,8 +50,9 @@ tab for capture counts and paths.
   cache are verified.
 - **Opening** shows when the host requested the model, when scene import finished, when the
   graphics device and renderer were ready, when the first frame was presented and when opening
-  streaming stopped needing service. Milestones can precede F9, as can the start of a frame that
-  was already in flight.
+  streaming stopped needing service. On an opening capture, the Prism View thread shows the
+  startup work that led to those milestones, including work before F9. A capture started after
+  opening settles starts with the work of that capture.
 - Explicit waits appear on the thread that called the wait. View and read-dispatch waits shorter
   than 0.5 ms are omitted. A blank interval has no recorded event on that track.
 - **Prism GPU** has one track per queue. Each box is a named GPU pass. For an uncalibrated GPU

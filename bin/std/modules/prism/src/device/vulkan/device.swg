@@ -233,7 +233,7 @@ impl VulkanDevice
     // tier fails, unless it names fallback shaders a tier holds.
     func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, null)
 
-    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||())->*VulkanDevice fail
+    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
         // the default of every other field.
@@ -243,13 +243,28 @@ impl VulkanDevice
         result.options          = options
         result.parallelCommands = ParallelEncodeCommands
         result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
-        try result.createInstance()
+        var stageStart = profile ? snapshotNow() : 0
+        let endStage = func|profile, ref stageStart|(name: string)
+        {
+            if let capture = profile
+            {
+                stageStart = capture.recordStartupWork(name, stageStart)
+            }
+        }
+
+        try result.createInstance(profile)
+        endStage("Create Vulkan instance")
         try result.pickPhysicalDevice()
+        endStage("Select graphics adapter")
         try result.createDevice()
-        try result.createCaches()
+        endStage("Create graphics device and queues")
+        try result.createCaches(profile)
+        endStage("Open graphics pipeline cache")
         result.shaderCache.setCompileObserver(onCompile)
         try result.createTables()
+        endStage("Create Vulkan descriptor tables")
         try result.createDefaults()
+        endStage("Create default graphics resources")
         result.describe()
         return result
     }
@@ -354,9 +369,11 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
 internal impl VulkanDevice
 {
     // Creates the instance, under the validation layer and its messenger when asked.
-    mtd createInstance() fail
+    mtd createInstance(profile: maybe *ProfileSnapshot) fail
     {
+        var stageStart = profile ? snapshotNow() : 0
         .loader = try Loader.process()
+        stageStart = profile?.recordStartupWork("Load Vulkan runtime", stageStart) orelse 0
         if .loader.instanceVersion() < VK_API_VERSION_1_3
         {
             fail Swag.SystemError{"the Vulkan loader is older than 1.3"}
@@ -421,12 +438,16 @@ internal impl VulkanDevice
             info.ppEnabledLayerNames = layerNames.buffer
         }
 
+        stageStart = profile?.recordStartupWork("Query Vulkan instance capabilities", stageStart) orelse 0
         try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")
+        stageStart = profile?.recordStartupWork("Call vkCreateInstance", stageStart) orelse 0
         .vki = try .loader.loadInstance(.instance)
         if .options.validation
         {
             try check(.vki.vkCreateDebugUtilsMessengerEXT!(.instance, ref messengerInfo, null, ref .messenger), "vkCreateDebugUtilsMessengerEXT")
         }
+
+        discard (profile?.recordStartupWork("Resolve Vulkan instance functions", stageStart) orelse 0)
     }
 
     // Picks the first Vulkan 1.3 device with the features Prism needs, a discrete GPU first.
@@ -861,8 +882,9 @@ internal impl VulkanDevice
     }
 
     // Opens the tiers of the cooked shaders, the thread that cooks them, and the pipeline cache.
-    mtd createCaches() fail
+    mtd createCaches(profile: maybe *ProfileSnapshot) fail
     {
+        var stageStart = profile ? snapshotNow() : 0
         catch Directory.create(.cacheDirectory, true)
         var baked = String.from(.options.bakedShaders)
         if baked.isEmpty()
@@ -895,6 +917,7 @@ internal impl VulkanDevice
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
         .cookThread.start("Prism Shader", .Background)
         .imageExecutor.start("Prism Upload")
+        stageStart = profile?.recordStartupWork("Open cooked shader cache", stageStart) orelse 0
 
         var data: Array!{u8}
         let path = .pipelineCachePath()
@@ -903,8 +926,11 @@ internal impl VulkanDevice
             data = catch File.readAllBytes(path) orelse Array!{u8}{}
         }
 
+        stageStart = profile?.recordStartupWork("Read Vulkan pipeline cache file", stageStart) orelse 0
+
         var info = VkPipelineCacheCreateInfo{initialDataSize: data.count, pInitialData: data.buffer}
         try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref .pipelineCache), "vkCreatePipelineCache")
+        discard (profile?.recordStartupWork("Create Vulkan pipeline cache", stageStart) orelse 0)
     }
 
     // Returns the file of the pipeline cache, named after the device.

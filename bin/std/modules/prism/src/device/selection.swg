@@ -24,12 +24,12 @@ struct DeviceOptions
 // code that opens its own device, such as [[Prism.View]], run validated this way.
 func openDevice(options: DeviceOptions = {})->IDevice fail => try openObservedDevice(options, null)
 
-internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||())->IDevice fail
+internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->IDevice fail
 {
     let validation      = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
     let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks,
                                                          shaderCompiler: options.shaderCompiler},
-                                                        onCompile)
+                                                        onCompile, profile)
     return device
 }
 

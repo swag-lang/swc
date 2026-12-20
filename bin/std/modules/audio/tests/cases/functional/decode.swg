@@ -120,12 +120,12 @@ func audioPcmPacketSound()->SoundFile fail
 // Streamed PCM readers reject a source that was truncated after indexing it.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-truncated-lazy-%.wav", Guid128.random()))
+    let path = audioTempPath("truncated-lazy", "wav")
     defer discard catch File.delete(path)
     let bytes = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     expect File.writeAllBytes(path, bytes.toSlice())
 
-    var file = expect SoundFile.load(path.toString(), preloadData: false)
+    var file = expect SoundFile.load(path, preloadData: false)
     discard expect createNoSoundEngine()
     defer destroyEngine()
     let voice = expect Voice.create(ref file)
@@ -146,25 +146,25 @@ func audioPcmPacketSound()->SoundFile fail
 // PCM packet ranges accept an exact end boundary and reject overflow or a one-byte overrun.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-pcm-packet-bounds-%.bin", Guid128.random()))
+    let path = audioTempPath("pcm-packet-bounds", "bin")
     defer discard catch File.delete(path)
 
     const Source: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
-    expect File.writeAllBytes(path.toString(), Source)
+    expect File.writeAllBytes(path, Source)
 
     const LastPacket: [1] SoundPacket = [SoundPacket{4, 4, 1}]
-    let valid = expect SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, LastPacket)
+    let valid = expect SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, LastPacket)
     let bytes = expect valid.readPayload(0, 4)
     Swag.require(Slice.equals(bytes.toSlice(), Source[4 to]))
 
     const PastEnd: [1] SoundPacket = [SoundPacket{5, 4, 1}]
     var pastEndError: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, PastEnd) into pastEndError
+    discard catch SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, PastEnd) into pastEndError
     Swag.require(pastEndError.value() is Errors.InvalidFormatError)
 
     const WrappedOffset: [1] SoundPacket = [SoundPacket{Swag.U64.Max, 4, 1}]
     var wrappedOffsetError: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, 2, WrappedOffset) into wrappedOffsetError
+    discard catch SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, WrappedOffset) into wrappedOffsetError
     Swag.require(wrappedOffsetError.value() is Errors.InvalidFormatError)
 }
 
@@ -173,16 +173,16 @@ func audioPcmPacketSound()->SoundFile fail
 {
     const ChannelCount = 131_073_u32
     const FrameBytes   = ChannelCount * 2
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-pcm-large-frame-%.bin", Guid128.random()))
+    let path = audioTempPath("pcm-large-frame", "bin")
     defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
     bytes.resize(FrameBytes)
     bytes.fill(0)
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    expect File.writeAllBytes(path, bytes.toSlice())
 
     const Packet: [1] SoundPacket = [SoundPacket{0, FrameBytes, 1}]
-    let sound = expect SoundFile.openPcmPacketStream(path.toString(), .Pcm16, 48_000, ChannelCount, Packet)
+    let sound = expect SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, ChannelCount, Packet)
     var decodedSamples = 0_u64
     expect sound.decodePcm16(func|ref decodedSamples|(samples: [..] const s16)->bool
     {

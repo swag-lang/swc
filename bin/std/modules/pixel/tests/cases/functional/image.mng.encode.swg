@@ -20,7 +20,7 @@ using Swag, Core, Core.Errors
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("animation-%.mng", Guid64.random()))
+    let path = makeTempImagePath(".mng", prefix: "animation-")
     defer discard catch File.delete(path)
 
     var first = Image.create(19, 13, .RGBA8)
@@ -80,7 +80,7 @@ using Swag, Core, Core.Errors
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("animation-%.mng", Guid64.random()))
+    let path = makeTempImagePath(".mng", prefix: "animation-")
     defer discard catch File.delete(path)
 
     var error: Swag.Error

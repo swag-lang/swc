@@ -2,11 +2,7 @@
 
 using Swag, Core, Core.Errors
 
-func pngAnimationPath()->String
-{
-    let name = Format.toString("png-animation-%.apng", Guid64.random())
-    return Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
-}
+func pngAnimationPath()->String => makeTempImagePath(".apng", prefix: "png-animation-")
 
 // Check both a pending control chunk and one already committed to the file.
 #test

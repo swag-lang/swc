@@ -230,7 +230,10 @@ impl ViewerWindow
     // Puts an explored directory at the head of the folders the home offers.
     mtd rememberExplored(location: string, listed = false)
     {
-        if .thumbnailMode or not location.count or not .privacy.mayRemember(location) or (not listed and not Directory.exists(location))
+        if .thumbnailMode or
+           not location.count or
+           not .privacy.mayRemember(location) or
+           (not listed and not Directory.exists(location))
         {
             return
         }

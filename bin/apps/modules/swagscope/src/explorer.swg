@@ -310,7 +310,7 @@ struct Explorer
     holdsMedia:            bool     // Whether the page shows films or albums, whose pictures may come from online.
     restoredView:          ExplorerFolderState
     restoringView:         bool
-    folderVisitOpen:      bool
+    folderVisitOpen:       bool
     privateView:           bool     // A private visit stays transient until the location is entered again.
 }
 

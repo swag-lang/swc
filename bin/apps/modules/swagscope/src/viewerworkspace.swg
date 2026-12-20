@@ -23,7 +23,7 @@ struct SceneView
     explorerState:   ExplorerFolderState
     explorerHistory: NavigationHistory
     explorerArchive: bool
-    exploredFolder:  String    // Open Explorer folder retained while this tab is suspended.
+    exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
     offset:          f64
     behind:          bool

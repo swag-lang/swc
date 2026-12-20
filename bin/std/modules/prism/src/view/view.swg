@@ -79,6 +79,7 @@ struct View
     activity:       ViewActivityLog
     snapshot:       ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
+    firstPresentation: Swag.AtomicFlag     // The presenter has drawn a frame from this device.
     handoffMutex:   Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
     handoff:        maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
     mutex:          Swag.Mutex     // Guards every field below.
@@ -380,6 +381,10 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .presentedFrame = serial
+        if serial and not .firstPresentation.isRaised()
+        {
+            .firstPresentation.raise()
+        }
     }
 
     // Queues a pick at one output pixel and returns its request serial immediately.
@@ -697,6 +702,18 @@ internal impl View
         discard Swag.setCurrentThreadName("Prism View")
         let view     = cast(*View, unwrap thread.userParam)
         let activity = ref view.activity
+        // The HUD may need text on the first frame. Build its CPU atlas while Vulkan opens.
+        var hudFont: Swag.Work
+        if Swag.workerCount()
+        {
+            hudFont.submit(func|view|()
+            {
+                let start = snapshotNow()
+                discard DebugDraw.debugFont()
+                discard view.snapshot.recordStartupWork("Prepare HUD font atlas", start)
+            })
+        }
+
         let device   = catch openObservedDevice({shaderFallbacks: view.fallbacks, shaderCompiler: view.shaderCompiler},
                                                 func|activity|() { reportViewActivity(activity, .Shaders) }, ref view.snapshot) as error
         {
@@ -732,6 +749,7 @@ internal impl View
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
         renderer.profileCapture    = ref view.snapshot
+        renderer.firstPresentation = ref view.firstPresentation
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true
         if ScreenSpaceLighting.supports(device.features())

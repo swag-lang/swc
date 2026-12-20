@@ -209,6 +209,7 @@ struct VulkanDevice
     streamDraft:            maybe *VulkanStreamBatch
     streamExecutor:         Swag.Executor
     proxyExecutor:          Swag.Executor
+    proxyWarmupAttempted:   bool
     retiredProxyRecordings: Array!{*VulkanProxyRecording}
     streamBatches:          Array!{maybe *VulkanStreamBatch}
     streamReleased:         Array!{maybe *VulkanStreamBatch}

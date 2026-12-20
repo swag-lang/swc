@@ -605,6 +605,26 @@ func regionPages(maps: *const VirtualShadowMaps)->u64
     Swag.require(maps.lights[0].regions[3].count() == VirtualShadowMaps.LevelPages)
 }
 
+// Late feedback can extend one cluster arrival's invalidation, once per level.
+#test
+{
+    var caster = VirtualGeometry{clusters: 4, missing: 0b010}
+    caster.clusterArrived(5, true)
+    Swag.require(caster.dirty == 0b010 and caster.missing == 0)
+    caster.dirty = 0
+
+    Swag.require(caster.observeClusterFeedback(4, 0b010) and caster.dirty == 0)
+    Swag.require(caster.observeClusterFeedback(4, 0b110) and caster.dirty == 0b100)
+    caster.dirty = 0
+    Swag.require(caster.observeClusterFeedback(4, 0b100) and caster.dirty == 0)
+
+    Swag.require(not caster.observeClusterFeedback(5, 0b100) and caster.missing == 0b100)
+    caster.clusterArrived(6, true)
+    Swag.require(caster.dirty == 0b100)
+    caster.dirty = 0
+    Swag.require(not caster.observeClusterFeedback(5, 0b010) and caster.dirty == 0b010)
+}
+
 // Pages scrolled out of their level's window are free again. Turning the light frees every page,
 // and a frame without the light drops it.
 #test

@@ -83,7 +83,7 @@ struct Overlay
     drawn:        Array!{*RetainedBatch}     // Batches of the frame being declared.
     dropping:     Array!{RetiredBatch}       // Removed batches the frames in flight may still read.
     layout:       PackedLayout               // Blocks of the frame being declared.
-    created:      bool                       // Whether the pipelines were created.
+    created:      bool                       // Whether the device capabilities and font are ready.
     supported:    bool                       // Whether the device can draw them.
     cullable:     bool                       // Whether the device can run the culling pass.
 }
@@ -332,13 +332,29 @@ impl IRenderOverlay for Overlay
             .lastStats = stats
         }
 
-        if not .created
+        .retireBatches(device, context)
+        if not argBlocks
         {
-            try .createPipelines(device, context)
+            return
         }
 
-        .retireBatches(device, context)
-        if not .supported or not argBlocks
+        if not .created
+        {
+            let features = device.features()
+            .supported = features.storageBuffers and features.indirect
+            .cullable  = features.compute
+            if .supported
+            {
+                var font: FontResources
+                defer #fail font.release(device)
+                try font.create(device)
+                .font = #move font
+            }
+
+            .created = true
+        }
+
+        if not .supported
         {
             return
         }
@@ -389,6 +405,11 @@ impl IRenderOverlay for Overlay
 
         if cull
         {
+            if not .culler.pipeline.isValid()
+            {
+                .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader, name: "cull.comp"}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
+            }
+
             try slot.reserveCulled(device, argBlocks)
         }
         else
@@ -396,6 +417,7 @@ impl IRenderOverlay for Overlay
             stats.bytes += cast(u64, argBlocks) * UploadSlot.StyleBytes
         }
 
+        try .prepareDrawPipelines(device, context)
         try slot.flush(device, blocks, cull ? 0 : argBlocks)
 
         let clip = clipDepth(context)
@@ -595,33 +617,45 @@ private impl Overlay
     const VertexShaders:    [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert"), #include("shaders/wire.vert"), #include("shaders/solid.vert")]
     const FragmentShaders:  [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag"), #include("shaders/lines.frag"), #include("shaders/solid.frag")]
 
-    // Creates the pipelines once, when the device can draw them, for the scene color of
-    // `context`; screen draws, and a scene color of other samples, specialize them when drawn.
-    mtd createPipelines(device: IDevice, context: *const OverlayContext) fail
+    // Creates the first pipeline for each kind and depth test the frame or its batches draw.
+    // Screen draws share the front pipeline. X-ray draws use both hidden and tested pipelines.
+    mtd prepareDrawPipelines(device: IDevice, context: *const OverlayContext) fail
     {
-        .created = true
-        let features = device.features()
-        .supported = features.storageBuffers and features.indirect
-        if not .supported
+        var needed: [SceneGroupCount] bool
+        for ref source in .drawer.sources
         {
-            return
-        }
-
-        try .font.create(device)
-        .cullable = features.compute
-        if .cullable
-        {
-            .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader, name: "cull.comp"}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
+            for kind in KindCount
+            {
+                let base   = kind * DepthModes.count
+                let tested = base + cast(u32, DepthPipeline.Test)
+                let front  = base + cast(u32, DepthPipeline.Front)
+                let hidden = base + cast(u32, DepthPipeline.Hidden)
+                let xray   = source.groups[base + cast(u32, DepthMode.Xray)].count != 0
+                needed[tested] = needed[tested] or xray or source.groups[base + cast(u32, DepthMode.Test)].count != 0
+                needed[front]  = needed[front] or source.groups[base + cast(u32, DepthMode.Front)].count != 0 or source.groups[SceneGroupCount + kind].count != 0
+                needed[hidden] = needed[hidden] or xray
+            }
         }
 
         for kind in KindCount
         {
-            var vertex   = String.from(cast(string, Prelude))
-            var fragment = String.from(cast(string, Prelude))
-            vertex   += VertexShaders[kind]
-            fragment += FragmentShaders[kind]
-            for depth in 3
+            var vertex, fragment: String
+            for pipeline, depth in DepthPipelines
             {
+                let index = kind * DepthPipelines.count + depth
+                if not needed[index] or .drawer.pipelines[index].isValid()
+                {
+                    continue
+                }
+
+                if vertex.isEmpty()
+                {
+                    vertex    = String.from(cast(string, Prelude))
+                    fragment  = String.from(cast(string, Prelude))
+                    vertex   += VertexShaders[kind]
+                    fragment += FragmentShaders[kind]
+                }
+
                 var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment), name: DebugShaderNames[kind]},
                                         cullMode: .None,
                                         depthWrite: false,
@@ -629,14 +663,14 @@ private impl Overlay
                                         blend: .Alpha,
                                         attachments: context.sceneAttachments,
                                         pushConstantBytes: cast(u32, #sizeof(DrawPush))}
-                switch DepthPipelines[depth]
+                switch pipeline
                 {
                 case .Test:   break
                 case .Front:  desc.depthTest = false
                 case .Hidden: desc.depthCompare = .Greater
                 }
 
-                .drawer.pipelines[kind * 3 + depth] = try device.createPipeline(desc)
+                .drawer.pipelines[index] = try device.createPipeline(desc)
             }
         }
     }

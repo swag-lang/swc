@@ -211,6 +211,7 @@ struct ProfileSnapshot
     stopNs:           u64
     frameRows:        Array!{SnapshotFrame}
     timings:          Array!{FrameStats}
+    shadowFrames:     HashTable!{u64, VirtualShadowStats}
     streaming:        Array!{StreamingSpan}
     activeWaits:      HashTable!{u64, ProfileWait}
     waits:            Array!{StreamingSpan}
@@ -399,6 +400,22 @@ impl ProfileSnapshot
         return end
     }
 
+    // Keeps page counters from the GPU readback keyed by the frame that produced them.
+    mtd recordShadowFrame(frameIndex, frameStart: u64, stats: VirtualShadowStats)
+    {
+        if not .isRecording()
+        {
+            return
+        }
+
+        Sync.scopedLock(ref .mutex)
+        if .isRecording() and frameStart >= .startNs and frameStart < .startNs + cast(u64, .durationMs) * 1_000_000 and
+           .shadowFrames.count < MaxStreamingFrames
+        {
+            .shadowFrames[frameIndex] = stats
+        }
+    }
+
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
     {
@@ -467,6 +484,7 @@ impl ProfileSnapshot
         Sync.scopedLock(ref .mutex)
         .timings   = {}
         .frameRows = {}
+        .shadowFrames = {}
         .hud?.remove(.BottomRight, HudKey)
         if error.count
         {
@@ -536,6 +554,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
     snapshot.collecting.store(0)
     var timings:          Array!{FrameStats}
+    var shadowFrames:     HashTable!{u64, VirtualShadowStats}
     var frames:           Array!{SnapshotFrame}
     var streaming:        Array!{StreamingSpan}
     var waits:            Array!{StreamingSpan}
@@ -591,6 +610,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    skippedStreaming)
         timings = #move snapshot.timings
         frames  = #move snapshot.frameRows
+        shadowFrames = #move snapshot.shadowFrames
     }
 
     scope
@@ -632,7 +652,15 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
 
     for ref timing in timings
     {
-        trace.addTimelineFrame(timing)
+        if let shadow = shadowFrames.tryFind(timing.frameIndex)
+        {
+            trace.addTimelineFrame(timing, ref shadow.value)
+        }
+        else
+        {
+            trace.addTimelineFrame(timing)
+        }
+
         for job in timing.jobs where job.thread and not names.contains(job.thread)
         {
             discard names.add(job.thread, Env.Process.threadName(job.thread))

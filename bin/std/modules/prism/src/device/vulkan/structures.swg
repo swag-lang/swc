@@ -21,6 +21,7 @@ struct VulkanProxyRecording
     timestamps:  VkQueryPool
     submittedNs: u64
     submitted:   bool
+    warmOnly:    bool
     inputs:      Array!{VulkanBuildInput}
     builds:      Array!{VkAccelerationStructureBuildGeometryInfoKHR}
     error:       String
@@ -66,18 +67,32 @@ impl VulkanDevice
 {
     // The device thread snapshots the live handles. Only the worker touches this command pool
     // until recording ends, including the build barrier that can invoke the driver compiler.
-    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, sample: ProxyBuildSample, profile: maybe *ProfileSnapshot)->*VulkanProxyRecording fail
+    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, sample: ProxyBuildSample, profile: maybe *ProfileSnapshot, warmOnly = false)->*VulkanProxyRecording fail
     {
         let recording = Memory.new!{VulkanProxyRecording}()
         defer #fail .releaseProxyRecording(recording)
-        recording.profile = profile?.beginWork("Complete proxy acceleration batch") orelse ProfileWork{}
-        recording.sample  = sample
+        recording.sample   = sample
+        recording.warmOnly = warmOnly
+        if not warmOnly
+        {
+            recording.profile = profile?.beginWork("Complete proxy acceleration batch") orelse ProfileWork{}
+        }
 
         recording.inputs.reserve(handles.count)
         for handle in handles
         {
             let structure = try .structure(handle)
             var input     = try .buildInput(structure, 0, true)
+            if structure.flags.has(.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
+            {
+                recording.sample.fastBuilds += 1
+            }
+
+            if structure.geometries.count == 1 and structure.geometries[0].opaque
+            {
+                recording.sample.opaqueBuilds += 1
+            }
+
             with var build: VkAccelerationStructureBuildGeometryInfoKHR
             {
                 .type                      = .VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR
@@ -101,7 +116,9 @@ impl VulkanDevice
         let device = me
         recording.work.submit(func|recording, device, profile|()
         {
-            let worker = profile?.beginWork("Record and submit proxy acceleration") orelse ProfileWork{}
+            let name   = not recording.warmOnly ? "Record and submit proxy acceleration" :
+                           (recording.sample.fastBuilds ? "Prewarm fast-build proxy acceleration" : "Prewarm fast-trace proxy acceleration")
+            let worker = profile?.beginWork(name) orelse ProfileWork{}
             defer worker.finish()
             catch device.buildProxies(recording, profile) as error
             {
@@ -115,15 +132,16 @@ impl VulkanDevice
     mtd buildProxies(recording: *VulkanProxyRecording, profile: maybe *ProfileSnapshot) fail
     {
         // The calibration batch can hit cold driver compilation. Time its native calls separately.
-        let stages = recording.sample.predictedNs == 0 ? profile : null
-        let pool = VkCommandPoolCreateInfo{queueFamilyIndex: .queues[0].family}
+        let warmOnly = recording.warmOnly
+        let stages   = recording.sample.predictedNs == 0 ? profile : null
+        let pool     = VkCommandPoolCreateInfo{queueFamilyIndex: .queues[0].family}
         try check(.vkd.vkCreateCommandPool(.device, ref pool, null, ref recording.pool), "vkCreateCommandPool")
         let allocate = VkCommandBufferAllocateInfo{commandPool: recording.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
         try check(.vkd.vkAllocateCommandBuffers(.device, ref allocate, ref recording.commands), "vkAllocateCommandBuffers")
 
         let commands = recording.commands
         let begin    = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
-        if .queues[0].timestampMask
+        if not warmOnly and .queues[0].timestampMask
         {
             let info = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_TIMESTAMP, queryCount: 2}
             var pool: VkQueryPool
@@ -161,7 +179,8 @@ impl VulkanDevice
 
         scope
         {
-            let stage = stages?.beginWork("Encode proxy acceleration builds") orelse ProfileWork{}
+            let name  = warmOnly ? "Encode proxy warmup build" : "Encode proxy acceleration builds"
+            let stage = stages?.beginWork(name) orelse ProfileWork{}
             defer stage.finish()
             .vkd.vkCmdBuildAccelerationStructuresKHR!(commands, cast(u32, recording.builds.count), recording.builds.buffer, ranges.buffer)
         }
@@ -173,7 +192,8 @@ impl VulkanDevice
         dependency.pMemoryBarriers = ref after
         scope
         {
-            let stage = stages?.beginWork("Encode proxy acceleration barrier") orelse ProfileWork{}
+            let name  = warmOnly ? "Encode proxy warmup barrier" : "Encode proxy acceleration barrier"
+            let stage = stages?.beginWork(name) orelse ProfileWork{}
             defer stage.finish()
             .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
         }
@@ -185,9 +205,15 @@ impl VulkanDevice
 
         scope
         {
-            let stage = stages?.beginWork("End proxy command buffer") orelse ProfileWork{}
+            let name  = warmOnly ? "End proxy warmup command buffer" : "End proxy command buffer"
+            let stage = stages?.beginWork(name) orelse ProfileWork{}
             defer stage.finish()
             try check(.vkd.vkEndCommandBuffer(commands), "vkEndCommandBuffer")
+        }
+
+        if warmOnly
+        {
+            return
         }
 
         let fence: VkFenceCreateInfo = {}
@@ -316,6 +342,48 @@ impl VulkanDevice
         try check(status, "vkQueueSubmit2")
     }
 
+    // Prime the streamed bottom-level builder after the presenter has drawn a frame. The
+    // recording goes on the same executor as real proxies and retires without GPU submission.
+    mtd prepareStreamedProxyWarmup(preferFastBuild: bool, profile: maybe *ProfileSnapshot) fail
+    {
+        if not .warmAcceleration or not .rayQuery or .proxyExecutor.isStarted() or .proxyWarmupAttempted
+        {
+            return
+        }
+
+        .proxyWarmupAttempted = true
+        let device: IDevice = me
+        let triangle = try .createWarmupTriangle(preferFastBuild)
+        defer #fail
+        {
+            device.destroyAccelerationStructure(triangle.bottom)
+            device.destroyBuffer(triangle.positions)
+            device.destroyBuffer(triangle.indices)
+        }
+
+        let recording = try .recordProxyBuilds([triangle.bottom], {}, profile, warmOnly: true)
+        recording.retired.add(triangle)
+        .retiredProxyRecordings.add(recording)
+    }
+
+    mtd createWarmupTriangle(preferFastBuild: bool)->VulkanProxyResources fail
+    {
+        let device: IDevice = me
+        let vertices: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+        let bytes = Swag.makeSlice(cast([*] const u8, ref vertices[0]), #sizeof(vertices))
+        let positions = try device.createBuffer({size: bytes.count, usage: .AccelerationInput, memory: .Upload}, bytes)
+        defer #fail device.destroyBuffer(positions)
+
+        let indices: [3] u32 = [0, 1, 2]
+        let indexBytes       = Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices))
+        let indexBuffer      = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput, memory: .Upload}, indexBytes)
+        defer #fail device.destroyBuffer(indexBuffer)
+
+        let geometries: [1] AccelerationGeometry = [{vertexBuffer: positions, vertexCount: 3, indexBuffer: indexBuffer, indexCount: 3}]
+        let bottom = try .createStructure({level: .Bottom, geometries: geometries, preferFastBuild: preferFastBuild})
+        return {bottom, positions, indexBuffer}
+    }
+
     // Starts the driver's first BLAS and TLAS recording away from the render thread.
     mtd prepareAccelerationWarmup(activity: maybe *ViewActivityLog, preferFastBuild = false, topOnly = false) fail
     {
@@ -334,15 +402,11 @@ impl VulkanDevice
         .accelerationWarmup = warmup
         defer #fail .releaseAccelerationWarmup()
 
-        let device:   IDevice = me
-        let vertices: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
-        let bytes = Swag.makeSlice(cast([*] const u8, ref vertices[0]), #sizeof(vertices))
-        warmup.vertices = try device.createBuffer({size: bytes.count, usage: .AccelerationInput, memory: .Upload}, bytes)
-        let indices: [3] u32 = [0, 1, 2]
-        let indexBytes       = Swag.makeSlice(cast([*] const u8, ref indices[0]), #sizeof(indices))
-        warmup.indices = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput, memory: .Upload}, indexBytes)
-        let geometries: [1] AccelerationGeometry = [{vertexBuffer: warmup.vertices, vertexCount: 3, indexBuffer: warmup.indices, indexCount: 3}]
-        warmup.bottom = try .createStructure({level: .Bottom, geometries: geometries, preferFastBuild: preferFastBuild})
+        let device: IDevice = me
+        let triangle    = try .createWarmupTriangle(preferFastBuild)
+        warmup.vertices = triangle.positions
+        warmup.indices  = triangle.indices
+        warmup.bottom   = triangle.bottom
 
         let instance  = AccelerationInstance.from(Matrix4x4.createTranslation({}), device.accelerationStructureAddress(warmup.bottom))
         let placement = Swag.makeSlice(cast([*] const u8, ref instance), #sizeof(instance))

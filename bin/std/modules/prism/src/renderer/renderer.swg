@@ -178,6 +178,7 @@ struct Renderer
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     streamScheduler:                     maybe *StreamingScheduler
     profileCapture:                      maybe *ProfileSnapshot
+    firstPresentation:                   maybe *const Swag.AtomicFlag
     streamFailure:                       Swag.Error
     streamPending:                       bool
     streamUploads:                       Array!{StreamingUpload}

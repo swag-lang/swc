@@ -1498,8 +1498,20 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The first-batch spans pinned a 9.16 s stall on the Arc to recording the barrier after the
   build command. The build command, command-buffer end and submission together took 0.044 ms.
   Another recording entered that barrier and did not return before the capture ended.
-  Compare the exact builder variant warmed during startup with the variant recorded by the first
-  streamed batch, and measure first presentation separately from the first hardware lighting.
+  A streamed-only view warmed only the top-level builder. Recording the indexed opaque
+  bottom-level fast-build variant on the proxy worker after presentation took 3.80 s in a
+  Bistro capture. The first real proxy used the same preference and opacity, and its barrier
+  took 0.081 ms. The frame was presented at 1.362 s and the first hardware probe ran on the GPU
+  at 5.30 s. In a separate capture, the warmup barrier was still recording at 40 s. Compare the
+  same builder on a second view in the process to see which driver preparation survives a new
+  logical device.
+- Evidence: in two same-name Scope launches of the Bistro on Arc, CPU declaration of the first
+  graph took 109.30 and 135.54 ms. The sharpening pipeline took at most 0.01 ms. Debug overlays
+  prepared every depth variant and built the HUD font's distance-field atlas on the frame thread.
+  Overlays now create only the pipelines used by their draws. A worker prepares the CPU font atlas
+  while Vulkan opens. Two captures put atlas preparation at 86.36 and 88.78 ms, entirely during
+  instance creation. First graph declaration took 9.83 and 5.62 ms. Time to presentation still
+  varies with startup work elsewhere.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,
@@ -6849,6 +6861,26 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   12 percent of maximum CPU frequency. Passes outside shadows also exceeded 100 ms.
   Do not attribute the entire speedup to the renderer or count this as meeting the
   target at 960x720. Overlap, peak invalidation and system slowdowns remain open.
+- The authored Bistro streaming camera, after opening had settled and at fixed 1109×576,
+  produced 206 fully timed GPU frames before the detailed capture budget ran out at 35.4 s.
+  The median sum of GPU passes was 132.5 ms and its p95 was 260.7 ms. Virtual shadow rows
+  accounted for 33.7 ms per frame on average, ahead of adaptive final gather at 15.9 ms and
+  forward shading at 15.8 ms. The 20–30 s interval reached a 202.5 ms GPU median. A separate
+  run replayed the same route and recorded clip time 32–50 s, timing 88 frames. The median
+  GPU time was 162.3 ms and the virtual shadow rows averaged 62.2 ms per frame. One frame
+  spent 156.0 ms across ten rows. Sample page demand, dirty pages, actual draws and indirect
+  buckets along the same route before changing admission or invalidation policy.
+- In the measured turn from 32.5 to 42.8 s, after replaying from 28 s at 1109×576, the
+  reference median was 388 requested pages, 19 invalidated, 34 first draws, and 26 redraws.
+  The frame often recorded all 64 configured full slots while both newly requested and stale
+  pages waited. The counters now appear on the exact frame that produced the GPU readback.
+  A time-only admission experiment cut the median shadow row time from 29.6 to 13.0 ms,
+  at the cost of more pages waiting without usable depth. Broader compact-list admission
+  did not survive the Arc traversal. The retained changes coalesce repeated caster counter
+  writes, skip compact-list projection for empty groups, and suppress older cluster feedback
+  already covered by an invalidation at the current residency stamp. The replay suppressed
+  duplicate feedback in 17 records across 15 timed frames. End-to-end GPU times varied across
+  replays and did not establish a gain.
 - Done when: the animated Bistro exterior spends under 4 ms a frame on its shadow pages at
   960x720 on the Arc with none waiting, and a scene of 2000 moving instances stays within the
   budget of item 2. A static frame spends under 1 ms on the whole virtual shadow path (marks,

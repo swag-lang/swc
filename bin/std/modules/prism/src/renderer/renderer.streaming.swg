@@ -389,8 +389,13 @@ internal impl Renderer
         if .device is VulkanDevice as vulkan
         {
             if not vulkan.streamBatches.isEmpty() or
-               not vulkan.imagePreparations.isEmpty() or
-               not vulkan.retiredProxyRecordings.isEmpty()
+               not vulkan.imagePreparations.isEmpty()
+            {
+                return true
+            }
+
+            // An optional warmup never keeps an otherwise settled scene streaming.
+            for recording in vulkan.retiredProxyRecordings where not recording.warmOnly
             {
                 return true
             }
@@ -498,6 +503,14 @@ internal impl Renderer
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
+        if let vulkan = .deferredPipelines where not vulkan.accelerationWarmupBottoms and
+                                                 .meshStreaming and
+                                                 .rayStructures.isBuilt() and
+                                                 (.firstPresentation?.isRaised() orelse false)
+        {
+            catch vulkan.prepareStreamedProxyWarmup(.rayStructures.preferFastBuild, .profileCapture)
+        }
+
         if let scheduler = .streamScheduler
         {
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs

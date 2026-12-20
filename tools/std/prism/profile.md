@@ -62,6 +62,11 @@ tab for capture counts and paths.
   Prism Proxy track time the build command, barrier, command-buffer end and submission.
   `gpu_timed` distinguishes GPU timestamps from the measured submission-to-fence interval on
   a queue without timestamps.
+- On an adapter that needs streamed builder preparation, Swag Scope first presents a frame.
+  **Prewarm fast-build proxy acceleration** or **Prewarm fast-trace proxy acceleration** then
+  records an indexed bottom-level build on the Prism Proxy worker with no GPU submission. The
+  same worker records the real builds. Their `fast_build_count` and `opaque_build_count` fields
+  show which preference and geometry flags took effect.
 - **Opening** shows when the host requested the model, when scene import finished, when the
   graphics device and renderer were ready, when the first frame was presented and when opening
   streaming stopped needing service. On an opening capture, the Prism View thread shows the
@@ -69,10 +74,22 @@ tab for capture counts and paths.
   opening settles starts with the work of that capture.
   The Vulkan pipeline-cache file is read on a worker during device and shader-cache setup. The
   view thread shows any remaining wait for the file before it creates the native cache object.
+  **Prepare HUD font atlas** shows the CPU preparation that overlaps Vulkan startup.
+- **Declare render passes** groups the CPU work that builds the frame graph. Its children show
+  setup and shadows, tracing and probes, visibility, lighting, forward shading, overlays,
+  transparency and output. **Compile render passes** measures the next step. The GPU tracks
+  show how long the declared passes actually run.
 - Explicit waits appear on the thread that called the wait. View and read-dispatch waits shorter
   than 0.5 ms are omitted. A blank interval has no recorded event on that track.
 - **Prism GPU** has one track per queue. Each box is a named GPU pass. For an uncalibrated GPU
   pass, the CPU submission timestamp is used as the origin.
+- A frame with virtual shadow readback reports pages requested, invalidated, drawn without
+  cached depths, redrawn, cached, and still waiting. Invalidation counts pages marked stale in
+  that frame, including pages the camera did not request. A redraw can refresh a page that
+  became stale on an earlier frame. Subtract the stale pages still waiting from all waiting pages
+  to count those without usable depth. Compare these fields with the **virtual shadow row** times
+  for the same `frame_index`. Repeated feedback counts readbacks from older cluster geometry
+  for which the affected shadow levels were already invalidated.
 
 In Swag Scope, the histogram button beside **Overview** opens frame analysis for traces
 with frame markers. The chart and

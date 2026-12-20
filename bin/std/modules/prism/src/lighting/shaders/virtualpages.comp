@@ -455,7 +455,8 @@ void main()
                 }
 
                 vsmState[VSM_SLOTS + slot * 4u]      = physical + 1u;
-                vsmState[VSM_SLOTS + slot * 4u + 1u] = group | kind;
+                bool redrawn = phase == 1u;
+                vsmState[VSM_SLOTS + slot * 4u + 1u] = group | kind | (redrawn ? VSM_REDRAWN_SLOT : 0u);
                 vsmState[VSM_SLOTS + slot * 4u + 2u] = uint(page.x);
                 vsmState[VSM_SLOTS + slot * 4u + 3u] = uint(page.y);
                 if ((vsmState[entry] & VSM_DRAWN) != 0u)
@@ -465,6 +466,8 @@ void main()
                     held = layered ? held | VSM_STATIC : held & ~VSM_STATIC;
                 vsmState[entry] = held;
                 atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 1u);
+                if (redrawn)
+                    atomicAdd(vsmState[vsmCounter(VSM_COUNT_REDRAWN)], 1u);
             }
         }
 
@@ -520,7 +523,7 @@ void main()
     }
     else
     {
-        uint  group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~VSM_MOVING_SLOT;
+        uint  group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~(VSM_MOVING_SLOT | VSM_REDRAWN_SLOT);
         uint  light = group / VSM_MAX_LEVELS;
         uint  level = group % VSM_MAX_LEVELS;
         float texel = exp2(float(int(vsmInput[vsmLight(light) + 2u]) + int(level)));
@@ -603,6 +606,9 @@ bool vsmReaches(vec3 center, vec3 extent)
 void vsmCullTemplates(uint first, uint count, uint target, bool filled)
 {
     uint templates = vsmTable[4];
+    uint accepted  = 0u;
+    if (gl_LocalInvocationIndex == 0u && count != 0u)
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], count);
     for (uint index = gl_LocalInvocationIndex; index < count; index += 64u)
     {
         uint at     = templates + (first + index) * VSM_TEMPLATE_WORDS;
@@ -612,10 +618,11 @@ void vsmCullTemplates(uint first, uint count, uint target, bool filled)
         for (uint word = 0u; word < 5u; word++)
             vsmOutput[target + index * 5u + word] = word == 1u && !kept ? 0u : vsmTable[at + word];
 
-        atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], 1u);
         if (kept)
-            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], 1u);
+            ++accepted;
     }
+    if (accepted != 0u)
+        atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], accepted);
 }
 
 // One workgroup per run for all full slots of a level. Project each cluster
@@ -653,7 +660,10 @@ void vsmBinRun(uint job)
     uint origin = first * VSM_RECORD_WORDS;
     vec3 x = vec3(uintBitsToFloat(vsmRecords[origin]), uintBitsToFloat(vsmRecords[origin + 4u]), uintBitsToFloat(vsmRecords[origin + 8u]));
     vec3 y = vec3(uintBitsToFloat(vsmRecords[origin + 1u]), uintBitsToFloat(vsmRecords[origin + 5u]), uintBitsToFloat(vsmRecords[origin + 9u]));
-    for (uint draw = thread; draw < count; draw += 64u)
+    bool hasPages = false;
+    for (uint i = 0u; i < span && !hasPages; ++i)
+        hasPages = vsmLive[i] != 0u;
+    for (uint draw = thread; hasPages && draw < count; draw += 64u)
     {
         vec2 middle = vec2(0.0), radius = vec2(1.0);
         if (entry == 0xffffffffu)
@@ -724,7 +734,8 @@ void vsmBinRun(uint job)
         vsmOutput[bin + 1u] = 1u;
         vsmOutput[bin + 2u] = 1u;
         vsmOutput[bin + 3u] = vsmKept[i];
-        atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], vsmKept[i]);
+        if (vsmKept[i] != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_CASTER_DRAWS)], vsmKept[i]);
     }
     if (thread == 0u)
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_VIEW_DRAWS)], count * span);
@@ -905,10 +916,13 @@ void main()
     // A slot whose instances the pool could not hold leaves its page to a later frame.
     if (vsmShort != 0u && thread == 0u)
     {
-        uint group = vsmState[VSM_SLOTS + slot * 4u + 1u] & ~VSM_MOVING_SLOT;
+        uint slotFlags = vsmState[VSM_SLOTS + slot * 4u + 1u];
+        uint group = slotFlags & ~(VSM_MOVING_SLOT | VSM_REDRAWN_SLOT);
         ivec2 page = ivec2(int(vsmState[VSM_SLOTS + slot * 4u + 2u]), int(vsmState[VSM_SLOTS + slot * 4u + 3u]));
         vsmState[vsmEntry(group / VSM_MAX_LEVELS, group % VSM_MAX_LEVELS, page)] &= ~(VSM_DRAWN | VSM_STATIC | VSM_REDRAW);
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_DRAWN)], 0xFFFFFFFFu);
+        if ((slotFlags & VSM_REDRAWN_SLOT) != 0u)
+            atomicAdd(vsmState[vsmCounter(VSM_COUNT_REDRAWN)], 0xFFFFFFFFu);
         atomicAdd(vsmState[vsmCounter(VSM_COUNT_SHORT)], 1u);
     }
 }

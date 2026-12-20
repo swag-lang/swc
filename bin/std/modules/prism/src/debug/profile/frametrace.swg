@@ -35,7 +35,7 @@ impl FrameTrace
     // Adds the jobs and passes of `stats` to the trace.
     mtd add(stats: *const FrameStats) => .addFrame(stats, false)
 
-    internal mtd addTimelineFrame(stats: *const FrameStats) => .addFrame(stats, true)
+    internal mtd addTimelineFrame(stats: *const FrameStats, shadows: maybe *const VirtualShadowStats = null) => .addFrame(stats, true, shadows)
 
     internal mtd addStreamingSpan(span: *const StreamingSpan)
     {
@@ -44,8 +44,8 @@ impl FrameTrace
         if span.proxyBatch.count
         {
             let batch = span.proxyBatch
-            let args  = Format.toString("{\"proxy_count\":%,\"triangles\":%,\"budget_us\":%{f3},\"admission_us\":%{f3},\"predicted_us\":%{f3},\"build_us\":%{f3},\"gpu_timed\":%}",
-                                        batch.count, batch.triangles, batch.budgetNs / 1000, batch.admissionNs / 1000,
+            let args  = Format.toString("{\"proxy_count\":%,\"triangles\":%,\"fast_build_count\":%,\"opaque_build_count\":%,\"budget_us\":%{f3},\"admission_us\":%{f3},\"predicted_us\":%{f3},\"build_us\":%{f3},\"gpu_timed\":%}",
+                                        batch.count, batch.triangles, batch.fastBuilds, batch.opaqueBuilds, batch.budgetNs / 1000, batch.admissionNs / 1000,
                                         batch.predictedNs / 1000, batch.elapsedNs / 1000, batch.gpuTimed ? "true" : "false")
             .event(span.name, "streaming", 1, span.thread, start, end - start, args)
             return
@@ -112,7 +112,7 @@ impl FrameTrace
     internal mtd addNamedOpeningMark(name: string, time: u64)
         => .event(name, "opening", 4, 0, .microseconds(time), 0, "{}", instant: true)
 
-    private mtd addFrame(stats: *const FrameStats, timeline: bool)
+    private mtd addFrame(stats: *const FrameStats, timeline: bool, shadows: maybe *const VirtualShadowStats = null)
     {
         if not .frames
         {
@@ -130,17 +130,18 @@ impl FrameTrace
         .lastFrame = stats.frameIndex
         let frameStart = .microseconds(stats.startNs)
         let submitted  = .microseconds(stats.submitNs)
-        .event(Format.toString("frame %", stats.frameIndex),
-               "frame",
-               timeline ? 3 : 1,
-               0,
-               frameStart,
-               submitted - frameStart,
-               Format.toString("{\"frame_index\":%,\"gpu_calibrated\":%,\"gpu_clock_deviation_ns\":%,\"dropped_jobs\":%}",
-                               stats.frameIndex,
-                               stats.gpuStart.isValid(),
-                               stats.gpuStart.maxDeviationNs,
-                               stats.droppedJobs))
+        var frameArgs = Format.toString("{\"frame_index\":%,\"gpu_calibrated\":%,\"gpu_clock_deviation_ns\":%,\"dropped_jobs\":%",
+                                        stats.frameIndex, stats.gpuStart.isValid(), stats.gpuStart.maxDeviationNs, stats.droppedJobs)
+        if shadows
+        {
+            frameArgs += Format.toString(",\"shadow_pages_requested\":%,\"shadow_pages_invalidated\":%,\"shadow_pages_new\":%,\"shadow_pages_redrawn\":%,\"shadow_pages_cached\":%,\"shadow_pages_waiting\":%,\"shadow_pages_waiting_stale\":%",
+                                         shadows.requested, shadows.invalidated, shadows.drawn - shadows.redrawn, shadows.redrawn, shadows.cached, shadows.waiting, shadows.stale)
+            frameArgs += Format.toString(",\"shadow_slots\":%,\"shadow_moving_slots\":%,\"shadow_changed_casters\":%,\"shadow_view_draws\":%,\"shadow_caster_draws\":%,\"shadow_repeated_feedback\":%",
+                                         shadows.slots, shadows.movingSlots, shadows.changedCasters, shadows.viewDraws, shadows.casterDraws, shadows.repeatedFeedback)
+        }
+
+        frameArgs += "}"
+        .event(Format.toString("frame %", stats.frameIndex), "frame", timeline ? 3 : 1, 0, frameStart, submitted - frameStart, frameArgs)
         var parallelJobs: BitArray
         if timeline
         {

@@ -15,7 +15,7 @@ public struct VirtualShadowStats
         resident:       u32     // Pages of the pool that hold a drawn page.
         requested:      u32     // Pages the depth of the frame asked for.
         cached:         u32     // Of them, those drawn by an earlier frame and still valid.
-        drawn:          u32     // Pages the frame drew.
+        drawn:          u32     // Pages the frame drew, including the pages it redrew.
         waiting:        u32     // Pages asked for and not drawn: past the frame's page slots or without room in the pool.
         stale:          u32     // Waiting pages that still supply a previous depth. Other waiting pages need a fallback.
         unplaced:       u32     // Admitted new pages with no available physical tile.
@@ -37,7 +37,10 @@ public struct VirtualShadowStats
         movingInstances: u32     // Instances of the world that moved or deformed since they were added.
         movingSlots:     u32     // Page slots the frame gave to the moving casters alone.
         deferred:        u32     // Drawn pages of coarse levels whose moving casters wait for the turn of their level.
+        redrawn:         u32     // Of the pages drawn, those refreshing cached depths kept while stale.
     }
+
+    repeatedFeedback: u32     // Feedback records whose cluster levels were already invalidated.
 }
 
 // One page of a clipmap level window, in pages of the level from the light-space origin.
@@ -140,6 +143,40 @@ struct VirtualGeometry
     missing:    u32      // Levels waiting for clusters.
     classic:    u32      // Levels waiting for classic geometry.
     dirty:      u32      // Levels whose missing geometry has arrived.
+    clusterInvalidated: u32   // Levels queued for invalidation since the last cluster arrival.
+}
+
+impl VirtualGeometry
+{
+    mtd clusterArrived(stamp: u64, tracked: bool)
+    {
+        .clusters           = stamp
+        .clusterInvalidated = tracked ? .missing : Swag.U32.Max
+        .dirty             |= .clusterInvalidated
+        .missing            = 0
+    }
+
+    // Older feedback can find another level that drew before the upload. A level already
+    // invalidated for this upload has nothing more to repair, even if it has drawn again.
+    mtd observeClusterFeedback(stamp: u64, levels: u32)->bool
+    {
+        if stamp == .clusters
+        {
+            .missing |= levels
+            return false
+        }
+
+        if stamp > .clusters
+        {
+            .dirty |= levels
+            return false
+        }
+
+        let repeated = (.clusterInvalidated & levels) != 0
+        .dirty              |= levels & ~.clusterInvalidated
+        .clusterInvalidated |= levels
+        return repeated
+    }
 }
 
 // The pages of one level of one light that the world's changes made stale since the last frame.
@@ -193,6 +230,8 @@ struct VirtualFrameSlot
     clear:      bool     // Whether the frame starts the state of the GPU over.
     serial:     u64
     stats:      VirtualShadowStats     // The counters the CPU knows for the frame.
+    frameIndex: u64                   // Index of the frame in the renderer's profiler.
+    frameStart: u64                   // Profiler clock at the start of that frame.
 }
 
 // Where the counters of a frame sit in the state of the GPU, after `Counters`.
@@ -213,6 +252,7 @@ enum VirtualCounter: u32
     PoolUsed
     Short
     Stale
+    Redrawn
 }
 
 // The virtual shadow maps of the directional lights of a renderer ([[Prism.VirtualShadowSettings]]).
@@ -289,6 +329,7 @@ struct VirtualShadowMaps
     movingCount:     u32                             // Moving instances of the world at the last update.
     changes:         Array!{u32}
     fallbackCasters: HashSet!{u32}                // Primitives whose shadow cut overflowed since this view last drew.
+    repeatedFeedback: u32                        // Older feedback already covered by the queued cluster invalidations.
     geometry:        Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamedParts:   Array!{VirtualPlacement}     // Only changed primitives within those instances.
     streamed:        Array!{u32}                  // Instances whose streamed geometry changed since then.
@@ -353,6 +394,7 @@ impl VirtualShadowMaps
     const Static       = 0x20000_u32        // Of an entry: the static pool holds the depths of the page's still casters.
     const Redraw       = 0x40000_u32        // Of a drawn entry: a change made its depths stale; it serves the frames until a slot draws it again.
     const MovingSlot   = 0x100_u32          // Of the group of a slot: it draws the moving casters alone, over the static depths of its page.
+    const RedrawnSlot  = 0x200_u32          // Of the group of a slot: it refreshes a page that still had cached depths.
     const RecordTexels = 9_u32              // Texels of a light's record before its level windows.
     const SoftTexels   = PageBorder - 2     // Widest soft filter within the border of a page.
     const WideLevels   = 3_u32              // Most coarser levels a wide penumbra is filtered from.
@@ -474,7 +516,8 @@ impl VirtualShadowMaps
                                   StaleLight,
                                   RedrawLight)
         result += Format.toString("#define VSM_GROUP_WORD %u\n#define VSM_MATRIX_WORD %u\n#define VSM_EARLIER_WORD %u\n#define VSM_INVERSE_WORD %u\n", GroupWord, MatrixWord, EarlierWord, InverseWord)
-        result += Format.toString("#define VSM_COUNT_STALE %u\n", cast(u32, VirtualCounter.Stale))
+        result += Format.toString("#define VSM_COUNT_STALE %u\n#define VSM_COUNT_REDRAWN %u\n#define VSM_REDRAWN_SLOT %u\n",
+                                  cast(u32, VirtualCounter.Stale), cast(u32, VirtualCounter.Redrawn), RedrawnSlot)
         result += Format.toString("#define VSM_COUNT_REQUESTED %u\n#define VSM_COUNT_CACHED %u\n#define VSM_COUNT_DRAWN %u\n#define VSM_COUNT_INVALIDATED %u\n#define VSM_COUNT_EVICTED %u\n",
                                   cast(u32, VirtualCounter.Requested),
                                   cast(u32, VirtualCounter.Cached),
@@ -757,7 +800,7 @@ impl VirtualShadowMaps
 
     // Takes the counters of the newest frame the GPU completed, and the pages it left waiting for
     // a slot at each level.
-    mtd poll(device: IDevice)
+    mtd poll(device: IDevice, profile: maybe *ProfileSnapshot = null)
     {
         for ref frame in .frames where frame.ticket.isValid() and device.isComplete(frame.ticket)
         {
@@ -786,6 +829,7 @@ impl VirtualShadowMaps
             let words = cast([*] const u32, mapped.buffer)
             .readCounters(Swag.makeSlice(words, cast(u64, CounterWords)), frame.stats)
             .statsSerial = frame.serial
+            profile?.recordShadowFrame(frame.frameIndex, frame.frameStart, .stats)
         }
     }
 
@@ -798,6 +842,7 @@ impl VirtualShadowMaps
             .requested    = words[cast(u32, VirtualCounter.Requested)]
             .cached       = words[cast(u32, VirtualCounter.Cached)]
             .drawn        = words[cast(u32, VirtualCounter.Drawn)]
+            .redrawn      = words[cast(u32, VirtualCounter.Redrawn)]
             .invalidated  = words[cast(u32, VirtualCounter.Invalidated)]
             .evicted      = words[cast(u32, VirtualCounter.Evicted)]
             .resident     = words[cast(u32, VirtualCounter.Resident)]
@@ -831,7 +876,7 @@ impl VirtualShadowMaps
     // the slot. The records of the slots take the template with no filter to peel; those of the
     // second filter pool peel the tints of the first. The slot keeps the counters the CPU knows
     // until it is submitted ([[VirtualShadowMaps.submitted]]).
-    mtd capture(device: IDevice, slot: u32, template: FrameRecord)->u32 fail
+    mtd capture(device: IDevice, slot: u32, template: FrameRecord, frameIndex: u64 = 0, frameStart: u64 = 0, profile: maybe *ProfileSnapshot = null)->u32 fail
     {
         if .frames.count <= slot
         {
@@ -842,7 +887,7 @@ impl VirtualShadowMaps
         if frame.ticket.isValid()
         {
             try device.wait(frame.ticket)
-            .poll(device)
+            .poll(device, profile)
         }
 
         let words = .input.count + RecordWords * 2
@@ -888,6 +933,8 @@ impl VirtualShadowMaps
         frame.clear     = .clearState
         frame.serial    = .serial
         frame.stats     = .current
+        frame.frameIndex = frameIndex
+        frame.frameStart = frameStart
         .clearState     = false
         .uncaptured     = false
         return slot
@@ -1045,6 +1092,8 @@ impl VirtualShadowMaps
         .planSlots(camera, slotLimit(settings.virtual), settings.virtual.fullPagesPerFrame)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
         .current.changedCasters = cast(u32, streamed.count)
+        .current.repeatedFeedback = .repeatedFeedback
+        .repeatedFeedback = 0
         for group in .groups
         {
             .current.movingSlots += group.movingCount

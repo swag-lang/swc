@@ -100,4 +100,15 @@ using Core, Core.Math
     Swag.require(not device.accelerationWarmup)
     expect device.prepareAccelerationWarmup(null)
     Swag.require(not device.accelerationWarmup, "the native builder was primed more than once")
+
+    expect device.prepareStreamedProxyWarmup(true, null)
+    Swag.require(device.retiredProxyRecordings.count == 1)
+    let proxy = device.retiredProxyRecordings[0]
+    proxy.work.wait()
+    Swag.require(proxy.warmOnly and proxy.error.isEmpty() and not proxy.submitted)
+    Swag.require(proxy.sample.fastBuilds == 1 and proxy.sample.opaqueBuilds == 1)
+    device.collectRetiredProxyRecordings(false)
+    Swag.require(device.retiredProxyRecordings.isEmpty())
+    expect device.prepareStreamedProxyWarmup(true, null)
+    Swag.require(device.retiredProxyRecordings.isEmpty(), "the streamed builder was primed more than once")
 }

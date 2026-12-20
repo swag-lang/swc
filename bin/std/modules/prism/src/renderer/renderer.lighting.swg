@@ -12,7 +12,7 @@ impl Renderer
     // ([[Prism.VirtualShadowSettings]]).
     mtd virtualShadowStats()->VirtualShadowStats
     {
-        .shadows.virtual.poll(.device)
+        .shadows.virtual.poll(.device, .profileCapture)
         return .shadows.virtual.stats
     }
 }
@@ -80,7 +80,7 @@ internal impl Renderer
         try .shadows.virtual.prepareGpu(.device)
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index
-        .shadows.virtual.poll(.device)
+        .shadows.virtual.poll(.device, .profileCapture)
         .streamedGeometryChanges(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
@@ -134,8 +134,7 @@ internal impl Renderer
 
             if held.clusters != last.clusters
             {
-                last.dirty   |= tracked ? last.missing : Swag.U32.Max
-                last.missing = 0
+                last.clusterArrived(held.clusters, tracked)
             }
 
             if last.dirty
@@ -145,7 +144,6 @@ internal impl Renderer
 
             last.resident   = held.resident
             last.indexCount = held.indexCount
-            last.clusters   = held.clusters
             last.tracked    = tracked
         }
 

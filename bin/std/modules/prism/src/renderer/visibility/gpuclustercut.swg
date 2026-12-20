@@ -3190,13 +3190,9 @@ impl Renderer
                     {
                         let held = ref .shadows.virtual.geometry[index]
                         held.tracked = true
-                        if held.clusters != caster.stamp
+                        if held.observeClusterFeedback(caster.stamp, feedback[5])
                         {
-                            held.dirty |= feedback[5]
-                        }
-                        else
-                        {
-                            held.missing |= feedback[5]
+                            .shadows.virtual.repeatedFeedback += 1
                         }
 
                         if held.resident < caster.resident

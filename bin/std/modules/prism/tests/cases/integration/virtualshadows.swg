@@ -294,6 +294,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
                    moved.cached)
     Swag.require(moved.invalidated > 0, "moving a box invalidates no page")
     Swag.require(moved.drawn > 0 and moved.drawn <= moved.invalidated, "the frame draws other pages than those the box invalidated")
+    Swag.require(moved.redrawn > 0 and moved.redrawn <= moved.drawn, "the frame did not count its refreshed shadow pages")
     Swag.require(moved.cached > moved.drawn, "moving a small box redraws most of the pages")
     Swag.require(moved.slots < settled.requested, "moving a small box records a page slot for most of the pages")
 

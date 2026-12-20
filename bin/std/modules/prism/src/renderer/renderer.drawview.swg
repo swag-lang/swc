@@ -225,7 +225,7 @@ internal impl Renderer
         // frame.
         if .shadows.virtual.marking and not d.neutral
         {
-            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, shadowTemplate(d.frame))
+            d.virtualSlot = try .shadows.virtual.capture(.device, d.slot, shadowTemplate(d.frame), profiler.frames, profiler.frameStart, .profileCapture)
         }
 
         .shadows.virtual.marking = false
@@ -2061,20 +2061,44 @@ internal impl Renderer
         try .setupViewDraw(ref d)
         try .beginViewDrawFrame(ref d)
         try .declareViewPasses(ref d)
+
+        let setup = profiler.beginJob("Declare frame targets and shadows", d.declaring)
         try .declareViewTargets(ref d)
         try .declareViewSetupPasses(ref d)
         try .declareViewShadows(ref d)
+        profiler.endJob(setup)
+
+        let tracingPasses = profiler.beginJob("Declare ray tracing and probe passes", d.declaring)
         try .declareViewTracing(ref d)
+        profiler.endJob(tracingPasses)
+
+        let visibility = profiler.beginJob("Declare visibility and depth passes", d.declaring)
         try .declareViewVisibility(ref d)
         try .declareViewOpaqueDepth(ref d)
+        profiler.endJob(visibility)
+
+        let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)
         try .declareViewEmissiveLighting(ref d)
         try .declareViewScreenSpace(ref d)
         try .declareViewTracedReflections(ref d)
+        profiler.endJob(lighting)
+
+        let shading = profiler.beginJob("Declare forward shading pass", d.declaring)
         try .declareViewForward(ref d)
+        profiler.endJob(shading)
+
+        let overlays = profiler.beginJob("Declare overlays", d.declaring)
         try .declareViewOverlays(ref d)
+        profiler.endJob(overlays)
+
+        let transparency = profiler.beginJob("Declare transparency passes", d.declaring)
         try .declareViewTransmission(ref d)
         try .declareViewTransparency(ref d)
+        profiler.endJob(transparency)
+
+        let output = profiler.beginJob("Declare output passes", d.declaring)
         try .declareViewOutput(ref d)
+        profiler.endJob(output)
         profiler.endJob(d.declaring)
 
         // The passes record the draws as they are now, and the shadow views the frame draws stay

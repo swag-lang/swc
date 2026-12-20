@@ -121,11 +121,10 @@ using Swag, Core, Core.Errors
 // The placement feeds a streaming WAVE file without retaining captured audio.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-timeline-%.wav", Guid128.random()))
+    let path = audioTempPath("timeline", "wav")
     defer discard catch File.delete(path)
     var timeline = expect SampleTimeline.create(1_000, 1_000)
-    var writer   = expect Wav.Writer.create(path.toString(), 1, 1_000)
+    var writer   = expect Wav.Writer.create(path, 1, 1_000)
     const First:  [2] s16 = [10, 20]
     const Second: [2] s16 = [30, 40]
     const Third:  [2] s16 = [50, 60]
@@ -145,7 +144,7 @@ using Swag, Core, Core.Errors
     expect writer.end()
 
     Swag.require(writer.sampleFrameCount() == timeline.sampleEnd())
-    let sound = expect SoundFile.load(path.toString())
+    let sound = expect SoundFile.load(path)
     var decoded: Array!{s16}
     expect sound.decodePcm16(func|decoded = ref decoded|(part: [..] const s16)->bool
     {

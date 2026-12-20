@@ -71,9 +71,8 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 // Custom 8.8 coefficients and full-scale negative seeds can overflow an s32 predictor sum.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-adpcm-predictor-%.wav", Guid64.random()).toString())
-    defer discard catch File.delete(path.toString())
+    let path = audioTempPath("adpcm-predictor", "wav")
+    defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
     var writer = ByteStream.openWrite(ref bytes)
@@ -99,9 +98,9 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(-32_768_s16)     // Previous sample.
     writer.writeLittleEndian(-32_768_s16)     // Older sample.
     writer.writeLittleEndian(0_u8)            // First decoded nibble is zero.
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    expect File.writeAllBytes(path, bytes.toSlice())
 
-    var sound   = expect SoundFile.load(path.toString())
+    var sound   = expect SoundFile.load(path)
     let decoded = expect adpcmDecodeAll(ref sound)
     Swag.require(decoded.count == 4)
     Swag.require(decoded[2] == Swag.S16.Max)
@@ -110,9 +109,8 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 // A WAVE ADPCM fmt chunk cannot declare bytes beyond its chunk payload.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-adpcm-truncated-coefficients-%.wav", Guid64.random()).toString())
-    defer discard catch File.delete(path.toString())
+    let path = audioTempPath("adpcm-truncated-coefficients", "wav")
+    defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
     var writer = ByteStream.openWrite(ref bytes)
@@ -136,10 +134,10 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(-32_768_s16)
     writer.writeLittleEndian(-32_768_s16)
     writer.writeLittleEndian(0_u8)
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    expect File.writeAllBytes(path, bytes.toSlice())
 
     var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
+    discard catch SoundFile.load(path) into errOutcome
     Swag.require(errOutcome.value() is Errors.InvalidFormatError)
 }
 
@@ -179,9 +177,8 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 // IMA ADPCM step indices must address the decoder's step table; packet decoding checks this lazily.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-adpcm-step-index-%.wav", Guid64.random()).toString())
-    defer discard catch File.delete(path.toString())
+    let path = audioTempPath("adpcm-step-index", "wav")
+    defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
     var writer = ByteStream.openWrite(ref bytes)
@@ -207,9 +204,9 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
         writer.writeLittleEndian(0_u8)
     }
 
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    expect File.writeAllBytes(path, bytes.toSlice())
 
-    var sound = expect SoundFile.load(path.toString())
+    var sound = expect SoundFile.load(path)
     Swag.require(sound.isPacketStream() and sound.sampleFrameCount() == 9)
 
     var errOutcome: Swag.Error
@@ -220,9 +217,8 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 // A shortened mono IMA block still carries both samples in each remaining payload byte.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("audio-adpcm-partial-mono-%.wav", Guid64.random()).toString())
-    defer discard catch File.delete(path.toString())
+    let path = audioTempPath("adpcm-partial-mono", "wav")
+    defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
     var writer = ByteStream.openWrite(ref bytes)
@@ -245,9 +241,9 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(0_u8)        // Reserved byte.
     writer.writeLittleEndian(0x21_u8)     // Low nibble decodes to 1, high nibble to 4.
     writer.writeLittleEndian(0_u8)        // RIFF padding for the odd-sized data chunk.
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
+    expect File.writeAllBytes(path, bytes.toSlice())
 
-    var sound = expect SoundFile.load(path.toString())
+    var sound = expect SoundFile.load(path)
     Swag.require(sound.sampleFrameCount() == 3)
 
     let decoded = expect adpcmDecodeAll(ref sound)

@@ -52,7 +52,7 @@ using Swag, Core
     let metadata  = expect SoundFile.load(fixture, preloadData: false)
     let original  = expect File.readAllBytes(fixture)
     let reference = expect File.readAllBytes(audioGetTestFixturePath("wav-g711-alaw.pcm"))
-    let path      = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-range-%.wav", Guid128.random()))
+    let path      = audioTempPath("g711-range", "wav")
     defer discard catch File.delete(path)
 
     var bytes: Array!{u8}
@@ -96,7 +96,7 @@ using Swag, Core
 #test
 {
     let bytes = expect File.readAllBytes(audioGetTestFixturePath("wav-g711-mulaw.wav"))
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("g711-alignment-%.wav", Guid128.random()))
+    let path  = audioTempPath("g711-alignment", "wav")
     defer discard catch File.delete(path)
 
     var invalid = bytes

@@ -27,7 +27,9 @@ func recognizes(head: [..] const u8)->bool
     return isTraceJson(head)
 }
 
-func loadDocument(fileName: string, limit = FileLimit)->Document fail
+func loadDocument(fileName: string)->Document fail => try loadBoundedDocument(fileName, FileLimit)
+
+private func loadBoundedDocument(fileName: string, limit: u64)->Document fail
 {
     try checkCancelled()
     if isPerfettoPath(fileName)
@@ -83,7 +85,7 @@ func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->I
         return {}
     }
 
-    var document = try loadDocument(fileName, Limit)
+    var document = try loadBoundedDocument(fileName, Limit)
     if not document.count or Swag.isCancelled()
     {
         return {}

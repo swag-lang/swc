@@ -128,8 +128,8 @@ impl Clip
     // Encodes the clip to one contiguous owned byte array.
     mtd const encodeToBytes(fileName: string, options: maybe any = null)->Array!{u8} fail
     {
-        let buffer = try .encode(fileName, options)
-        return buffer.toArray()
+        var buffer = try .encode(fileName, options)
+        return buffer.moveToArray()
     }
 
     // Encodes the clip and writes it to `fileName`.

@@ -69,6 +69,7 @@ writes a third theme.
 | Critical | `#FF6B6B` on `rgba(255,107,107,.12)` | `#C42B2B` on `#FBE9E9` | Errors |
 | Caution | `#F2B544` on `rgba(242,181,68,.12)` | `#A36A00` on `#FBF1DC` | Warnings |
 | Live | `#4ADE80` | `#15803D` | The dot of something running now: a mounted drive |
+| Folder | `#C98E7C` | `#8F503F` | Folder glyphs in lists and mosaics. Also tints the folder silhouette in thumbnails. |
 
 Comparisons use Removed (Critical ink) and Added (Live ink) in both palettes. Whole lines use a
 12% tint and changed characters use a 30% tint. A minus or plus in the gutter carries the meaning
@@ -752,6 +753,11 @@ the screen to its work.
     shows its direction with a chevron. If both cannot fit, they move together into the View sheet.
     In Details the column headers carry the sort.
   - **View.** The sliders button opens a sheet for the listing mode and **Filter by type**.
+    **Auto** is the default listing mode. It uses medium thumbnails when at least 60% of the
+    immediate entries are supported images, videos or 3D scenes. Volume roots, empty folders and
+    archives open in Details with Auto. The calculation uses the complete listing and stays
+    independent of filters or thumbnail loading. A manual mode is saved for that location until
+    the reader selects Auto. In private folders it applies only to the current visit.
     Settings apply as they are chosen and the sheet stays open for further changes. A press
     outside dismisses it. Archives offer **Extract All**. Thumbnail views offer **Captions** and
     **Organization** (automatic, grid, covers or posters). Film and music thumbnails also offer
@@ -1141,16 +1147,16 @@ sentence; GUI and Pixel own wrapping, baseline alignment, hit testing and state 
 
 **Kinds of file.** In every control — listings, menus, breadcrumbs, buttons and the lens — a
 file's glyph carries one quiet hue of its kind: pictures green, films violet, sounds amber, code
-slate, paged documents old rose, archives sand. Folders carry Arc; plain files without a defined
-kind keep the neutral ink. The hue belongs to the glyph, including on hover and selection. The
-name and facts stay neutral, while the row uses the ordinary hover and selection grounds. A cell
+slate, paged documents old rose, archives sand and folders terracotta. Plain files without a
+defined kind use neutral ink. Tinted glyphs keep their hue on hover and selection. The folder
+silhouette in a thumbnail takes a 12% tint of the Folder color over Raised, with a matching
+hairline tinted over Line. The name and facts stay neutral, and Arc marks the selection. A cell
 showing a real preview (a poster, a cover, a page) has no glyph and so no hue. Each theme has its
 own set, deepened on Papier. `Theme.icon` assigns these colors, `Theme.fileGlyph` resolves the kind
 from a name, and `Icon.paint` applies the defined color before the control's fallback ink.
 
-![Neutral and tinted kinds in Encre](imgs/scope.tints.png)
-
-![Neutral and tinted kinds in Papier](imgs/scope.tints.paper.png)
+See the mixed-folder renders in [Encre](imgs/scope.explorer.mixed.png) and
+[Papier](imgs/scope.explorer.mixed.paper.png).
 
 Interface icons are outline glyphs on a 16 grid, 1.4 stroke, round caps and joins, no fill except
 for a deliberate dot or play triangle. Application icons keep their two-colour tile (Voltage glyph

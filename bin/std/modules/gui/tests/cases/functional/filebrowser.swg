@@ -87,7 +87,7 @@ using Swag, Core, File
         {
             let icon = item!.icon
             Swag.require(icon.isValid())
-            Swag.require(icon.color == host.theme.colors.arc)
+            Swag.require(icon.color == host.theme.colors.fileKind_Folder)
         }
 
         opened = true
@@ -286,7 +286,7 @@ using Swag, Core, File
         Swag.require(popup.items.count == 2)
         for item in popup.items
         {
-            Swag.require(item!.icon.color == host.theme.colors.arc)
+            Swag.require(item!.icon.color == host.theme.colors.fileKind_Folder)
         }
 
         deref checked = true

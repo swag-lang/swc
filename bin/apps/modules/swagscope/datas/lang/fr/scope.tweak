@@ -122,6 +122,8 @@ explore_Refresh Actualiser
 explore_ClearingCaches Effacement des caches…
 explore_CachesCleared Caches effacés.
 explore_CacheClearFailed Impossible d’effacer les caches.
+explore_ReadMode Afficher le mode de présentation
+explore_Auto Auto
 explore_Names Noms
 explore_Details Détails
 explore_Small Petites vignettes
@@ -774,6 +776,8 @@ help_ExploreMode1  Afficher les fichiers en petites icônes.
 help_ExploreMode2  Afficher les fichiers en miniatures moyennes.
 help_ExploreMode3  Afficher les fichiers en grandes miniatures.
 help_ExploreMode4  Afficher les fichiers en galerie.
+help_ExploreModeAuto  Afficher des vignettes dans les dossiers contenant surtout des images, des vidéos ou des scènes 3D.
+help_ExploreModeRead  Indiquer le mode choisi pour le dossier et la présentation affichée.
 help_ExploreBack  Revenir au dossier précédent.
 help_ExploreForward  Avancer au dossier suivant.
 help_ExploreClearCaches  Oublier les miniatures et les détails gardés pour les dossiers.

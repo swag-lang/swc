@@ -44,7 +44,7 @@ The charter's token table maps onto the code like this:
 | Current occurrence | `currentMatch` (a tone) | `searchMatch_Bk`, `searchMatch_Border` |
 | Critical, Caution, information | `critical`, `caution`, `info` (tones) | `critical`/`criticalBk`, `caution`/`cautionBk`, `info`/`infoBk` |
 | Live | `live` | `live` |
-| Kinds of file | `kindImage` … `kindArchive` | `fileKind_*`, read through `Theme.fileGlyph` |
+| Kinds of file | `kindImage` … `kindFolder` | `fileKind_*`, read through `Theme.fileGlyph`. Folder also tints the thumbnail silhouette. |
 | Chosen segment, tool tip | `segment`, `tip` | segment and tool-tip parts |
 | Floating shadow, dim, veils | `shadow`, `veil` | `floating_Shadow`, `lens_Dim`, `veilSoft`/`Medium`/`Strong` |
 

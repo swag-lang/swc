@@ -245,7 +245,7 @@ deliberate dot or play triangle. Each glyph is drawn in one colour from the them
 Arc when chosen) and never carries a second colour, a badge or a tile. Application icons are the
 exception: they stay two-colour tiles because they are seen next to other products' icons. In a
 file listing, menu, breadcrumb, or any other control, a file's glyph takes the quiet hue of its
-kind (`Theme.fileGlyph`, `fileKind_*`), and a folder takes Arc. `Theme.icon` assigns the semantic
+kind (`Theme.fileGlyph`, `fileKind_*`), including the Folder color. `Theme.icon` assigns the semantic
 color and `Icon.paint` honors it before the caller's fallback ink. Do not repeat or override that
 choice in individual widgets. The name and the row stay neutral.
 

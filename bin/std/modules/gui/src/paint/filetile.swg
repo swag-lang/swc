@@ -261,8 +261,8 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
     edge.inflate(-0.5)
     var path: LinePath
     folderPath(ref path, edge, tab, metrics.fileTile_FolderShare, metrics.corner_Control, metrics.corner_Chip)
-    painter.fillPath(ref path, colors.raised)
-    painter.drawPath(ref path, colors.line, 1)
+    painter.fillPath(ref path, colors.fileTile_FolderBk)
+    painter.drawPath(ref path, colors.fileTile_FolderBorder, 1)
 
     if content.held == Swag.U64.Max
     {
@@ -367,14 +367,13 @@ private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle
         let small = Math.Rectangle{Math.round(cell.horzCenter() - width * 0.5), Math.round(cell.vertCenter() - height * 0.5), width, height}
         var path: LinePath
         folderPath(ref path, small, Math.round(height * 0.16), metrics.fileTile_FolderShare + 0.05, radius * 0.5, radius * 0.5)
-        painter.fillPath(ref path, colors.line)
+        painter.fillPath(ref path, colors.fileKind_Folder)
         return
     }
 
     if item.icon.isValid() and item.icon.sizeX <= cell.width and item.icon.sizeY <= cell.height
     {
-        var glyph = item.icon
-        glyph.color = colors.transparent
+        let glyph = item.icon
         glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5), Math.round(cell.vertCenter() - glyph.sizeY * 0.5), colors.faintText)
     }
 }
@@ -476,14 +475,13 @@ private func paintCaption(host: *Wnd, painter: *Painter, tile: Math.Rectangle, c
         right -= metrics.fileTile_Inset
     }
 
-    // Every name starts at the edge of its tile; the glyph of a cell's kind opens the line of
-    // facts instead, quiet, and takes the selection's ink only.
+    // The name starts at the edge of its tile. The glyph starts the line of facts and keeps
+    // its kind color when one is defined.
     var left = facts.x
     let lead = captionLead(host, content.captionIcon, right - left)
     if lead > 0
     {
-        var glyph = content.captionIcon
-        glyph.color = colors.transparent
+        let glyph = content.captionIcon
         glyph.paint(painter, left, Math.round(facts.vertCenter() - glyph.sizeY * 0.5), options.selected ? colors.arc : colors.faintText)
         left += lead
     }

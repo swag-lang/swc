@@ -241,7 +241,9 @@ impl ViewerPrivacy
 
         for index in reversed(.window.folderViews.count) where .forgetPrivatePath(.window.folderViews[index].path)
         {
-            .keepFolderView(ref .folderViews, .window.folderViews[index])
+            var state = .window.folderViews[index]
+            state.mode = .Auto
+            .keepFolderView(ref .folderViews, state)
             .window.folderViews.removeAtOrdered(index)
         }
 
@@ -346,7 +348,13 @@ impl ViewerPrivacy
             other.removeAtOrdered(index)
         }
 
-        .keepFolderView(views, state)
+        var saved = state
+        if not retain
+        {
+            saved.mode = .Auto
+        }
+
+        .keepFolderView(views, saved)
     }
 
     private mtd keepFolderView(views: *Array!{ExplorerFolderState}, state: ExplorerFolderState)

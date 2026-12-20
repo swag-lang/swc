@@ -5,7 +5,7 @@ struct ExplorerFolderState
 {
     path:            String
     folder:          String
-    mode:            ExplorerMode = .Medium
+    mode:            ExplorerMode = .Auto
     forced:          bool
     board:           ExplorerBoard
     artwork:         ExplorerArtworkSource = .Online
@@ -30,7 +30,7 @@ impl ExplorerFolderState
         {
             .path            = explorer.listing.path
             .folder          = explorer.folder
-            .mode            = explorer.mode
+            .mode            = explorer.modeChoice
             .forced          = explorer.forced
             .board           = explorer.forcedBoard
             .artwork         = explorer.artworkSource
@@ -54,7 +54,7 @@ impl ExplorerFolderState
 
     mtd const apply(explorer: *Explorer)
     {
-        explorer.mode                  = cast(u32, .mode) < ExplorerModeValues.count ? .mode : .Medium
+        explorer.modeChoice            = cast(u32, .mode) < ExplorerModeValues.count ? .mode : .Auto
         explorer.forced                = .forced
         explorer.forcedBoard           = cast(u32, .board) < ExplorerBoardValues.count ? .board : .Grid
         explorer.artworkSource         = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online

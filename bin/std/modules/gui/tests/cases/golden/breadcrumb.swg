@@ -61,7 +61,7 @@ private func assertBreadcrumbGolden(ancestors: bool)
         Swag.require(menu.popupAnchorButton != null)
         for item in menu.items
         {
-            Swag.require(item!.icon.color == host.theme.colors.arc)
+            Swag.require(item!.icon.color == host.theme.colors.fileKind_Folder)
         }
 
         let anchor = menu.popupAnchorButton.surfaceRect()

@@ -95,7 +95,7 @@ using Core, Gui
                  state.query == "item")
 }
 
-// A public-to-private switch redacts saved views while keeping them usable until exit.
+// A public-to-private switch redacts saved views and clears explicit modes.
 #test
 {
     let root = Testing.tempFilePath("scope-private-folder-view-", "")
@@ -115,10 +115,120 @@ using Core, Gui
     Swag.require(window.folderViews.isEmpty() and window.privacy.folderViews.count == 2)
     Swag.require(not Utf8.contains(saved.toString(), root.toString()) and
                  not Utf8.contains(saved.toString(), "private-filter"))
-    Swag.require(window.privacy.folderView(root, "")!.mode == .Small)
-    Swag.require(window.privacy.folderView(root, "inside/")!.mode == .Details)
+    Swag.require(window.privacy.folderView(root, "")!.mode == .Auto)
+    Swag.require(window.privacy.folderView(root, "inside/")!.mode == .Auto)
     publisher.close()
     Swag.require(window.privacy.folderView(root, "")!.query == "private-filter")
+}
+
+// Auto counts supported visual files among all immediate entries, independently of filtering.
+#test
+{
+    let root  = Testing.tempFilePath("scope-auto-mode-", "")
+    let media = Path.combine(root, "Media")
+    let mixed = Path.combine(root, "Mixed")
+    let empty = Path.combine(root, "Empty")
+    expect Directory.create(Path.combine(media, "Nested"), recurse: true)
+    expect Directory.create(mixed)
+    expect Directory.create(empty)
+    defer catch Directory.delete(root, recurse: true)
+
+    for name in ["Photo.JPG", "Film.mp4", "Scene.glb", "Notes.txt"]
+    {
+        discard expect File.writeAllText(Path.combine(media, name), "")
+    }
+
+    for name in ["Photo.JPG", "Film.mp4", "Track.wav", "Notes.txt"]
+    {
+        discard expect File.writeAllText(Path.combine(mixed, name), "")
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(880, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.onlineMovies = false
+    window.onlineMusic  = false
+    window.openExplorer(media)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.modeChoice == .Auto and explorer.mode == .Medium)
+    var pictureTinted: bool
+    for ref entry, index in explorer.entries where entry.name == "Photo.JPG"
+    {
+        pictureTinted = explorer.entryIcon(index).color == explorer.themeColors().fileKind_Image
+    }
+
+    Swag.require(pictureTinted)
+    Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ModeAuto).checked)
+    explorer.filter.setText("Notes")
+    Swag.require(explorer.mode == .Medium)
+
+    // Selecting the already visible layout still creates a manual choice.
+    Swag.require(window.runWindowCommand(ViewerCommands.Modes[3], []))
+    Swag.require(explorer.modeChoice == .Medium)
+    Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ModeAuto).checked)
+
+    explorer.navigate(mixed)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.modeChoice == .Auto and explorer.mode == .Details)
+    explorer.navigate(empty)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.modeChoice == .Auto and explorer.mode == .Details)
+
+    explorer.navigate(media)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.modeChoice == .Medium)
+    let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.explore.mode.auto"}""")
+    Swag.require(Utf8.contains(commands, ViewerCommands.ModeAuto) and
+                 Utf8.contains(commands, appStrings().help_ExploreModeAuto))
+    let command = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.mode.auto"}""")
+    Swag.require(Utf8.contains(command, "queued"))
+    host.pumpPostedEvents()
+    Swag.require(explorer.modeChoice == .Auto and explorer.mode == .Medium)
+    let reading = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.mode.get"}""")
+    Swag.require(Utf8.contains(reading, #raw """"choice":""") and Utf8.contains(reading, #raw """"layout":"""))
+    let saved = saveViewerState(window)
+    window.folderViews.clear()
+    loadViewerState(window, cast([..] const u8, saved))
+    Swag.require(window.privacy.folderView(media, "")!.mode == .Auto)
+}
+
+// A private folder accepts a manual view for this visit and returns to Auto on reopening.
+#test
+{
+    let root   = Testing.tempFilePath("scope-private-mode-", "")
+    let folder = Path.combine(root, "Private")
+    let other  = Path.combine(root, "Other")
+    expect Directory.create(folder, recurse: true)
+    expect Directory.create(other)
+    defer catch Directory.delete(root, recurse: true)
+    var publisher: File.MountPrivacyPublisher
+    expect publisher.open(folder, true)
+
+    var host: Testing.HeadlessHost
+    host.setup(880, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Large)
+    Swag.require(explorer.modeChoice == .Large and explorer.mode == .Large)
+
+    window.sendCommandEvent(ViewerCommands.Places)
+    window.openExplorer(folder)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.modeChoice == .Auto and explorer.mode == .Details)
+    explorer.setMode(.Large)
+
+    explorer.navigate(other)
+    completeExplorer(ref host, explorer)
+    let saved = saveViewerState(window)
+    Swag.require(not Utf8.contains(saved.toString(), folder.toString()))
+    explorer.navigate(folder)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.modeChoice == .Auto and explorer.mode == .Details)
 }
 
 // An Explorer panel can be retired and reopened in another scene with its own folder mode.

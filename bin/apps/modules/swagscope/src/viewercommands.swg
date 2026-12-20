@@ -1,4 +1,4 @@
-using Core, Gui
+using Core, Core.Errors, Gui
 
 // The commands of the main window.
 //
@@ -99,9 +99,13 @@ namespace ViewerCommands
     const ColumnsReset      = "scope.explore.columns.reset"
     const TextLongestLine   = "scope.text.longestLine"
 
+    const ModeAuto = "scope.explore.mode.auto"
+    const ModeRead = "scope.explore.mode.get"
+
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
-                   "scope.explore.mode.3", "scope.explore.mode.4"]
+                   "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
+    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4]]
     const Boards = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
                     "scope.explore.board.3"]
     const Artwork = [ArtworkOnline, ArtworkLocal]
@@ -128,6 +132,12 @@ const LensFileLimit  = 8 * 1024 * 1024_u64
 // pages, instants, offsets or chapters. Text, code and Markdown are answered here, by their lines.
 const ViewersAnsweringPositions: [11] string = ["table", "xlsx", "ods", "pdf", "comic", "video", "sound", "hex", "binary", "epub", "subtitle"]
 
+private struct ExplorerModeReading
+{
+    choice: ExplorerMode
+    layout: ExplorerMode
+}
+
 impl ViewerWindow
 {
     // Registers the commands of the views on screen: this document first, so that a name runs on
@@ -135,6 +145,28 @@ impl ViewerWindow
     mtd registerViewCommands(catalog: *Commands.Catalog) fail
     {
         try .registerDocumentCommands(catalog)
+        if .isExploring()
+        {
+            let explorer = unwrap .explorer
+            let strings  = appStrings()
+            let read = Commands.Binding{spec: {name: ViewerCommands.ModeRead, title: strings.explore_ReadMode,
+                                               description: strings.help_ExploreModeRead},
+                                         disabled: not explorer.listingMatchesRequest,
+                                         invoke: func|explorer|(_, arguments, receive) fail
+                                         {
+                                             if arguments.count
+                                             {
+                                                 fail BadParameterError{"Reading the listing mode takes no arguments"}
+                                             }
+
+                                             if receive
+                                             {
+                                                 try receive(ExplorerModeReading{explorer.modeChoice, explorer.mode})
+                                             }
+                                         }}
+            try catalog.add("scope.explorer", strings.explore_View, [read])
+        }
+
         let workspace = .workspace
         if not workspace
         {
@@ -279,7 +311,7 @@ impl ViewerWindow
                           ViewerCommands.AlbumPlay,
                           ViewerCommands.AlbumShuffle],
                          inMenu: false)
-            .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Modes, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_View, ViewerCommands.ModeOptions, inMenu: false)
             .addCommand(func()->string => appStrings().lens_View, ViewerCommands.ThumbnailCaptions, inMenu: false)
             .addCommands(func()->string => appStrings().explore_Columns, ViewerCommands.Columns, inMenu: false)
             .addCommands(func()->string => appStrings().explore_Columns, [ViewerCommands.ColumnsFit, ViewerCommands.ColumnsReset], inMenu: false)
@@ -370,7 +402,7 @@ impl ViewerWindow
             {
                 section        = results.addSection(texts.lens_ViewAs)
                 section.inline = true
-                .lens.addCommandRows(section, ViewerCommands.Modes)
+                .lens.addCommandRows(section, ViewerCommands.ModeOptions)
             }
 
             if explorer.listing.isArchive
@@ -1545,12 +1577,13 @@ impl ViewerWindow
 
             for id, index in ViewerCommands.Modes where evt.id == id
             {
-                let names = [texts.explore_Names, texts.explore_Details, texts.explore_Small, texts.explore_Medium, texts.explore_Large]
+                let names = [texts.explore_Names, texts.explore_Details, texts.explore_Small, texts.explore_Medium,
+                             texts.explore_Large, texts.explore_Auto]
                 name    = names[index]
                 icon    = .explorerModeIcon(ExplorerModeValues[index])
                 hidden  = not exploring
                 toggle  = true
-                checked = exploring and cast(u64, .explorer!.mode) == index
+                checked = exploring and .explorer!.modeChoice == ExplorerModeValues[index]
                 evt.renderingHint.add(.ExclusiveGroup)
                 evt.updatedFields.add(.RenderingHint)
             }
@@ -1651,6 +1684,7 @@ impl ViewerWindow
     {
         switch #complete mode
         {
+        case .Auto:    return .commandGlyph(.Grid)
         case .Names:   return .scopeIcon(.Names)
         case .Details: return .scopeIcon(.Details)
         case .Small:   return .commandGlyph(.ZoomOut)
@@ -2101,6 +2135,11 @@ impl ViewerWindow
             for command, index in ViewerCommands.Modes where id == command
             {
                 explorer.setMode(ExplorerModeValues[index])
+                if not explorer.privateView
+                {
+                    catch .saveState()
+                }
+
                 return true
             }
 

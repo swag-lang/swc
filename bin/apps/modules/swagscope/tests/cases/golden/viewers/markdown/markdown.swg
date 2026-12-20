@@ -151,10 +151,10 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     defer MarkdownText.g_ViewerSettings = previous
     MarkdownText.g_ViewerSettings = {}
 
-    // The golden shows the file name, so it is fixed rather than unique.
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), "markdown-statistics.md")
-    discard expect File.writeAllText(fileName, "Alpha beta\r\nthree\u00a0four\n")
-    defer discard catch File.delete(fileName)
+    let folder = fileStepTestFolder()
+    defer discard catch Directory.delete(folder, recurse: true)
+    let fileName = fileStepText(folder, "markdown-statistics.md", "Alpha beta\r\nthree\u00a0four\n")
+    discard fileStepText(folder, "notes.md", "# Notes\n")
 
     var host: Testing.HeadlessHost
     host.setup(880, 560)

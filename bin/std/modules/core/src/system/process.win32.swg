@@ -680,6 +680,51 @@ impl Process
 
     // Returns the current operating-system thread identifier.
     func currentThreadId()->u64 => GetCurrentThreadId()
+
+    // Copies the diagnostic name of a thread in the current process, or returns an empty string
+    // if the thread is gone, unnamed, or the host does not expose a name.
+    func threadName(threadId: u64)->String
+    {
+        if not threadId or threadId > Swag.U32.Max
+        {
+            return {}
+        }
+
+        let module  = GetModuleHandleA(("kernelbase.dll").buffer)
+        let address = module ? GetProcAddress(module, ("GetThreadDescription").buffer) : null
+        if not address
+        {
+            return {}
+        }
+
+        let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, cast(u32, threadId))
+        if not thread
+        {
+            return {}
+        }
+
+        defer discard CloseHandle(thread)
+        if GetProcessIdOfThread(thread) != GetCurrentProcessId()
+        {
+            return {}
+        }
+
+        let getDescription = cast(func(HANDLE, *LPWSTR)->s32, address)
+        var buffer: LPWSTR
+        if getDescription(thread, ref buffer) < 0 or not buffer
+        {
+            return {}
+        }
+
+        defer discard LocalFree(cast(HLOCAL, buffer))
+        var length: u64
+        while buffer[length]
+        {
+            length += 1
+        }
+
+        return Utf8.fromUtf16(Swag.makeSlice(buffer, length))
+    }
 }
 
 // Windows handles need no background child-reaping service.

@@ -680,6 +680,7 @@ internal impl View
             return
         }
 
+        discard Swag.setCurrentThreadName("Prism View")
         let view     = cast(*View, unwrap thread.userParam)
         let activity = ref view.activity
         let device   = catch openObservedDevice({shaderFallbacks: view.fallbacks, shaderCompiler: view.shaderCompiler},
@@ -711,6 +712,7 @@ internal impl View
 
         renderer.retainShadowAtlas = true
         renderer.activity          = activity
+        renderer.profileCapture    = ref view.snapshot
         renderer.baker.activity    = activity
         renderer.interactiveAccelerationWarmup = true
         if ScreenSpaceLighting.supports(device.features())
@@ -768,7 +770,7 @@ internal impl View
         // request and prepares the next frame, which completes this one before its own device jobs
         // start. This thread uses the device itself only once the frames are complete and the
         // device thread is done (`presenting`), so the device is used by one thread at a time.
-        view.deviceThread.start()
+        view.deviceThread.start("Prism Device")
         defer view.deviceThread.close()
         renderer.deviceThread = ref view.deviceThread
         defer
@@ -797,13 +799,18 @@ internal impl View
             }
 
             var woke = true
-            if servicing
+            scope
             {
-                woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(cast(s64, StreamingScheduler.PollIntervalMs))) orelse true
-            }
-            else
-            {
-                view.wake.wait()
+                let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
+                defer view.snapshot.endWait(waiting)
+                if servicing
+                {
+                    woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(cast(s64, StreamingScheduler.PollIntervalMs))) orelse true
+                }
+                else
+                {
+                    view.wake.wait()
+                }
             }
 
             if thread.requestEnd.isRaised()
@@ -813,7 +820,14 @@ internal impl View
 
             if not woke
             {
-                catch { servicing = try renderer.serviceStreaming(viewDemandOnly: true) } as error
+                catch
+                {
+                    servicing = try renderer.serviceStreaming(viewDemandOnly: true)
+                    if not servicing
+                    {
+                        view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+                    }
+                } as error
                 {
                     servicing = false
                     Sync.scopedLock(ref view.mutex)
@@ -972,7 +986,7 @@ internal impl View
 
             drawn.clear()
             drawn.add(overlays.toSlice())
-            if output.hudState.settings.visible
+            if output.hudState.settings.visible or view.snapshot.isActive()
             {
                 drawn.add(hudOverlay)
             }
@@ -1104,6 +1118,10 @@ internal impl View
                         while pending and not try vulkan.waitQueueFor(0, slot.ticket.value, intervalNs)
                         {
                             pending = try renderer.serviceStreaming(viewDemandOnly: true)
+                            if not pending
+                            {
+                                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+                            }
                         }
 
                         try device.wait(slot.ticket)

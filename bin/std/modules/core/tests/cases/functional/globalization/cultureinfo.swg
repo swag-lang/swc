@@ -55,12 +55,16 @@ using Swag
 
 #test
 {
-    let au = Globalization.CultureInfo.fromName("EN-au")
-    Swag.require(au.name == "EN-au")
-    Swag.require(au.dateTimeFormat.shortDatePattern == "dd/MM/yyyy")
-    Swag.require(au.dateTimeFormat.shortTimePattern == "HH:mm")
-    Swag.require(au.dateTimeFormat.dateOrder == .DayMonthYear)
-    Swag.require(au.dateTimeFormat.uses24Hour)
+    for locale in ["EN-au", "en-NZ"]
+    {
+        let culture = Globalization.CultureInfo.fromName(locale)
+        Swag.require(culture.name == locale)
+        Swag.require(culture.currencyFormat.symbol == "$")
+        Swag.require(culture.dateTimeFormat.shortDatePattern == "dd/MM/yyyy")
+        Swag.require(culture.dateTimeFormat.shortTimePattern == "HH:mm")
+        Swag.require(culture.dateTimeFormat.dateOrder == .DayMonthYear)
+        Swag.require(culture.dateTimeFormat.uses24Hour)
+    }
 
     let unknown = Globalization.CultureInfo.fromName("xx-ZZ")
     Swag.require(unknown.name == "xx-ZZ")

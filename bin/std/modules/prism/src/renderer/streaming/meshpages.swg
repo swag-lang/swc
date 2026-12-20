@@ -504,7 +504,7 @@ private func encloses(outer, inner: Bounds)->bool
 
 // Requests the resource of `cluster` from `pack` at `priority`. Requests of one cluster, by the
 // cut of a view or by a level of detail ([[ClusterLevel]]), share their load while it lives.
-func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source, cluster: *const MeshCluster, priority: f32)->Streaming.Request
+func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source, cluster: *const MeshCluster, priority: f32, asset: string)->Streaming.Request
 {
     let index = pack.packIndex()
     let start = index.chunk(index.resourceChunks(cluster.resource).first)
@@ -516,7 +516,8 @@ func requestMeshCluster(loader: *Streaming.Loader, pack: *Streaming.Pack.Source,
                            offset: 0,
                            size: cluster.bytes,
                            priority: priority,
-                           key: key})
+                           key: key,
+                           profileAsset: asset})
 }
 
 private impl Renderer
@@ -953,7 +954,7 @@ private impl Renderer
         if not cluster.request.isValid()
         {
             let priority = MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1))
-            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority)
+            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority, mesh.profileName)
             return
         }
 

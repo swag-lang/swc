@@ -30,7 +30,11 @@ class PrismTimelineTests(unittest.TestCase):
         frames = [
             {"ph": "X", "cat": "frame", "name": "frame 1", "pid": 1, "tid": 0, "ts": 0, "dur": 2000},
             {"ph": "X", "cat": "frame", "name": "frame 2", "pid": 1, "tid": 0, "ts": 2000, "dur": 1000},
-            {"ph": "X", "cat": "cpu", "name": "Record", "pid": 1, "tid": 99, "ts": 500.002, "dur": 300},
+            {"ph": "X", "cat": "cpu", "name": "record", "pid": 1, "tid": 99, "ts": 500.002, "dur": 300},
+            {"ph": "X", "cat": "cpu", "name": "Lighting group", "pid": 1, "tid": 98, "ts": 500, "dur": 400,
+             "args": {"frame_index": 1, "job": 1, "parent": 0}},
+            {"ph": "X", "cat": "cpu", "name": "Upload lights", "pid": 1, "tid": 97, "ts": 600, "dur": 100,
+             "args": {"frame_index": 1, "job": 2, "parent": 1, "display_name": "Upload light data"}},
             {"ph": "M", "name": "thread_name", "pid": 2, "tid": 1, "args": {"name": "graphics queue"}},
             {"ph": "X", "cat": "gpu", "name": "Opaque", "pid": 2, "tid": 1, "ts": 1500, "dur": 1000},
         ]
@@ -41,7 +45,7 @@ class PrismTimelineTests(unittest.TestCase):
         (directory / "streaming.ndjson").write_text(json.dumps(load) + "\n", encoding="utf-8")
         return start
 
-    def test_aligns_frames_scheduler_and_streaming_in_report(self):
+    def test_places_jobs_and_scheduler_gaps_on_the_same_thread(self):
         for native_trace in ("cpu.pftrace", "cpu.etl"):
             with self.subTest(native_trace=native_trace), tempfile.TemporaryDirectory() as temporary:
                 directory = Path(temporary)
@@ -52,8 +56,14 @@ class PrismTimelineTests(unittest.TestCase):
                                "cpu": 0, "tid": 99, "role": "prism"}),
                     ("sched", {"ts": start + 1_000_000, "end": start + 3_000_099,
                                "cpu": 0, "tid": 0, "role": "idle"}),
+                    ("state", {"ts": start, "end": start + 1_000_000,
+                               "tid": 99, "state": "Running", "cpu": 0}),
                     ("state", {"ts": start + 1_000_000, "end": start + 2_000_000,
                                "tid": 99, "state": "S", "reason": "Worker queue"}),
+                    ("state", {"ts": start + 2_000_000, "end": start + 3_000_000,
+                               "tid": 99, "state": "R"}),
+                    ("sample", {"ts": start + 5_000, "tid": 99, "stack": 6, "module": "/lib/inside.so"}),
+                    ("sample", {"ts": start + 600_000, "tid": 99, "stack": 7, "module": "/lib/driver.so"}),
                     ("wake", {"ts": start + 2_000_000, "tid": 99, "waker_tid": 78,
                               "waker_pid": 42, "ready_ns": 200, "blocked_ns": 1_000_000}),
                     ("thread", {"tid": 99, "name": "Render worker"}),
@@ -63,25 +73,37 @@ class PrismTimelineTests(unittest.TestCase):
 
                 report = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(report["files"]["timeline"], "timeline.json.gz")
+                self.assertEqual(report["cpu"]["cpu_ns"], {"prism": 1_000_000, "other": 0, "idle": 2_000_000})
+                self.assertEqual(report["cpu"]["longest_zero_prism_with_idle_cpu"],
+                                 [{"start_ns": 1_000_000, "duration_ns": 2_000_000}])
+                self.assertEqual(report["wake_dependencies"][0]["waker_tid"], 78)
+                self.assertTrue((directory / "streaming.ndjson").is_file())
                 events = read_timeline(directory)
-                spans = {event["name"]: event for event in events if event["ph"] != "M" and event["ph"] != "C"}
+                spans = {event["name"]: event for event in events if event["ph"] == "X"}
                 self.assertEqual(spans["frame 1"]["ts"], 0)
-                self.assertEqual(spans["Record"]["ts"], 500.002)
-                self.assertEqual(spans["System capture"]["ts"], 500.001)
-                self.assertEqual(spans["Prism thread 99"]["ts"], 500.001)
-                self.assertEqual(spans["Idle"]["dur"], 2000)
-                self.assertEqual(spans["No Prism thread observed"]["ts"], 1500.001)
-                self.assertEqual(spans["Worker queue"]["ts"], 1500.001)
-                self.assertEqual(spans["Wakeup"]["ts"], 2500.001)
+                self.assertEqual(spans["Record GPU commands"]["ts"], 500.002)
+                self.assertEqual(spans["Record GPU commands"]["args"]["job_name"], "record")
+                self.assertNotIn("Lighting group", spans)
+                self.assertEqual(spans["Upload light data"]["tid"], 97)
+                self.assertEqual(spans["Upload light data"]["args"]["job_name"], "Upload lights")
+                self.assertEqual(spans["Running · driver.so"]["ts"], 800.002)
+                self.assertEqual(spans["Running · driver.so"]["dur"], 699.999)
+                self.assertEqual(spans["Running · driver.so"]["args"]["samples"], 1)
+                self.assertNotIn("Waiting", spans)
+                self.assertNotIn("Ready", spans)
+                with gzip.open(directory / report["files"]["state"], "rt", encoding="utf-8") as file:
+                    states = [json.loads(line) for line in file]
+                self.assertEqual(states[1]["reason"], "Worker queue")
+                self.assertEqual(states[2]["state"], "R")
                 self.assertEqual(spans["Opaque"]["ts"], 1500)
-                self.assertIn("Render worker [TID 99]", [event["args"].get("name") for event in events])
-                counters = [event for event in events if event["ph"] == "C"]
-                self.assertEqual(counters[0]["args"], {"Prism": 1, "Other": 0, "Idle": 0, "Unobserved": 1})
-                occupancy = [event for event in counters if event["name"] == "Equivalent logical cores"]
-                self.assertEqual(occupancy[-1]["ts"], 3500.001)
-                self.assertEqual(occupancy[-1]["args"], {"Prism": 0, "Other": 0, "Idle": 0, "Unobserved": 2})
-                self.assertEqual(next(event["ts"] for event in counters if event["name"] == "Meshes loader"),
-                                 1500.001)
+                self.assertNotEqual(spans["Record GPU commands"]["pid"], spans["Opaque"]["pid"])
+                self.assertEqual({(spans[name]["pid"], spans[name]["tid"])
+                                  for name in ("Record GPU commands", "Running · driver.so")}, {(1, 99)})
+                self.assertEqual({event["args"]["name"] for event in events if event["name"] == "process_name"},
+                                 {"CPU threads", "GPU queues", "Frames"})
+                thread_names = [event["args"]["name"] for event in events
+                                if event["name"] == "thread_name" and event["tid"] == 99]
+                self.assertEqual(thread_names, ["Render worker"])
 
     def test_preserves_previous_timeline_if_trace_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as temporary:

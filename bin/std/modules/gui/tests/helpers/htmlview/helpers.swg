@@ -13,3 +13,13 @@ func parseDocument(source: string)->HtmlDocument
     parser.finish()
     return result
 }
+
+func openHeadlessHtmlView(host: *Testing.HeadlessHost, source: string, width, height: f32)->*HtmlView
+{
+    host.setup(width, height)
+    let view = HtmlView.createText(ref host.root, source)
+    view.resize(width, height)
+    view.applyLayout()
+    view.rebuild()
+    return view
+}

@@ -239,7 +239,7 @@ impl FileRing
             if not .started
             {
                 .started = true
-                .executor.start(.Background)
+                .executor.start("Prism File Ring", .Background)
                 let ring = me
                 .work.submit(func|ring|() { ring.run() }, .Background, ref .executor)
             }
@@ -383,6 +383,8 @@ private impl FileRing
     // Opens the file of `read` and places the read in the ring, or completes it at once.
     mtd start(read: *Read, queue: *CompletionQueue)
     {
+        let span = read.profileCapture?.beginWork("Queue streaming file read") orelse ProfileWork{}
+        defer span.finish()
         if read.size > read.destination.count
         {
             read.setFailed("the destination is smaller than the range")
@@ -486,6 +488,8 @@ private impl FileRing
         let index = cast(u32, tag - 1)
         let slot  = ref .slots[index]
         let read  = unwrap slot.read
+        let span  = read.profileCapture?.beginWork("Complete streaming file read") orelse ProfileWork{}
+        defer span.finish()
         if result > 0
         {
             // A direct read stops short only at the end of the file; the page cache reads on.

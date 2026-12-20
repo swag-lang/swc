@@ -159,12 +159,22 @@ impl ViewCommands
         title: "Frame Timings",
         description: "Read frame timings and any captured GPU pipeline statistics."}
 
-    // Controls the process-wide CPU snapshot and reports its progress and output path.
+    // Reads or explicitly controls the current performance capture.
     const Profile = Commands.Spec{
         name: "prism.view.profile",
-        title: "Profile Performance",
-        description: "Capture CPU scheduling, sampled stacks and Prism frame timings.",
+        title: "Read Profile Status",
+        description: "Read the capture progress and report path, or explicitly control a capture from a tool.",
         argumentHelp: "Pass --start, --stop or --duration-ms=N (1 to 60000). With no arguments, read the capture status."}
+
+    // Starts or stops one performance capture and returns a [[Prism.SnapshotStatus]].
+    //
+    // The close mark of the capture's HUD message uses this command's name as its key.
+    const ToggleProfile = Commands.Spec{
+        name: "prism.view.profile.toggle",
+        title: "Toggle Profiling",
+        description: "Start or stop capturing Prism CPU tasks and GPU passes.",
+        argumentHelp: "Omit arguments to toggle, or pass --stop to stop without starting a new capture.",
+        argumentType: ToggleProfileArguments}
 
     // Reads a [[Prism.ViewMemoryReport]]: the device memory against its budget, the streaming
     // budgets, and the budgets the frames exceed.
@@ -195,7 +205,7 @@ impl ViewCommands
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""
-        let bindings: [11] Commands.Binding = [
+        let bindings: [?] Commands.Binding = [
             {spec: Camera, disabled: cameraDisabled, reason: cameraReason,
              invoke: func|provider = me|(_, arguments, receive) fail
              {
@@ -302,6 +312,14 @@ impl ViewCommands
                         try receive(result)
                     }
                 }},
+            {spec: ToggleProfile, invoke: func|provider = me|(_, arguments, receive) fail
+                {
+                    let result = try toggleProfile(provider.view, arguments)
+                    if receive
+                    {
+                        try receive(result)
+                    }
+                }},
             {spec: Timings, invoke: func|provider = me|(name, arguments, receive) fail
                 {
                     try requireNoArguments(name, arguments)
@@ -333,6 +351,30 @@ impl ViewCommands
             try options.registerCommands(catalog, target, label)
         }
     }
+}
+
+// Options accepted by [[Prism.ViewCommands.ToggleProfile]].
+struct ToggleProfileArguments
+{
+    stop: bool     // Stops an active capture, without starting one when idle.
+}
+
+private func toggleProfile(view: *View, arguments: [..] const string)->SnapshotStatus fail
+{
+    var input: ToggleProfileArguments
+    discard try CommandLine.parse(ref input, arguments)
+    let status = view.profileStatus()
+    if input.stop or status.phase.canStop()
+    {
+        return view.snapshot.stop()
+    }
+
+    if status.phase == .Stopping or status.phase == .Writing
+    {
+        return status
+    }
+
+    return try view.snapshot.start(ref view.hud, 0)
 }
 
 private struct ProfileArguments

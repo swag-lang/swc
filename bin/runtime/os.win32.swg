@@ -23,6 +23,8 @@ namespace __Win32RT
     alias THREAD_START_ROUTINE   = func(maybe *void)->DWORD
     #[Swag.CallingConvention(.C)]
     alias RtlDecompressBufferFn  = func(USHORT, [*] u8, ULONG, [*] const u8, ULONG, *ULONG)->s32
+    #[Swag.CallingConvention(.C)]
+    alias SetThreadDescriptionFn = func(HANDLE, [*] const u16)->s32
 
     const STD_OUTPUT_HANDLE    = 0xFFFF_FFF5_u32
     const MB_CANCELTRYCONTINUE = 0x00000006
@@ -95,6 +97,7 @@ namespace __Win32RT
         func GetCommandLineW()->maybe [*] const u16
         func LocalFree(memory: maybe *void)->maybe *void
         func GetEnvironmentVariableA(lpName: [*] const u8, lpBuffer: [*] u8, nSize: DWORD)->DWORD
+        func MultiByteToWideChar(codePage, flags: DWORD, source: [*] const u8, sourceSize: s32, target: maybe [*] u16, targetSize: s32)->s32
         func WideCharToMultiByte(codePage, dwFlags: DWORD, lpWideCharStr: [*] const u16, cchWideChar: s32, lpMultiByteStr: maybe [*] u8, cbMultiByte: s32, lpDefaultChar: maybe *const u8, lpUsedDefaultChar: maybe *s32)->s32
         func GetStdHandle(nStdHandle: u32)->HANDLE
         func WriteFile(hFile: HANDLE, lpBuffer: maybe *const void, nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: maybe *u32, lpOverlapped: maybe *void)->u32
@@ -202,6 +205,52 @@ func __hostCurrentThreadId()->u64 => __Win32RT.GetCurrentThreadId()
 
 // Starts one host thread running `entry` with `param`, or returns null when the host refuses.
 func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: maybe *void)->maybe *void => __Win32RT.CreateThread(null, 0, entry, param, 0, null)
+
+func __hostSetThreadName(handle: maybe *void, name: string)->bool
+{
+    if not name.count or name.count >= Swag.S32.Max
+    {
+        return false
+    }
+
+    for byte in cast([..] const u8, name) where byte == 0
+    {
+        return false
+    }
+
+    // Older Windows builds only expose this entry point through KernelBase.
+    let kernel = __Win32RT.GetModuleHandleA(("kernelbase.dll").buffer)
+    if not kernel
+    {
+        return false
+    }
+
+    let address = __Win32RT.GetProcAddress(kernel, ("SetThreadDescription").buffer)
+    if not address
+    {
+        return false
+    }
+
+    let memory = __bootstrapAlloc((name.count + 1) * #sizeof(u16))
+    if not memory
+    {
+        return false
+    }
+    defer __bootstrapFree(memory)
+
+    let text  = cast([*] u16, memory)
+    let count = cast(s32, name.count)
+    const InvalidUtf8IsError = 8_u32
+    let length = __Win32RT.MultiByteToWideChar(__Win32RT.CP_UTF8, InvalidUtf8IsError, name.buffer, count, text, count)
+    if not length
+    {
+        return false
+    }
+
+    text[length] = 0
+    let setName = cast(__Win32RT.SetThreadDescriptionFn, address)
+    return setName(handle orelse __Win32RT.GetCurrentThread(), text) >= 0
+}
 
 // Waits for a host thread to finish and releases the handle this runtime owns for it.
 func __hostThreadJoin(handle: maybe *void)

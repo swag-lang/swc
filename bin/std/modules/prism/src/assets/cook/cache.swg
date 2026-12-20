@@ -241,7 +241,7 @@ impl Cache
             entry.shared = tier.shared
             if tier.shared
             {
-                entry.executor.start(.Background)
+                entry.executor.start("Prism Cook", .Background)
             }
             else if tier.access != .Read and indexPath.isEmpty()
             {
@@ -478,6 +478,9 @@ impl Cache
     // looks it up, a shared tier within its timeout. The recipe must have no named dependencies.
     // `source` and the cache must outlive the request.
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
+        => .requestLookup(loader, source, recipe, priority, "")
+
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string)->Streaming.Request
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache = me
@@ -545,7 +548,9 @@ impl Cache
                                        priority: priority,
                                        key: Hash.xxHash64(identity.toSlice()),
                                        decode: hash,
-                                       parameters: job.toSlice()}))
+                                       parameters: job.toSlice(),
+                                       profileAsset: asset,
+                                       profileStage: "Hash asset source"}))
         }
 
         let find = func|cache|(context: *Streaming.DecodeContext) fail
@@ -553,7 +558,8 @@ impl Cache
             try cache.decodeLookup(context)
         }
 
-        let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice()})
+        let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
+                                     profileAsset: asset, profileStage: "Look up cooked asset"})
         for request in hashes
         {
             loader.release(request)

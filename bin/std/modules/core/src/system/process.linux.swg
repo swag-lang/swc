@@ -55,6 +55,20 @@ impl Process
 
     // Returns the current operating-system thread identifier (Linux TID, not pthread_t).
     func currentThreadId()->u64 => cast(u64, Linux.gettid())
+
+    // Copies the diagnostic name of a thread in the current process, or returns an empty string
+    // if the thread is gone or procfs does not expose its name.
+    func threadName(threadId: u64)->String
+    {
+        let path = Format.toString("/proc/self/task/%/comm", threadId)
+        var name = catch File.readAllText(path) orelse {}
+        if name.count and name[name.count - 1] == '\n'
+        {
+            name.removeBack()
+        }
+
+        return name
+    }
 }
 
 // glibc owns the environment table. Keep its address, since setenv/clearenv can replace the table.

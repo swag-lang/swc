@@ -113,13 +113,12 @@ private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y
 // what a shading leaves is what the same run paints as ordinary text.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-V /DescendantFonts [6 0 R] >>")
     addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /CIDToGIDMap 10 0 R >>")
     addObject(ref objects, 7, "<< /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-700 -350 2600 1200] /Ascent 968 /Descent -241 /CapHeight 728 /ItalicAngle 0 /StemV 80 /FontFile2 8 0 R >>")
     var zlib: Compress.ZLib
-    let packed = expect zlib.compress(FontBytes, .BestSpeed)
+    let packed = expect zlib.compress(PdfInterRegularBytes, .BestSpeed)
     addStreamObject(ref objects, 8, "/Filter /FlateDecode", packed.toSlice())
     addStreamObject(ref objects, 10, "", [0_u8, 0, 0, 0, 0x01, 0x41, 0x04, 0x12])
 

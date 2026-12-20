@@ -33,11 +33,48 @@ struct FrameTrace
 impl FrameTrace
 {
     // Adds the jobs and passes of `stats` to the trace.
-    mtd add(stats: *const FrameStats)
+    mtd add(stats: *const FrameStats) => .addFrame(stats, false)
+
+    internal mtd addTimelineFrame(stats: *const FrameStats) => .addFrame(stats, true)
+
+    internal mtd addStreamingSpan(span: *const StreamingSpan)
+    {
+        let start = .microseconds(span.start)
+        let end   = .microseconds(span.end)
+        if span.asset.isEmpty()
+        {
+            .event(span.name, "streaming", 1, span.thread, start, end - start, "{}")
+            return
+        }
+
+        let label = Format.toString("% · %", span.name, span.asset)
+        var args  = String.from("{\"asset\":")
+        appendQuoted(ref args, span.asset)
+        args += Format.toString(",\"read_bytes\":%}", span.bytes)
+        .event(label, "streaming", 1, span.thread, start, end - start, args)
+    }
+
+    internal mtd addWaitSpan(span: *const StreamingSpan)
+    {
+        let start = .microseconds(span.start)
+        let end   = .microseconds(span.end)
+        .event(span.name, "wait", 1, span.thread, start, end - start, "{}")
+    }
+
+    internal mtd addOpeningMark(stage: OpeningStage, time: u64)
+    {
+        const Names = ["Model opening started", "Scene import complete", "First frame presented", "Opening streaming settled"]
+        .event(Names[cast(u64, stage)], "opening", 4, 0, .microseconds(time), 0, "{}", instant: true)
+    }
+
+    private mtd addFrame(stats: *const FrameStats, timeline: bool)
     {
         if not .frames
         {
-            .origin = stats.startNs
+            if not timeline
+            {
+                .origin = stats.startNs
+            }
         }
         else if stats.frameIndex <= .lastFrame
         {
@@ -50,7 +87,7 @@ impl FrameTrace
         let submitted  = .microseconds(stats.submitNs)
         .event(Format.toString("frame %", stats.frameIndex),
                "frame",
-               1,
+               timeline ? 3 : 1,
                0,
                frameStart,
                submitted - frameStart,
@@ -59,20 +96,41 @@ impl FrameTrace
                                stats.gpuStart.isValid(),
                                stats.gpuStart.maxDeviationNs,
                                stats.droppedJobs))
-        for job, index in stats.jobs
+        var parallelJobs: BitArray
+        if timeline
         {
-            .event(job.name,
-                   "cpu",
+            parallelJobs.resize(stats.jobs.count)
+            for job in stats.jobs where job.parent and
+                                        job.parent <= stats.jobs.count and
+                                        stats.jobs[job.parent - 1].thread != job.thread
+            {
+                parallelJobs[job.parent - 1] = true
+            }
+        }
+
+        for job, index in stats.jobs where not timeline or not parallelJobs[index]
+        {
+            let label = timeline ? cpuJobLabel(job.name) : job.name
+            var args  = Format.toString("{\"frame_index\":%,\"job\":%,\"parent\":%,\"waits\":%,\"critical\":%",
+                                        stats.frameIndex,
+                                        index + 1,
+                                        job.parent,
+                                        job.waits,
+                                        job.critical)
+            if label != job.name
+            {
+                args += ",\"job_name\":"
+                appendQuoted(ref args, job.name)
+            }
+
+            args += "}"
+            .event(label,
+                   timeline and job.waits ? "wait" : "cpu",
                    1,
                    job.thread,
                    frameStart + job.startMs * 1000,
                    job.cpuMs * 1000,
-                   Format.toString("{\"frame_index\":%,\"job\":%,\"parent\":%,\"waits\":%,\"critical\":%}",
-                                   stats.frameIndex,
-                                   index + 1,
-                                   job.parent,
-                                   job.waits,
-                                   job.critical))
+                   args)
         }
 
         let gpuStart = stats.gpuStart.isValid() ? .microseconds(stats.gpuStart.monotonicNs) : submitted
@@ -92,14 +150,37 @@ impl FrameTrace
     mtd const frameCount()->u32 => .frames
 
     // Returns the trace as a JSON document of the Trace Event Format.
-    mtd const toJson()->String
+    mtd const toJson()->String => .document(null)
+
+    internal mtd const toTimelineJson(names: *const HashTable!{u64, String})->String => .document(names)
+
+    private mtd const document(names: maybe *const HashTable!{u64, String})->String
     {
         var result = String.from("{\"displayTimeUnit\":\"ms\",\"traceEvents\":[\n")
         result += metadata("process_name", 1, 0, "Prism CPU")
         result += ",\n"
         result += metadata("process_name", 2, 0, "Prism GPU")
         result += ",\n"
-        result += metadata("thread_name", 1, 0, "frames")
+        if let threads = names
+        {
+            result += metadata("process_name", 3, 0, "Frames")
+            result += ",\n"
+            result += metadata("thread_name", 3, 0, "Frames")
+            result += ",\n"
+            result += metadata("process_name", 4, 0, "Opening")
+            result += ",\n"
+            result += metadata("thread_name", 4, 0, "Opening")
+            for tid, name in threads where not name.isEmpty()
+            {
+                result += ",\n"
+                result += metadata("thread_name", 1, tid, name.toString())
+            }
+        }
+        else
+        {
+            result += metadata("thread_name", 1, 0, "frames")
+        }
+
         for queue, index in ["graphics queue", "compute queue", "copy queue"]
         {
             result += ",\n"
@@ -117,13 +198,40 @@ impl FrameTrace
     }
 }
 
+private func cpuJobLabel(name: string)->string
+{
+    switch name
+    {
+    case "animation":      return "Evaluate scene animation"
+    case "compile graph":  return "Compile render passes"
+    case "cull":           return "Cull visible instances"
+    case "cull batch":     return "Cull instance batch"
+    case "declare passes": return "Declare render passes"
+    case "environment":    return "Bake environment lighting"
+    case "extract":        return "Extract scene and bind animation"
+    case "frame wait":     return "Wait for a GPU frame slot"
+    case "light grid":     return "Build spatial light grid"
+    case "light upload":   return "Upload light and shadow data"
+    case "lights":         return "Prepare scene lighting"
+    case "plan shadows":   return "Plan shadow views"
+    case "readback":       return "Wait for frame readback"
+    case "receive":        return "Apply world handoff"
+    case "record":         return "Record GPU commands"
+    case "relay":          return "Apply world changes to frame"
+    case "sort":           return "Sort draw commands"
+    case "submit":         return "Submit GPU commands"
+    case "upload":         return "Upload scene resources"
+    default:               return name
+    }
+}
+
 private impl FrameTrace
 {
     // Converts a time of the profiler clock to microseconds from the first frame.
     mtd const microseconds(nanoseconds: u64)->f64 => (cast(f64, nanoseconds) - cast(f64, .origin)) / 1000
 
     // Appends a complete event of `duration` microseconds.
-    mtd event(name: string, category: string, process: u32, thread: u64, start, duration: f64, args: string)
+    mtd event(name: string, category: string, process: u32, thread: u64, start, duration: f64, args: string, instant = false)
     {
         if .events.length
         {
@@ -132,6 +240,17 @@ private impl FrameTrace
 
         .events += "{\"name\":"
         appendQuoted(ref .events, name)
+        if instant
+        {
+            .events += Format.toString(",\"cat\":\"%\",\"ph\":\"I\",\"s\":\"t\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"args\":%}",
+                                       category,
+                                       process,
+                                       thread,
+                                       start,
+                                       args)
+            return
+        }
+
         .events += Format.toString(",\"cat\":\"%\",\"ph\":\"X\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"dur\":%{f3},\"args\":%}",
                                    category,
                                    process,

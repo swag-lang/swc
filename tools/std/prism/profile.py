@@ -159,7 +159,8 @@ def record(directory, pid):
     if sys.platform == "win32":
         with (directory / "collector.log").open("wb") as log:
             result = subprocess.run([etw_executable(), "record", str(directory)],
-                                    stdout=log, stderr=subprocess.STDOUT, timeout=88)
+                                    stdout=log, stderr=subprocess.STDOUT, timeout=88,
+                                    env={**os.environ, "SWAG_PRISM_PROFILE_PID": str(pid)})
         if result.returncode:
             raise RuntimeError("ETW could not capture scheduler events. See collector.log.")
     elif sys.platform.startswith("linux"):
@@ -258,8 +259,8 @@ class Occupancy:
                 yield previous, gap_start, ts
             gap_start = ts if current is not None else None
 
-    def write(self, directory, logical_cpus, timeline):
-        with gzip.open(directory / "cpu.csv.gz", "wt", encoding="utf-8", newline="") as file:
+    def write(self, directory, logical_cpus):
+        with gzip.open(directory / "cpu.csv.gz", "wt", encoding="utf-8", newline="", compresslevel=1) as file:
             csv_out = csv.writer(file)
             csv_out.writerow(("start_ns", "duration_ns", "prism_cpu_ns", "other_cpu_ns",
                               "idle_cpu_ns", "unobserved_cpu_ns"))
@@ -268,12 +269,9 @@ class Occupancy:
                 width = min(BUCKET_NS, self.end - self.start - offset)
                 unknown = max(0, width * logical_cpus - sum(observed))
                 csv_out.writerow((offset, width, *observed, unknown))
-                timeline.occupancy(offset, width, observed, unknown)
-        timeline.end_occupancy(logical_cpus)
 
         longest = {0: [], 1: []}
         for running, start, end in self.idle_intervals():
-            timeline.gap(running, start, end)
             entry = (end - start, start - self.start)
             heap = longest[running]
             if len(heap) < TOP:
@@ -345,7 +343,7 @@ def report(directory):
         detail_names["futex"] = "futex.ndjson.gz"
     with contextlib.ExitStack() as context:
         timeline = context.enter_context(write_timeline(directory, metadata, frame_events))
-        details = {kind: context.enter_context(gzip.open(directory / name, "wt", encoding="utf-8"))
+        details = {kind: context.enter_context(gzip.open(directory / name, "wt", encoding="utf-8", compresslevel=1))
                    for kind, name in detail_names.items()}
         for kind, row in trace_rows(directory, metadata, windows):
             if kind in details:
@@ -354,7 +352,6 @@ def report(directory):
                 trace = row
             elif kind == "sched":
                 occupancy.add(row)
-                timeline.schedule(row)
             elif kind == "thread":
                 names[row["tid"]] = row["name"]
             elif kind == "state" and row["end"] > row["ts"]:
@@ -364,7 +361,6 @@ def report(directory):
                 if row.get("reason") and row["state"] not in ("Running", "R", "R+"):
                     wait_reasons[(row["tid"], row["reason"], row.get("blocking_stack"))] += duration
             elif kind == "wake":
-                timeline.wake(row)
                 if row["blocked_ns"]:
                     key = (row["tid"], row["waker_tid"], row["waker_pid"], row.get("waker"), row.get("irq"))
                     wake_totals[key] += row["blocked_ns"]
@@ -377,6 +373,8 @@ def report(directory):
                 stacks[row["tid"]].append((row["samples"], row["stack"]))
             elif kind == "sample_count":
                 samples[row["tid"]] = {"count": row["samples"], "with_stack": row["with_stack"]}
+            elif kind == "sample":
+                timeline.sample(row)
             elif kind == "loss":
                 loss.append(row)
 
@@ -385,10 +383,8 @@ def report(directory):
                                "See collector.log and reporter.log.")
 
         logical_cpus = max(trace.get("cpus") or metadata.get("logical_cpus") or 0, len(occupancy.cpus), 1)
-        cpu = occupancy.write(directory, logical_cpus, timeline)
-        with (directory / "streaming.ndjson").open(encoding="utf-8") as streaming:
-            timeline.streaming(json.loads(line) for line in streaming if line.strip())
-        timeline.finish(names)
+        cpu = occupancy.write(directory, logical_cpus)
+        timeline.finish(names, symbols, occupancy.thread_cpu)
 
     tids = set(names) | set(occupancy.thread_cpu) | set(samples)
     ordered = sorted(tids, key=lambda tid: (-occupancy.thread_cpu[tid], tid))
@@ -414,7 +410,7 @@ def report(directory):
         "capture_start_observed": trace.get("start", end) <= start,
         "capture_end_observed": trace.get("end", 0) >= end,
     }
-    with gzip.open(directory / "stacks.ndjson.gz", "wt", encoding="utf-8") as file:
+    with gzip.open(directory / "stacks.ndjson.gz", "wt", encoding="utf-8", compresslevel=1) as file:
         for id, stack in sorted(symbols.items()):
             entry = {"id": id, "leaf_first": [stack[depth] for depth in sorted(stack)]}
             file.write(json.dumps(entry, separators=(",", ":")) + "\n")

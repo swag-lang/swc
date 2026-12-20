@@ -697,7 +697,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 // first sample without leaving the playing state, and any other answer stops it.
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), "viewer.sound.finish.wav")
+    let fileName = Testing.tempFilePath("scope-sound-finish-", ".wav")
     defer discard catch File.delete(fileName)
     let wav = previewWav()
     expect File.writeAllBytes(fileName, wav.toSlice())

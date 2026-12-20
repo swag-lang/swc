@@ -917,7 +917,7 @@ impl Parser
                         let range = .fileRange(view.buffer, view.byteOffset, view.byteLength)
                         if not range.path.isEmpty() and range.size
                         {
-                            .imageFiles[index] = ImageFile{range.path, range.offset, range.size, glbModified, image.mimeType == "image/ktx2"}
+                            .imageFiles[index] = ImageFile{range.path, range.offset, range.size, glbModified, image.mimeType == "image/ktx2", image.name}
                             continue
                         }
                     }
@@ -934,7 +934,7 @@ impl Parser
             // within the budgets of its streaming: the import does not read it.
             if .options.deferImageFiles and not file.isEmpty() and .imageDecodings[index] != .Decoder
             {
-                .imageFiles[index] = ImageFile{#move file, 0, fileSize, modified}
+                .imageFiles[index] = ImageFile{#move file, 0, fileSize, modified, name: image.name}
                 continue
             }
 

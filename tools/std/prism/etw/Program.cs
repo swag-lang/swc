@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Diagnostics.Symbols;
 using Microsoft.Diagnostics.Tracing;
@@ -44,6 +46,9 @@ internal static class Program
         session.EnableKernelProvider(Kernel.Process | Kernel.Thread | Kernel.ImageLoad |
                                      Kernel.ContextSwitch | Kernel.Dispatcher | Kernel.Profile,
                                      Kernel.ContextSwitch | Kernel.Profile);
+        int.TryParse(Environment.GetEnvironmentVariable("SWAG_PRISM_PROFILE_PID"), out var pid);
+        var threadNames = new Dictionary<int, string>();
+        ThreadDescriptions.Read(pid, threadNames);
         using (File.Create(Path.Combine(directory, "ready")))
         {
         }
@@ -52,6 +57,9 @@ internal static class Program
         var stop = Task.Run(() => Console.OpenStandardInput().ReadByte());
         stop.Wait(TimeSpan.FromSeconds(75));
         session.Stop();
+        ThreadDescriptions.Read(pid, threadNames);
+        if (threadNames.Count > 0)
+            File.WriteAllText(Path.Combine(directory, "thread-names.json"), JsonSerializer.Serialize(threadNames));
     }
 
     private static void Export(string directory)
@@ -62,12 +70,23 @@ internal static class Program
         var index = Path.Combine(directory, "analysis.etlx");
         try
         {
-            TraceLog.CreateFromEventTraceLogFile(path, index, new TraceLogOptions { KeepAllEvents = true });
+            var timer = Stopwatch.StartNew();
+            TraceLog.CreateFromEventTraceLogFile(path, index, new TraceLogOptions());
+            Console.Error.WriteLine($"ETW index: {timer.ElapsedMilliseconds} ms");
+            timer.Restart();
             using var log = new TraceLog(index);
+            using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 64 * 1024);
+            Console.SetOut(output);
+            var namesFile = Path.Combine(directory, "thread-names.json");
+            var names = File.Exists(namesFile)
+                ? JsonSerializer.Deserialize<Dictionary<int, string>>(File.ReadAllText(namesFile))
+                : null;
             var report = new EtwReport(log, metadata.GetProperty("pid").GetInt32(),
                 metadata.GetProperty("start_ns").GetInt64(), metadata.GetProperty("end_ns").GetInt64(),
                 metadata.GetProperty("clock_frequency_hz").GetInt64());
-            report.Write();
+            report.Write(names);
+            output.Flush();
+            Console.Error.WriteLine($"ETW report: {timer.ElapsedMilliseconds} ms");
         }
         finally
         {
@@ -95,10 +114,14 @@ internal sealed class EtwReport(TraceLog log, int pid, long start, long end, lon
     private static void WriteRow<T>(string kind, T data) =>
         Console.WriteLine($"{kind}\t{JsonSerializer.Serialize(data)}");
 
-    public void Write()
+    public void Write(IReadOnlyDictionary<int, string>? names)
     {
         foreach (var thread in log.Threads.Where(thread => thread.Process?.ProcessID == pid))
-            WriteRow("thread", new { tid = thread.ThreadID, name = thread.ThreadInfo });
+            WriteRow("thread", new
+            {
+                tid = thread.ThreadID,
+                name = names?.GetValueOrDefault(thread.ThreadID) ?? thread.ThreadInfo,
+            });
 
         long first = long.MaxValue, last = 0;
         foreach (var item in log.Events)
@@ -115,8 +138,14 @@ internal sealed class EtwReport(TraceLog log, int pid, long start, long end, lon
                     Ready(ready, ts);
                     break;
                 case SampledProfileTraceData sample when sample.ProcessID == pid && ts >= start && ts < end:
-                    var key = (sample.ThreadID, (int)sample.CallStackIndex());
+                    var key = (tid: sample.ThreadID, stack: (int)sample.CallStackIndex());
                     samples[key] = samples.GetValueOrDefault(key) + 1;
+                    if (key.stack >= 0)
+                    {
+                        var leaf = log.CallStacks[(CallStackIndex)key.stack];
+                        var module = Path.GetFileName(leaf?.CodeAddress.ModuleFilePath);
+                        WriteRow("sample", new { key.tid, ts, key.stack, module });
+                    }
                     break;
             }
         }
@@ -207,7 +236,9 @@ internal sealed class EtwReport(TraceLog log, int pid, long start, long end, lon
             }
         }
 
+        var timer = Stopwatch.StartNew();
         ResolveSymbols(wanted);
+        Console.Error.WriteLine($"ETW symbols: {timer.ElapsedMilliseconds} ms");
         foreach (var id in wanted.Order())
         {
             var stack = log.CallStacks[(CallStackIndex)id];

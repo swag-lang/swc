@@ -14,6 +14,7 @@ namespace __LinuxRT
         func pthread_create(thread: *u64, attributes: maybe *const void, entry: PthreadEntry, parameter: maybe *void)->s32
         func pthread_join(thread: u64, result: maybe *maybe *void)->s32
         func pthread_self()->u64
+        func pthread_setname_np(thread: u64, name: [*] const u8)->s32
         func pthread_getschedparam(thread: u64, policy: *s32, parameter: *ScheduleParameter)->s32
         func pthread_setschedparam(thread: u64, policy: s32, parameter: *const ScheduleParameter)->s32
         func sched_getaffinity(process: s32, size: u64, mask: *void)->s32
@@ -73,6 +74,28 @@ func __hostThreadJoin(handle: maybe *void)
     {
         discard __LinuxRT.pthread_join(cast(u64, handle), null)
     }
+}
+
+func __hostSetThreadName(handle: maybe *void, name: string)->bool
+{
+    var text: [16] u8
+    if not name.count or name.count >= #sizeof(text)
+    {
+        return false
+    }
+
+    for byte, index in cast([..] const u8, name)
+    {
+        if byte == 0
+        {
+            return false
+        }
+
+        text[index] = byte
+    }
+
+    let thread = handle ? cast(u64, handle) : __LinuxRT.pthread_self()
+    return __LinuxRT.pthread_setname_np(thread, ref text[0]) == 0
 }
 
 // BATCH is reversible without privilege; nice increments cannot safely implement restoration.

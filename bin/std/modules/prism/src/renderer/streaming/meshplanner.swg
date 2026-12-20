@@ -293,8 +293,10 @@ impl MeshPlanner
         let wholeBytes  = streaming.wholeBytes
         .running = true
         let scheduler = unwrap .scheduler
-        scheduler.submit(ref .work, func|planner, budget, wholeBytes, levelError, shadowError|()
+        scheduler.submit(ref .work, func|planner, scheduler, budget, wholeBytes, levelError, shadowError|()
         {
+            let span = scheduler.beginWork("Plan mesh residency")
+            defer span.finish()
             let levels = planner.levels.toSlice()
             for ref entry in planner.entries
             {

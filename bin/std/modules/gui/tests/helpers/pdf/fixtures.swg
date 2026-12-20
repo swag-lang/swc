@@ -2,6 +2,9 @@
 
 using Swag, Core
 
+// The bundled Inter font used by the synthetic PDF fixtures.
+const PdfInterRegularBytes = #include("../../../src/theme/inter-regular.ttf")
+
 // Builds classic PDF files from their parts.
 //
 // The reader locates objects by scanning, so a fixture needs no cross-reference table; that

@@ -36,7 +36,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     defer host.shutdown()
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openExplorer(Path.combine(testSourceRoot(#curlocation), "fixtures"))
+    window.openExplorer(scopeTestFixtureDirectory())
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     window.applyLayout()
@@ -59,7 +59,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let data   = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    let data   = scopeTestFixtureDirectory()
     window.openExplorer(data)
     let explorer = unwrap window.explorer
     for 16

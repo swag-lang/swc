@@ -891,8 +891,8 @@ internal impl VulkanDevice
         }
 
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
-        .cookThread.start(.Background)
-        .imageExecutor.start()
+        .cookThread.start("Prism Shader", .Background)
+        .imageExecutor.start("Prism Upload")
 
         var data: Array!{u8}
         let path = .pipelineCachePath()

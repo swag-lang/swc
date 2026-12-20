@@ -105,6 +105,13 @@ FROM perf_sample s JOIN profile_threads t USING (utid)
 WHERE s.ts >= __START__ AND s.ts < __END__
 GROUP BY s.utid
 UNION ALL
+SELECT 'sample', json_object('tid', t.tid, 'ts', s.ts, 'stack', s.callsite_id, 'module', m.name)
+FROM perf_sample s JOIN profile_threads t USING (utid)
+JOIN stack_profile_callsite c ON c.id = s.callsite_id
+JOIN stack_profile_frame f ON f.id = c.frame_id
+LEFT JOIN stack_profile_mapping m ON m.id = f.mapping
+WHERE s.ts >= __START__ AND s.ts < __END__
+UNION ALL
 SELECT 'stack', json_object('tid', t.tid, 'stack', h.callsite_id, 'samples', h.samples)
 FROM profile_hot_stacks h JOIN profile_threads t USING (utid)
 UNION ALL

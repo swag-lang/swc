@@ -258,6 +258,9 @@ internal impl Renderer
     // of the frame before read.
     mtd beginPreparation(request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
     {
+        let preparing = .frameProfiler.beginJob("Prepare camera and lighting")
+        defer .frameProfiler.endJob(preparing)
+
         let neutral = .settings.neutralLighting
         let camera  = request.camera
         let eye     = camera.position()
@@ -322,7 +325,12 @@ internal impl Renderer
     // preparation began, once the frame before has completed: the passes of that frame read them.
     mtd beginView(world: *const RenderWorld, cameraFrame: *const CameraFrame) fail
     {
-        try .prepareFrameEnvironment(world)
+        scope
+        {
+            let environment = .frameProfiler.beginJob("Prepare frame environment")
+            defer .frameProfiler.endJob(environment)
+            try .prepareFrameEnvironment(world)
+        }
 
         // The scene passes run at the render size; the upscaler brings their result to the output
         // size, the target's, where the passes after it work (std.prism.034).
@@ -333,11 +341,15 @@ internal impl Renderer
         let eye      = prepared.frame.cameraPosition
         if not .settings.neutralLighting
         {
+            let probes = .frameProfiler.beginJob("Prepare light probes")
+            defer .frameProfiler.endJob(probes)
             try .prepareGlobalIllumination()
         }
 
         if cameraFrame.screenSpace
         {
+            let screen = .frameProfiler.beginJob("Update screen-space view buffers")
+            defer .frameProfiler.endJob(screen)
             .temporal.beginProjected(cameraFrame.outputProjection,
                                      cameraFrame.width,
                                      cameraFrame.height,
@@ -528,6 +540,8 @@ private impl Renderer
         let slot = ref .frameSlots[.frameSlot]
         .finishFrame(slot)
 
+        let profiler = ref .frameProfiler
+        let planning = profiler.beginJob("Build frame task graph")
         slot.overlays.clear()
         slot.overlays.add(request.overlays)
         slot.request          = request
@@ -555,7 +569,6 @@ private impl Renderer
         let renderer = me
         let input    = ref slot.request
         let frame    = ref slot.camera
-        let profiler = ref .frameProfiler
 
         // A small world is prepared on the calling thread, which would wait for a worker anyway,
         // beside what the scene asks of the device.
@@ -625,7 +638,13 @@ private impl Renderer
 
         let prepare = jobs.device(func|renderer, world, input, frame, profiler, picking|(_) fail
         {
-            renderer.requestVisibleAssets(world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler)
+            scope
+            {
+                let requesting = profiler.beginJob("Request visible assets")
+                defer profiler.endJob(requesting)
+                renderer.requestVisibleAssets(world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler)
+            }
+
             if picking
             {
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
@@ -709,6 +728,7 @@ private impl Renderer
         }
 
         slot.pending = true
+        profiler.endJob(planning)
         graph.start()
         if overlapped
         {

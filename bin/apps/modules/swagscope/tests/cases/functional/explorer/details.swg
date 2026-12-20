@@ -11,7 +11,7 @@ using Core, Gui, Pixel
     host.notify(.ThemeChanged)
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.openFile(Path.combine(testSourceRoot(#curlocation), "fixtures", "zip/archive.zip"))
+    window.openFile(scopeTestFixturePath("zip/archive.zip"))
     completeViewerWindowClassification(ref host, window)
     Swag.require(window.explorer != null)
     let explorer = window.explorer
@@ -48,6 +48,6 @@ using Core, Gui, Pixel
 // Local audio inspection can provide a track duration without a network lookup or sample decode.
 #test
 {
-    let file = Path.combine(testSourceRoot(#curlocation), "fixtures", "wav/pacman-beginning.wav")
+    let file = scopeTestFixturePath("wav/pacman-beginning.wav")
     Swag.require(localSoundDuration(file) >= 4)
 }

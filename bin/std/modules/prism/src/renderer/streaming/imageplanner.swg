@@ -159,8 +159,10 @@ impl ImageStreaming
         let images    = me
         let budget    = trim ? 0_u64 : memoryBudget
         let scheduler = unwrap planner.scheduler
-        scheduler.submit(ref planner.work, func|images, planner, budget, uploadBudget|()
+        scheduler.submit(ref planner.work, func|images, planner, scheduler, budget, uploadBudget|()
         {
+            let span = scheduler.beginWork("Plan texture residency")
+            defer span.finish()
             images.buildPlan(planner, budget, uploadBudget)
         })
     }

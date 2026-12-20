@@ -599,7 +599,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2231</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2232</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Core_Hash_Adler32_compute">Adler32.compute</a></li>
@@ -1880,6 +1880,7 @@
 <li><a href="#Core_Env_Process_standardError">Process.standardError</a></li>
 <li><a href="#Core_Env_Process_standardOutput">Process.standardOutput</a></li>
 <li><a href="#Core_Env_Process_supportsResourceMeasurement">Process.supportsResourceMeasurement</a></li>
+<li><a href="#Core_Env_Process_threadName">Process.threadName</a></li>
 <li><a href="#Core_Env_Process_tryWaitForExit">Process.tryWaitForExit</a></li>
 <li><a href="#Core_Env_Process_waitForExit">Process.waitForExit</a></li>
 <li><a href="#Core_Env_Process_writeStandardInput">Process.writeStandardInput</a></li>
@@ -6838,6 +6839,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Env_Process_standardOutput">Process.standardOutput</a></td><td><p>Returns everything captured from standard output so far.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Env_Process_supportsResourceMeasurement">Process.supportsResourceMeasurement</a></td><td><p>Returns whether this host implements process-tree resource accounting.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Env_Process_threadName">Process.threadName</a></td><td><p>Copies the diagnostic name of a thread in the current process, or returns an empty string</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Env_Process_tryWaitForExit">Process.tryWaitForExit</a></td><td><p>Waits up to a finite nonnegative timeout while draining both captured streams.</p>
 </td></tr>
@@ -14350,6 +14353,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Env_Process_standardOutput">standardOutput</a></td><td><p>Returns everything captured from standard output so far.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Env_Process_supportsResourceMeasurement">supportsResourceMeasurement</a></td><td><p>Returns whether this host implements process-tree resource accounting.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Env_Process_threadName">threadName</a></td><td><p>Copies the diagnostic name of a thread in the current process, or returns an empty string</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Env_Process_tryWaitForExit">tryWaitForExit</a></td><td><p>Waits up to a finite nonnegative timeout while draining both captured streams.</p>
 </td></tr>
@@ -30185,6 +30190,11 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">supportsResourceMeasurement</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Env_Process_threadName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Process.threadName</span> <a class="api-item-permalink" href="#Core_Env_Process_threadName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/process.win32.swg#L686">src</a></div>
+<p>Copies the diagnostic name of a thread in the current process, or returns an empty string if the thread is gone, unnamed, or the host does not expose a name.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">threadName</span>(threadId: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Env_Process_tryWaitForExit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Process.tryWaitForExit</span> <a class="api-item-permalink" href="#Core_Env_Process_tryWaitForExit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/system/process.swg#L360">src</a></div>
 <p>Waits up to a finite nonnegative timeout while draining both captured streams.</p>
 <p>Zero performs one poll. Elapsed drain time counts against the deadline. Scheduling and a single bounded drain can delay return beyond it. Timeout retains ownership of the child.</p>
@@ -39745,6 +39755,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "f|Core.Env.Process.standardError|Core_Env_Process_standardError|Returns everything captured from standard error so far.",
 "f|Core.Env.Process.standardOutput|Core_Env_Process_standardOutput|Returns everything captured from standard output so far.",
 "f|Core.Env.Process.supportsResourceMeasurement|Core_Env_Process_supportsResourceMeasurement|Returns whether this host implements process-tree resource accounting.",
+"f|Core.Env.Process.threadName|Core_Env_Process_threadName|Copies the diagnostic name of a thread in the current process, or returns an empty string",
 "f|Core.Env.Process.tryWaitForExit|Core_Env_Process_tryWaitForExit|Waits up to a finite nonnegative timeout while draining both captured streams.",
 "f|Core.Env.Process.waitForExit|Core_Env_Process_waitForExit|Waits for the child, draining both captured streams while it runs, and returns its status.",
 "f|Core.Env.Process.writeStandardInput|Core_Env_Process_writeStandardInput|Writes data to the standard input of the process.",

@@ -151,7 +151,9 @@ impl Document
         }
         else
         {
-            result.appendFormat(" role=\"img\" aria-label=\"%\">\n", escapeXml(.title.toString()))
+            result += " role=\"img\" aria-label=\""
+            appendEscapedXml(ref result, .title.toString())
+            result += "\">\n"
         }
 
         if .hasBackground
@@ -308,21 +310,18 @@ private func opacityText(alpha: u8)->String
 
 private func hex(color: Color)->String => Format.toString("#%{X02}%{X02}%{X02}", color.r, color.g, color.b)
 
-private func escapeXml(value: string)->String
+private func appendEscapedXml(result: *String, value: string)
 {
-    var result: #returntype
     for c in value
     {
         switch c
         {
-        case '&'_u8:  result += "&amp;"
-        case '<'_u8:  result += "&lt;"
-        case '>'_u8:  result += "&gt;"
-        case '"'_u8:  result += "&quot;"
-        case '\''_u8: result += "&apos;"
-        default:      result += c
+        case '&'_u8:  deref result += "&amp;"
+        case '<'_u8:  deref result += "&lt;"
+        case '>'_u8:  deref result += "&gt;"
+        case '"'_u8:  deref result += "&quot;"
+        case '\''_u8: deref result += "&apos;"
+        default:      deref result += c
         }
     }
-
-    return result
 }

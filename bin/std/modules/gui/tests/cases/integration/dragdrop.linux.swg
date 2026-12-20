@@ -25,7 +25,7 @@ impl IWnd for XdndCatcher
     }
 }
 
-func xdndPeerPath()->String => Path.combine(testSourceRoot(), "fixtures/py/dragdrop.x11.peer.py")
+func xdndPeerPath()->String => guiTestFixturePath("dragdrop.x11.peer.py")
 
 func stopXdndPeer(peer: *Env.Process)
 {

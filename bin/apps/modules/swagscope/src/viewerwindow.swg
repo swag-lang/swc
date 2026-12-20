@@ -179,6 +179,7 @@ struct ViewerWindow
     searchRegexInvalid:      bool
     searchFilterMode:        bool
     fileRequest:             u64
+    fileRequestedAt:         u64
     openingRequest:          u64
     openingFile:             ViewerClassifiedFile
     pendingMember:           String

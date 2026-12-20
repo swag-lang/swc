@@ -91,6 +91,7 @@ struct HostServices
         reportShown:              maybe ReportShown                  // Reports content with no end of its own, for a slideshow to time.
         playback:                 PlaybackApi                        // Reads and changes the shared playback policy from viewer-owned controls.
         reportFailureDiagnostic:  maybe ReportFailureDiagnostic      // Receives failures with their original detail and category.
+        openRequestedAt:          u64                                // Host monotonic ticks when this file was requested, or zero when unavailable.
     }
 }
 

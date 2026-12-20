@@ -177,6 +177,7 @@ struct Renderer
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     streamScheduler:                     maybe *StreamingScheduler
+    profileCapture:                      maybe *ProfileSnapshot
     streamFailure:                       Swag.Error
     streamPending:                       bool
     streamUploads:                       Array!{StreamingUpload}

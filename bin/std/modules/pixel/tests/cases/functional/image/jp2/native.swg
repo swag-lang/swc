@@ -79,7 +79,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
 
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pixel-jpeg2000-preview-%.jp2", Guid128.random()))
+    let path = makeTempImagePath(".jp2", prefix: "pixel-jpeg2000-preview-")
     defer discard catch File.delete(path)
     let bytes = expect Base64.decode(Jp2Rgb8)
     discard expect File.writeAllBytes(path, bytes.toSlice())

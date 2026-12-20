@@ -46,13 +46,14 @@ impl FramePacer
             fail BadParameterError{"frame pacer needs positive clock and frame rates"}
         }
 
-        let ticksPerFrame = cast(u64, videoTimescale) * rate.denominator()
-        let maxDuration   = ticksPerFrame / rate.numerator() +
-                            cast(u64, ticksPerFrame % rate.numerator() != 0)
-        let divisor    = cast(u32, try Math.gcd(rate.numerator(), rate.denominator()))
-        let reduced    = try FrameRate.create(rate.numerator() / divisor, rate.denominator() / divisor)
-        let clockScale = cast(u64, reduced.numerator()) * reduced.denominator()
-        if ticksPerFrame < rate.numerator() or
+        let numerator     = rate.numerator()
+        let denominator   = rate.denominator()
+        let ticksPerFrame = cast(u64, videoTimescale) * denominator
+        let maxDuration   = ticksPerFrame / numerator + cast(u64, ticksPerFrame % numerator != 0)
+        let divisor       = cast(u32, try Math.gcd(numerator, denominator))
+        let reduced       = try FrameRate.create(numerator / divisor, denominator / divisor)
+        let clockScale    = cast(u64, reduced.numerator()) * reduced.denominator()
+        if ticksPerFrame < numerator or
            maxDuration > Swag.U32.Max or
            clockFrequency > Swag.U64.Max / clockScale
         {
@@ -86,14 +87,15 @@ impl FramePacer
             fail OverflowError{"frame pacer frame position overflows"}
         }
 
-        let start = try .slotEnd(index)
-        let end   = try .slotEnd(index + 1)
-        if end - start > Swag.U32.Max
+        let start    = try .slotBoundary(index)
+        let end      = try .slotBoundary(index + 1)
+        let duration = end - start
+        if duration > Swag.U32.Max
         {
             fail OverflowError{"frame pacer frame duration exceeds the packet range"}
         }
 
-        return FrameSlot{index, start, cast(u32, end - start), 0}
+        return FrameSlot{index, start, cast(u32, duration), 0}
     }
 
     // Accepts a picture's monotonic timestamp if it enters a new frame slot.
@@ -117,16 +119,17 @@ impl FramePacer
             fail BadParameterError{"frame pacer timestamps must not move backwards"}
         }
 
+        let numerator    = .rate.numerator()
         let elapsed      = tick - .firstTick
         let clockPeriod  = .clockFrequency * .rate.denominator()
         let wholePeriods = elapsed / clockPeriod
-        if wholePeriods > Swag.U64.Max / .rate.numerator()
+        if wholePeriods > Swag.U64.Max / numerator
         {
             fail OverflowError{"frame pacer elapsed time exceeds its frame range"}
         }
 
-        let wholeFrames      = wholePeriods * .rate.numerator()
-        let fractionalFrames = (elapsed % clockPeriod) * .rate.numerator() / clockPeriod
+        let wholeFrames      = wholePeriods * numerator
+        let fractionalFrames = (elapsed % clockPeriod) * numerator / clockPeriod
         if fractionalFrames > Swag.U64.Max - wholeFrames
         {
             fail OverflowError{"frame pacer elapsed time exceeds its frame range"}
@@ -148,14 +151,15 @@ impl FramePacer
         return true
     }
 
-    private mtd const slotEnd(index: u64)->u64 fail
+    private mtd const slotBoundary(index: u64)->u64 fail
     {
-        if index > Swag.U64.Max / .rate.denominator()
+        let denominator = .rate.denominator()
+        if index > Swag.U64.Max / denominator
         {
             fail OverflowError{"frame pacer frame position overflows"}
         }
 
         let timebase = try Timebase.create(.videoTimescale)
-        return try timebase.convertFrom(index * .rate.denominator(), .rate.numerator())
+        return try timebase.convertFrom(index * denominator, .rate.numerator())
     }
 }

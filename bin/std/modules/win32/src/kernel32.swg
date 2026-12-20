@@ -67,10 +67,11 @@ const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002_u32
 const TIMER_MODIFY_STATE = 0x0002_u32
 const SYNCHRONIZE        = 0x00100000_u32
 
-const MEM_COMMIT  = 0x1000_u32
-const MEM_RESERVE = 0x2000_u32
-const MEM_RELEASE = 0x8000_u32
+const MEM_COMMIT                        = 0x1000_u32
+const MEM_RESERVE                       = 0x2000_u32
+const MEM_RELEASE                       = 0x8000_u32
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000_u32
+const THREAD_QUERY_LIMITED_INFORMATION  = 0x0800_u32
 
 const CSTR_EQUAL = 2
 
@@ -728,6 +729,8 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func ExitProcess(uExitCode: UINT)
     func GetCurrentThreadId()->DWORD
     func GetCurrentThread()->HANDLE
+    func OpenThread(dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwThreadId: DWORD)->HANDLE
+    func GetProcessIdOfThread(thread: HANDLE)->DWORD
     func GetThreadTimes(hThread: HANDLE, lpCreationTime, lpExitTime, lpKernelTime, lpUserTime: *FILETIME)->BOOL
 
     // Allocates a process TLS index with a null value on every thread, or returns `TLS_OUT_OF_INDEXES` on failure.

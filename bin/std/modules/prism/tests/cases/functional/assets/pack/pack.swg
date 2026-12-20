@@ -242,7 +242,8 @@ func parses(bytes: [..] const u8)->bool
 #test
 {
     let pack = testPack()
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-pack-%{X016}.pack", Guid64.random().value))
+    var path = makeTestPath("pack")
+    path.append(".pack")
     defer catch File.delete(path)
 
     var writer = Streaming.Pack.Writer.create(producer: 1, key: 2)

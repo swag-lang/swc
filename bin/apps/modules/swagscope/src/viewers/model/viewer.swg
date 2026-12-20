@@ -582,6 +582,7 @@ private struct LoadedModel
     debug:         maybe *Prism.DebugDraw.Overlay
     triangleCount: u64
     sunlight:      f32
+    importedAt:    u64
 }
 
 private impl LoadedModel
@@ -641,6 +642,11 @@ struct ModelView
     commandTarget:   String
     timingNotice:    maybe *Toast
     resetNotice:     maybe *Toast
+    profileNotice:   maybe *Toast
+    profileReport:   String
+    profileTimeline: String
+    noticedProfile:  String
+    nextProfilePoll: u64
     panDepth:        f32
     orbitPivot:      Math.Vector3
     flyVelocity:     Math.Vector3
@@ -692,9 +698,12 @@ impl ModelView
     // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
+        let services = host.services()
+        let opening  = services.openRequestedAt ? services.openRequestedAt : Time.monotonicTicks()
         let compiler = try modelShaderCompiler()
         let view     = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow(), shaderCompiler: compiler)
         defer #fail Prism.View.close(view)
+        view.recordOpening(.Requested, opening)
         var sky = try builtInSky()
         view.setEnvironment(#move sky)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
@@ -706,7 +715,7 @@ impl ModelView
             .wndFlags        |= WndFlags.NoFocusRing
             .view            = view
             .grid            = grid
-            .services        = host.services()
+            .services        = services
             .camera          = defaultCamera()
             .initialCamera   = .camera
             .settings        = g_ModelMemory.settings
@@ -889,6 +898,7 @@ impl ModelView
         .prepareAnimation()
 
         let view = unwrap .view
+        view.recordOpening(.Imported, model.importedAt)
         let overlays: [2] Prism.IRenderOverlay = [unwrap .debug, unwrap .grid]
         view.setOverlays(overlays)
         view.setRenderSettings(.frameSettings())
@@ -1962,11 +1972,11 @@ impl ModelView
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .describeTuningCommands(entries)
-        if .view and not entries.query.isEmpty()
+        if .view
         {
-            entries.addInvocation(ModelCommands.Profile, ["--start"], "Start Profiling", .PlaybackSpeed)
-            entries.addInvocation(ModelCommands.Profile, ["--duration-ms=5000"], "Profile for 5 Seconds", .PlaybackSpeed)
-            entries.addInvocation(ModelCommands.Profile, ["--stop"], "Stop Profiling", .PlaybackSpeed)
+            entries.addCommand(ModelCommands.ToggleProfile, me)
+            entries.addCommand(ModelCommands.RevealProfileTimeline, me)
+            entries.addCommand(ModelCommands.OpenProfileReport, me)
         }
 
         let strings = texts()
@@ -2146,6 +2156,7 @@ impl IWnd for ModelView
 
     mtd impl onFrameEvent(_: *FrameEvent)
     {
+        .pollProfile()
         if .view and
            (.isVisible() or .isLoading()) and
            .surface and
@@ -2176,6 +2187,10 @@ impl IWnd for ModelView
             if .displayedFrame != .collectedFrame and .view
             {
                 .view.setPresentedFrame(.collectedFrame)
+                if not .paintedFrames
+                {
+                    .view.recordOpening(.Presented, Time.monotonicTicks())
+                }
             }
 
             .displayedCamera = .collectedCamera
@@ -2537,6 +2552,7 @@ private func loadModel(fileName: string)->LoadedModel fail
     let options = Prism.ImportOptions{deferMeshBuffers: large, deferImageFiles: large, deferExternalAboveBytes: InlineSceneBytes}
     var result: LoadedModel
     result.scene         = try Prism.Scene.load(fileName, options)
+    result.importedAt    = Time.monotonicTicks()
     result.summary       = Prism.SceneSummary.of(ref result.scene)
     result.triangleCount = result.scene.triangleCount()
     result.sunlight      = directionalIlluminance(ref result.scene)

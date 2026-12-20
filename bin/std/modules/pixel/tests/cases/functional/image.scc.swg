@@ -4,9 +4,8 @@ using Core
 
 #test
 {
-    let temp       = Env.getSpecialDirectory(.Temp)
-    let path       = Path.combine(temp, Format.toString("pixel-scc-%.scc", Guid64.random()))
-    let incomplete = Path.combine(temp, Format.toString("pixel-scc-%.scc", Guid64.random()))
+    let path       = makeTempImagePath(".scc", prefix: "pixel-scc-")
+    let incomplete = makeTempImagePath(".scc", prefix: "pixel-scc-")
     defer discard catch File.delete(path)
     defer discard catch File.delete(incomplete)
 

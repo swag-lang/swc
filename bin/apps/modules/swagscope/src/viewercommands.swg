@@ -360,6 +360,7 @@ impl ViewerWindow
         .registerKeyShortcut(.None, .F5, ViewerCommands.Reload)
         .registerKeyShortcut(.Shift, .F8, ViewerCommands.PreviousFile)
         .registerKeyShortcut(.None, .F8, ViewerCommands.NextFile)
+        .registerKeyShortcut(.None, .F9, Viewers.Model.ModelCommands.ToggleProfile)
         .registerKeyShortcut(.Control, .P, ViewerCommands.Print)
         .registerKeyShortcut(.Control, .F, ViewerCommands.Find)
         .registerKeyShortcut(.Control, .G, ViewerCommands.GoToLine)

@@ -60,7 +60,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     let savedHints = Film.g_PlaybackHintUses
     defer Film.g_PlaybackHintUses = savedHints
     Film.g_PlaybackHintUses = 3
-    let file = expect videoPreviewFile("scope-time-interactions.y4m", 16)
+    let file = expect videoPreviewFile("scope-time-interactions-", ".y4m", 16)
     defer catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false)
@@ -106,7 +106,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
 // Frame addresses read the visible picture, reject invalid ranks and jump without changing playback state.
 #test
 {
-    let file = expect videoPreviewFile("scope-frame-interactions.y4m", 16)
+    let file = expect videoPreviewFile("scope-frame-interactions-", ".y4m", 16)
     defer catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false)
@@ -195,9 +195,9 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
 // A subtitle dropped over the picture is attached to the movie; a bad replacement leaves it intact.
 #test
 {
-    let file      = expect videoPreviewFile("scope-subtitle-drop.y4m", 16)
-    let subtitles = Path.combine(Env.getSpecialDirectory(.Temp), "scope-unrelated-caption.srt")
-    let broken    = Path.combine(Env.getSpecialDirectory(.Temp), "scope-broken-caption.srt")
+    let file      = expect videoPreviewFile("scope-subtitle-drop-", ".y4m", 16)
+    let subtitles = Testing.tempFilePath("scope-unrelated-caption-", ".srt")
+    let broken    = Testing.tempFilePath("scope-broken-caption-", ".srt")
     defer
     {
         catch File.delete(file)
@@ -317,7 +317,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
 // Opening a video starts playback and transport actions remain icon-only as state changes.
 #test
 {
-    let file = expect videoPreviewFile("scope-transport-icons.y4m", 16)
+    let file = expect videoPreviewFile("scope-transport-icons-", ".y4m", 16)
     defer catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, file, false)

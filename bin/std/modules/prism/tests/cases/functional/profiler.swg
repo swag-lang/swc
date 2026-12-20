@@ -344,7 +344,9 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
         Swag.require(stats.passMs(name) > 0)
     }
 
-    for name in ["cull", "sort", "lights", "frame wait", "declare passes", "compile graph", "record", "submit"]
+    for name in ["Build frame task graph", "Prepare camera and lighting", "Prepare frame environment",
+                 "Request visible assets", "cull", "sort", "lights", "frame wait", "declare passes",
+                 "compile graph", "record", "submit"]
     {
         var found = false
         for job in stats.jobs where job.name == name and not job.parent
@@ -439,6 +441,35 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
 
     Swag.require(list != Swag.U64.Max and count == events and escaped == 2)
     gpu.destroyTarget(display)
+}
+
+// The built-in capture shows named work on its original threads and drops cross-thread envelopes.
+#test
+{
+    var stats: FrameStats
+    stats.jobs.add(JobTiming{name: "record", thread: 1, cpuMs: 1.0})
+    stats.jobs.add(JobTiming{name: "submit", thread: 2, cpuMs: 0.5, parent: 1})
+    var trace: FrameTrace
+    trace.addTimelineFrame(ref stats)
+    let streaming = StreamingSpan{"Plan texture residency", 3, 10_000, 20_000}
+    trace.addStreamingSpan(ref streaming)
+    let decode = StreamingSpan{"Decode streamed asset", 3, 20_000, 30_000, String.from("Brick \"wall\""), 4096}
+    trace.addStreamingSpan(ref decode)
+    let wait = StreamingSpan{"Wait for streaming requests", 3, 30_000, 130_000}
+    trace.addWaitSpan(ref wait)
+    trace.addOpeningMark(.Presented, 90_000)
+    var names: HashTable!{u64, String}
+    discard names.add(2, String.from("Prism Device"))
+    discard names.add(3, String.from("Prism Stream"))
+    let json = trace.toTimelineJson(ref names)
+    Swag.require(json.contains("\"name\":\"Submit GPU commands\""))
+    Swag.require(json.contains("\"job_name\":\"submit\""))
+    Swag.require(json.contains("\"ph\":\"M\",\"pid\":1,\"tid\":2,\"args\":{\"name\":\"Prism Device\"}"))
+    Swag.require(json.contains("\"name\":\"Plan texture residency\",\"cat\":\"streaming\",\"ph\":\"X\",\"pid\":1,\"tid\":3"))
+    Swag.require(json.contains("\"asset\":\"Brick \\\"wall\\\"\",\"read_bytes\":4096"))
+    Swag.require(json.contains("\"name\":\"Wait for streaming requests\",\"cat\":\"wait\""))
+    Swag.require(json.contains("\"name\":\"First frame presented\",\"cat\":\"opening\",\"ph\":\"I\""))
+    Swag.require(not json.contains("\"name\":\"Record GPU commands\""))
 }
 
 // With overlapping frames, a job belongs to the frame open when it begins: the preparation of the

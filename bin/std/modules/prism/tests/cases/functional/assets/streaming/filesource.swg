@@ -99,15 +99,31 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     defer catch File.delete(path)
     for backend in fileSourceBackends()
     {
+        var profile: ProfileSnapshot
+        profile.durationMs = 10_000
+        profile.collecting.store(monotonicTicksToNanoseconds(Time.monotonicTicks()))
         var files = Streaming.FileSource.create({backend: backend})
         var batch: RangeBatch
         batch.add(path, seed: 1, offset: 900, size: 100)
         batch.add(path, seed: 1, offset: 900, size: 101)
         batch.add(path, seed: 1, offset: 1200, size: 4)
         batch.add(path, seed: 1, offset: 0, size: 1000)
+        for ref read in batch.reads
+        {
+            read.profileCapture = ref profile
+        }
+
         batch.submitTo(ref files)
         Swag.require(batch.holds(0) and batch.holds(3))
         Swag.require(batch.reads[1].failed and batch.reads[2].failed)
+        Swag.require(profile.streaming.count >= batch.reads.count)
+        if not Swag.jit()
+        {
+            for span in profile.streaming
+            {
+                Swag.require(span.thread != Env.Process.currentThreadId())
+            }
+        }
     }
 }
 

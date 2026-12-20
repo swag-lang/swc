@@ -154,7 +154,7 @@ using Core, Gui, Pixel, Audio
     var host: Testing.HeadlessHost
     host.setup(960, 680)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let video  = Path.combine(Path.combine(testSourceRoot(#curlocation), "fixtures"), "mp4/glint-aac-mjpeg.mp4")
+    let video  = scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4")
     window.openExplorer(unwrap Path.directoryName(video))
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)

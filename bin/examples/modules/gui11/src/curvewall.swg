@@ -15,7 +15,7 @@ const WallCurves = [
 // Vertical window of a plot, in track value.
 //
 // It is the same on every card so the curves can be compared, and it is wider than the unit
-// interval because the back, elastic, and bounce curves leave it on purpose.
+// interval to show the overshoot of the back and elastic curves.
 const PlotLow  = -0.42_f32
 const PlotHigh = 1.42_f32
 
@@ -131,19 +131,14 @@ impl CurveWall
         painter.fillCircle(markerX, markerY, 4, colors.signature)
         painter.drawCircle(markerX, markerY, 4, colors.wnd_Bk, 1.5)
 
-        // The rail turns the ordinate back into travel, which is what a reader is actually
-        // choosing a curve for.
-        var rail = Math.Rectangle{
-            x: card.x + CardPadding,
-            y: card.bottom() - CardPadding - RailHeight,
-            width: card.width - 2 * CardPadding,
-            height: RailHeight}
-        let midY = rail.y + rail.height * 0.5
-        painter.fillRoundRect(Math.Rectangle{rail.x, midY - 2, rail.width, 4}, 2, 2, colors.line)
-
-        let travel = rail.width - 2 * PuckRadius
-        let puckX  = rail.x + PuckRadius + eased * travel
-        painter.fillCircle(puckX, midY, PuckRadius, colors.signature)
+        // The rail marks the travel from zero to one. Leave the same room for overshoot that
+        // the plot gives each curve, so the puck stays within its own card.
+        let railWidth = card.width - 2 * CardPadding
+        let travel    = (railWidth - 2 * PuckRadius) / (PlotHigh - PlotLow)
+        let startX    = card.x + CardPadding + PuckRadius - PlotLow * travel
+        let midY      = card.bottom() - CardPadding - RailHeight * 0.5
+        painter.fillRoundRect(Math.Rectangle{startX, midY - 2, travel, 4}, 2, 2, colors.line)
+        painter.fillCircle(startX + eased * travel, midY, PuckRadius, colors.signature)
     }
 }
 

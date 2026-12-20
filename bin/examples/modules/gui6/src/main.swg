@@ -14,39 +14,40 @@ const MinBottomPanelHeight = 206.0
 const ThemeButtonWidth     = 152.0
 const HeaderGap            = 18.0
 
-struct MenuCmd
+// The command identifiers of the menus and the toolbar.
+namespace MenuCmd
 {
-    newCmdId("NewFile")
-    newCmdId("OpenFile")
-    newCmdId("SaveFile")
-    newCmdId("SaveAs")
-    newCmdId("Export")
-    newCmdId("Quit")
+    const NewFile  = "MenuCmd.NewFile"
+    const OpenFile = "MenuCmd.OpenFile"
+    const SaveFile = "MenuCmd.SaveFile"
+    const SaveAs   = "MenuCmd.SaveAs"
+    const Export   = "MenuCmd.Export"
+    const Quit     = "MenuCmd.Quit"
 
-    newCmdId("Undo")
-    newCmdId("Redo")
-    newCmdId("Cut")
-    newCmdId("Copy")
-    newCmdId("Paste")
-    newCmdId("Duplicate")
+    const Undo      = "MenuCmd.Undo"
+    const Redo      = "MenuCmd.Redo"
+    const Cut       = "MenuCmd.Cut"
+    const Copy      = "MenuCmd.Copy"
+    const Paste     = "MenuCmd.Paste"
+    const Duplicate = "MenuCmd.Duplicate"
 
-    newCmdId("ToggleGrid")
-    newCmdId("ToggleGuides")
-    newCmdId("ModeCompact")
-    newCmdId("ModeDetailed")
-    newCmdId("ModeColumns")
-    newCmdId("ThemeLight")
-    newCmdId("ThemeDark")
+    const ToggleGrid   = "MenuCmd.ToggleGrid"
+    const ToggleGuides = "MenuCmd.ToggleGuides"
+    const ModeCompact  = "MenuCmd.ModeCompact"
+    const ModeDetailed = "MenuCmd.ModeDetailed"
+    const ModeColumns  = "MenuCmd.ModeColumns"
+    const ThemeLight   = "MenuCmd.ThemeLight"
+    const ThemeDark    = "MenuCmd.ThemeDark"
 
-    newCmdId("ContextInspect")
-    newCmdId("ContextRename")
-    newCmdId("ContextPin")
-    newCmdId("ContextArchive")
-    newCmdId("ContextDelete")
-    newCmdId("AlignLeft")
-    newCmdId("AlignCenter")
-    newCmdId("AlignRight")
-    newCmdId("About")
+    const ContextInspect = "MenuCmd.ContextInspect"
+    const ContextRename  = "MenuCmd.ContextRename"
+    const ContextPin     = "MenuCmd.ContextPin"
+    const ContextArchive = "MenuCmd.ContextArchive"
+    const ContextDelete  = "MenuCmd.ContextDelete"
+    const AlignLeft      = "MenuCmd.AlignLeft"
+    const AlignCenter    = "MenuCmd.AlignCenter"
+    const AlignRight     = "MenuCmd.AlignRight"
+    const About          = "MenuCmd.About"
 }
 
 enum PreviewMode

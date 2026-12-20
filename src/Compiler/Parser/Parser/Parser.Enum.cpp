@@ -35,9 +35,6 @@ AstNodeRef Parser::parseEnumValue()
             return nodeRef;
         }
 
-        case TokenId::CompilerAst:
-            return parseCompilerFunc();
-
         case TokenId::SymAttrStart:
             return parseAttributeList<AstNodeId::EnumBody>();
 

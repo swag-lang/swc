@@ -19,7 +19,6 @@ public:
     Result write(TaskContext& ctx) const;
 
     bool             changed() const;
-    bool             skipped() const;
     std::string_view text() const { return text_.view(); }
 
 private:
@@ -31,7 +30,6 @@ private:
     const SourceFile* file_ = nullptr;
     Utf8              text_;
     bool              changed_ = false;
-    bool              skipped_ = false;
 };
 
 SWC_END_NAMESPACE();

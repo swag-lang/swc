@@ -65,20 +65,6 @@ const HelloSuffix = punctuation(true)
 #assert(HelloSuffix == "!")
 
 /**
-# Generate a Declaration
-
-'#ast' returns source text that is parsed in place. This technique is reserved
-for cases where generics, mixins, or macros cannot express the required shape.
-*/
-#ast
-{
-    return "const GeneratedHello = \"Hello from generated code\""
-}
-
-#assert(GeneratedHello == "Hello from generated code")
-
-/**
-The progression is deliberate: start with normal runtime code, move pure work to
-compile time when it is useful, and generate source only when the program's
-structure itself must vary.
+The progression is deliberate: start with normal runtime code, then move pure work
+to compile time when it is useful.
 */

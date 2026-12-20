@@ -19,7 +19,7 @@ func sortColumnArguments(arguments: [..] const string, count: u64, current: u32,
     }
 
     let column = options.column - 1
-    return {column, parsed.isSet.descending ? options.descending : column == current and not descending}
+    return {column, parsed.isSet(ref options.descending) ? options.descending : column == current and not descending}
 }
 
 func describeColumnSort(entries: *LensEntries, id: WndId, name: string, index: u64, selected, descending: bool)

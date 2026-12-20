@@ -172,8 +172,7 @@
 <ul>
 <li><a href="#_015_001_mixins_swg">Mixins</a></li>
 <li><a href="#_015_002_macros_swg">Macros</a></li>
-<li><a href="#_015_003_generated_code_with_ast_swg">Generated Code with Ast</a></li>
-<li><a href="#_015_004_compiler_interface_swg">Compiler Interface</a></li>
+<li><a href="#_015_003_compiler_interface_swg">Compiler Interface</a></li>
 </ul>
 </li>
 <li><a href="#_016_000_interoperability_swg">Interoperability</a>
@@ -403,15 +402,7 @@
 
 <span class="SKwd">const</span> <span class="SCst">HelloSuffix</span> = <span class="SFct">punctuation</span>(<span class="SKwd">true</span>)
 <span class="SCmp">#assert</span>(<span class="SCst">HelloSuffix</span> == <span class="SStr">"!"</span>)</span></div>
-<h3 id="_001_003_hello_world_and_beyond_swg_Generate_a_Declaration">Generate a Declaration</h3>
-<p><span class="code-inline">#ast</span> returns source text that is parsed in place. This technique is reserved for cases where generics, mixins, or macros cannot express the required shape.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#ast</span>
-{
-    <span class="SLgc">return</span> <span class="SStr">"const GeneratedHello = \"Hello from generated code\""</span>
-}
-
-<span class="SCmp">#assert</span>(<span class="SCst">GeneratedHello</span> == <span class="SStr">"Hello from generated code"</span>)</span></div>
-<p>The progression is deliberate: start with normal runtime code, move pure work to compile time when it is useful, and generate source only when the program's structure itself must vary.</p>
+<p>The progression is deliberate: start with normal runtime code, then move pure work to compile time when it is useful.</p>
 <h3 id="_001_004_swc_command_line_swg">Swc Command Line</h3>
 <h3 id="_001_004_swc_command_line_swg_The__swc__Command_Line">The <span class="code-inline">swc</span> Command Line</h3>
 <p>The language is named Swag; the compiler executable is <span class="code-inline">swc</span>. Ask the installed binary for the authoritative option set:</p>
@@ -815,7 +806,7 @@ indent-style = spaces</span></div>
 <span class="STpe">u8</span>  <span class="STpe">u16</span>  <span class="STpe">u32</span>  <span class="STpe">u64</span>  <span class="STpe">void</span></span></div>
 <h3 id="_002_007_keywords_swg_Compiler_Directives">Compiler Directives</h3>
 <p>Directives introduce compiler-executed blocks, conditional compilation, module configuration, source inclusion, diagnostics, and code injection.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#ast</span>  <span class="SCmp">#assert</span>  <span class="SItr">#code</span>  <span class="SCmp">#error</span>
+<div class="code-block"><span class="SCde"><span class="SCmp">#assert</span>  <span class="SItr">#code</span>  <span class="SCmp">#error</span>
 <span class="SCmp">#foreignlib</span>  <span class="SCmp">#global</span>  <span class="SCmp">#import</span>  <span class="SItr">#include</span>  <span class="SCmp">#inject</span>
 <span class="SCmp">#load</span>  <span class="SFct">#main</span>  <span class="SFct">#premain</span>  <span class="SCmp">#print</span>  <span class="SFct">#run</span>
 <span class="SCmp">#static</span>  <span class="SFct">#test</span>  <span class="SItr">#type</span>  <span class="SCmp">#warning</span>  <span class="SFct">#init</span>  <span class="SFct">#drop</span></span></div>
@@ -11429,8 +11420,8 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 <p>This directive only supplies the native link dependency. Declare imported symbols separately with <span class="code-inline">#[Swag.Foreign]</span>.</p>
 <h2 id="_015_000_metaprogramming_swg">Metaprogramming</h2>
 <h3 id="_015_000_metaprogramming_swg_Metaprogramming">Metaprogramming</h3>
-<p>Swag can transform code at the call site with mixins and macros, or inject source from <span class="code-inline">#ast</span>.</p>
-<p>Prefer the narrowest mechanism that fits the job: a generic for type-safe reuse, a macro for caller-context expressions, a mixin for injected statements or declarations, and <span class="code-inline">#ast</span> for local generated syntax.</p>
+<p>Swag can transform code at the call site with mixins and macros.</p>
+<p>Prefer the narrowest mechanism that fits the job: a generic for type-safe reuse, a macro for caller-context expressions, and a mixin for injected statements or declarations. A shape that depends on a type is chosen with '#static if' and reflection.</p>
 <h3 id="_015_001_mixins_swg">Mixins</h3>
 <h3 id="_015_001_mixins_swg_Mixins">Mixins</h3>
 <p>A mixin in Swag is declared similarly to a function but with the attribute <span class="code-inline">#[Swag.Mixin]</span>. Mixins inject code into the caller's scope, manipulate variables, or execute as if written in that scope. This file provides a clear set of examples and tests.</p>
@@ -11829,129 +11820,8 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">8</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">6</span>)
 }</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg">Generated Code with Ast</h3>
-<h3 id="_015_003_generated_code_with_ast_swg_The___ast__Block">The <span class="code-inline">#ast</span> Block</h3>
-<p>The <span class="code-inline">#ast</span> block lets you dynamically generate and inject Swag code at compile time. It produces a string that the compiler treats as if it were written directly in the source. This allows for dynamic, context-dependent code generation.</p>
-<h3 id="_015_003_generated_code_with_ast_swg_Basic___ast__Usage">Basic <span class="code-inline">#ast</span> Usage</h3>
-<p>A <span class="code-inline">#ast</span> block can return a simple string expression representing Swag code.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
-{
-    <span class="SFct">#ast</span> <span class="SStr">"var x = 666"</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(x == <span class="SNum">666</span>)
-}</span></div>
-<p>Written as a call, <span class="code-inline">#ast</span> takes the parts of the source and writes them one after the other, each shown the way a constant prints.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
-{
-    <span class="SKwd">const</span> <span class="SCst">Value</span> = <span class="SNum">666</span>
-    <span class="SFct">#ast</span>(<span class="SStr">"var y = "</span>, <span class="SCst">Value</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(y == <span class="SNum">666</span>)
-}</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg_Returning_Source_from___ast_">Returning Source from <span class="code-inline">#ast</span></h3>
-<p>A <span class="code-inline">#ast</span> block can include logic and must return a string to compile.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
-{
-    <span class="SKwd">var</span> cpt = <span class="SNum">2</span>
-    <span class="SFct">#ast</span>
-    {
-        <span class="SKwd">const</span> <span class="SCst">INC</span> = <span class="SNum">5</span>
-        <span class="SLgc">return</span> <span class="SItr">#stringof</span>(<span class="SStr">"cpt += "</span>, <span class="SCst">INC</span>)
-    }
-
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(cpt == <span class="SNum">7</span>)
-}</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg_Generating_Structs_and_Enums">Generating Structs and Enums</h3>
-<p>You can use <span class="code-inline">#ast</span> inside struct or enum definitions to generate members dynamically.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
-{
-    <span class="SKwd">struct</span> <span class="SCst">MyStruct</span>
-    {
-        <span class="SFct">#ast</span>
-        {
-            <span class="SLgc">return</span> <span class="SStr">"x, y: s32 = 666"</span>
-        }
-    }
-
-    <span class="SKwd">let</span> v: <span class="SCst">MyStruct</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.x == <span class="SNum">666</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.y == <span class="SNum">666</span>)
-}</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg_Generating_Generic_Code">Generating Generic Code</h3>
-<p><span class="code-inline">#ast</span> works with generics for flexible and reusable code generation.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
-{
-    <span class="SKwd">struct</span> <span class="SCst">MyStruct</span>!{<span class="SCst">T</span>}
-    {
-        <span class="SFct">#ast</span>
-        {
-            <span class="SLgc">return</span> <span class="SItr">#stringof</span>(<span class="SStr">"x, y: "</span>, <span class="SItr">#typeof</span>(<span class="SCst">T</span>).name)
-        }
-
-        z: <span class="SKwd">maybe</span> <span class="STpe">string</span>
-    }
-
-    <span class="SKwd">let</span> v: <span class="SCst">MyStruct</span>!{<span class="STpe">bool</span>}
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v.x) == <span class="STpe">bool</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v.y) == <span class="STpe">bool</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v.z) == <span class="SKwd">maybe</span> <span class="STpe">string</span>)
-
-    <span class="SKwd">let</span> v1: <span class="SCst">MyStruct</span>!{<span class="STpe">f64</span>}
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v1.x) == <span class="STpe">f64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v1.y) == <span class="STpe">f64</span>)
-    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(v1.z) == <span class="SKwd">maybe</span> <span class="STpe">string</span>)
-}</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg_Constructing_Strings_in___ast_">Constructing Strings in <span class="code-inline">#ast</span></h3>
-<p><span class="code-inline">#ast</span> must return a string. You can construct it dynamically, e.g. by using a buffer.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
-{
-    <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Compiler]</span>
-    <span class="SKwd">func</span> <span class="SFct">append</span>(buf: [*] <span class="STpe">u8</span>, start: <span class="STpe">s32</span>, val: <span class="STpe">string</span>)-&gt;<span class="STpe">s32</span>
-    {
-        <span class="SNsp">Swag</span>.<span class="SFct">memcpy</span>(buf + start, val.buffer, <span class="SKwd">cast</span>(<span class="STpe">u64</span>, val.count))
-        <span class="SLgc">return</span> start + <span class="SKwd">cast</span>(<span class="STpe">s32</span>, val.count)
-    }
-
-    <span class="SKwd">struct</span> <span class="SCst">Vector3</span>
-    {
-        <span class="SFct">#ast</span>
-        {
-            <span class="SKwd">var</span> buf: [<span class="SNum">256</span>] <span class="STpe">u8</span>
-            <span class="SKwd">var</span> len = <span class="SNum">0</span>
-            len = <span class="SFct">append</span>(buf, len, <span class="SStr">"x: f32 = 1\n"</span>)
-            len = <span class="SFct">append</span>(buf, len, <span class="SStr">"y: f32 = 2\n"</span>)
-            len = <span class="SFct">append</span>(buf, len, <span class="SStr">"z: f32 = 3\n"</span>)
-            <span class="SLgc">return</span> <span class="SKwd">cast</span>(<span class="STpe">string</span>, <span class="SNsp">Swag</span>.<span class="SFct">makeSlice</span>(<span class="SKwd">ref</span> buf[<span class="SNum">0</span>], <span class="SKwd">cast</span>(<span class="STpe">u64</span>, len)))
-        }
-    }
-
-    <span class="SKwd">let</span> v: <span class="SCst">Vector3</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.x == <span class="SNum">1</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.y == <span class="SNum">2</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.z == <span class="SNum">3</span>)
-}</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg_Real-World_Example">Real-World Example</h3>
-<p>Example from Core — dynamically generates a struct with all fields of another struct replaced by bools.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IsSet</span>!{<span class="SCst">T</span>}
-{
-    <span class="SFct">#ast</span>
-    {
-        <span class="SKwd">var</span> str = <span class="SCst">StrConv</span>.<span class="SCst">StringBuilder</span>{}
-        <span class="SKwd">let</span> typeof = <span class="SItr">#typeof</span>(<span class="SCst">T</span>)
-        <span class="SLgc">for</span> f <span class="SLgc">in</span> typeof.fields:
-            str.<span class="SFct">appendFormat</span>(<span class="SStr">"%: bool\n"</span>, f.name)
-        <span class="SLgc">return</span> str.<span class="SFct">toString</span>()
-    }
-}</span></div>
-<h3 id="_015_003_generated_code_with_ast_swg___ast__at_Global_Scope"><span class="code-inline">#ast</span> at Global Scope</h3>
-<p><span class="code-inline">#ast</span> can generate global declarations dynamically as well.</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#ast</span>
-{
-    <span class="SKwd">const</span> value = <span class="SNum">666</span>
-    <span class="SLgc">return</span> <span class="SItr">#stringof</span>(<span class="SStr">"const myGeneratedConst = "</span>, value)
-}
-
-<span class="SCmp">#assert</span>(myGeneratedConst == <span class="SNum">666</span>)</span></div>
-<h3 id="_015_004_compiler_interface_swg">Compiler Interface</h3>
-<h3 id="_015_004_compiler_interface_swg_The_Compiler_Interface">The Compiler Interface</h3>
+<h3 id="_015_003_compiler_interface_swg">Compiler Interface</h3>
+<h3 id="_015_003_compiler_interface_swg_The_Compiler_Interface">The Compiler Interface</h3>
 <p><span class="code-inline">Swag.compiler()</span> exposes <span class="code-inline">Swag.ICompiler</span> while code is executing at compile time. At runtime the intrinsic is <span class="code-inline">null</span>, so keep it inside <span class="code-inline">#run</span>, macros, mixins, or other compile-time-only code.</p>
 <p>The interface has one method:</p>
 <table class="table-markdown">
@@ -11962,7 +11832,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 <tr><td><span class="code-inline">getBuildCfg()</span></td><td>Compile-time code</td><td>Mutable configuration for the current module</td></tr>
 </tbody>
 </table>
-<h3 id="_015_004_compiler_interface_swg_Reading_the_Build_Configuration">Reading the Build Configuration</h3>
+<h3 id="_015_003_compiler_interface_swg_Reading_the_Build_Configuration">Reading the Build Configuration</h3>
 <p>A module setup file commonly uses <span class="code-inline">#run</span> to configure its build:</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#run</span>
 {
@@ -12331,7 +12201,6 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|The Smallest Executable|_001_003_hello_world_and_beyond_swg_The_Smallest_Executable|",
 "h|Compute Part of the Message at Compile Time|_001_003_hello_world_and_beyond_swg_Compute_Part_of_the_Message_at_Compile_Time|",
 "h|Reusable Compile-Time Functions|_001_003_hello_world_and_beyond_swg_Reusable_Compile-Time_Functions|",
-"h|Generate a Declaration|_001_003_hello_world_and_beyond_swg_Generate_a_Declaration|",
 "h|Swc Command Line|_001_004_swc_command_line_swg|",
 "h|The swc Command Line|_001_004_swc_command_line_swg_The__swc__Command_Line|",
 "h|Creating a Starter|_001_004_swc_command_line_swg_Creating_a_Starter|",
@@ -13049,18 +12918,9 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Performance Considerations with Macros|_015_002_macros_swg_Performance_Considerations_with_Macros|",
 "h|Handling break and continue in User Code with Macros|_015_002_macros_swg_Handling__break__and__continue__in_User_Code_with_Macros|",
 "h|Another example:|_015_002_macros_swg_Another_example_|",
-"h|Generated Code with Ast|_015_003_generated_code_with_ast_swg|",
-"h|The #ast Block|_015_003_generated_code_with_ast_swg_The___ast__Block|",
-"h|Basic #ast Usage|_015_003_generated_code_with_ast_swg_Basic___ast__Usage|",
-"h|Returning Source from #ast|_015_003_generated_code_with_ast_swg_Returning_Source_from___ast_|",
-"h|Generating Structs and Enums|_015_003_generated_code_with_ast_swg_Generating_Structs_and_Enums|",
-"h|Generating Generic Code|_015_003_generated_code_with_ast_swg_Generating_Generic_Code|",
-"h|Constructing Strings in #ast|_015_003_generated_code_with_ast_swg_Constructing_Strings_in___ast_|",
-"h|Real-World Example|_015_003_generated_code_with_ast_swg_Real-World_Example|",
-"h|#ast at Global Scope|_015_003_generated_code_with_ast_swg___ast__at_Global_Scope|",
-"h|Compiler Interface|_015_004_compiler_interface_swg|",
-"h|The Compiler Interface|_015_004_compiler_interface_swg_The_Compiler_Interface|",
-"h|Reading the Build Configuration|_015_004_compiler_interface_swg_Reading_the_Build_Configuration|",
+"h|Compiler Interface|_015_003_compiler_interface_swg|",
+"h|The Compiler Interface|_015_003_compiler_interface_swg_The_Compiler_Interface|",
+"h|Reading the Build Configuration|_015_003_compiler_interface_swg_Reading_the_Build_Configuration|",
 "h|Interoperability|_016_000_interoperability_swg|",
 "h|Foreign Functions|_016_001_foreign_functions_swg|",
 "h|Foreign Functions|_016_001_foreign_functions_swg_Foreign_Functions|",

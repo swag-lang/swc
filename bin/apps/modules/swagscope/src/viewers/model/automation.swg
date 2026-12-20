@@ -107,7 +107,7 @@ impl ModelView
                 {
                     var input: SceneCameraRequest
                     let parsed = try CommandLine.parse(ref input, arguments)
-                    if not parsed.isSet.camera or input.camera > view.summary.cameras.items.count
+                    if not parsed.isSet(ref input.camera) or input.camera > view.summary.cameras.items.count
                     {
                         fail BadParameterError{"The camera number must be from 0 to the number of perspective cameras"}
                     }
@@ -190,7 +190,7 @@ impl ModelView
     {
         var input: AnimationRequest
         let parsed = try CommandLine.parse(ref input, arguments)
-        if not parsed.isSet.playing
+        if not parsed.isSet(ref input.playing)
         {
             fail BadParameterError{"Animation control needs --playing"}
         }

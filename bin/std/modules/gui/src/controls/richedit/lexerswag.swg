@@ -137,7 +137,7 @@ impl IRichEditLexer for RichEditLexerSwag
             "#nofail", "#bit", "#unconst", "#raw", "#simd"])
 
         .addWords(.CompilerFunction, [
-            "#run", "#ast", "#test", "#init", "#drop", "#main", "#premain"])
+            "#run", "#test", "#init", "#drop", "#main", "#premain"])
 
         .addWords(.CompilerGlobal, ["#global"])
 

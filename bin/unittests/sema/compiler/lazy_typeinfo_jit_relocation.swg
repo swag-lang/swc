@@ -1,6 +1,9 @@
 #global private
 using Swag
 
+#[ConstExpr]
+func lazySignalParameterType!{F}()->typeinfo => cast(typeinfo, unwrap (#typeof(F).parameters)![0].pointedType)
+
 struct LazySignal!{T}
 {
     arr:      maybe [..] T
@@ -18,11 +21,7 @@ impl LazySignal
 
         for fn in .arr
         {
-            #ast
-            {
-                let ts = #typeof(T)
-                return #stringof("fn(assume cast(", ts.parameters[0].pointedType.fullname, ", params[0]))")
-            }
+            fn(assume cast(#decltype(lazySignalParameterType!{T}()), params[0]))
         }
     }
 }

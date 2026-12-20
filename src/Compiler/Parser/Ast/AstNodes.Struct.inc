@@ -466,17 +466,9 @@ struct AstCompilerCodeExpr : AstNodeT<AstNodeId::CompilerCodeExpr>
 
 struct AstCompilerShortFunc : AstNodeT<AstNodeId::CompilerShortFunc>
 {
-    AstNodeRef nodeBodyRef;  // the statement, or the one expression of '#ast expr'
-    SpanRef    spanPartsRef; // the parts of '#ast(part, ...)'
+    AstNodeRef nodeBodyRef;
 
-    void collectChildren(SmallVector<AstNodeRef>& out, const Ast& ast) const
-    {
-        AstNode::collectChildren(out, {nodeBodyRef});
-        AstNode::collectChildren(out, ast, spanPartsRef);
-    }
-
-    Result     semaPreNodeChild(Sema& sema, const AstNodeRef& childRef) const;
-    Result     semaPostNode(Sema& sema) const;
+    void       collectChildren(SmallVector<AstNodeRef>& out, const Ast&) const { AstNode::collectChildren(out, {nodeBodyRef}); }
     AstNodeRef semaClone(Sema& sema, const CloneContext& cloneContext) const;
 };
 

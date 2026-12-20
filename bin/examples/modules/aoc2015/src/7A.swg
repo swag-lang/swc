@@ -39,62 +39,103 @@ In little Bobby's kit's instructions booklet (provided as your puzzle input), wh
 
 using Core
 
-#ast
+// The gate that drives one wire of the circuit.
+internal enum Day7Gate
 {
-    let dataPath = Path.combine(Path.directoryName(#file), "7.txt")
+    Copy
+    Not
+    And
+    Or
+    LShift
+    RShift
+}
 
-    var result: String
+// The source of one wire: a gate and its operands, each a wire name or a decimal signal.
+internal struct Day7Wire
+{
+    gate:  Day7Gate
+    left:  string
+    right: string = ""     // Empty for the one-operand gates.
+}
 
-    var map: HashTable!{string, string}
-    map.add("AND", "&")
-    map.add("OR", "|")
-    map.add("LSHIFT", "<<")
-    map.add("RSHIFT", ">>")
+// The circuit described by the booklet, with the signals computed so far.
+internal struct Day7Circuit
+{
+    lines:   Array!{String}     // The booklet, which owns every wire name.
+    wires:   HashTable!{string, Day7Wire}
+    signals: HashTable!{string, u16}
+}
 
-    expect
+impl Day7Circuit
+{
+    // Reads the booklet and connects every wire to its source.
+    mtd load()
     {
-        var lines = try File.readAllLines(dataPath)
-        var r: Parser.RegExp
-        for ref l in lines
+        let dataPath = Path.combine(Path.directoryName(#file), "7.txt")
+        .lines = expect File.readAllLines(dataPath)
+
+        var copy   = expect Parser.RegExp.create(#raw "(\w+) -> (\w+)")
+        var binary = expect Parser.RegExp.create(#raw "(\w+) (\w+) (\w+) -> (\w+)")
+        var negate = expect Parser.RegExp.create(#raw "NOT (\w+) -> (\w+)")
+        for line in .lines
         {
-            l.replace("as", "_as")
-            l.replace("is", "_is")
-            l.replace("if", "_if")
-            l.replace("do", "_do")
-            l.replace("in", "_in")
+            if copy.match(deref line)
+            {
+                .wires.add(copy[2], Day7Wire{gate: .Copy, left: copy[1]})
+            }
+            else if binary.match(deref line)
+            {
+                var gate: Day7Gate
+                switch binary[2]
+                {
+                case "AND":    gate = .And
+                case "OR":     gate = .Or
+                case "LSHIFT": gate = .LShift
+                default:       gate = .RShift
+                }
 
-            result += "internal const "
-            if try r.match(#raw "(\w+) -> (\w+)", deref l)
-            {
-                result += r[2]
-                result += " = "
-                result += r[1]
+                .wires.add(binary[4], Day7Wire{gate: gate, left: binary[1], right: binary[3]})
             }
-            else if try r.match(#raw "(\w+) (\w+) (\w+) -> (\w+)", deref l)
+            else if negate.match(deref line)
             {
-                result += r[4]
-                result += " = "
-                result += r[1]
-                result += " "
-                result += map.find(r[2]).value
-                result += " "
-                result += r[3]
+                .wires.add(negate[2], Day7Wire{gate: .Not, left: negate[1]})
             }
-            else if try r.match(#raw "NOT (\w+) -> (\w+)", deref l)
-            {
-                result += r[2]
-                result += " = ~"
-                result += r[1]
-            }
-
-            result += "\n"
         }
     }
 
-    return cast(string, result)
+    // Returns the signal of `operand`, a wire name or a decimal value, computing each wire once.
+    mtd signal(operand: string)->u16
+    {
+        if Latin1.isDigit(operand[0])
+        {
+            return expect StrConv.toU16(operand)
+        }
+
+        if .signals.contains(operand)
+        {
+            return .signals.find(operand).value
+        }
+
+        let wire = .wires.find(operand).value
+        var value: u16
+        switch wire.gate
+        {
+        case .Copy:   value = .signal(wire.left)
+        case .Not:    value = ~.signal(wire.left)
+        case .And:    value = .signal(wire.left) & .signal(wire.right)
+        case .Or:     value = .signal(wire.left) | .signal(wire.right)
+        case .LShift: value = .signal(wire.left) << .signal(wire.right)
+        case .RShift: value = .signal(wire.left) >> .signal(wire.right)
+        }
+
+        .signals.add(operand, value)
+        return value
+    }
 }
 
 func day7A()
 {
-    Swag.assert(a == 46065)
+    var circuit: Day7Circuit
+    circuit.load()
+    Swag.assert(circuit.signal("a") == 46065)
 }

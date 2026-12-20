@@ -562,15 +562,15 @@ impl MainWindow
         switch id
         {
         case VaultCommands.PrivacyMode:
-            .privacyModeControl.setChecked(parsed.isSet.enabled ? options.enabled : not .privacyMode)
+            .privacyModeControl.setChecked(parsed.isSet(ref options.enabled) ? options.enabled : not .privacyMode)
             .readPrivacyControl()
 
         default:
             switch id
             {
-            case VaultCommands.UnmountOnLock:    .unmountOnLock.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSessionLock)
-            case VaultCommands.UnmountOnSuspend: .unmountOnSuspend.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onSuspend)
-            case VaultCommands.UnmountOnIdle:    .unmountOnIdle.setChecked(parsed.isSet.enabled ? options.enabled : not .autoUnmount.onIdle)
+            case VaultCommands.UnmountOnLock:    .unmountOnLock.setChecked(parsed.isSet(ref options.enabled) ? options.enabled : not .autoUnmount.onSessionLock)
+            case VaultCommands.UnmountOnSuspend: .unmountOnSuspend.setChecked(parsed.isSet(ref options.enabled) ? options.enabled : not .autoUnmount.onSuspend)
+            case VaultCommands.UnmountOnIdle:    .unmountOnIdle.setChecked(parsed.isSet(ref options.enabled) ? options.enabled : not .autoUnmount.onIdle)
             }
 
             .readAutoUnmountControls()

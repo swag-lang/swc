@@ -234,7 +234,7 @@ impl ViewCommands
                                       {
                                           var input: FovArguments
                                           let parsed = try CommandLine.parse(ref input, arguments)
-                                          if not parsed.isSet.degrees or not (input.degrees > 1 and input.degrees < 170)
+                                          if not parsed.isSet(ref input.degrees) or not (input.degrees > 1 and input.degrees < 170)
                                           {
                                               fail BadParameterError{"The field of view needs --degrees above 1 and below 170"}
                                           }
@@ -251,7 +251,7 @@ impl ViewCommands
                                       {
                                           var input: PresetArguments
                                           let parsed = try CommandLine.parse(ref input, arguments)
-                                          if not parsed.isSet.view
+                                          if not parsed.isSet(ref input.view)
                                           {
                                               fail BadParameterError{"The camera view needs --view"}
                                           }
@@ -333,7 +333,7 @@ impl ViewCommands
                                           {
                                               var input: NodeListArguments
                                               let parsed = try CommandLine.parse(ref input, arguments)
-                                              if parsed.isSet.count and (input.count == 0 or input.count > 1000)
+                                              if parsed.isSet(ref input.count) and (input.count == 0 or input.count > 1000)
                                               {
                                                   fail BadParameterError{"The node count must be from 1 to 1000"}
                                               }
@@ -368,22 +368,22 @@ impl ViewCommands
                                                   fail BadParameterError{"The player must be from 1 to the next free number"}
                                               }
 
-                                              if parsed.isSet.clip and input.clip > summary.clips.count
+                                              if parsed.isSet(ref input.clip) and input.clip > summary.clips.count
                                               {
                                                   fail BadParameterError{"The scene has no such clip"}
                                               }
 
-                                              if parsed.isSet.weight and not (input.weight >= 0 and input.weight <= 1)
+                                              if parsed.isSet(ref input.weight) and not (input.weight >= 0 and input.weight <= 1)
                                               {
                                                   fail BadParameterError{"The weight must be from 0 to 1"}
                                               }
 
-                                              if parsed.isSet.time and not (input.time >= 0 and Math.isFinite(input.time))
+                                              if parsed.isSet(ref input.time) and not (input.time >= 0 and Math.isFinite(input.time))
                                               {
                                                   fail BadParameterError{"The time cannot be negative"}
                                               }
 
-                                              if parsed.isSet.speed and not Math.isFinite(input.speed)
+                                              if parsed.isSet(ref input.speed) and not Math.isFinite(input.speed)
                                               {
                                                   fail BadParameterError{"The speed must be a number"}
                                               }
@@ -397,36 +397,36 @@ impl ViewCommands
                                               }
 
                                               let player = ref next[input.player - 1]
-                                              if parsed.isSet.clip
+                                              if parsed.isSet(ref input.clip)
                                               {
                                                   player.clip = input.clip == 0 ? NoAnimation : cast(u32, input.clip - 1)
-                                                  if not parsed.isSet.time
+                                                  if not parsed.isSet(ref input.time)
                                                   {
                                                       player.time = 0
                                                   }
                                               }
 
-                                              if parsed.isSet.time
+                                              if parsed.isSet(ref input.time)
                                               {
                                                   player.time = input.time
                                               }
 
-                                              if parsed.isSet.speed
+                                              if parsed.isSet(ref input.speed)
                                               {
                                                   player.speed = input.speed
                                               }
 
-                                              if parsed.isSet.weight
+                                              if parsed.isSet(ref input.weight)
                                               {
                                                   player.weight = input.weight
                                               }
 
-                                              if parsed.isSet.looping
+                                              if parsed.isSet(ref input.looping)
                                               {
                                                   player.looping = input.looping
                                               }
 
-                                              if parsed.isSet.paused
+                                              if parsed.isSet(ref input.paused)
                                               {
                                                   player.paused = input.paused
                                               }

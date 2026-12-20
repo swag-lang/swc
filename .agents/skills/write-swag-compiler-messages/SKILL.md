@@ -1,6 +1,6 @@
 ---
 name: write-swag-compiler-messages
-description: Write, review, and refactor English text emitted by the Swag compiler in its precise, calm voice. Use for diagnostic catalogs, errors, warnings, notes, help, source spans, generic or overload reports, macro/mixin/#ast/generated-code reports, command-line help, configuration descriptions, progress output, runtime safety reports, crash text, developer validation output, and tests that protect user-facing wording.
+description: Write, review, and refactor English text emitted by the Swag compiler in its precise, calm voice. Use for diagnostic catalogs, errors, warnings, notes, help, source spans, generic or overload reports, macro/mixin/generated-code reports, command-line help, configuration descriptions, progress output, runtime safety reports, crash text, developer validation output, and tests that protect user-facing wording.
 ---
 
 # Write Swag Compiler Messages
@@ -59,7 +59,7 @@ with a synonym.
 
 | Verb | Use it when | Shape |
 | --- | --- | --- |
-| `needs` | the site requires something it did not get; it may enumerate the alternatives | `'#ast' needs a string, found '{type}'` |
+| `needs` | the site requires something it did not get; it may enumerate the alternatives | `'#load' needs a string, found '{type}'` |
 | `accepts` | the message can publish the site's whole domain, as a count or a value set, and the input falls outside it | `'{sym}' accepts {count} arguments, found {value}` |
 | `does not accept` | the negative form of `accepts`, when naming the rejected value reads better | `argument '{arg}' does not accept value '{value}'` |
 | `can only` | the site itself is restricted to one place or form | `'{tok}' can only be used in the module setup file` |
@@ -174,7 +174,7 @@ help: make the argument types agree, or specify 'T' explicitly
 - Summarize each relevant candidate at the first reason it stops.
 - Omit irrelevant candidates and repeated facts.
 
-For macros, mixins, `#ast`, and generated source:
+For macros, mixins, and generated source:
 
 - Report the generated-code failure first.
 - Distinguish generated code from user code.

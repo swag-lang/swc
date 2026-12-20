@@ -24,26 +24,26 @@ impl ZoomButton
     {
         var options: ReadingOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.zoom
+        if parsed.isSet(ref options.zoom)
         {
             .applyZoom(options.zoom)
         }
 
-        if parsed.isSet.width or parsed.isSet.theme
+        if parsed.isSet(ref options.width) or parsed.isSet(ref options.theme)
         {
-            if parsed.isSet.width
+            if parsed.isSet(ref options.width)
             {
                 g_ViewerSettings.widthIndex = cast(u32, options.width)
             }
 
-            if parsed.isSet.theme
+            if parsed.isSet(ref options.theme)
             {
                 g_ViewerSettings.themeIndex = cast(u32, options.theme)
             }
 
             let appearance = g_ViewerSettings.themeIndex
-            applyViewerStyle(.view, appearance, g_ViewerSettings.widthIndex, .zoomPercent, applyColors: parsed.isSet.theme)
-            if parsed.isSet.theme
+            applyViewerStyle(.view, appearance, g_ViewerSettings.widthIndex, .zoomPercent, applyColors: parsed.isSet(ref options.theme))
+            if parsed.isSet(ref options.theme)
             {
                 .outline?.setDocumentThemeColors(viewerColors(appearance))
                 .services.informationChanged(.view)

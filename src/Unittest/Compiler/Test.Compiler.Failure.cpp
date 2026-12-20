@@ -1080,7 +1080,6 @@ SWC_FILESYSTEM_TEST_BEGIN(Compiler_DiagnosticOffersReplacementOnlyForUniqueOnDis
     const Case cases[] = {
         {"unique.swg", "#global private\nfunc counterValue()->s32 => 1\nfunc f()->s32 => counterValu()\n", true},
         {"tie.swg", "#global private\nfunc counterValueA()->s32 => 1\nfunc counterValueB()->s32 => 1\nfunc f()->s32 => counterValueC()\n", false},
-        {"generated.swg", "#global private\n#ast \"func counterValue()->s32 => 1\"\n#ast \"func g()->s32 => counterValu()\"\n", false},
     };
 
     for (const Case& test : cases)

@@ -816,7 +816,7 @@ Result AstIdentifier::semaPostNode(Sema& sema) const
         symVar.markReferenced();
         if (symVar.hasExtraFlag(SymbolVariableFlagsE::Parameter) && symVar.isInlineBound())
         {
-            // A name produced by #ast after inlining may resolve to the callee parameter.
+            // A name resolved after inlining may still resolve to the callee parameter.
             // Rebind this node's stored symbol to the caller binding: a substitute alone
             // leaves ABI-parameter references in clones and codegen, where the caller
             // has no such incoming argument.
@@ -850,7 +850,7 @@ Result AstIdentifier::semaPostNode(Sema& sema) const
                     return Result::Continue;
                 }
 
-                // Use the pre-resolved home for ordinary inline parameters with #ast.
+                // Use the pre-resolved home of an ordinary inline parameter.
                 // A binding that still carries a type, such as a variadic pack, uses
                 // the clone-time cast below to retain its parameter type.
                 if (binding->exprRef.isValid() && !binding->typeRef.isValid())

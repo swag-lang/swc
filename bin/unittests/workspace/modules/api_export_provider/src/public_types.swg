@@ -198,29 +198,16 @@ namespace DepTools
     }
 
     #[Swag.ConstExpr]
-    func hash32WithGeneratedFullName!{T}(value: T)->u32
+    func hash32ThroughInterface!{T}(value: T)->u32
     {
         #static if #defined(T.IHash32)
         {
-            #ast("return ", #typeof(T).fullname, ".IHash32.compute(value)")
+            return T.IHash32.compute(value)
         }
         else
         {
             return 0
         }
-    }
-
-    #[Swag.Mixin]
-    func depMakeGeneratedCommandId(name: string)
-    {
-        #ast("const ", name, " = \"DepTools.DepGeneratedCommandOwner.", name, "\"")
-    }
-
-    struct DepGeneratedCommandOwner {}
-
-    impl DepGeneratedCommandOwner
-    {
-        depMakeGeneratedCommandId("GeneratedAccept")
     }
 }
 

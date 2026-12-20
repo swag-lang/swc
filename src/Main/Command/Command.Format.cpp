@@ -154,14 +154,11 @@ namespace Command
             return;
 
         size_t rewrittenFiles      = 0;
-        size_t skippedFmtFiles     = 0;
         size_t skippedInvalidFiles = 0;
         for (const FormatJob* job : jobs)
         {
             if (job->rewritten())
                 rewrittenFiles++;
-            if (job->skippedFmt())
-                skippedFmtFiles++;
             if (job->skippedInvalid())
                 skippedInvalidFiles++;
         }
@@ -173,8 +170,6 @@ namespace Command
             statItems.push_back(ScopedTimedLog::formatStatCount(jobs.size(), "file"));
         if (rewrittenFiles)
             statItems.push_back(ScopedTimedLog::formatStatCount(rewrittenFiles, "rewritten file"));
-        if (skippedFmtFiles)
-            statItems.push_back(ScopedTimedLog::formatStatCount(skippedFmtFiles, "format-skipped file"));
         if (skippedInvalidFiles)
             statItems.push_back(ScopedTimedLog::formatStatCount(skippedInvalidFiles, "parse-error file"));
 

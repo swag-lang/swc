@@ -2049,7 +2049,7 @@ AstNodeRef AstCompilerCodeBlock::semaClone(Sema& sema, const CloneContext& clone
 
 AstNodeRef AstCompilerShortFunc::semaClone(Sema& sema, const CloneContext& cloneContext) const
 {
-    return cloneNodeMembers<AstNodeId::CompilerShortFunc, &AstCompilerShortFunc::nodeBodyRef, &AstCompilerShortFunc::spanPartsRef>(sema, *this, cloneContext);
+    return cloneNodeMembers<AstNodeId::CompilerShortFunc, &AstCompilerShortFunc::nodeBodyRef>(sema, *this, cloneContext);
 }
 
 AstNodeRef AstCompilerFunc::semaClone(Sema& sema, const CloneContext& cloneContext) const

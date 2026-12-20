@@ -28,6 +28,9 @@ impl Array
     }
 }
 
+#[ConstExpr]
+func signalParameterType!{F}()->typeinfo => cast(typeinfo, unwrap (#typeof(F).parameters)![0].pointedType)
+
 struct Signal!{T} {}
 
 impl Signal
@@ -36,11 +39,7 @@ impl Signal
     {
         var fn: T
 
-        #ast
-        {
-            let ts = #typeof(T)
-            return #stringof("fn(cast(", ts.parameters[0].pointedType.fullname, ") params[0])\n")
-        }
+        fn(assume cast(#decltype(signalParameterType!{T}()), params[0]))
     }
 }
 

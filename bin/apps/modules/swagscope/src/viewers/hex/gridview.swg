@@ -1132,14 +1132,16 @@ impl GridView
 
         var options: OffsetCommandOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.position and
-           not parsed.isSet.offset and
-           not parsed.isSet.length and
+        if parsed.isSet(ref options.position) and
+           not parsed.isSet(ref options.offset) and
+           not parsed.isSet(ref options.length) and
            not options.select
         {
             discard .goToTypedOffset(options.position)
         }
-        else if parsed.isSet.offset and not parsed.isSet.position and options.offset < .doc.fileSize
+        else if parsed.isSet(ref options.offset) and
+                not parsed.isSet(ref options.position) and
+                options.offset < .doc.fileSize
         {
             .sigGoToOffset.call(me, options.offset)
             if options.select

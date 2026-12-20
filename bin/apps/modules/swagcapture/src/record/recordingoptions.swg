@@ -15,36 +15,36 @@ func applyRecordingOptions(options: *CaptureOptions, mode: CaptureMedia, argumen
 {
     var values: RecordingArguments
     let parsed = catch CommandLine.parse(ref values, arguments) { return false; }
-    if parsed.isSet.cursor
+    if parsed.isSet(ref values.cursor)
     {
         options.captureCursor = values.cursor
     }
 
-    if parsed.isSet.countdown
+    if parsed.isSet(ref values.countdown)
     {
         options.recordCountdown = values.countdown
     }
 
-    if mode == .Animation and parsed.isSet.rate
+    if mode == .Animation and parsed.isSet(ref values.rate)
     {
         options.recordRate = values.rate
     }
 
     if mode == .Video
     {
-        if parsed.isSet.quality
+        if parsed.isSet(ref values.quality)
         {
             options.recordVideoQuality = values.quality
         }
 
         #static if #os == Swag.TargetOs.Windows
         {
-            if parsed.isSet.microphone
+            if parsed.isSet(ref values.microphone)
             {
                 options.recordMicrophone = values.microphone
             }
 
-            if parsed.isSet.systemSound
+            if parsed.isSet(ref values.systemSound)
             {
                 options.recordSystemSound = values.systemSound
             }

@@ -372,35 +372,6 @@ propose language declarations where they can express facts that the compiler can
   tested lifetime and cost contract with a migration path for opVisit.
 - Related: language.design.061; compiler.safety.034.
 
-### language.design.063 — There are two metaprogramming systems and they do not meet
-
-- Evidence: `#ast` generates code by returning a *string* of Swag source, built with `+` or a
-  byte buffer
-  ([015_003_generated_code_with_ast.swg](../bin/reference/modules/language/src/015_003_generated_code_with_ast.swg)),
-  while macros and mixins generate code by injecting *parsed blocks* with declared, typed, hygienic
-  parameters
-  ([015_002_macros.swg](../bin/reference/modules/language/src/015_002_macros.swg)). The input representations differ: `#ast` reparses generated source text, whereas
-  `#inject` expands parsed code. Macros can contain declarations in their expanded scope and
-  can use `#ast`; the missing convenience is typed generation of repeated struct or enum members.
-  `#ast(...)` already accepts text parts, so callers do not always need a concatenation buffer.
-- Evidence: the reference's own real-world example builds struct fields by string-formatting a
-  reflected field list into `"%: bool\n"`; a typo there surfaces as a parse error in generated
-  source.
-- Elsewhere: Rust macros accept parsed fragments as well as token trees, and can expand to items or
-  expressions ([Rust macro fragments](https://doc.rust-lang.org/reference/macros-by-example.html#metavariables)).
-  This is a useful comparison for which generated shapes share an input representation.
-- Proposed contract: Add structured, typed generation for repeated declarations instead of formatting
-  source strings. Existing #run, reflection, hygienic macros and #code injection remain useful.
-  The concrete missing shape is generating fields/cases from reflected members with checked
-  names, types and attributes; arbitrary text can remain an explicit escape hatch.
-- Next: Classify #ast outputs, starting with
-  [CommandLine.IsSet](../bin/std/modules/core/src/system/commandline.swg) and the reference's
-  reflected-field example. Prototype one typed field-generation operation
-  expressing that same transformation without a StringBuilder. Specify lexical lookup, duplicate
-  names, source locations, generated docs and visibility before generalizing to all syntax.
-- Done when: the reflected-field transformation uses checked declarations, errors identify both the
-  generator and source member, and the implementation does not add a competing macro language.
-
 ### language.design.067 — A function cannot state what its arguments must satisfy
 
 - Evidence: [`where`](../bin/reference/modules/language/src/009_003_where_constraints.swg)

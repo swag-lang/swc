@@ -187,7 +187,7 @@ impl Panel
                                    {
                                        var options: StructureOptions
                                        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-                                       if parsed.isSet.index
+                                       if parsed.isSet(ref options.index)
                                        {
                                            if not options.index
                                            {

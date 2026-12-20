@@ -782,31 +782,17 @@ Result ConstantHelpers::makeSourceCodeLocation(Sema& sema, ConstantRef& outCstRe
     TypeRef            typeRef = TypeRef::invalid();
     SWC_RESULT(sema.waitPredefined(IdentifierManager::PredefinedName::SourceCodeLocation, typeRef, SourceCodeRef::invalid()));
 
-    SourceCodeRange   publishedRange = codeRange;
-    const SourceFile* file           = codeRange.srcView ? codeRange.srcView->file() : nullptr;
-    // Generated dump paths and line offsets depend on which worker writes the section.
-    // Publish the location that generated the section. Its view always predates the dump.
-    while (file && file->hasFlag(FileFlagsE::CustomSrc) && file->mustSkipFormat())
-    {
-        const SourceCodeRef origin = publishedRange.srcView->debugSourceCodeRef();
-        SourceCodeRange     originRange;
-        if (!origin.isValid() || origin.srcViewRef.get() >= publishedRange.srcView->ref().get() ||
-            !ctx.compiler().tryTokenCodeRange(ctx, originRange, origin))
-            break;
-        publishedRange = originRange;
-        file           = originRange.srcView->file();
-    }
-
+    const SourceFile*      file     = codeRange.srcView ? codeRange.srcView->file() : nullptr;
     const std::string_view fileName = file ? std::string_view{file->publishedPathString()} : std::string_view{""};
     const std::string_view funcName = label;
 
     const Runtime::SourceCodeLocation location{
         .fileName  = {.ptr = fileName.data(), .length = fileName.size()},
         .funcName  = {.ptr = funcName.data(), .length = funcName.size()},
-        .lineStart = publishedRange.line,
-        .colStart  = publishedRange.column,
-        .lineEnd   = publishedRange.line,
-        .colEnd    = publishedRange.column + publishedRange.len,
+        .lineStart = codeRange.line,
+        .colStart  = codeRange.column,
+        .lineEnd   = codeRange.line,
+        .colEnd    = codeRange.column + codeRange.len,
     };
 
     outCstRef = sema.cstMgr().addSourceCodeLocation(ctx, typeRef, location);

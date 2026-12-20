@@ -40,14 +40,14 @@ impl IScore for NoCopyPair
     mtd const impl score()->u32 => .first + .second
 }
 
-// The `#ast` branch makes the callee read its parameter through generated code, which forces a
-// home for every parameter of an ordinary inline.
+// The interface branch makes the callee read its parameter through a method call, which needs a
+// home for the parameter of an ordinary inline.
 #[Swag.Inline]
 func scoreOf!{T}(value: T)->u32
 {
     #static if #defined(T.IScore)
     {
-        #ast("return ", #typeof(T).fullname, ".IScore.score(value)")
+        return T.IScore.score(value)
     }
     else
     {

@@ -396,8 +396,8 @@ namespace
     bool isIncludableOptionalConstantJitRoot(const SymbolFunction& root)
     {
         // Metadata may remain unpublished while the runtime call graph is incomplete.
-        // Pulling an interface method into #ast could wait on the function containing
-        // that #ast. Stop at the first dependency that cannot yet be included.
+        // Pulling an interface method into a compile-time evaluation could wait on the
+        // function containing it. Stop at the first dependency that cannot yet be included.
         SmallVector<SymbolFunction*>                         pending;
         static thread_local PointerSet<const SymbolFunction> seen;
         seen.clear();

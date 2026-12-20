@@ -83,4 +83,4 @@ This file owns semantic queries, analyzed-snapshot comparison, and verified sour
   provenance. Report any compile-time execution that a read-only request disallows.
 - Done when: an expansion that introduces a name can be inspected with its origin and nesting,
   generated text with no physical span is identified, and blocked expansion has a located diagnostic.
-- Related: compiler.query.001, compiler.query.004, language.design.063.
+- Related: compiler.query.001, compiler.query.004.

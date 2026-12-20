@@ -2387,7 +2387,7 @@ impl ViewerWindow
         case ViewerCommands.RevealOffset:
             var options: OffsetOptions
             let result = catch CommandLine.parse(ref options, arguments) { return true; }
-            if result.isSet.offset and .acceptsViewCommands()
+            if result.isSet(ref options.offset) and .acceptsViewCommands()
             {
                 .revealLensOffset(options.offset, options.length)
             }

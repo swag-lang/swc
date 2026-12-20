@@ -6,13 +6,12 @@
 struct ScopeNameOwner {}
 
 #[Swag.Mixin]
-func assertScopedValue(name: string, expectedScope: string)
+func assertScopedValue(expectedScope: string)
 {
     #assert(#scopename == expectedScope)
-    #ast("#assert(\"", #scopename, ".", name, "\" == \"", expectedScope, ".", name, "\")")
 }
 
 impl ScopeNameOwner
 {
-    assertScopedValue("Generated", "ScopeNameOwner")
+    assertScopedValue("ScopeNameOwner")
 }

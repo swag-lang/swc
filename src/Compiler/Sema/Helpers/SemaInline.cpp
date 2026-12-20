@@ -1175,15 +1175,13 @@ namespace
         node.collectChildrenFromAst(outChildren, sourceAst);
     }
 
-    void collectInlineLocalIdentifiers(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, SmallVector<IdentifierRef>& outIdentifiers, bool& outHasGeneratedCode)
+    void collectInlineLocalIdentifiers(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, SmallVector<IdentifierRef>& outIdentifiers)
     {
         const Ast* nodeAst = SemaAstLookup::ownerNodeAst(sourceAst, nodeRef);
         if (!nodeAst)
             return;
 
         const AstNode& node = nodeAst->node(nodeRef);
-        if ((node.is(AstNodeId::CompilerFunc) || node.is(AstNodeId::CompilerShortFunc)) && sema.token(node.codeRef()).id == TokenId::CompilerAst)
-            outHasGeneratedCode = true;
         if (const auto* singleVar = node.safeCast<AstSingleVarDecl>())
             appendInlineLocalIdentifier(sema, node, singleVar->tokNameRef, outIdentifiers);
         else if (const auto* multiVar = node.safeCast<AstMultiVarDecl>())
@@ -1198,7 +1196,7 @@ namespace
         SmallVector<AstNodeRef> children;
         collectInlineAnalysisChildren(sourceAst, node, children);
         for (const AstNodeRef childRef : children)
-            collectInlineLocalIdentifiers(sema, sourceAst, childRef, outIdentifiers, outHasGeneratedCode);
+            collectInlineLocalIdentifiers(sema, sourceAst, childRef, outIdentifiers);
     }
 
     IdentifierRef collectResolvedIdentifier(Sema& sema, AstNodeRef nodeRef)
@@ -1807,7 +1805,6 @@ namespace
         RefSet<IdentifierRef> locals;
         RefSet<IdentifierRef> captured;
         RefSet<IdentifierRef> capturedByRef;
-        bool                  hasGeneratedCode = false;
     };
 
     // The callee side of an expansion: what every binding is classified against.
@@ -1832,7 +1829,7 @@ namespace
     void collectInlineBodyIdentifiers(Sema& sema, const Ast& sourceAst, AstNodeRef bodyRef, InlineBodyIdentifiers& outIdentifiers)
     {
         SmallVector<IdentifierRef> identifiers;
-        collectInlineLocalIdentifiers(sema, sourceAst, bodyRef, identifiers, outIdentifiers.hasGeneratedCode);
+        collectInlineLocalIdentifiers(sema, sourceAst, bodyRef, identifiers);
         insertIdentifiers(outIdentifiers.locals, identifiers);
 
         identifiers.clear();
@@ -1873,7 +1870,7 @@ namespace
     bool canShareInlineArrayArguments(Sema& sema, InlineBindingContext& context, std::span<const SemaClone::ParamBinding> bindings)
     {
         const SymbolFunction& fn = *context.fn;
-        if (!context.isOrdinaryInline || !fn.isSemaCompleted() || context.identifiers.hasGeneratedCode)
+        if (!context.isOrdinaryInline || !fn.isSemaCompleted())
             return false;
         const bool pureLeaf = fn.isPure() && !context.decl->hasFlag(AstFunctionFlagsE::AutoInlineHasCalls);
         if (!pureLeaf)
@@ -2047,12 +2044,7 @@ namespace
                                     sema.typeMgr().get(elementTypeRef).isScalarNumeric();
         }
 
-        // Generated source can read, repeat, or modify a parameter without naming it
-        // in the template AST. Give ordinary inline parameters real local homes so
-        // these later name lookups never reach the callee's original ABI parameters.
-        const bool forGeneratedCode = context.isOrdinaryInline && context.identifiers.hasGeneratedCode;
-
-        const bool forced = forGeneratedCode || needsStandaloneHome ||
+        const bool forced = needsStandaloneHome ||
                             forReceiverHome ||
                             mat.forRuntimeSafety ||
                             mat.forVariadic ||
@@ -2082,7 +2074,7 @@ namespace
             mat.homesAddress = true;
         mat.required = mat.borrowedValue || forced || isCaptured || inlineBindingNeedsMaterialization(sema, binding.exprRef, context.identifiers.locals);
         if (mat.required)
-            mat.needsMutableHome = forGeneratedCode || use.mutableUse;
+            mat.needsMutableHome = use.mutableUse;
         return mat;
     }
 

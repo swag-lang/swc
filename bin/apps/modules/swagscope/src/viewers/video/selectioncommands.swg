@@ -33,11 +33,13 @@ impl Panel
     {
         var options: VolumeOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.percent and not parsed.isSet.step and options.percent <= 100
+        if parsed.isSet(ref options.percent) and
+           not parsed.isSet(ref options.step) and
+           options.percent <= 100
         {
             .setVolume(cast(f32, options.percent) / 100)
         }
-        else if not parsed.isSet.percent and (options.step == -1 or options.step == 1)
+        else if not parsed.isSet(ref options.percent) and (options.step == -1 or options.step == 1)
         {
             .setVolume(.volume + options.step * Viewer.VolumeStep)
         }
@@ -67,7 +69,7 @@ impl Panel
     {
         var options: SubtitleOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if not parsed.isSet.source
+        if not parsed.isSet(ref options.source)
         {
             return
         }
@@ -96,38 +98,38 @@ impl Panel
     {
         var options: SubtitleStyleOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.delay and (not Math.isFinite(options.delay) or Math.abs(options.delay) > MaxSubtitleDelay)
+        if parsed.isSet(ref options.delay) and (not Math.isFinite(options.delay) or Math.abs(options.delay) > MaxSubtitleDelay)
         {
             return
         }
 
         let style = ref g_SubtitleSettings
-        if parsed.isSet.font
+        if parsed.isSet(ref options.font)
         {
             style.font = options.font
         }
 
-        if parsed.isSet.size
+        if parsed.isSet(ref options.size)
         {
             style.size = options.size
         }
 
-        if parsed.isSet.effect
+        if parsed.isSet(ref options.effect)
         {
             style.effect = options.effect
         }
 
-        if parsed.isSet.position
+        if parsed.isSet(ref options.position)
         {
             style.position = options.position
         }
 
-        if parsed.isSet.color
+        if parsed.isSet(ref options.color)
         {
             style.color = options.color
         }
 
-        if parsed.isSet.delay
+        if parsed.isSet(ref options.delay)
         {
             .subtitleDelay       = options.delay
             .subtitleLastSeconds = -1

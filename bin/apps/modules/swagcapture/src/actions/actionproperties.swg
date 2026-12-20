@@ -152,7 +152,9 @@ impl IActionUI for ActionProperties
         case .Color:
             var options: ColorOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
-            if parsed.isSet.slot and parsed.isSet.argb and canSetColor(prop, options.slot)
+            if parsed.isSet(ref options.slot) and
+               parsed.isSet(ref options.argb) and
+               canSetColor(prop, options.slot)
             {
                 prop.setSlotColor(options.slot, Pixel.Color.fromArgb(options.argb), true, options.undoGroup)
                 if main.miniBar != null
@@ -164,7 +166,9 @@ impl IActionUI for ActionProperties
         case .Choice:
             var options: ChoiceOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
-            if parsed.isSet.row and parsed.isSet.value and canSetChoice(prop, options.row)
+            if parsed.isSet(ref options.row) and
+               parsed.isSet(ref options.value) and
+               canSetChoice(prop, options.row)
             {
                 for index in PropWnd.choiceCount(options.row) where PropWnd.choiceValue(options.row, index) == options.value
                 {
@@ -176,7 +180,7 @@ impl IActionUI for ActionProperties
         case .ImageKind:
             var options: ImageKindOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
-            if let image = prop.getSelectedForm!{FormImage}() where parsed.isSet.kind and image.subKind == .None
+            if let image = prop.getSelectedForm!{FormImage}() where parsed.isSet(ref options.kind) and image.subKind == .None
             {
                 prop.pushTypedValue(cast(u32, options.kind), FormImage, #nameof(FormImage.kind), true)
             }
@@ -193,7 +197,7 @@ impl IActionUI for ActionProperties
             var options: TextAlignmentOptions
             let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
             let style  = main.selectedTextStyle()
-            if parsed.isSet.align and style.found
+            if parsed.isSet(ref options.align) and style.found
             {
                 let field = options.vertical ? #nameof(FormText.alignVert) : #nameof(FormText.alignHorz)
                 prop.pushTypedValue(cast(u32, options.align), style.type, field, true)

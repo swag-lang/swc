@@ -44,7 +44,7 @@ answer can be read by a machine. Those are the three things Swag is built around
     </section>
     <section class="feature-item">
         <h3>Compile time is the same language</h3>
-        <p><code>#run</code> evaluates ordinary functions, and <code>#ast</code> turns a string into declarations. There is no second language for metaprogramming.</p>
+        <p><code>#run</code> evaluates ordinary functions, and <code>#static if</code> picks code from reflection. There is no second language for metaprogramming.</p>
     </section>
     <section class="feature-item">
         <h3>Tests are part of the source</h3>

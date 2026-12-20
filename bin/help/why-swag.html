@@ -98,7 +98,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 </table>
 <p>Three build configurations exist. <span class="code-inline">devmode</span> keeps the runtime guards with optimized code, <span class="code-inline">release-safe</span> keeps them too, and <span class="code-inline">release</span> drops them for speed.</p>
 <h2 id="Compile_time_is_the_same_language">Compile time is the same language</h2>
-<p>Swag has no template sub-language and no preprocessor. The compiler contains a JIT and runs your functions while it builds your program. <span class="code-inline">#run</span> evaluates an ordinary function, <span class="code-inline">#assert</span> checks the result before code generation starts, and <span class="code-inline">#ast</span> turns a string into declarations.</p>
+<p>Swag has no template sub-language and no preprocessor. The compiler contains a JIT and runs your functions while it builds your program. <span class="code-inline">#run</span> evaluates an ordinary function, <span class="code-inline">#assert</span> checks the result before code generation starts, and <span class="code-inline">#static if</span> picks the code a type needs.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">buildMask</span>(bitCount: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span>
 {
     <span class="SLgc">return</span> (<span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; bitCount) - <span class="SNum">1</span>
@@ -107,13 +107,19 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <span class="SKwd">const</span> <span class="SCst">LowByteMask</span> = <span class="SFct">#run</span> <span class="SFct">buildMask</span>(<span class="SNum">8</span>)
 <span class="SCmp">#assert</span>(<span class="SCst">LowByteMask</span> == <span class="SNum">0xFF</span>)
 
-<span class="SKwd">struct</span> <span class="SCst">Point</span>
+<span class="SKwd">func</span> describe!{<span class="SCst">T</span>}()-&gt;<span class="STpe">string</span>
 {
-    <span class="SFct">#ast</span>
+    <span class="SCmp">#static</span> <span class="SLgc">if</span> <span class="SItr">#typeof</span>(<span class="SCst">T</span>).kind == .<span class="SCst">Struct</span>
     {
-        <span class="SLgc">return</span> <span class="SStr">"x, y: s32 = 666"</span>
+        <span class="SLgc">return</span> <span class="SStr">"struct"</span>
     }
-}</span></div>
+    <span class="SLgc">else</span>
+    {
+        <span class="SLgc">return</span> <span class="SStr">"value"</span>
+    }
+}
+
+<span class="SCmp">#assert</span>(describe!{<span class="STpe">u32</span>}() == <span class="SStr">"value"</span>)</span></div>
 <p>Because the same code runs in both worlds there is nothing to translate. A lookup table, a type derived from reflection or a registry built from attributes is a function you can read, step through and test like any other. Macros are hygienic: code injected through a <span class="code-inline">#code</span> parameter resolves in the caller's scope and cannot see the macro's own locals.</p>
 <h2 id="Parallel_work_states_what_it_shares">Parallel work states what it shares</h2>
 <p><span class="code-inline">parallel for</span> is a statement. It distributes independent iterations over the process worker pool and returns once every one of them has finished. The capture list between the bars names what the body reads and writes, so what the iterations share is on the page and not inferred.</p>

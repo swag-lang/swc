@@ -3819,8 +3819,6 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             optimizerRemarks_->merge(*moduleCompiler->optimizerRemarks());
         if (guardReport_ && moduleCompiler->guardReport())
             guardReport_->merge(*moduleCompiler->guardReport());
-        if (moduleCompiler->flushGeneratedSourceDumps(moduleCtx) != Result::Continue)
-            return Result::Error;
         moduleStage.setStat(formatWorkspaceModuleStageStat(moduleCtx, *moduleCompiler, moduleStage.delta(), formatWorkspaceArtifactReason(artifactDecision)));
         const bool commandFailed = Stats::getNumErrors() != errorsBefore;
         // An artifact hit skips semantic analysis, so a build that reported warnings

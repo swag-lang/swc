@@ -382,7 +382,7 @@ impl PageSteps
 
                                        var options: PageArguments
                                        let result = catch CommandLine.parse(ref options, arguments) { return; }
-                                       if result.isSet.page
+                                       if result.isSet(ref options.page)
                                        {
                                            discard steps.goToTypedPage(options.page)
                                        }

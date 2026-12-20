@@ -57,7 +57,7 @@ Directives introduce compiler-executed blocks, conditional compilation, module
 configuration, source inclusion, diagnostics, and code injection.
 
 ```swag
-#ast  #assert  #code  #error
+#assert  #code  #error
 #foreignlib  #global  #import  #include  #inject
 #load  #main  #premain  #print  #run
 #static  #test  #type  #warning  #init  #drop

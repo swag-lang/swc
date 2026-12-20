@@ -76,9 +76,10 @@ impl FullContainer
     }
 
     mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: s32)
+        where op == .AddAssign
     {
-        g_AssignCalls += 1
-        #ast(".values[index] ", op.symbol(), " value")
+        g_AssignCalls  += 1
+        .values[index] += value
     }
 }
 

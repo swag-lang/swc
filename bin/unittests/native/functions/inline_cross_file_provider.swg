@@ -64,9 +64,10 @@ namespace InlineCrossFile
     {
         #[Swag.Inline]
         mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: T)
+            where op == .AddAssign
         {
             let buffer = unwrap .data
-            #ast("buffer[index] ", op.symbol(), " value")
+            buffer[index] += value
         }
 
         #[Swag.Inline]
@@ -81,9 +82,9 @@ namespace InlineCrossFile
 
     impl Pair
     {
-        // An element type whose compound operator is itself an inlined operator: the generated
+        // An element type whose compound operator is itself an inlined operator: the
         // 'buffer[index] += value' of 'Buffer.opIndexAssign' becomes a nested expansion, and the
-        // clone of its receiver pins the symbols the generated identifiers resolved to.
+        // clone of its receiver pins the symbols its identifiers resolved to.
         #[Swag.Inline]
         mtd opAssign!{op: Swag.Operator}(other: Pair)
             where op == .AddAssign

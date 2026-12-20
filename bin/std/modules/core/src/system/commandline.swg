@@ -19,38 +19,47 @@ struct ParseOptions
     }
 }
 
-// Mirrors the fields of `T` as `bool` values that record which options a parse set.
-//
-// Each field has the name of the corresponding field of `T`. After
-// [[Core.CommandLine.parse]], a field is true when the command line assigned the matching
-// option.
-struct IsSet!{T}
-{
-    public
-    {
-        #ast
-        {
-            var builder: StrConv.StringBuilder
-            let typeInfo = #typeof(T)
-            for field in typeInfo.fields
-            {
-                builder.appendFormat("%: bool\n", field.name())
-            }
-
-            let generated = builder.moveToString()
-            return generated.toString()
-        }
-    }
-}
-
 // Describes what [[Core.CommandLine.parse]] found besides the values it stored.
 struct Result!{T}
 {
     public
     {
-        isSet:       IsSet!{T}          // Which fields of `T` the command line assigned.
         positionals: Array!{String}     // The leading non-option tokens, in order, when 'capturePositionals' is set.
         unknown:     Array!{String}     // The tokens that named no field, verbatim and in order, when 'captureUnknown' is set.
+    }
+
+    destination: maybe *const T     // The parsed value, used only to locate a queried field.
+    assigned:    [#typeof(T).fields.count] bool     // One flag per field of `T`, in field order.
+}
+
+impl Result
+{
+    // Returns whether the command line assigned the field of the parsed value that `field` points to.
+    //
+    // Pass the address of a field of the value given to [[Core.CommandLine.parse]], as in
+    // `result.isSet(ref options.count)`. The field is checked by the compiler, so a misspelled
+    // name fails to compile. An address inside a nested struct field reports that outer field,
+    // which is set when any option reaching through it is assigned.
+    mtd const isSet(field: *const void)->bool
+    {
+        let base   = cast([*] const u8, unwrap .destination)
+        let offset = cast(u64, cast([*] const u8, field) - base)
+        Swag.assert(offset < #sizeof(T), "field does not belong to the parsed value")
+
+        // Fields are laid out in declaration order, so the owner is the last one starting at or before 'offset'.
+        let fields = #typeof(T).fields
+        var owner  = 0_u64
+        for index in fields.count
+        {
+            if fields[index].offset > offset
+            {
+                break
+            }
+
+            owner = index
+        }
+
+        return .assigned[owner]
     }
 }
 
@@ -566,6 +575,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
     }
 
     var result: #returntype
+    result.destination = st
 
     let tokens = splitArgumentsEx(args, options)
 
@@ -726,8 +736,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
             fail UnsupportedFormatError{Errors.mkString(message)}
         }
 
-        // 'IsSet' holds one 'bool' per field of 'T', in field order.
-        cast([*] bool, ref result.isSet)[fieldResult.index] = true
+        result.assigned[fieldResult.index] = true
     }
 
     return result

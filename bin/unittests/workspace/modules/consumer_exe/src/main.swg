@@ -207,8 +207,7 @@ func verifyExportAndStaticModules()
     var namespaced: DepTools.DepNamespaced
     namespaced.value = 12
     Swag.assert(namespaced.value == 12)
-    Swag.assert(DepTools.hash32WithGeneratedFullName(namespaced) == 0x10C_u32)
-    Swag.assert(DepTools.DepGeneratedCommandOwner.GeneratedAccept == "DepTools.DepGeneratedCommandOwner.GeneratedAccept")
+    Swag.assert(DepTools.hash32ThroughInterface(namespaced) == 0x10C_u32)
 
     var staticInferredDepOwner: StaticInferredDepOwner
     staticInferredDepOwner.namespaced.value = 15

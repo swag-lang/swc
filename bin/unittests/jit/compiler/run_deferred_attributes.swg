@@ -14,15 +14,3 @@ func failing()->bool => false
 {
     Swag.assert(failing())
 }
-
-#[Swag.Safety(.Assert, false)]
-#ast
-{
-    Swag.assert(failing())
-    return "const DeferredAstRan = true"
-}
-
-#test
-{
-    #assert(DeferredAstRan)
-}

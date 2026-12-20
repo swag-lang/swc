@@ -129,14 +129,6 @@ namespace
 
         return sema.token(node.codeRef()).id == TokenId::CompilerRun;
     }
-
-    bool isCompilerAstFunction(const Sema& sema, const AstNode& node)
-    {
-        if (node.isNot(AstNodeId::CompilerFunc) && node.isNot(AstNodeId::CompilerShortFunc))
-            return false;
-
-        return sema.token(node.codeRef()).id == TokenId::CompilerAst;
-    }
 }
 
 SymbolMap* Sema::childStartSymMap(Sema& parent, NodePayload& payloadContext)
@@ -241,13 +233,11 @@ Sema::Sema(TaskContext& ctx, Sema& parent, NodePayload& payloadContext, AstNodeR
     // starts a fresh walk from `root`, so inheriting those markers would leak state
     // outside the original AST branch.
     frame().removeContextFlag(SemaFrameContextFlagsE::CompilerEval);
-    frame().removeContextFlag(SemaFrameContextFlagsE::GeneratedTopLevel);
     frame().setSyntaxScopeNodeRef(AstNodeRef::invalid());
     frame().setCurrentNamedScope(nullptr);
     frame().setCurrentInlinePayload(nullptr);
     frame().setInlineContextRootRef(AstNodeRef::invalid());
     setVisitors();
-    compilerAstExpansions_ = parent.compilerAstExpansions_;
 
     scopes_.reserve(parent.scopes_.size());
     for (const auto& scope : parent.scopes_)
@@ -1161,11 +1151,6 @@ void Sema::deferPostNodeAction(AstNodeRef nodeRef, std::function<Result(Sema&, A
     action.callback = std::move(callback);
 }
 
-void Sema::processCurrentPostNodePopsNow()
-{
-    processDeferredPopsPostNode(curNodeRef());
-}
-
 SemaScope* Sema::pushScopePopOnPostChild(SemaScopeFlags flags, AstNodeRef popAfterChildRef)
 {
     SemaScope*   scope  = pushScope(flags);
@@ -1633,10 +1618,9 @@ Result Sema::preNode(AstNode& node)
     if (result != Result::Continue)
         return result;
 
-    const bool syntaxScope       = node.is(AstNodeId::FunctionBody) || node.is(AstNodeId::EmbeddedBlock);
-    const bool compilerEval      = SemaRuntime::isCompilerEvalContextNode(*this, node);
-    const bool generatedTopLevel = !compilerAstExpansions_.empty() && node.is(AstNodeId::TopLevelBlock);
-    if (syntaxScope || compilerEval || generatedTopLevel)
+    const bool syntaxScope  = node.is(AstNodeId::FunctionBody) || node.is(AstNodeId::EmbeddedBlock);
+    const bool compilerEval = SemaRuntime::isCompilerEvalContextNode(*this, node);
+    if (syntaxScope || compilerEval)
     {
         // Most nodes inherit the current context unchanged. Copy the frame only
         // when this node introduces context, directly into its scoped destination.
@@ -1651,11 +1635,6 @@ Result Sema::preNode(AstNode& node)
         // at node entry so descendants do not have to rescan the AST parent chain.
         if (compilerEval)
             frame().addContextFlag(SemaFrameContextFlagsE::CompilerEval);
-
-        // Nested compiler-ast expansions need to know when they already run inside
-        // a generated top-level subtree, without rediscovering that ancestor on demand.
-        if (generatedTopLevel)
-            frame().addContextFlag(SemaFrameContextFlagsE::GeneratedTopLevel);
     }
 
     const SemaNodeView view = viewSymbol(curNodeRef());
@@ -1762,43 +1741,18 @@ Result Sema::preNodeChild(AstNode& node, AstNodeRef& childRef)
 
     if (curScope_->isTopLevel())
     {
-        const AstNode&       child                 = ast().node(childRef);
-        const AstNodeIdInfo& childInfo             = Ast::nodeIdInfos(child.id());
-        const bool           compilerRun           = isCompilerRunFunction(*this, child);
-        const bool           compilerAst           = isCompilerAstFunction(*this, child);
-        const bool           deferCompilerTopLevel = !curScope_->isImpl();
+        const AstNode& child = ast().node(childRef);
 
-        if (!compilerAstExpansions_.empty())
+        // A top-level '#run' executes once the walk has queued every declaration around it.
+        if (!curScope_->isImpl() && isCompilerRunFunction(*this, child))
         {
-            const bool generatedTopLevelContext = frame().hasContextFlag(SemaFrameContextFlagsE::GeneratedTopLevel);
-
-            // Generated top-level blocks receive their own declaration pass,
-            // so declaration jobs can stay deferred as in regular files.
-            if ((deferCompilerTopLevel && (compilerRun || compilerAst)) || (!generatedTopLevelContext && childInfo.hasFlag(AstNodeIdFlagsE::SemaJob)))
-                return Result::Continue;
-        }
-
-        if (deferCompilerTopLevel && compilerRun)
-        {
-            deferTopLevelItems_ = true;
-            deferTopLevelItem(childRef, DeferredTopLevelItemKind::CompilerRun);
+            deferTopLevelCompilerRun(childRef);
             return Result::SkipChildren;
         }
 
-        if (deferCompilerTopLevel && compilerAst)
+        if (Ast::nodeIdInfos(child.id()).hasFlag(AstNodeIdFlagsE::SemaJob))
         {
-            deferTopLevelItems_ = true;
-            deferTopLevelItem(childRef, DeferredTopLevelItemKind::CompilerAst);
-            return Result::SkipChildren;
-        }
-
-        if (childInfo.hasFlag(AstNodeIdFlagsE::SemaJob))
-        {
-            if (deferTopLevelItems_)
-                deferTopLevelItem(childRef, DeferredTopLevelItemKind::SemaJob);
-            else
-                enqueueTopLevelSemaJob(childRef);
-
+            enqueueTopLevelSemaJob(childRef);
             return Result::SkipChildren;
         }
     }
@@ -1895,24 +1849,14 @@ Result Sema::processDeferredPostNodeActions(AstNodeRef nodeRef)
     return Result::Continue;
 }
 
-void Sema::deferTopLevelItem(AstNodeRef nodeRef, DeferredTopLevelItemKind kind)
+void Sema::deferTopLevelCompilerRun(AstNodeRef nodeRef)
 {
-    DeferredTopLevelItem item;
-    item.nodeRef = nodeRef;
-    item.kind    = kind;
-
+    PendingTopLevelRun run;
+    run.nodeRef = nodeRef;
     if (frames_.size() > 1)
-        item.frame = std::make_shared<const SemaFrame>(frame());
+        run.frame = std::make_shared<const SemaFrame>(frame());
 
-    if (!deferredTopLevelItemRunning_)
-    {
-        deferredTopLevelItems_.push_back(item);
-        return;
-    }
-
-    const auto insertIt = deferredTopLevelItems_.begin() + deferredTopLevelItemInsertIndex_;
-    deferredTopLevelItems_.insert(insertIt, item);
-    deferredTopLevelItemInsertIndex_++;
+    pendingTopLevelCompilerRuns_.push_back(std::move(run));
 }
 
 void Sema::enqueueTopLevelSemaJob(AstNodeRef nodeRef)
@@ -1950,91 +1894,35 @@ Result Sema::runCurrentVisit()
     }
 }
 
-Result Sema::processDeferredTopLevelNode(const DeferredTopLevelItem& item, uint32_t insertIndex)
+Result Sema::processPendingTopLevelCompilerRun(const PendingTopLevelRun& run)
 {
-    if (!deferredTopLevelItemRunning_)
+    if (!pendingTopLevelCompilerRunActive_)
     {
-        visit_.start(ast(), item.nodeRef);
-        if (item.frame)
-            pushFramePopOnPostNode(*item.frame, item.nodeRef);
+        visit_.start(ast(), run.nodeRef);
+        if (run.frame)
+            pushFramePopOnPostNode(*run.frame, run.nodeRef);
 
-        deferredTopLevelItemRunning_     = true;
-        deferredTopLevelItemInsertIndex_ = insertIndex;
+        pendingTopLevelCompilerRunActive_ = true;
     }
 
     const Result result = runCurrentVisit();
     if (result != Result::Continue)
         return result;
 
-    deferredTopLevelItemRunning_ = false;
+    pendingTopLevelCompilerRunActive_ = false;
     return Result::Continue;
 }
 
-Result Sema::processPendingTopLevelCompilerRuns(uint32_t insertIndex)
+Result Sema::processPendingTopLevelCompilerRuns()
 {
     while (pendingTopLevelCompilerRunIndex_ < pendingTopLevelCompilerRuns_.size())
     {
-        const DeferredTopLevelItem item = pendingTopLevelCompilerRuns_[pendingTopLevelCompilerRunIndex_];
-        SWC_RESULT(processDeferredTopLevelNode(item, insertIndex));
+        SWC_RESULT(processPendingTopLevelCompilerRun(pendingTopLevelCompilerRuns_[pendingTopLevelCompilerRunIndex_]));
         pendingTopLevelCompilerRunIndex_++;
     }
 
     pendingTopLevelCompilerRuns_.clear();
     pendingTopLevelCompilerRunIndex_ = 0;
-
-    return Result::Continue;
-}
-
-Result Sema::processDeferredTopLevelItems()
-{
-    while (deferredTopLevelItemIndex_ < deferredTopLevelItems_.size())
-    {
-        const DeferredTopLevelItem item = deferredTopLevelItems_[deferredTopLevelItemIndex_];
-
-        switch (item.kind)
-        {
-            case DeferredTopLevelItemKind::SemaJob:
-            {
-                // A child job starts from a copy of the current frame.
-                if (item.frame)
-                    pushFrame(*item.frame);
-
-                enqueueTopLevelSemaJob(item.nodeRef);
-
-                if (item.frame)
-                    popFrame();
-
-                deferredTopLevelItemIndex_++;
-                break;
-            }
-
-            case DeferredTopLevelItemKind::CompilerRun:
-            {
-                pendingTopLevelCompilerRuns_.push_back(item);
-                deferredTopLevelItemIndex_++;
-                break;
-            }
-
-            case DeferredTopLevelItemKind::CompilerAst:
-            {
-                // Top-level #ast expansion must observe all earlier top-level #run output.
-                // Flush queued compiler runs before expanding the AST item, but keep later
-                // items in the queue so nested insertions preserve source order.
-                if (!pendingTopLevelCompilerRuns_.empty())
-                {
-                    SWC_RESULT(processPendingTopLevelCompilerRuns(deferredTopLevelItemIndex_));
-                    break;
-                }
-
-                SWC_RESULT(processDeferredTopLevelNode(item, deferredTopLevelItemIndex_ + 1));
-                deferredTopLevelItemIndex_++;
-                break;
-            }
-        }
-    }
-
-    if (!pendingTopLevelCompilerRuns_.empty())
-        SWC_RESULT(processPendingTopLevelCompilerRuns(static_cast<uint32_t>(deferredTopLevelItems_.size())));
 
     return Result::Continue;
 }
@@ -2067,7 +1955,7 @@ Result Sema::execResult()
     }
 
     if (semaResult == Result::Continue)
-        semaResult = processDeferredTopLevelItems();
+        semaResult = processPendingTopLevelCompilerRuns();
 
     if (semaResult != Result::Pause)
         scopes_.clear();

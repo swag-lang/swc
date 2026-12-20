@@ -2586,18 +2586,18 @@ private impl ModelView
     {
         var options: ModelTuningOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if (parsed.isSet.clip and (not options.clip or options.clip > .clipNames.count)) or
-           (parsed.isSet.playing and .clipNames.isEmpty())
+        if (parsed.isSet(ref options.clip) and (not options.clip or options.clip > .clipNames.count)) or
+           (parsed.isSet(ref options.playing) and .clipNames.isEmpty())
         {
             return
         }
 
-        if parsed.isSet.quality
+        if parsed.isSet(ref options.quality)
         {
             .setQuality(options.quality)
         }
 
-        if parsed.isSet.diagnostic
+        if parsed.isSet(ref options.diagnostic)
         {
             if let diagnostic = diagnosticNamed(options.diagnostic)
             {
@@ -2605,17 +2605,17 @@ private impl ModelView
             }
         }
 
-        if parsed.isSet.clip
+        if parsed.isSet(ref options.clip)
         {
             .selectClip(options.clip - 1)
         }
 
-        if parsed.isSet.playing
+        if parsed.isSet(ref options.playing)
         {
             .setAnimationPlaying(options.playing)
         }
 
-        if parsed.isSet.restore
+        if parsed.isSet(ref options.restore)
         {
             .restore(options.restore)
         }

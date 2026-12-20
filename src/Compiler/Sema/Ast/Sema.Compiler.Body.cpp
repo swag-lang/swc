@@ -1,17 +1,10 @@
 #include "pch.h"
 #include "Compiler/Sema/Core/Sema.h"
-#include "Compiler/Lexer/Lexer.h"
-#include "Compiler/Lexer/SourceView.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
-#include "Compiler/Parser/Parser/Parser.h"
-#include "Compiler/Sema/Cast/Cast.h"
-#include "Compiler/Sema/Constant/ConstantManager.h"
-#include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaCheck.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaEscape.h"
-#include "Compiler/Sema/Helpers/SemaFileError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInitFlow.h"
 #include "Compiler/Sema/Helpers/SemaJIT.h"
@@ -20,8 +13,6 @@
 #include "Compiler/Verify.h"
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
-#include "Main/FileSystem.h"
-#include "Main/Stats.h"
 #include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
 #include "Support/Report/DiagnosticTypes.h"
@@ -30,8 +21,6 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    constexpr size_t K_COMPILER_AST_MAX_EXPANSION_DEPTH = 64;
-
     AstNodeRef compilerRunFunctionStorageRef(const AstNode& node)
     {
         if (const auto* runBlock = node.safeCast<AstCompilerRunBlock>())
@@ -40,426 +29,12 @@ namespace
         return AstNodeRef::invalid();
     }
 
-    bool compilerAstStringType(Sema& sema, TypeRef typeRef)
-    {
-        if (!typeRef.isValid())
-            return false;
-
-        const TypeRef unwrappedTypeRef = sema.typeMgr().get(typeRef).unwrap(sema.ctx(), typeRef, TypeExpandE::Alias | TypeExpandE::Enum);
-        if (!unwrappedTypeRef.isValid())
-            return false;
-
-        return sema.typeMgr().get(unwrappedTypeRef).isString();
-    }
-
-    const Sema::ActiveCompilerAstExpansion* findActiveCompilerAstExpansion(const Sema& sema, std::string_view generatedCode)
-    {
-        const auto& stack = sema.compilerAstExpansions();
-        for (const auto& it : std::views::reverse(stack))
-        {
-            if (it.generatedCode.view() == generatedCode)
-                return &it;
-        }
-
-        return nullptr;
-    }
-
-    Result reportCompilerAstRecursiveExpansion(Sema& sema, AstNodeRef ownerRef, const Sema::ActiveCompilerAstExpansion& previous)
-    {
-        auto diag = SemaError::report(sema, DiagnosticId::sema_err_ast_recursive_expansion, ownerRef);
-        if (previous.codeRange.srcView && previous.codeRange.len)
-        {
-            auto& note = diag.addElement(DiagnosticId::sema_note_other_ast_expansion);
-            note.setSeverity(DiagnosticSeverity::Note);
-            note.addSpan(previous.codeRange, "");
-        }
-
-        diag.report(sema.ctx());
-
-        return Result::Error;
-    }
-
-    Result reportCompilerAstExpansionTooDeep(Sema& sema, AstNodeRef ownerRef)
-    {
-        auto diag = SemaError::report(sema, DiagnosticId::sema_err_ast_expansion_too_deep, ownerRef);
-        diag.addArgument(Diagnostic::ARG_COUNT, static_cast<uint32_t>(K_COMPILER_AST_MAX_EXPANSION_DEPTH));
-        diag.report(sema.ctx());
-
-        return Result::Error;
-    }
-
-    Result validateCompilerAstExpansion(Sema& sema, AstNodeRef ownerRef, std::string_view generatedCode)
-    {
-        const auto& stack = sema.compilerAstExpansions();
-        if (stack.size() >= K_COMPILER_AST_MAX_EXPANSION_DEPTH)
-            return reportCompilerAstExpansionTooDeep(sema, ownerRef);
-
-        if (const auto* previous = findActiveCompilerAstExpansion(sema, generatedCode))
-            return reportCompilerAstRecursiveExpansion(sema, ownerRef, *previous);
-
-        return Result::Continue;
-    }
-
-    void pushCompilerAstExpansion(Sema& sema, AstNodeRef ownerRef, std::string_view generatedCode)
-    {
-        auto& stack = sema.compilerAstExpansions();
-        stack.push_back({});
-        stack.back().generatedCode = Utf8{generatedCode};
-        stack.back().codeRange     = sema.node(ownerRef).codeRangeWithChildren(sema.ctx(), sema.ast());
-    }
-
-    Result popCompilerAstExpansion(Sema& sema, AstNodeRef nodeRef)
-    {
-        SWC_UNUSED(nodeRef);
-
-        auto& stack = sema.compilerAstExpansions();
-        SWC_ASSERT(!stack.empty());
-        if (!stack.empty())
-            stack.pop_back();
-
-        return Result::Continue;
-    }
-
-    std::string_view compilerAstLineEnding(const SourceView& srcView)
-    {
-        const std::string_view source = srcView.stringView();
-        if (source.find("\r\n") != std::string_view::npos)
-            return "\r\n";
-
-        return "\n";
-    }
-
-    Utf8 compilerAstSourcePath(const SourceView& srcView)
-    {
-        if (const SourceFile* file = srcView.file())
-            return file->pathString();
-
-        return "<unknown>";
-    }
-
-    Utf8 buildCompilerAstGeneratedSection(Sema& sema, AstNodeRef ownerRef, std::string_view generatedCode, uint32_t& outCodeOffset)
-    {
-        const AstNode&         ownerNode    = sema.node(ownerRef);
-        const SourceView&      ownerSrcView = sema.srcView(ownerNode.srcViewRef());
-        const SourceCodeRange  codeRange    = ownerNode.codeRange(sema.ctx());
-        const std::string_view eol          = compilerAstLineEnding(ownerSrcView);
-        const Utf8             sourcePath   = compilerAstSourcePath(ownerSrcView);
-
-        Utf8 section;
-        section.reserve(sourcePath.size() + generatedCode.size() + 64);
-
-        section += "// #ast source: ";
-        section += sourcePath;
-        section += eol;
-
-        section += "// #ast line: ";
-        section += std::to_string(codeRange.line);
-        section += eol;
-
-        outCodeOffset = static_cast<uint32_t>(section.size());
-        section += generatedCode;
-        if (!section.empty() && section.back() != '\n' && section.back() != '\r')
-            section += eol;
-
-        return section;
-    }
-
-    TokenRef findCompilerAstStartTokenRef(const SourceView& srcView, const uint32_t codeStartOffset)
-    {
-        const uint32_t numTokens = srcView.numTokens();
-        if (!numTokens)
-            return TokenRef::invalid();
-
-        for (uint32_t i = 0; i < numTokens; i++)
-        {
-            const TokenRef tokRef(i);
-            if (srcView.tokenByteStart(srcView.token(tokRef)) >= codeStartOffset)
-                return tokRef;
-        }
-
-        return TokenRef(numTokens - 1);
-    }
-
-    ParserGeneratedMode parseCompilerAstModeForNodeId(const AstNodeId nodeId)
-    {
-        switch (nodeId)
-        {
-            case AstNodeId::AggregateBody:
-                return ParserGeneratedMode::Aggregate;
-
-            case AstNodeId::EnumBody:
-                return ParserGeneratedMode::Enum;
-
-            case AstNodeId::File:
-            case AstNodeId::TopLevelBlock:
-            case AstNodeId::Impl:
-                return ParserGeneratedMode::TopLevel;
-
-            default:
-                return ParserGeneratedMode::Embedded;
-        }
-    }
-
-    ParserGeneratedMode compilerAstParseMode(const Sema& sema, AstNodeRef ownerRef)
-    {
-        const AstNodeRef parentRef = sema.visit().parentNodeRef();
-        if (!parentRef.isValid())
-            return ParserGeneratedMode::TopLevel;
-
-        const AstNode& parentNode = sema.node(parentRef);
-        if (parentNode.is(AstNodeId::AccessModifier))
-        {
-            const AstNodeRef grandParentRef = sema.visit().parentNodeRef(1);
-            if (grandParentRef.isValid())
-                return parseCompilerAstModeForNodeId(sema.node(grandParentRef).id());
-        }
-
-        SWC_UNUSED(ownerRef);
-        return parseCompilerAstModeForNodeId(parentNode.id());
-    }
-
-    bool compilerAstParseModeFromMixinCaller(const Sema& sema, ParserGeneratedMode& outMode)
-    {
-        const auto* inlinePayload = SemaHelpers::effectiveInlinePayload(sema);
-        if (!inlinePayload || !inlinePayload->sourceFunction || !inlinePayload->callerScope)
-            return false;
-        if (!inlinePayload->sourceFunction->attributes().hasRtFlag(RtAttributeFlagsE::Mixin))
-            return false;
-
-        if (inlinePayload->callerImpl)
-        {
-            outMode = ParserGeneratedMode::TopLevel;
-            return true;
-        }
-
-        for (const SemaScope* scope = inlinePayload->callerScope; scope; scope = scope->parent())
-        {
-            if (scope->isImpl())
-            {
-                outMode = ParserGeneratedMode::TopLevel;
-                return true;
-            }
-
-            const SymbolMap* symMap = scope->symMap();
-            if (symMap)
-            {
-                if (symMap->isStruct())
-                {
-                    outMode = ParserGeneratedMode::Aggregate;
-                    return true;
-                }
-
-                if (symMap->isEnum())
-                {
-                    outMode = ParserGeneratedMode::Enum;
-                    return true;
-                }
-
-                if (symMap->isImpl() || symMap->isNamespace() || symMap->isModule())
-                {
-                    outMode = ParserGeneratedMode::TopLevel;
-                    return true;
-                }
-
-                if (symMap->isFunction())
-                {
-                    outMode = ParserGeneratedMode::Embedded;
-                    return true;
-                }
-            }
-
-            if (scope->isLocal())
-            {
-                outMode = ParserGeneratedMode::Embedded;
-                return true;
-            }
-
-            if (scope->isTopLevel())
-            {
-                outMode = ParserGeneratedMode::TopLevel;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    Result createCompilerAstGeneratedSource(Sema& sema, AstNodeRef ownerRef, std::string_view generatedCode, SourceView*& outSrcView, TokenRef& outStartTokRef)
-    {
-        outSrcView     = nullptr;
-        outStartTokRef = TokenRef::invalid();
-
-        uint32_t   sectionCodeOffset = 0;
-        const Utf8 sectionText       = buildCompilerAstGeneratedSection(sema, ownerRef, generatedCode, sectionCodeOffset);
-
-        CompilerInstance::GeneratedSourceAppendResult appendResult;
-        Utf8                                          because;
-        if (sema.compiler().appendGeneratedSource(appendResult, because, sectionText.view(), sectionCodeOffset) != Result::Continue)
-            return SemaFileError::reportCompilerFileError(sema, DiagnosticId::sema_err_ast_file_write_failed, ownerRef, appendResult.path, because);
-
-        SourceFile& sourceFile = sema.compiler().addLoadedFile(appendResult.path, FileFlagsE::CustomSrc | FileFlagsE::SkipFmt, appendResult.snapshot.view());
-        sourceFile.ast().srcView().setLineOffset(appendResult.lineOffset);
-        sourceFile.unitTest().tokenize(sema.ctx());
-
-        SourceView& srcView = sourceFile.ast().srcView();
-        if (const SourceFile* ownerFile = sema.file())
-        {
-            srcView.setOwnerFileRef(ownerFile->ref());
-            srcView.setDebugSourceCodeRef(sema.node(ownerRef).codeRef());
-            if (const SymbolNamespace* moduleNamespace = ownerFile->moduleNamespace())
-                sourceFile.setModuleNamespace(*const_cast<SymbolNamespace*>(moduleNamespace));
-        }
-
-        const uint64_t errorsBefore = Stats::getNumErrors();
-        Lexer          lexer;
-        lexer.tokenize(sema.ctx(), srcView, LexerFlagsE::Default);
-        if (Stats::getNumErrors() != errorsBefore)
-            return Result::Error;
-        if (srcView.mustSkip())
-            return Result::Error;
-
-        outStartTokRef = findCompilerAstStartTokenRef(srcView, appendResult.codeStartOffset);
-        outSrcView     = &srcView;
-
-        return Result::Continue;
-    }
-
-    Result declareCompilerAstGeneratedTopLevel(Sema& sema, AstNodeRef generatedRef, const ParserGeneratedMode parseMode)
-    {
-        if (parseMode != ParserGeneratedMode::TopLevel)
-            return Result::Continue;
-
-        Sema         generatedDeclSema(sema.ctx(), sema, generatedRef, true);
-        const Result declResult = generatedDeclSema.execResult();
-        SWC_ASSERT(declResult != Result::Pause);
-
-        return declResult;
-    }
-
-    bool isCurrentCompilerAstExpansionNode(Sema& sema, AstNodeRef ownerRef)
-    {
-        if (ownerRef != sema.curNodeRef())
-            return false;
-
-        const AstNode& owner = sema.node(ownerRef);
-        if (!owner.is(AstNodeId::CompilerFunc) && !owner.is(AstNodeId::CompilerShortFunc))
-            return false;
-
-        return sema.token(owner.codeRef()).id == TokenId::CompilerAst;
-    }
-
-    Result parseCompilerAstGenerated(Sema& sema, AstNodeRef ownerRef, std::string_view generatedCode, AstNodeRef& outGeneratedRef)
-    {
-        outGeneratedRef = AstNodeRef::invalid();
-
-        auto parseMode = ParserGeneratedMode::Embedded;
-        if (!compilerAstParseModeFromMixinCaller(sema, parseMode))
-            parseMode = compilerAstParseMode(sema, ownerRef);
-
-        SourceView* generatedSrcView = nullptr;
-        TokenRef    generatedStartTokRef;
-        SWC_RESULT(createCompilerAstGeneratedSource(sema, ownerRef, generatedCode, generatedSrcView, generatedStartTokRef));
-        SWC_ASSERT(generatedSrcView != nullptr);
-        if (!generatedSrcView)
-            return Result::Error;
-
-        const uint64_t errorsBefore = Stats::getNumErrors();
-        Parser         parser;
-
-        outGeneratedRef = parser.parseGenerated(sema.ctx(), sema.ast(), *generatedSrcView, parseMode, generatedStartTokRef);
-        if (Stats::getNumErrors() != errorsBefore)
-            return Result::Error;
-        if (!outGeneratedRef.isValid())
-            return Result::Error;
-
-        if (isCurrentCompilerAstExpansionNode(sema, ownerRef))
-            sema.processCurrentPostNodePopsNow();
-
-        SWC_RESULT(declareCompilerAstGeneratedTopLevel(sema, outGeneratedRef, parseMode));
-
-        return Result::Continue;
-    }
-
-    Result substituteCompilerAstString(Sema& sema, AstNodeRef ownerRef, std::string_view generatedCode)
-    {
-        SWC_RESULT(validateCompilerAstExpansion(sema, ownerRef, generatedCode));
-
-        AstNodeRef generatedRef = AstNodeRef::invalid();
-        SWC_RESULT(parseCompilerAstGenerated(sema, ownerRef, generatedCode, generatedRef));
-
-        pushCompilerAstExpansion(sema, ownerRef, generatedCode);
-        sema.deferPostNodeAction(generatedRef, popCompilerAstExpansion);
-        sema.setSubstitute(ownerRef, generatedRef);
-        sema.restartCurrentNode(generatedRef);
-
-        return Result::Continue;
-    }
-
-    Result castCompilerAstResultToString(Sema& sema, SemaNodeView& ioView)
-    {
-        if (!ioView.typeRef().isValid())
-        {
-            auto diag = SemaError::report(sema, DiagnosticId::sema_err_ast_requires_string, ioView.nodeRef());
-            diag.addArgument(Diagnostic::ARG_TYPE, sema.typeMgr().typeVoid());
-            diag.report(sema.ctx());
-
-            return Result::Error;
-        }
-
-        if (!compilerAstStringType(sema, ioView.typeRef()))
-        {
-            CastRequest castRequest(CastKind::Implicit);
-            castRequest.flags.add(CastFlagsE::ForceConstEval);
-            castRequest.errorNodeRef = ioView.nodeRef();
-
-            const Result castAllowedResult = Cast::castAllowed(sema, castRequest, ioView.typeRef(), sema.typeMgr().typeString());
-            if (castAllowedResult == Result::Pause)
-                return Result::Pause;
-
-            if (castAllowedResult != Result::Continue)
-            {
-                const TypeRef reportedTypeRef = ioView.typeRef().isValid() ? ioView.typeRef() : sema.typeMgr().typeVoid();
-                auto          diag            = SemaError::report(sema, DiagnosticId::sema_err_ast_requires_string, ioView.nodeRef());
-                diag.addArgument(Diagnostic::ARG_TYPE, sema.typeMgr().get(reportedTypeRef).toName(sema.ctx()));
-                diag.report(sema.ctx());
-
-                return Result::Error;
-            }
-
-            SWC_RESULT(Cast::cast(sema, ioView, sema.typeMgr().typeString(), CastKind::Implicit, CastFlagsE::ForceConstEval));
-            ioView = SemaNodeView(sema, ioView.nodeRef(), SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant);
-        }
-
-        if (ioView.cst() && ioView.cst()->isString())
-            return Result::Continue;
-
-        const TypeRef reportedTypeRef = ioView.typeRef().isValid() ? ioView.typeRef() : sema.typeMgr().typeVoid();
-        auto          diag            = SemaError::report(sema, DiagnosticId::sema_err_ast_requires_string, ioView.nodeRef());
-        diag.addArgument(Diagnostic::ARG_TYPE, sema.typeMgr().get(reportedTypeRef).toName(sema.ctx()));
-        diag.report(sema.ctx());
-
-        return Result::Error;
-    }
-
-    SymbolFunction& registerCompilerBodyFunction(Sema& sema, const AstNode& node, std::string_view name)
-    {
-        auto& sym = SemaHelpers::registerUniqueSymbol<SymbolFunction>(sema, node, name);
-        sym.setSpecOpKind(SemaSpecOp::computeSymbolKind(sema, sym));
-        sym.setDeclNodeRef(sema.curNodeRef());
-        sym.setDeclNodePayloadContext(&sema.currentNodePayloadContext());
-
-        return sym;
-    }
-
     Result enterCompilerBodyFunction(Sema& sema, SymbolFunction& symFn, TypeRef returnTypeRef)
     {
         if (symFn.isIgnored())
             return Result::SkipChildren;
 
-        // Generic instantiation can restart a completed compiler body while its JIT codegen is still joining.
-        // Keep the inferred `#ast` return type stable once a return statement has established it.
-        if (returnTypeRef.isValid() || !symFn.returnTypeRef().isValid())
-            symFn.setReturnTypeRef(returnTypeRef);
+        symFn.setReturnTypeRef(returnTypeRef);
 
         auto frame                = sema.frame();
         frame.currentAttributes() = symFn.attributes();
@@ -526,36 +101,6 @@ namespace
     }
 }
 
-Result AstCompilerShortFunc::semaPreNodeChild(Sema& sema, const AstNodeRef& childRef) const
-{
-    // The generated source of '#ast', whether one expression or several parts, is a constant.
-    if (sema.token(codeRef()).id == TokenId::CompilerAst)
-        SemaHelpers::pushConstExprRequirement(sema, childRef);
-
-    return Result::Continue;
-}
-
-Result AstCompilerShortFunc::semaPostNode(Sema& sema) const
-{
-    if (sema.token(codeRef()).id != TokenId::CompilerAst)
-        return Result::Continue;
-
-    if (sema.ast().hasSpan(spanPartsRef))
-    {
-        Utf8 generated;
-        // Multipart '#ast' has no body child; the visitor already collected its parts.
-        SWC_RESULT(SemaHelpers::appendConstantText(sema, sema.visit().currentChildren(), generated));
-
-        return substituteCompilerAstString(sema, sema.curNodeRef(), generated.view());
-    }
-
-    SWC_RESULT(SemaCheck::isConstant(sema, nodeBodyRef));
-    SemaNodeView view = sema.viewNodeTypeConstant(nodeBodyRef);
-    SWC_RESULT(castCompilerAstResultToString(sema, view));
-
-    return substituteCompilerAstString(sema, sema.curNodeRef(), view.cst()->getString());
-}
-
 Result AstCompilerFunc::semaPreDecl(Sema& sema)
 {
     TaskContext& ctx                = sema.ctx();
@@ -586,7 +131,6 @@ Result AstCompilerFunc::semaPreDecl(Sema& sema)
     switch (tok.id)
     {
         case TokenId::CompilerRun:
-        case TokenId::CompilerAst:
             name = "run";
             break;
 
@@ -633,7 +177,6 @@ Result AstCompilerFunc::semaPreDecl(Sema& sema)
 
 Result AstCompilerFunc::semaPreNode(Sema& sema)
 {
-    const TokenId tokenId = sema.token(sema.curNode().codeRef()).id;
     if (sema.enteringState())
     {
         const AstNodeRef curNodeRef = sema.curNodeRef();
@@ -655,10 +198,8 @@ Result AstCompilerFunc::semaPreNode(Sema& sema)
         declaredSym.setDeclared(sema.ctx());
     }
 
-    auto&         sym           = sema.viewStored(sema.curNodeRef(), SemaNodeViewPartE::Symbol).sym()->cast<SymbolFunction>();
-    const TypeRef returnTypeRef = tokenId == TokenId::CompilerAst ? sema.typeMgr().typeString() : sema.typeMgr().typeVoid();
-
-    return enterCompilerBodyFunction(sema, sym, returnTypeRef);
+    auto& sym = sema.viewStored(sema.curNodeRef(), SemaNodeViewPartE::Symbol).sym()->cast<SymbolFunction>();
+    return enterCompilerBodyFunction(sema, sym, sema.typeMgr().typeVoid());
 }
 
 Result AstCompilerFunc::semaPostNode(Sema& sema) const
@@ -677,22 +218,10 @@ Result AstCompilerFunc::semaPostNode(Sema& sema) const
     SWC_RESULT(SemaEscape::reportBorrowInvalidations(sema, sema.curNodeRef()));
     SWC_RESULT(SemaCheck::unusedVariables(sema, sym));
 
-    const TokenId tokenId = sema.token(codeRef()).id;
-    if (tokenId == TokenId::CompilerAst)
-    {
-        sym.setTyped(sema.ctx());
-        sym.setSemaCompleted(sema.ctx());
-        SWC_RESULT(SemaJIT::runFunctionResult(sema, sym, sema.curNodeRef()));
-
-        SemaNodeView resultView = sema.viewNodeTypeConstant(sema.curNodeRef());
-        SWC_RESULT(castCompilerAstResultToString(sema, resultView));
-
-        return substituteCompilerAstString(sema, sema.curNodeRef(), resultView.cst()->getString());
-    }
-
     sym.setTyped(sema.ctx());
     sym.setSemaCompleted(sema.ctx());
 
+    const TokenId tokenId = sema.token(codeRef()).id;
     if (Token::isNativeArtifactCompilerFunc(tokenId))
         sema.compiler().registerNativeCompilerFunction(tokenId, &sym);
 

@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "Doc/DocApi.h"
-#include "Backend/Encoder/EncoderDebugInfo.h"
 #include "Compiler/Lexer/SourceView.h"
 #include "Compiler/Parser/Ast/Ast.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
@@ -260,33 +259,11 @@ namespace
         const auto pathIt = sourcePaths.find(overload.file);
         SWC_ASSERT(pathIt != sourcePaths.end());
 
-        Utf8     sourcePath = pathIt->second;
-        uint32_t sourceLine = overload.sourceLine;
-
-        // CustomSrc also marks ordinary command-line files. Only generated #ast
-        // dumps combine it with SkipFmt at their creation sites.
-        if (overload.file->hasFlag(FileFlagsE::CustomSrc) && overload.file->mustSkipFormat())
-        {
-            // Generated dumps are local diagnostic artifacts, never repository sources.
-            // Keep a source link only when the recorded origin reaches a physical file.
-            ResolvedDebugSourceInfo origin;
-            if (!overload.symbol || !tryResolveDebugSourceInfo(ctx, origin, {.sourceCodeRef = overload.symbol->codeRef()}))
-                return {};
-
-            const SourceFile* sourceFile = origin.codeRange.srcView ? origin.codeRange.srcView->file() : nullptr;
-            std::error_code   ec;
-            if (!sourceFile || (sourceFile->hasFlag(FileFlagsE::CustomSrc) && sourceFile->mustSkipFormat()) || !fs::is_regular_file(sourceFile->path(), ec))
-                return {};
-
-            sourcePath = buildSourcePath(compiler, *sourceFile, runtime);
-            sourceLine = origin.codeRange.line;
-        }
-
         Utf8 result = repoPath;
         if (!result.empty() && result.back() != '/')
             result += "/";
-        result += sourcePath;
-        result.append(std::format("#L{}", sourceLine));
+        result += pathIt->second;
+        result.append(std::format("#L{}", overload.sourceLine));
         return result;
     }
 

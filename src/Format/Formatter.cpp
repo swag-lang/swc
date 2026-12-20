@@ -25,13 +25,6 @@ void Formatter::prepare(const Global& global, const SourceFile& file)
 void Formatter::prepareParsed(const Global& global, const SourceFile& file, const bool rewriteSyntax)
 {
     file_ = &file;
-    if (file.mustSkipFormat())
-    {
-        text_    = file.sourceView();
-        changed_ = false;
-        skipped_ = true;
-        return;
-    }
 
     FormatContext formatCtx = {
         .ast           = &file.ast(),
@@ -61,7 +54,6 @@ void Formatter::prepareParsed(const Global& global, const SourceFile& file, cons
 
     text_    = std::move(formatCtx.output);
     changed_ = text_.view() != file.sourceView();
-    skipped_ = false;
 }
 
 Result Formatter::prepare(const Global& global, const std::string_view source)
@@ -114,11 +106,6 @@ Result Formatter::write(TaskContext& ctx) const
 bool Formatter::changed() const
 {
     return changed_;
-}
-
-bool Formatter::skipped() const
-{
-    return skipped_;
 }
 
 Result Formatter::reportFormatFailure(TaskContext& ctx, const SourceFile& file, const Utf8& because)

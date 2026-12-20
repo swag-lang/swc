@@ -1,5 +1,8 @@
 #global private
 
+#[ConstExpr]
+func metadataParameterType!{F}()->typeinfo => cast(typeinfo, unwrap (#typeof(F).parameters)![0].pointedType)
+
 struct MetadataSignal!{T}
 {
     callbacks: maybe [..] T
@@ -11,11 +14,7 @@ impl MetadataSignal
     {
         for callback in .callbacks
         {
-            #ast
-            {
-                let signature = #typeof(T)
-                return #stringof("callback(assume cast(", signature.parameters[0].pointedType.fullname, ", params[0]))")
-            }
+            callback(assume cast(#decltype(metadataParameterType!{T}()), params[0]))
         }
     }
 }
@@ -32,7 +31,7 @@ struct MetadataReceiver
 }
 
 // Reflection reaches this completed method while emit is still instantiating the
-// signal's #ast. Its runtime call graph must not become a compile-time dependency.
+// signal's call. Its runtime call graph must not become a compile-time dependency.
 impl IMetadataReceiver for MetadataReceiver
 {
     mtd impl notify()

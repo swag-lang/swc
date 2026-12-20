@@ -122,7 +122,7 @@ Three build configurations exist. `devmode` keeps the runtime guards with optimi
 
 Swag has no template sub-language and no preprocessor. The compiler contains a JIT and runs your
 functions while it builds your program. `#run` evaluates an ordinary function, `#assert` checks the
-result before code generation starts, and `#ast` turns a string into declarations.
+result before code generation starts, and `#static if` picks the code a type needs.
 
 ```swag
 func buildMask(bitCount: u32)->u32
@@ -133,13 +133,19 @@ func buildMask(bitCount: u32)->u32
 const LowByteMask = #run buildMask(8)
 #assert(LowByteMask == 0xFF)
 
-struct Point
+func describe!{T}()->string
 {
-    #ast
+    #static if #typeof(T).kind == .Struct
     {
-        return "x, y: s32 = 666"
+        return "struct"
+    }
+    else
+    {
+        return "value"
     }
 }
+
+#assert(describe!{u32}() == "value")
 ```
 
 Because the same code runs in both worlds there is nothing to translate. A lookup table, a type derived

@@ -22,7 +22,6 @@ enum class FileFlagsE : uint32_t
     ModuleSrc   = 1 << 1,
     Module      = 1 << 2,
     Runtime     = 1 << 3,
-    SkipFmt     = 1 << 4,
     ImportedApi = 1 << 5,
 
     // #load files reached from module setup are read by the setup pass,
@@ -68,7 +67,6 @@ public:
 
     bool isRuntime() const { return (flags_.has(FileFlagsE::Runtime)); }
     bool isImportedApi() const { return flags_.has(FileFlagsE::ImportedApi); }
-    bool mustSkipFormat() const { return flags_.has(FileFlagsE::SkipFmt); }
 
     // Default module for Foreign attributes in a generated public API file.
     const Utf8& apiModuleName() const { return apiModuleName_; }

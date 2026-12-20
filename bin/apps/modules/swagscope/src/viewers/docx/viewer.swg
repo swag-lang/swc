@@ -110,7 +110,7 @@ private func describeLens(page: *Panel, entries: *Viewer.LensEntries)
                                {
                                    var options: MarkupOptions
                                    let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-                                   setMarkup(page, parsed.isSet.show ? options.show : not page.document.showingMarkup)
+                                   setMarkup(page, parsed.isSet(ref options.show) ? options.show : not page.document.showingMarkup)
                                },
                                disabled: none,
                                argumentHelp: "Use --show=true to draw the tracked changes, or --show=false to read the text with every change accepted. Without --show the display toggles.")

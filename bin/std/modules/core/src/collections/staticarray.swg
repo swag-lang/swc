@@ -83,14 +83,6 @@ impl StaticArray
         .buffer[index] = value
     }
 
-    // Applies a compound assignment such as `+=` or `-=` to the element at `index`.
-    #[Inline]
-    mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: T)
-    {
-        Debug.safetyBoundCheck(index < .count, "index out of range")
-        #ast("buffer[index] ", op.symbol(), " value")
-    }
-
     // Replaces the content of the array with copies of the elements of `arr`.
     //
     // `arr` can borrow from this array. Asserts if it holds more than `N` elements.

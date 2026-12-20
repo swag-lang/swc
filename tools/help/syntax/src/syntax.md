@@ -2,19 +2,14 @@
 #[Swag.Inline]
 func clamp!{T}(value, low, high: T)->T => value < low ? low : value > high ? high : value
 
-// Mirrors a struct, turning every field into a 'bool' at compile time.
-struct IsSet!{T}
+struct Point
 {
-    #ast
-    {
-        var code = StrConv.StringBuilder{}
-        for field in #typeof(T).fields
-        {
-            code.appendFormat("%: bool\n", field.name)
-        }
-        return code.toString()
-    }
+    x, y: s32
 }
+
+// Reads the shape of a struct at compile time.
+#[Swag.ConstExpr]
+func fieldCount!{T}()->u64 => #typeof(T).fields.count
 
 #test
 {
@@ -28,6 +23,7 @@ struct IsSet!{T}
         return table
     }
 
-    #assert Powers[3] == 8
+    #assert(Powers[3] == 8)
+    #assert(fieldCount!{Point}() == 2)
     Swag.assert(clamp(12, 0, 10) == 10)
 }

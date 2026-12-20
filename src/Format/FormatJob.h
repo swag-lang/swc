@@ -14,7 +14,6 @@ public:
     JobResult exec() override;
 
     bool rewritten() const { return rewritten_; }
-    bool skippedFmt() const { return skippedFmt_; }
     bool skippedInvalid() const { return skippedInvalid_; }
 
 private:
@@ -22,7 +21,6 @@ private:
     FormatOptions    formatOptions_{};
     ParserJobOptions parserOptions_{};
     bool             rewritten_      = false;
-    bool             skippedFmt_     = false;
     bool             skippedInvalid_ = false;
 };
 

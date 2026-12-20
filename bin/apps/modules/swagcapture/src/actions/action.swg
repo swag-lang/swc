@@ -2,7 +2,7 @@
 #[Swag.Mixin]
 func acceptOwnCmdIds()
 {
-    #ast("mtd impl accept(cxt: ActionContext)->bool { return acceptsCommandFamily(cxt.id, ", #scopename, ".CommandPrefix) }")
+    mtd impl accept(cxt: ActionContext)->bool => acceptsCommandFamily(cxt.id, CommandPrefix)
 }
 
 func acceptsCommandFamily(id, prefix: string)->bool

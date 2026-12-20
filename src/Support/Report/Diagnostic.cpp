@@ -140,7 +140,7 @@ namespace
             return;
 
         const DiagnosticElement& primary = *diagnostic.elements().front();
-        if (!primary.hasSpans() || primary.id() == DiagnosticId::sema_err_ast_recursive_expansion)
+        if (!primary.hasSpans())
             return;
 
         const SourceView* sourceView = primary.srcView();

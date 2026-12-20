@@ -53,18 +53,9 @@ struct alignas(64) CompilerInstance::OwnedJobStorage
 
 struct CompilerInstance::PerThreadData
 {
-    struct GeneratedSourceThreadData
-    {
-        fs::path path;
-        Utf8     content;
-        uint32_t nextLineOffset = 0;
-        bool     dirty          = false;
-    };
-
-    Arena                     arena;
-    Runtime::Context          runtimeContext{};
-    ModuleApiPerThreadData    moduleApi;
-    GeneratedSourceThreadData generatedSource;
+    Arena                  arena;
+    Runtime::Context       runtimeContext{};
+    ModuleApiPerThreadData moduleApi;
 
     // Interned snapshots, keyed by hash. 'arena' owns them and outlives this index.
     std::unordered_multimap<uint32_t, const AttributeList*> attributeLists;
@@ -153,15 +144,6 @@ namespace
         return inserted;
     }
 
-    bool endsWithLineBreak(const std::string_view text)
-    {
-        if (text.empty())
-            return false;
-
-        const char last = text.back();
-        return last == '\n' || last == '\r';
-    }
-
     uint32_t effectiveSourceViewLineCount(const SourceView& srcView)
     {
         const auto& lines = srcView.lines();
@@ -203,15 +185,6 @@ namespace
         return currentMatch;
     }
 
-    Utf8 generatedSourceDumpBaseName(const CompilerInstance& compiler)
-    {
-        Utf8 baseName = FileSystem::sanitizeFileName(compiler.artifactName());
-        if (baseName.empty())
-            baseName = "module";
-        return baseName;
-    }
-
-    // The configured work directory, then the command-line one, then the temporary directory.
     // Writes a function's JIT entry into its constant data slot, under the allocation's lock.
     void patchJitFunctionSlot(ConstantManager& cstMgr, DataSegmentRef storage, void* address)
     {
@@ -220,39 +193,6 @@ namespace
         SWC_FORCE_ASSERT(segment.findAllocation(allocation, storage.offset));
         const std::scoped_lock allocationLock(segment.allocationMutex(allocation.offset));
         *segment.ptr<void*>(storage.offset) = address;
-    }
-
-    fs::path workOrTemporaryDirectory(const CompilerInstance& compiler)
-    {
-        const Utf8 workDir = CompilerInstance::buildCfgString(compiler.buildCfg().workDir);
-        if (!workDir.empty())
-            return FileSystem::absolutePathNoThrow(fs::path(workDir.c_str()));
-        if (!compiler.cmdLine().workDir.empty())
-            return FileSystem::absolutePathNoThrow(compiler.cmdLine().workDir);
-        return FileSystem::absolutePathNoThrow(Os::getTemporaryPath());
-    }
-
-    fs::path generatedSourceOutputDirectory(const CompilerInstance& compiler)
-    {
-        if (compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable && !compiler.buildCfg().backend.debugInfo)
-            return workOrTemporaryDirectory(compiler);
-
-        const Utf8 outDir = CompilerInstance::buildCfgString(compiler.buildCfg().outDir);
-        if (!outDir.empty())
-            return FileSystem::absolutePathNoThrow(fs::path(outDir.c_str()));
-        if (!compiler.cmdLine().outDir.empty())
-            return FileSystem::absolutePathNoThrow(compiler.cmdLine().outDir);
-        if (!compiler.cmdLine().exportApiDir.empty())
-            return FileSystem::absolutePathNoThrow(compiler.cmdLine().exportApiDir);
-
-        return workOrTemporaryDirectory(compiler);
-    }
-
-    fs::path generatedSourceDumpPath(const CompilerInstance& compiler, const uint32_t threadIndex)
-    {
-        const fs::path directory = generatedSourceOutputDirectory(compiler);
-        const Utf8     baseName  = generatedSourceDumpBaseName(compiler);
-        return (directory / std::format("{}.gen.{}.swgsrc", baseName.c_str(), threadIndex)).lexically_normal();
     }
 
     void initRuntimeContextTlsId()
@@ -1257,11 +1197,6 @@ ExitCode CompilerInstance::run()
         // goes through. runWorkspace() makes the same call once it knows how many modules it builds.
         global().logger().setStagesDetailed(true);
         processCommand();
-        if (!cmdLine().dryRun && !cmdLine().showConfig)
-        {
-            TaskContext ctx(*this);
-            (void) flushGeneratedSourceDumps(ctx);
-        }
 
         exitCode = Stats::getNumErrors() > 0 ? ExitCode::CompileError : ExitCode::Success;
     }
@@ -1760,49 +1695,6 @@ std::vector<SemaEscapeSummaryEdge> CompilerInstance::takeEscapeSummaryEdges()
     return std::exchange(escapeSummaryEdges_, {});
 }
 
-Result CompilerInstance::appendGeneratedSource(GeneratedSourceAppendResult& outResult, Utf8& outBecause, const std::string_view sectionText, const uint32_t codeOffsetInSection)
-{
-    outResult = {};
-    outBecause.clear();
-
-    SWC_ASSERT(codeOffsetInSection <= sectionText.size());
-
-    const auto threadIndex = static_cast<uint32_t>(JobManager::threadIndex());
-    auto&      generated   = perThreadData_[threadIndex].generatedSource;
-    if (generated.path.empty())
-        generated.path = generatedSourceDumpPath(*this, threadIndex);
-
-    outResult.path            = generated.path;
-    outResult.codeStartOffset = codeOffsetInSection;
-    outResult.lineOffset      = generated.nextLineOffset;
-    outResult.snapshot        = sectionText;
-    if (!outResult.snapshot.empty() && !endsWithLineBreak(outResult.snapshot.view()))
-        outResult.snapshot += "\n";
-
-    if (!outResult.snapshot.empty())
-    {
-        generated.content += outResult.snapshot;
-        generated.nextLineOffset += Utf8Helper::countLineBreaks(outResult.snapshot.view());
-        generated.dirty = true;
-    }
-
-    return Result::Continue;
-}
-
-bool CompilerInstance::tryGetGeneratedSourceContent(const fs::path& path, std::string_view& outContent) const
-{
-    const fs::path normalized = path.lexically_normal();
-    for (const PerThreadData& td : perThreadData_)
-    {
-        if (!td.generatedSource.path.empty() && td.generatedSource.path == normalized)
-        {
-            outContent = td.generatedSource.content.view();
-            return true;
-        }
-    }
-    return false;
-}
-
 std::array<uint8_t, 32> CompilerInstance::sourceFileChecksum(const SourceFile& file) const
 {
     const fs::path path = file.path();
@@ -1813,67 +1705,11 @@ std::array<uint8_t, 32> CompilerInstance::sourceFileChecksum(const SourceFile& f
             return it->second;
     }
 
-    std::string_view content;
-    if (!file.hasFlag(FileFlagsE::CustomSrc) || !tryGetGeneratedSourceContent(path, content))
-        content = file.sourceView();
+    const std::string_view        content  = file.sourceView();
     const std::array<uint8_t, 32> checksum = sha256(std::span{reinterpret_cast<const std::byte*>(content.data()), content.size()});
 
     const std::unique_lock lock(sourceChecksumsMutex_);
     return sourceChecksums_.try_emplace(path, checksum).first->second;
-}
-
-namespace
-{
-    Result reportAstFileWriteFailure(TaskContext& ctx, const fs::path& path, const Utf8& because)
-    {
-        Diagnostic diag = Diagnostic::get(DiagnosticId::sema_err_ast_file_write_failed);
-        diag.addArgument(Diagnostic::ARG_PATH, Utf8(path));
-        diag.addArgument(Diagnostic::ARG_BECAUSE, because);
-        diag.report(ctx);
-        return Result::Error;
-    }
-
-    // The system's reason for a failed stream operation, or the operation itself when it gave none.
-    Utf8 streamFailureReason(FileSystem::IoProblem problem)
-    {
-        const Utf8 because = Os::systemError();
-        if (because.empty())
-            return FileSystem::describeIoProblem(problem);
-        return FileSystem::normalizeSystemMessage(because);
-    }
-}
-
-Result CompilerInstance::flushGeneratedSourceDumps(TaskContext& ctx)
-{
-    for (PerThreadData& td : perThreadData_)
-    {
-        auto& generated = td.generatedSource;
-        if (!generated.dirty || generated.path.empty())
-            continue;
-
-        std::error_code ec;
-        fs::create_directories(generated.path.parent_path(), ec);
-        if (ec)
-            return reportAstFileWriteFailure(ctx, generated.path, FileSystem::normalizeSystemMessage(ec));
-
-        std::ofstream generatedStream(generated.path, std::ios::binary | std::ios::trunc);
-        if (!generatedStream.is_open())
-            return reportAstFileWriteFailure(ctx, generated.path, streamFailureReason(FileSystem::IoProblem::OpenWrite));
-
-        if (!generated.content.empty())
-            generatedStream.write(generated.content.data(), static_cast<std::streamsize>(generated.content.size()));
-
-        if (!generatedStream)
-            return reportAstFileWriteFailure(ctx, generated.path, streamFailureReason(FileSystem::IoProblem::Write));
-
-        generatedStream.close();
-        if (!generatedStream)
-            return reportAstFileWriteFailure(ctx, generated.path, streamFailureReason(FileSystem::IoProblem::CloseWrite));
-
-        generated.dirty = false;
-    }
-
-    return Result::Continue;
 }
 
 void CompilerInstance::registerInMemoryFile(fs::path path, const std::string_view content)

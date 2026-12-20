@@ -874,35 +874,13 @@ namespace
         return Result::Continue;
     }
 
-    bool canInferImplicitCompilerReturnType(const Sema& sema, const SymbolFunction& sym)
+    // #run and compiler-function returns persist stack-backed payloads into the
+    // compiler segment before the local frame dies, so returning those locals does
+    // not leak a borrow.
+    bool returnValueIsMaterializedByCompiler(const SymbolFunction& sym)
     {
         const AstNode* declNode = sym.decl();
-        if (!declNode)
-            return false;
-        if (declNode->is(AstNodeId::CompilerRunBlock))
-            return true;
-        if (declNode->is(AstNodeId::CompilerFunc))
-            return sema.token(declNode->codeRef()).id == TokenId::CompilerAst;
-
-        return false;
-    }
-
-    // #ast returns become cloned source. #run and compiler-function returns
-    // persist stack-backed payloads into the compiler segment before the local
-    // frame dies, so returning those locals does not leak a borrow.
-    bool returnValueIsMaterializedByCompiler(const Sema& sema, const SymbolFunction& sym)
-    {
-        const AstNode* declNode = sym.decl();
-        if (!declNode)
-            return false;
-
-        if (declNode->is(AstNodeId::CompilerRunBlock) || declNode->is(AstNodeId::CompilerFunc))
-            return true;
-
-        if (declNode->is(AstNodeId::CompilerShortFunc))
-            return sema.token(declNode->codeRef()).id == TokenId::CompilerAst;
-
-        return false;
+        return declNode && (declNode->is(AstNodeId::CompilerRunBlock) || declNode->is(AstNodeId::CompilerFunc));
     }
 
     const SemaInlinePayload* resolveReturnContextPayload(const SemaInlinePayload* payload, const bool directInlineBody)
@@ -938,10 +916,10 @@ namespace
     bool returnValueIsCompilerMaterialized(Sema& sema)
     {
         if (const SemaInlinePayload* inlinePayload = nearestReturnContextPayload(sema))
-            return inlinePayload->sourceFunction && returnValueIsMaterializedByCompiler(sema, *inlinePayload->sourceFunction);
+            return inlinePayload->sourceFunction && returnValueIsMaterializedByCompiler(*inlinePayload->sourceFunction);
 
         const SymbolFunction* currentFn = sema.currentFunction();
-        return currentFn && returnValueIsMaterializedByCompiler(sema, *currentFn);
+        return currentFn && returnValueIsMaterializedByCompiler(*currentFn);
     }
 
     Result resolveReturnTypeRef(Sema& sema, AstNodeRef exprRef, TypeRef& outTypeRef)
@@ -961,7 +939,7 @@ namespace
             return Result::Error;
 
         outTypeRef = sym->returnTypeRef();
-        if (!outTypeRef.isValid() && canInferImplicitCompilerReturnType(sema, *sym))
+        if (!outTypeRef.isValid() && sym->decl() && sym->decl()->is(AstNodeId::CompilerRunBlock))
             return inferCompilerRunBlockReturnType(sema, *sym, exprRef, outTypeRef);
 
         return Result::Continue;
@@ -1009,7 +987,7 @@ namespace
         if (const SemaInlinePayload* inlinePayload = nearestReturnContextPayload(sema))
             return bindInlineResultRuntimeStorage(frame, sema, exprRef, *inlinePayload);
 
-        // '#run' and '#ast' returns are re-read out of the local frame and persisted into
+        // '#run' returns are re-read out of the local frame and persisted into
         // the compiler segment, so their value must stay where that path expects it.
         if (returnValueIsCompilerMaterialized(sema))
             return Result::Continue;

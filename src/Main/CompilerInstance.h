@@ -87,14 +87,6 @@ public:
         bool              hasSharedRuntimeHook = false;
     };
 
-    struct GeneratedSourceAppendResult
-    {
-        fs::path path;
-        Utf8     snapshot;
-        uint32_t codeStartOffset = 0;
-        uint32_t lineOffset      = 0;
-    };
-
     struct ResolvedSourceLocation
     {
         SourceCodeRange   codeRange;
@@ -377,15 +369,10 @@ public:
     void                               noteFreesPropagationDone(uint64_t signature);
     std::vector<SemaEscapeSummaryEdge> takeEscapeSummaryEdges();
     void                               onSymbolSemaCompleted(TaskContext& ctx, Symbol& symbol);
-    Result                             appendGeneratedSource(GeneratedSourceAppendResult& outResult, Utf8& outBecause, std::string_view sectionText, uint32_t codeOffsetInSection);
-    // Full in-memory content of the per-thread generated-source dump at the given path (the bytes that are
-    // flushed to the .gen.<thread>.swgsrc file). Used to checksum generated sources without racing the on-disk flush.
-    bool tryGetGeneratedSourceContent(const fs::path& path, std::string_view& outContent) const;
 
     // SHA-256 of a source file's content for the PDB/CodeView checksum: the bytes Visual Studio re-hashes
-    // from disk. For a generated source (CustomSrc) that is the whole per-thread .gen.<thread>.swgsrc dump,
-    // taken from memory at link time to avoid racing the on-disk flush, not a single section view. It is
-    // computed once per path: an archive writes one object per function, and each names its files.
+    // from disk. It is computed once per path: an archive writes one object per function, and each names
+    // its files.
     std::array<uint8_t, 32> sourceFileChecksum(const SourceFile& file) const;
     void                    registerInMemoryFile(fs::path path, std::string_view content);
     static Sema*            tryGetJobSema(Job* job);
@@ -587,7 +574,6 @@ private:
     ExitCode          runWorkspace(const DependencyPlan* preparedDependencies = nullptr);
     ExitCode          runWorkspacePublishPass(const DependencyPlan& dependencies) const;
     Result            runWorkspaceModule(const WorkspaceModuleRun& moduleRun, bool& outCompiled, std::unique_ptr<WorkspaceModuleLink>& outPending) const;
-    Result            flushGeneratedSourceDumps(TaskContext& ctx);
     const SourceView* findFirstSourceViewByNormalizedPath(const Utf8& normalizedPath) const;
     const SourceView* findSourceViewByNormalizedPathAndRuntimeLine(const Utf8& normalizedPath, uint32_t runtimeLine) const;
 

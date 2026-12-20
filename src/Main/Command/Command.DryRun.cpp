@@ -60,7 +60,6 @@ namespace
         size_t totalFiles          = 0;
         size_t rewrittenFiles      = 0;
         size_t unchangedFiles      = 0;
-        size_t skippedFmtFiles     = 0;
         size_t skippedInvalidFiles = 0;
     };
 
@@ -160,8 +159,6 @@ namespace
         {
             if (job->rewritten())
                 outPreview.rewrittenFiles++;
-            else if (job->skippedFmt())
-                outPreview.skippedFmtFiles++;
             else if (job->skippedInvalid())
                 outPreview.skippedInvalidFiles++;
             else
@@ -257,7 +254,6 @@ namespace
                     addPlanEntry(entries, index++, "Would", std::format("parse and format {}", formatFileCountWithSuffix(formatPreview.totalFiles, "")));
                     addPlanEntry(entries, index++, "Would", std::format("rewrite {}", formatFileCountWithSuffix(formatPreview.rewrittenFiles, " whose formatted output differs")));
                     addPlanEntry(entries, index++, "Would", std::format("skip {}", formatFileCountWithSuffix(formatPreview.unchangedFiles, " because formatted output is unchanged")));
-                    addPlanEntry(entries, index++, "Would", std::format("ignore {}", formatFileCountWithSuffix(formatPreview.skippedFmtFiles, " marked format-skipped")));
                     addPlanEntry(entries, index, "Would", std::format("ignore {}", formatFileCountWithSuffix(formatPreview.skippedInvalidFiles, " after parse errors")));
                 }
                 else

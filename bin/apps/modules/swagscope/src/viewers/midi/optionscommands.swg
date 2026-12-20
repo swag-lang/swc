@@ -20,7 +20,7 @@ impl Panel
     {
         var options: MidiOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.track or parsed.isSet.mode
+        if parsed.isSet(ref options.track) or parsed.isSet(ref options.mode)
         {
             if not .hasRoll()
             {
@@ -29,7 +29,7 @@ impl Panel
         }
 
         var track = Swag.U32.Max
-        if parsed.isSet.track and options.track != "all"
+        if parsed.isSet(ref options.track) and options.track != "all"
         {
             let number = catch StrConv.toU32(options.track) { return; }
             if not number or number > .roll.document.tracks.count
@@ -40,32 +40,32 @@ impl Panel
             track = number - 1
         }
 
-        if parsed.isSet.keyboardWidth and options.keyboardWidth >= KeyboardWidths.count
+        if parsed.isSet(ref options.keyboardWidth) and options.keyboardWidth >= KeyboardWidths.count
         {
             return
         }
 
-        if parsed.isSet.track
+        if parsed.isSet(ref options.track)
         {
             .roll.setTrack(track)
         }
 
-        if parsed.isSet.mode
+        if parsed.isSet(ref options.mode)
         {
             .roll.setMode(options.mode)
         }
 
-        if parsed.isSet.pitchLabels
+        if parsed.isSet(ref options.pitchLabels)
         {
             .setPitchLabelMode(options.pitchLabels)
         }
 
-        if parsed.isSet.keyboardWidth
+        if parsed.isSet(ref options.keyboardWidth)
         {
             .setKeyboardWidthMode(options.keyboardWidth)
         }
 
-        if parsed.isSet.scaleHighlight
+        if parsed.isSet(ref options.scaleHighlight)
         {
             .setScaleHighlight(options.scaleHighlight)
         }

@@ -2,14 +2,12 @@
 
 Usage: parallel-determinism.py <compiler> <root> [--build-cfg <cfg>] [--workers <count>] [--rounds <count>] [--compare-serial]
 
-The script generates, under <root>, a workspace whose shared library spreads '#ast' sections,
+The script generates, under <root>, a workspace whose shared library spreads functions,
 generic instances and constants over many files, and an executable that imports it. Workers
-append each '#ast' section to their own generated-source dump and intern constants in the
-order they reach them, so the scheduling differs from one build to the next. Each round
-rebuilds both modules from scratch and snapshots the output; every round must write the same
-bytes. With --compare-serial, the last round also changes the worker count to one.
-Per-worker '.swgsrc' dumps follow scheduling by design, and the artifact manifest records
-read times, so neither is compared. A division in each generated function exercises the source
+intern constants in the order they reach them, so the scheduling differs from one build to the
+next. Each round rebuilds both modules from scratch and snapshots the output; every round must
+write the same bytes. With --compare-serial, the last round also changes the worker count to
+one. The artifact manifest records read times, so it is not compared. A division in each generated function exercises the source
 location embedded in runtime safety checks. Local generic functions specialized under two
 instances of the same enclosing generic exercise native symbol ordering.
 """
@@ -43,7 +41,7 @@ def generate(workspace):
           'struct Cell!{T}\n{\n    value: T\n}\n\n'
           'impl Cell\n{\n    func doubled(me)->T => .value + .value\n}\n\n'
           'func twice!{T}(value: T)->T\n{\n    let cell: Cell!{T} = {value: value}\n    return cell.doubled()\n}\n\n'
-          '#ast "func generatedScale!{T}(value: T, factor: T)->T => (value ^ factor) | factor"\n\n'
+          'func generatedScale!{T}(value: T, factor: T)->T => (value ^ factor) | factor\n\n'
           '#[Swag.NoInline]\n'
           'func specialized!{Packed: bool}(value: s64)->s64\n{\n'
           '    #[Swag.NoInline]\n'
@@ -62,8 +60,8 @@ def generate(workspace):
         kind = types[part % len(types)]
         packed = 'true' if part % 2 else 'false'
         write(provider / 'src' / f'part{part}.swg',
-              f'#ast "func generated{part}(x: s64)->s64 => ({part} + 64) / (x + 1)"\n'
-              f'#ast "const Label{part} = \\"label-{part}\\""\n\n'
+              f'func generated{part}(x: s64)->s64 => ({part} + 64) / (x + 1)\n'
+              f'const Label{part} = "label-{part}"\n\n'
               f'const Table{part} = [{", ".join(str(part * 7 + index) for index in range(8))}]\n\n'
               f'public func value{part}(x: s64)->s64\n{{\n'
               f'    var total = generated{part}(x) + cast(s64, twice(cast({kind}, {part % 50})))\n'
@@ -90,7 +88,7 @@ def build(compiler, workspace, options):
 
 
 def compared(path):
-    return path.suffix != '.swgsrc' and path.name != '.swc-artifacts'
+    return path.name != '.swc-artifacts'
 
 
 def snapshot(output):

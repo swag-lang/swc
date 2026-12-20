@@ -100,15 +100,14 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 - Evidence: [the semantic wait checker](../src/Compiler/Sema/Helpers/SemaCycle.cpp)
   suppresses stalled dependency reports once an error is known. Failed constants, aliases,
-  field types, return types, impl blocks, enums, generic bodies, `#static if` conditions and
-  `#ast` text with its own error leave each a single report beside an independent error
-  (`errors/sema/cascade_independent_errors.swg`). Two shapes still hide an independent unknown
-  name that follows them: a failed `using` and a failed `#ast #run`, since either could have
-  supplied the name. A module that fails to compile stops its importers from being analyzed.
+  field types, return types, impl blocks, enums, generic bodies and `#static if` conditions
+  leave each a single report beside an independent error
+  (`errors/sema/cascade_independent_errors.swg`). A failed `using` still hides an independent
+  unknown name that follows it, since it could have supplied the name. A module that fails to compile stops its importers from being analyzed.
 - Next: find a cascade from a generic, imported or generated declaration that reports a second
-  error. Probe an imported generic instance of a failed declaration and a generated
-  declaration whose text is valid but names a failed one. Only then decide whether a failed
-  `using` or `#ast #run` may keep hiding every later unknown name in its scope.
+  error. Probe an imported generic instance of a failed declaration and a mixin declaration
+  that names a failed one. Only then decide whether a failed `using` may keep hiding every
+  later unknown name in its scope.
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.query.001, compiler.query.003.

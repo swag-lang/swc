@@ -1244,15 +1244,15 @@ private impl Panel
         if rangeExport
         {
             var range: PageRange
-            if not parsed.isSet.page and parsePageRange(options.range, pages, ref range)
+            if not parsed.isSet(ref options.page) and parsePageRange(options.range, pages, ref range)
             {
                 let stem = Path.fileNameWithoutExtension(.fileName) orelse .fileName.toString()
                 .startPageRangeExport(range, options.path, stem, options.dpi)
             }
         }
-        else if not parsed.isSet.range and (not parsed.isSet.page or (options.page and options.page <= pages))
+        else if not parsed.isSet(ref options.range) and (not parsed.isSet(ref options.page) or (options.page and options.page <= pages))
         {
-            let page = parsed.isSet.page ? options.page - 1 : .pdfView.pageIndex
+            let page = parsed.isSet(ref options.page) ? options.page - 1 : .pdfView.pageIndex
             .startPageExport(page, options.path, options.dpi)
         }
     }

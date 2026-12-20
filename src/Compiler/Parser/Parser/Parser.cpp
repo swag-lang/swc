@@ -588,7 +588,7 @@ AstNodeRef Parser::parseGenerated(TaskContext& ctx, Ast& ast, SourceView& srcVie
 
     // Generated parsing temporarily swaps the owner AST source view so token/code
     // locations are wired to the generated snippet. That state lives on the shared
-    // AST, so concurrent #ast parses for the same source file must serialize here.
+    // AST, so concurrent generated parses for the same source file must serialize here.
     const std::scoped_lock generatedParseLock(ast_->generatedParseMutex());
 
     firstToken_                     = &srcView.tokens().front();

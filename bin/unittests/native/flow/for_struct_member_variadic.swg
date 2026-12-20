@@ -2,8 +2,8 @@
 
 // A string MEMBER reached through a const-pointer loop binding, passed to an
 // untyped variadic: the box must carry the member's address as its data, not
-// the member's first field bits. Mirrors the IsSet #ast generator in core's
-// commandline.swg (`for f in typeof.fields ... appendFormat("%", f.name)`).
+// the member's first field bits. Mirrors a reflection loop such as
+// `for f in #typeof(T).fields ... appendFormat("%", f.name)`.
 struct Tagged
 {
     name: string

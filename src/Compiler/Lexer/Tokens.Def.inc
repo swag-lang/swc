@@ -171,7 +171,6 @@ SWC_TOKEN_DEF(KwdGlobal, "global", TokenIdKindE::Keyword | TokenIdKindE::Storage
 
 SWC_TOKEN_DEF(CompilerGlobal, "#global", TokenIdKindE::Compiler)
 SWC_TOKEN_DEF(CompilerRun, "#run", TokenIdKindE::Compiler | TokenIdKindE::Func)
-SWC_TOKEN_DEF(CompilerAst, "#ast", TokenIdKindE::Compiler | TokenIdKindE::Func)
 SWC_TOKEN_DEF(CompilerFuncTest, "#test", TokenIdKindE::Compiler | TokenIdKindE::Func | TokenIdKindE::NativeArtifactCompilerFunc)
 SWC_TOKEN_DEF(CompilerFuncInit, "#init", TokenIdKindE::Compiler | TokenIdKindE::Func | TokenIdKindE::NativeArtifactCompilerFunc)
 SWC_TOKEN_DEF(CompilerFuncDrop, "#drop", TokenIdKindE::Compiler | TokenIdKindE::Func | TokenIdKindE::NativeArtifactCompilerFunc)

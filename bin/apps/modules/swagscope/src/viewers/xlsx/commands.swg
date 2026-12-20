@@ -181,14 +181,14 @@ impl Panel
         let sheet   = unwrap grid.sheet
         var options: FilterOptions
         let parsed  = catch CommandLine.parse(ref options, arguments) { return; }
-        let address = parsed.isSet.address ? catch Address.parse(options.address) { return; } : grid.selected
+        let address = parsed.isSet(ref options.address) ? catch Address.parse(options.address) { return; } : grid.selected
         let filter  = sheet.filterAt(address)
         if not filter
         {
             let pivot = sheet.pivotFilterAt(address)
             if pivot != Swag.U64.Max and
-               not parsed.isSet.value and
-               not parsed.isSet.choices and
+               not parsed.isSet(ref options.value) and
+               not parsed.isSet(ref options.choices) and
                not options.clear and
                not options.select
             {
@@ -198,8 +198,8 @@ impl Panel
             return
         }
 
-        if not parsed.isSet.value and
-           not parsed.isSet.choices and
+        if not parsed.isSet(ref options.value) and
+           not parsed.isSet(ref options.choices) and
            not options.clear and
            not options.select
         {
@@ -212,11 +212,14 @@ impl Panel
             return
         }
 
-        if options.clear and not parsed.isSet.value and not options.select and not parsed.isSet.choices
+        if options.clear and
+           not parsed.isSet(ref options.value) and
+           not options.select and
+           not parsed.isSet(ref options.choices)
         {
             grid.setColumnFilter(address, "")
         }
-        else if options.select and not options.clear and not parsed.isSet.value
+        else if options.select and not options.clear and not parsed.isSet(ref options.value)
         {
             let available = filter.valueChoices(sheet, address.column)
             var values: Array!{string}
@@ -233,7 +236,10 @@ impl Panel
             filter.setValues(address.column, values.toSlice())
             grid.refreshFilter(address)
         }
-        else if parsed.isSet.value and not options.clear and not options.select and not parsed.isSet.choices
+        else if parsed.isSet(ref options.value) and
+                not options.clear and
+                not options.select and
+                not parsed.isSet(ref options.choices)
         {
             let kind = filter.editKind(address.column)
             if kind == .Value
@@ -254,7 +260,7 @@ impl Panel
     {
         var options: PivotOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if not options.pivot or (parsed.isSet.sheet and not options.sheet)
+        if not options.pivot or (parsed.isSet(ref options.sheet) and not options.sheet)
         {
             return
         }
@@ -284,7 +290,9 @@ impl Panel
             }
 
         case WorkbookCommands.PivotPage:
-            if not pivot.cache.page or .pivotLoad.started or (options.restore and parsed.isSet.choices)
+            if not pivot.cache.page or
+               .pivotLoad.started or
+               (options.restore and parsed.isSet(ref options.choices))
             {
                 return
             }

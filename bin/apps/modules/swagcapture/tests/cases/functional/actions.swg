@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-// accept() is generated from the newCmdId scope prefix (see acceptOwnCmdIds): an
+// accept() matches the action's own 'CommandPrefix' (see acceptOwnCmdIds): an
 // action must accept its own ids and reject those of every other action.
 #test
 {

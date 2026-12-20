@@ -232,7 +232,9 @@ impl ViewCommands
                 {
                     var input: PickArguments
                     let parsed = try CommandLine.parse(ref input, arguments)
-                    if not parsed.isSet.x or not parsed.isSet.y or (parsed.isSet.frame and input.frame == 0)
+                    if not parsed.isSet(ref input.x) or
+                       not parsed.isSet(ref input.y) or
+                       (parsed.isSet(ref input.frame) and input.frame == 0)
                     {
                         fail BadParameterError{"Picking needs x and y and an optional positive frame serial"}
                     }
@@ -281,7 +283,7 @@ impl ViewCommands
                 {
                     var input: PipelineStatisticsArguments
                     let parsed = try CommandLine.parse(ref input, arguments)
-                    if not parsed.isSet.enabled
+                    if not parsed.isSet(ref input.enabled)
                     {
                         fail BadParameterError{"pipeline statistics need --enabled"}
                     }
@@ -349,13 +351,13 @@ private func profileCommand(view: *View, arguments: [..] const string)->Snapshot
 
     var input: ProfileArguments
     let parsed = try CommandLine.parse(ref input, arguments)
-    if input.stop and not parsed.isSet.start and not parsed.isSet.durationMs
+    if input.stop and not parsed.isSet(ref input.start) and not parsed.isSet(ref input.durationMs)
     {
         return view.snapshot.stop()
     }
 
-    if not parsed.isSet.stop and
-       ((input.start and not parsed.isSet.durationMs) or (not parsed.isSet.start and input.durationMs))
+    if not parsed.isSet(ref input.stop) and
+       ((input.start and not parsed.isSet(ref input.durationMs)) or (not parsed.isSet(ref input.start) and input.durationMs))
     {
         return try view.snapshot.start(ref view.hud, input.durationMs)
     }
@@ -396,12 +398,12 @@ private func moveCommandCamera(camera: *OrbitCamera, arguments: [..] const strin
 {
     var input: CameraMove
     let parsed = try CommandLine.parse(ref input, arguments)
-    if not parsed.isSet.yawDegrees and
-       not parsed.isSet.pitchDegrees and
-       not parsed.isSet.right and
-       not parsed.isSet.up and
-       not parsed.isSet.forward and
-       not parsed.isSet.dollyFactor
+    if not parsed.isSet(ref input.yawDegrees) and
+       not parsed.isSet(ref input.pitchDegrees) and
+       not parsed.isSet(ref input.right) and
+       not parsed.isSet(ref input.up) and
+       not parsed.isSet(ref input.forward) and
+       not parsed.isSet(ref input.dollyFactor)
     {
         fail BadParameterError{"A camera move needs at least one orbit, translation or dolly argument"}
     }
@@ -441,12 +443,12 @@ private func setCommandCamera(camera: *OrbitCamera, arguments: [..] const string
 {
     var input: CameraPose
     let parsed = try CommandLine.parse(ref input, arguments)
-    if not parsed.isSet.x or
-       not parsed.isSet.y or
-       not parsed.isSet.z or
-       not parsed.isSet.distance or
-       not parsed.isSet.yawDegrees or
-       not parsed.isSet.pitchDegrees
+    if not parsed.isSet(ref input.x) or
+       not parsed.isSet(ref input.y) or
+       not parsed.isSet(ref input.z) or
+       not parsed.isSet(ref input.distance) or
+       not parsed.isSet(ref input.yawDegrees) or
+       not parsed.isSet(ref input.pitchDegrees)
     {
         fail BadParameterError{"A camera pose needs x, y, z, distance, yaw-degrees and pitch-degrees"}
     }

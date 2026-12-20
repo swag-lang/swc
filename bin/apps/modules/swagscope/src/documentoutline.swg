@@ -186,7 +186,7 @@ impl DocumentOutline
     {
         var options: OutlineHeadingOptions
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
-        if parsed.isSet.target
+        if parsed.isSet(ref options.target)
         {
             for heading in .headings where heading.sourceOffset == options.target
             {

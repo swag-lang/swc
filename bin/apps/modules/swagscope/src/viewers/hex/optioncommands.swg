@@ -31,7 +31,7 @@ impl Panel
         let parsed = catch CommandLine.parse(ref options, arguments) { return; }
         var row    = .rowWidthIndex
         var width  = .valueWidthIndex
-        if parsed.isSet.rowWidth
+        if parsed.isSet(ref options.rowWidth)
         {
             let index = Slice.findLinear(ByteRows, options.rowWidth)
             if index >= ByteRows.count
@@ -42,7 +42,7 @@ impl Panel
             row = cast(u32, index)
         }
 
-        if parsed.isSet.valueWidth
+        if parsed.isSet(ref options.valueWidth)
         {
             let index = Slice.findLinear(ValueWidths, options.valueWidth)
             if index >= ValueWidths.count
@@ -53,27 +53,27 @@ impl Panel
             width = cast(u32, index)
         }
 
-        if parsed.isSet.format and options.format == .Float and width < 2
+        if parsed.isSet(ref options.format) and options.format == .Float and width < 2
         {
             return
         }
 
-        if parsed.isSet.rowWidth
+        if parsed.isSet(ref options.rowWidth)
         {
             .setRowWidth(row)
         }
 
-        if parsed.isSet.valueWidth
+        if parsed.isSet(ref options.valueWidth)
         {
             .setValueWidth(width)
         }
 
-        if parsed.isSet.format
+        if parsed.isSet(ref options.format)
         {
             .setFormat(cast(u32, options.format))
         }
 
-        if parsed.isSet.bigEndian
+        if parsed.isSet(ref options.bigEndian)
         {
             .setBigEndian(options.bigEndian)
         }

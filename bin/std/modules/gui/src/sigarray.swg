@@ -15,23 +15,11 @@ private func signalParameterCount!{F}()->u64
     return parameters ? parameters!.count : 0
 }
 
-private struct SignalArgumentSource!{First: u64, Count: u64}
+// Returns the argument at `Index`, cast to the type the callback type `F` declares there.
+#[Swag.Inline]
+private func signalArgument!{F, Index: u64}(params: ...)->#decltype(signalParameterType!{F}(Index))
 {
-    #static if Count == 0
-    {
-        const Text = ""
-    }
-    else if Count == 1
-    {
-        const Text = #stringof("assume cast(#decltype(signalParameterType!{#decltype(fn)}(", First,
-                               ")), params[", First, "])")
-    }
-    else
-    {
-        const Half = Count / 2
-        const Text = #stringof(SignalArgumentSource!{First, Half}.Text, ", ",
-                               SignalArgumentSource!{First + Half, Count - Half}.Text)
-    }
+    return assume cast(#decltype(signalParameterType!{F}(Index)), params[Index])
 }
 
 // Ordered collection of callbacks that can be suspended as a nested scope.
@@ -91,6 +79,8 @@ impl SigArray
     }
 
     // Invokes all registered callbacks in registration order unless disabled.
+    //
+    // `params` must match the parameters of `T`, which can declare at most four.
     mtd call(params: ...)
     {
         if .suspendDepth
@@ -104,7 +94,33 @@ impl SigArray
 
         for fn in .callbacks
         {
-            #ast("fn(", SignalArgumentSource!{0, ParameterCount}.Text, ")")
+            #static if ParameterCount == 0
+            {
+                fn()
+            }
+            else if ParameterCount == 1
+            {
+                fn(signalArgument!{T, 0}(params))
+            }
+            else if ParameterCount == 2
+            {
+                fn(signalArgument!{T, 0}(params), signalArgument!{T, 1}(params))
+            }
+            else if ParameterCount == 3
+            {
+                fn(signalArgument!{T, 0}(params), signalArgument!{T, 1}(params), signalArgument!{T, 2}(params))
+            }
+            else if ParameterCount == 4
+            {
+                fn(signalArgument!{T, 0}(params),
+                   signalArgument!{T, 1}(params),
+                   signalArgument!{T, 2}(params),
+                   signalArgument!{T, 3}(params))
+            }
+            else
+            {
+                #error("a signal callback takes at most four parameters")
+            }
         }
     }
 }

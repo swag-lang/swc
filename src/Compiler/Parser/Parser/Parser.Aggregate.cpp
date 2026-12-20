@@ -142,7 +142,6 @@ AstNodeRef Parser::parseAggregateValue()
         case TokenId::SymLeftCurly:
             return parseCompound<AstNodeId::AggregateBody>(TokenId::SymLeftCurly);
 
-        case TokenId::CompilerAst:
         case TokenId::CompilerRun:
             return parseCompilerFunc();
 

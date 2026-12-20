@@ -121,28 +121,14 @@ AstNodeRef Parser::parseCompilerFunc()
         auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::CompilerFunc>(consume());
         if (is(TokenId::SymLeftCurly))
             nodePtr->nodeBodyRef = parseFunctionBody();
-        else if (what == TokenId::CompilerAst)
-            nodePtr->nodeBodyRef = parseExpression();
         else
             nodePtr->nodeBodyRef = parseEmbeddedStmt();
 
         return nodeRef;
     }
 
-    const TokenRef tokRef   = consume();
-    auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::CompilerShortFunc>(tokRef);
-    if (what != TokenId::CompilerAst)
-        nodePtr->nodeBodyRef = parseEmbeddedStmt();
-    else if (is(TokenId::SymLeftParen))
-    {
-        // '#ast(part, ...)' writes its parts one after the other into the generated source.
-        SmallVector<AstNodeRef> nodeParts;
-        parseCompilerArgumentList(tokRef, 1, UINT32_MAX, false, nodeParts);
-        nodePtr->spanPartsRef = ast_->pushSpan(nodeParts.span());
-    }
-    else
-        nodePtr->nodeBodyRef = parseExpression();
-
+    auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::CompilerShortFunc>(consume());
+    nodePtr->nodeBodyRef    = parseEmbeddedStmt();
     return nodeRef;
 }
 

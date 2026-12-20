@@ -280,12 +280,6 @@ class Sema
     friend class SemaJob;
 
 public:
-    struct ActiveCompilerAstExpansion
-    {
-        Utf8            generatedCode;
-        SourceCodeRange codeRange;
-    };
-
     Sema(TaskContext& ctx, NodePayload& payloadContext, bool declPass);
     Sema(TaskContext& ctx, NodePayload& payloadContext, AstNodeRef root, bool declPass);
     Sema(TaskContext& ctx, Sema& parent, AstNodeRef root);
@@ -377,8 +371,6 @@ public:
     // Assign the next with-subject rank; see SemaScope::AutoMemberBinding::order.
     static uint64_t nextAutoMemberOrder();
 
-    std::vector<ActiveCompilerAstExpansion>&       compilerAstExpansions() { return compilerAstExpansions_; }
-    const std::vector<ActiveCompilerAstExpansion>& compilerAstExpansions() const { return compilerAstExpansions_; }
 
     SemaFrame&                 frame() { return frames_.back(); }
     const SemaFrame&           frame() const { return frames_.back(); }
@@ -707,7 +699,6 @@ public:
     SemaScope* pushScopePopOnPostNode(SemaScopeFlags flags, AstNodeRef popNodeRef = AstNodeRef::invalid());
 
     void deferPostNodeAction(AstNodeRef nodeRef, std::function<Result(Sema&, AstNodeRef)> callback);
-    void processCurrentPostNodePopsNow();
 
     Result waitIdentifier(IdentifierRef idRef, const SourceCodeRef& codeRef);
     Result waitScopedMember(IdentifierRef idRef, const SourceCodeRef& codeRef);
@@ -802,27 +793,18 @@ private:
     void errorCleanupNode(AstNodeRef nodeRef, AstNode& node);
     void cleanupFailedVisit();
 
-    enum class DeferredTopLevelItemKind : uint8_t
-    {
-        SemaJob,
-        CompilerRun,
-        CompilerAst,
-    };
-
-    // Deferred items outlive the enclosing walk, so nested items retain its
-    // frame context. Top-level items can reuse the current base frame.
-    struct DeferredTopLevelItem
+    // A pending run outlives the enclosing walk, so a nested one retains its
+    // frame context. A top-level one can reuse the current base frame.
+    struct PendingTopLevelRun
     {
         AstNodeRef                       nodeRef;
-        DeferredTopLevelItemKind         kind;
         std::shared_ptr<const SemaFrame> frame;
     };
 
     Result runCurrentVisit();
-    Result processDeferredTopLevelItems();
-    Result processDeferredTopLevelNode(const DeferredTopLevelItem& item, uint32_t insertIndex);
-    Result processPendingTopLevelCompilerRuns(uint32_t insertIndex);
-    void   deferTopLevelItem(AstNodeRef nodeRef, DeferredTopLevelItemKind kind);
+    Result processPendingTopLevelCompilerRun(const PendingTopLevelRun& run);
+    Result processPendingTopLevelCompilerRuns();
+    void   deferTopLevelCompilerRun(AstNodeRef nodeRef);
     void   enqueueTopLevelSemaJob(AstNodeRef nodeRef);
 
     void   processDeferredPopsPostChild(AstNodeRef nodeRef, AstNodeRef childRef);
@@ -915,16 +897,11 @@ private:
         std::function<Result(Sema&, AstNodeRef)> callback;
     };
 
-    std::vector<DeferredPostNodeAction>     deferredPostNodeActions_;
-    std::vector<ActiveCompilerAstExpansion> compilerAstExpansions_;
+    std::vector<DeferredPostNodeAction> deferredPostNodeActions_;
 
-    std::vector<DeferredTopLevelItem> deferredTopLevelItems_;
-    std::vector<DeferredTopLevelItem> pendingTopLevelCompilerRuns_;
-    uint32_t                          deferredTopLevelItemIndex_       = 0;
-    uint32_t                          deferredTopLevelItemInsertIndex_ = 0;
-    uint32_t                          pendingTopLevelCompilerRunIndex_ = 0;
-    bool                              deferTopLevelItems_              = false;
-    bool                              deferredTopLevelItemRunning_     = false;
+    std::vector<PendingTopLevelRun> pendingTopLevelCompilerRuns_;
+    uint32_t                        pendingTopLevelCompilerRunIndex_  = 0;
+    bool                            pendingTopLevelCompilerRunActive_ = false;
 };
 
 SWC_END_NAMESPACE();

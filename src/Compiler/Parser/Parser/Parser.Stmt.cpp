@@ -1017,7 +1017,6 @@ AstNodeRef Parser::parseTopLevelStmt()
         case TokenId::CompilerFuncPreMain:
         case TokenId::CompilerFuncInit:
         case TokenId::CompilerFuncDrop:
-        case TokenId::CompilerAst:
         case TokenId::CompilerRun:
             return parseCompilerFunc();
 
@@ -1209,7 +1208,6 @@ AstNodeRef Parser::parseEmbeddedStmt()
             return nodeRef;
         }
 
-        case TokenId::CompilerAst:
         case TokenId::CompilerRun:
             return parseCompilerFunc();
 

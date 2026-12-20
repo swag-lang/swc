@@ -226,8 +226,6 @@ namespace ModuleApi
 
     bool isPublishedFile(const fs::path& path)
     {
-        // Per-worker .swgsrc dumps are diagnostic artifacts, flushed independently after
-        // compilation. They travel with native artifacts, not the imported source snapshot.
         const fs::path extension = path.extension();
         return extension == ".swg" || extension == ".swgs" || extension == ".deps" || path.filename() == ".swc-deps";
     }

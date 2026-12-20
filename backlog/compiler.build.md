@@ -408,21 +408,18 @@ backends are the supported architecture. Refresh measurements before using them 
 ### compiler.build.124 — Parallel builds emit different artifacts for the same input
 
 - Evidence: with 4 workers, repeated `gui` workspace rebuilds no longer differ in most symbol
-  names, symbol order, `earlyReadParams` or folded functions: a function declared by an `#ast`
-  section is located by the code that generated it rather than by the per-worker dump that
-  received it, a tie key also carries the arguments of enclosing generic function instances,
-  and `earlyReadParams` no longer depends on how far other bodies had progressed.
+  names, symbol order, `earlyReadParams` or folded functions: a tie key also carries the
+  arguments of enclosing generic function instances, and `earlyReadParams` no longer depends
+  on how far other bodies had progressed.
   `tools/compiler/parallel-determinism.py` (workspace stage) rebuilds a library and its consumer three
   times and compares every artifact. With the DevMode compiler, three `gui` rebuilds then differ
   only in `pixel`. Release builds still vary in `writesFields` of
   `render_cpu.update_texture` in `pixel.swg` (one field or the whole context) and in the size
   of `read_utf8_chunk` in `core` (2120 or 2136 bytes). Both follow summaries read before they
   are final.
-- Evidence: a runtime safety location in `#ast`-generated code now points to the source that
-  generated it. Adding checked divisions to the workspace determinism case made the old compiler's
-  shared library and static archive differ on its second build. With the new locations, twelve
-  DevMode builds with six workers emitted identical artifacts. Per-worker `.swgsrc` dumps and
-  the manifest's read times differ by design.
+- Evidence: a checked division in each function of the workspace determinism case embeds
+  runtime safety locations; twelve DevMode builds with six workers emitted identical artifacts.
+  The manifest's read times differ by design.
 - Evidence: parallel `pixel` rebuilds can keep the same function order and still emit different
   `.text` bytes in `RenderCpu.tryDrawStrokeIntervalBand`, `RenderCpu.drawScanFillBand`,
   `RenderCpu.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.

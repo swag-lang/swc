@@ -131,10 +131,10 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     Swag.require(options.enabled)
     Swag.require(options.mode == .Gamma)
 
-    Swag.require(result.isSet.delta)
-    Swag.require(result.isSet.count)
-    Swag.require(result.isSet.enabled)
-    Swag.require(result.isSet.mode)
+    Swag.require(result.isSet(ref options.delta))
+    Swag.require(result.isSet(ref options.count))
+    Swag.require(result.isSet(ref options.enabled))
+    Swag.require(result.isSet(ref options.mode))
 }
 
 #test
@@ -177,7 +177,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: NameOptions
     let result = expect CommandLine.parse(ref options, ["-n:Alice"])
     Swag.require(options.name == "Alice")
-    Swag.require(result.isSet.name)
+    Swag.require(result.isSet(ref options.name))
 }
 
 #test
@@ -186,7 +186,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     let path   = "C:\\Users\\Alice\\temp\\file.txt"
     let result = expect CommandLine.parse(ref options, ["-labels", path, "Alice"])
     Swag.require(assertStringValues(options.labels, [path, "Alice"]))
-    Swag.require(result.isSet.labels)
+    Swag.require(result.isSet(ref options.labels))
 }
 
 #test
@@ -194,7 +194,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: NameOptions
     let result = expect CommandLine.parse(ref options, ["-n:-Alice"])
     Swag.require(options.name == "-Alice")
-    Swag.require(result.isSet.name)
+    Swag.require(result.isSet(ref options.name))
 }
 
 // Unquoted strings are literal command-line values, including Windows path separators.
@@ -204,7 +204,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     let path   = "C:\\Users\\Alice\\temp\\file.txt"
     let result = expect CommandLine.parse(ref options, [Format.toString("--name=%", path)])
     Swag.require(options.name == path)
-    Swag.require(result.isSet.name)
+    Swag.require(result.isSet(ref options.name))
 }
 
 #test
@@ -214,7 +214,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     let split  = CommandLine.splitArguments(["-n="], {})
 
     Swag.require(options.name.isEmpty())
-    Swag.require(result.isSet.name)
+    Swag.require(result.isSet(ref options.name))
     Swag.require(result.unknown.count == 1 and result.unknown[0] == "Alice")
     Swag.require(split.count == 1 and split[0] == "-n")
     Swag.require(parseFailed(["-count=", "42"]))
@@ -225,8 +225,8 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: NumericOptions
     let result = expect CommandLine.parse(ref options, ["-enabled", "false"])
     Swag.require(not options.enabled)
-    Swag.require(result.isSet.enabled)
-    Swag.require(not result.isSet.threshold)
+    Swag.require(result.isSet(ref options.enabled))
+    Swag.require(not result.isSet(ref options.threshold))
 }
 
 #test
@@ -242,8 +242,8 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: NumericOptions
     let result = expect CommandLine.parse(ref options, ["-threshold", "-0.5"])
     Swag.require(options.threshold == -0.5)
-    Swag.require(result.isSet.threshold)
-    Swag.require(not result.isSet.enabled)
+    Swag.require(result.isSet(ref options.threshold))
+    Swag.require(not result.isSet(ref options.enabled))
 }
 
 #test
@@ -251,8 +251,8 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: ArrayOptions
     let result = expect CommandLine.parse(ref options, ["-values:-1", "2", "3"])
     Swag.require(Slice.equals(options.values.toSlice(), [-1, 2, 3]))
-    Swag.require(not result.isSet.labels)
-    Swag.require(result.isSet.values)
+    Swag.require(not result.isSet(ref options.labels))
+    Swag.require(result.isSet(ref options.values))
 }
 
 #test
@@ -260,8 +260,8 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: ArrayOptions
     let result = expect CommandLine.parse(ref options, ["-labels", "Bob Smith", "Alice"])
     Swag.require(assertStringValues(options.labels, ["Bob Smith", "Alice"]))
-    Swag.require(not result.isSet.values)
-    Swag.require(result.isSet.labels)
+    Swag.require(not result.isSet(ref options.values))
+    Swag.require(result.isSet(ref options.labels))
 }
 
 #test
@@ -269,8 +269,8 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: ArrayOptions
     let result = expect CommandLine.parse(ref options, ["-labels:-Bob", "Alice"])
     Swag.require(assertStringValues(options.labels, ["-Bob", "Alice"]))
-    Swag.require(not result.isSet.values)
-    Swag.require(result.isSet.labels)
+    Swag.require(not result.isSet(ref options.values))
+    Swag.require(result.isSet(ref options.labels))
 }
 
 #test
@@ -302,7 +302,9 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     Swag.require(options.delta == -7)
     Swag.require(options.count == -12)
     Swag.require(options.enabled)
-    Swag.require(result.isSet.delta and result.isSet.count and result.isSet.enabled)
+    Swag.require(result.isSet(ref options.delta) and
+                 result.isSet(ref options.count) and
+                 result.isSet(ref options.enabled))
 }
 
 // The leading non-option tokens become positionals when asked for, and parsing goes on.
@@ -353,7 +355,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
     var options: ArrayOptions
     let result = expect CommandLine.parse(ref options, ["-labels", "Bob", "-labels", "Alice"])
     Swag.require(assertStringValues(options.labels, ["Bob", "Alice"]))
-    Swag.require(result.isSet.labels)
+    Swag.require(result.isSet(ref options.labels))
 }
 
 // A typed line splits on spaces and tabs; quotes keep spaces in a token, a token can mix quoted
@@ -447,7 +449,8 @@ struct NestedSettings
     Swag.require(settings.render.fog.enabled and
                  settings.render.fog.density == 0.5 and
                  settings.render.quality == .High)
-    Swag.require(result.isSet.render and not result.isSet.grid)
+    Swag.require(result.isSet(ref settings.render) and not result.isSet(ref settings.grid))
+    Swag.require(result.isSet(ref settings.render.fog.density))
 
     var failure: Swag.Error
     discard catch CommandLine.parse(ref settings, ["--render.budget", "9"]) into failure

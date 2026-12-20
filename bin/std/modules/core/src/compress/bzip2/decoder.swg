@@ -277,25 +277,25 @@ private func decodeBlock(reader: *BitReader, blockMax: u32, result: *Array!{u8},
         mtf[index] = cast(u8, index)
     }
 
-    let endOfBlock = inUse + 1
-    var length     = 0_u32
-    var group      = Swag.U32.Max
-    var remaining  = 0_u32
-    var chosen     = 0_u32
-    var run        = 0_u32
-    var runWeight  = 1_u32
+    let endOfBlock   = inUse + 1
+    var length       = 0_u32
+    var nextSelector = 0_u32
+    var remaining    = 0_u32
+    var chosen       = 0_u32
+    var run          = 0_u32
+    var runWeight    = 1_u32
     while true
     {
         if remaining == 0
         {
-            group += 1
-            if group >= selectorCount
+            if nextSelector >= selectorCount
             {
                 fail InvalidFormatError{"bzip2 block runs out of selectors"}
             }
 
-            chosen    = cast(u32, selectors[group])
-            remaining = GroupSize
+            chosen       = cast(u32, selectors[nextSelector])
+            nextSelector += 1
+            remaining    = GroupSize
         }
 
         remaining -= 1

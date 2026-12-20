@@ -1,4 +1,185 @@
+#global private
+
 using Swag, Core
+
+// SFNT table data starts on a four-byte boundary.
+func appendPostTable(font: *Array!{u8}, recordOffset: u64, table: [..] const u8)
+{
+    while (font.count & 3) != 0
+    {
+        font.add(0)
+    }
+
+    let tableOffset = cast(u32, font.count)
+    font.add(table)
+    writeBigU32(font, recordOffset + 8, tableOffset)
+    writeBigU32(font, recordOffset + 12, cast(u32, table.count))
+}
+
+func buildPostFormat1Font(sfnt: [..] const u8)->Array!{u8} fail
+{
+    var maxpOffset = Swag.U32.Max
+    var hheaOffset = Swag.U32.Max
+    var postRecord = 0_u64
+    let tableCount = try readU16(sfnt, 4)
+    for index in tableCount
+    {
+        let record = 12_u64 + cast(u64, index) * 16
+        let tag    = try readU32(sfnt, record)
+        if tag == TAG_MAXP
+        {
+            maxpOffset = try readU32(sfnt, record + 8)
+        }
+        else if tag == TAG_HHEA
+        {
+            hheaOffset = try readU32(sfnt, record + 8)
+        }
+        else if tag == TAG_POST
+        {
+            postRecord = record
+        }
+    }
+
+    Swag.require(maxpOffset != Swag.U32.Max and hheaOffset != Swag.U32.Max and postRecord != 0)
+
+    var result: Array!{u8}
+    result.add(sfnt)
+    writeBigU16(ref result, maxpOffset + 4, 258)
+    writeBigU16(ref result, hheaOffset + 34, 258)
+
+    var post: Array!{u8}
+    post.resize(32)
+    writeBigU32(ref post, 0, 0x00010000)
+    appendPostTable(ref result, postRecord, post.toSlice())
+    return result
+}
+
+// Replaces the sfnt `post` table with a small synthetic name map for parser tests.
+func buildPostFormat2Font(sfnt: [..] const u8, firstGlyph, firstNameIndex: u16, secondGlyph, secondNameIndex: u16, customNames: [..] const string, truncate: bool = false)->Array!{u8} fail
+{
+    var glyphCount = 0_u16
+    var postRecord = 0_u64
+    let tableCount = try readU16(sfnt, 4)
+    for index in tableCount
+    {
+        let record = 12_u64 + cast(u64, index) * 16
+        let tag    = try readU32(sfnt, record)
+        if tag == TAG_MAXP
+        {
+            let offset = try readU32(sfnt, record + 8)
+            glyphCount = try readU16(sfnt, offset + 4)
+        }
+        else if tag == TAG_POST
+        {
+            postRecord = record
+        }
+    }
+
+    Swag.require(glyphCount > secondGlyph)
+    Swag.require(postRecord != 0)
+
+    var post: Array!{u8}
+    post.resize(34 + cast(u64, glyphCount) * 2)
+    writeBigU32(ref post, 0, 0x00020000)
+    writeBigU16(ref post, 32, glyphCount)
+    writeBigU16(ref post, 34 + cast(u64, firstGlyph) * 2, firstNameIndex)
+    writeBigU16(ref post, 34 + cast(u64, secondGlyph) * 2, secondNameIndex)
+    for name in customNames
+    {
+        post.add(cast(u8, name.count))
+        post.add(cast([..] const u8, name))
+    }
+
+    if truncate and post.count
+    {
+        post.resize(post.count - 1)
+    }
+
+    var result: Array!{u8}
+    result.add(sfnt)
+    appendPostTable(ref result, postRecord, post.toSlice())
+    return result
+}
+
+func buildPostFormat25Font(sfnt: [..] const u8, glyphIndex: u16, standardNameIndex: u8)->Array!{u8} fail
+{
+    var postRecord = 0_u64
+    var maxpOffset = Swag.U32.Max
+    var hheaOffset = Swag.U32.Max
+    let tableCount = try readU16(sfnt, 4)
+    for index in tableCount
+    {
+        let record = 12_u64 + cast(u64, index) * 16
+        let tag    = try readU32(sfnt, record)
+        if tag == TAG_POST
+        {
+            postRecord = record
+        }
+        else if tag == TAG_MAXP
+        {
+            maxpOffset = try readU32(sfnt, record + 8)
+        }
+        else if tag == TAG_HHEA
+        {
+            hheaOffset = try readU32(sfnt, record + 8)
+        }
+    }
+
+    Swag.require(postRecord != 0 and maxpOffset != Swag.U32.Max and hheaOffset != Swag.U32.Max)
+    Swag.require(258 > glyphIndex)
+
+    var post: Array!{u8}
+    post.resize(34 + 258)
+    writeBigU32(ref post, 0, 0x00025000)
+    writeBigU16(ref post, 32, 258)
+    post[34 + glyphIndex] = cast(u8, cast(s16, standardNameIndex) - cast(s16, glyphIndex))
+
+    var result: Array!{u8}
+    result.add(sfnt)
+    writeBigU16(ref result, maxpOffset + 4, 258)
+    writeBigU16(ref result, hheaOffset + 34, 258)
+    appendPostTable(ref result, postRecord, post.toSlice())
+    return result
+}
+
+func buildPostFormat3Font(sfnt: [..] const u8)->Array!{u8} fail
+{
+    var postRecord = 0_u64
+    let tableCount = try readU16(sfnt, 4)
+    for index in tableCount
+    {
+        let record = 12_u64 + cast(u64, index) * 16
+        if try readU32(sfnt, record) == TAG_POST
+        {
+            postRecord = record
+        }
+    }
+
+    Swag.require(postRecord != 0)
+
+    var post: Array!{u8}
+    post.resize(32)
+    writeBigU32(ref post, 0, 0x00030000)
+    var result: Array!{u8}
+    result.add(sfnt)
+    appendPostTable(ref result, postRecord, post.toSlice())
+    return result
+}
+
+func truncatePostTable(font: *Array!{u8}, length: u32)
+{
+    for index in readBigU16(font, 4)
+    {
+        let record = 12_u64 + cast(u64, index) * 16
+        if readBigU32(font, record) == TAG_POST
+        {
+            writeBigU32(font, record + 12, length)
+            return
+        }
+    }
+
+    Swag.panic("post table missing from test font", #curlocation)
+}
 
 // TrueType post format 2 maps Macintosh standard names and font-specific Pascal strings.
 #test

@@ -21,6 +21,7 @@ namespace
     constexpr uint64_t K_PAGE          = 4096;
     constexpr size_t   K_NO_TARGET     = SIZE_MAX;
     constexpr uint8_t  K_STT_FUNC      = 2;
+    constexpr uint8_t  K_STT_TLS       = 6;
     constexpr uint8_t  K_STT_GNU_IFUNC = 10;
 
     struct OutputSection
@@ -73,6 +74,7 @@ namespace
         bool             used     = false;
         bool             exported = false;
         size_t           got      = K_NO_TARGET;
+        size_t           tlsGot   = K_NO_TARGET;
         size_t           plt      = K_NO_TARGET;
     };
 
@@ -262,6 +264,7 @@ namespace
         bool     resolveTargets();
         bool     prepareDynamic();
         bool     layout();
+        void     layoutTls(uint64_t& cursor);
         bool     relocate();
         bool     emit(ByteArray& bytes);
         bool     buildUnwindHeader();
@@ -269,6 +272,8 @@ namespace
         size_t   section(std::string_view name, uint32_t type, uint64_t flags, uint64_t align = 1);
         size_t   addTarget(std::string_view name, const SymbolReference& reference, bool imported);
         uint64_t address(const Target& target) const;
+        uint64_t symbolValue(const Target& target) const;
+        uint16_t programCount() const;
         uint32_t dynamicString(std::string_view name);
         void     dynamicEntry(uint64_t tag, uint64_t value);
         void     appendDynamicRelocation(uint64_t address, uint32_t type, const Target& target, int64_t addend = 0);
@@ -304,10 +309,12 @@ namespace
         size_t                                                  symtab_ = 0, strtab_ = 0, shstrtab_ = 0;
         size_t                                                  dynamicCount_ = 0, relocationCount_ = 0;
         uint32_t                                                sonameOffset_ = 0, runpathOffset_ = 0;
+        size_t                                                  tdata_ = 0, tbss_ = 0, tlsModuleGot_ = K_NO_TARGET;
+        uint64_t                                                tlsAlign_ = 1;
         struct Segment
         {
             uint64_t begin = 0, end = 0, memoryEnd = 0;
-        } segments_[4];
+        } segments_[4], tls_;
     };
 
     uint64_t alignTo(const uint64_t value, const uint64_t alignment)
@@ -558,10 +565,24 @@ namespace
         text.relocs.push_back({.offset = 29, .kind = LinkRelocKind::GotRel32, .symbolName = "__libc_start_main"});
         image.sections.push_back(std::move(text));
         image.symbols.push_back({.name = "_start"});
+
+        // The C++ ABI passes this executable's identity to __cxa_atexit.
+        LinkSection dso;
+        dso.name    = ".bss";
+        dso.align   = 8;
+        dso.flags   = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write | LinkSectionFlagsE::Uninit;
+        dso.bssSize = 8;
+        image.symbols.push_back({.name = "__dso_handle", .sectionIndex = static_cast<uint32_t>(image.sections.size())});
+        image.sections.push_back(std::move(dso));
+
         Diagnostic diagnostic;
         if (!buildElfObject(bootstrap_, diagnostic, image))
             return fail("cannot build the ELF process entry object");
-        return readObject(bootstrap_.span(), "<SWC process entry>");
+        if (!readObject(bootstrap_.span(), "<SWC process entry>"))
+            return false;
+        const SymbolReference handle                  = globals_.at("__dso_handle").definition;
+        handle.file->symbols[handle.index].visibility = 2;
+        return true;
     }
 
     bool ElfImageLink::extractArchives()
@@ -651,16 +672,28 @@ namespace
             return true;
         if ((input.flags & (ELF::SHF_WRITE | ELF::SHF_EXEC)) == (ELF::SHF_WRITE | ELF::SHF_EXEC))
             return fail(std::format("{}: ELF input section '{}' requests both write and execute access", file.name, input.name));
-        if (input.flags & ELF::SHF_TLS)
-            return fail(std::format("{}: ELF link inputs do not yet support static TLS sections", file.name));
+        const bool tls = (input.flags & ELF::SHF_TLS) != 0;
+        if (tls && ((input.type != ELF::SHT_PROGBITS && input.type != ELF::SHT_NOBITS) ||
+                    (input.flags & (ELF::SHF_ALLOC | ELF::SHF_EXEC)) != ELF::SHF_ALLOC))
+            return fail(std::format("{}: invalid ELF TLS section '{}'", file.name, input.name));
         if (input.size > UINT32_MAX || input.align > UINT32_MAX)
             return fail(std::format("{}: ELF section exceeds the image size limit", file.name));
-        const char*    arrayName = input.type == ELF::SHT_INIT_ARRAY ? ".init_array" : input.type == ELF::SHT_FINI_ARRAY ? ".fini_array"
-                                                                                                                         : ".preinit_array";
-        const uint64_t flags     = array ? ELF::SHF_ALLOC | ELF::SHF_WRITE : input.flags & (ELF::SHF_ALLOC | ELF::SHF_WRITE | ELF::SHF_EXEC);
-        const uint64_t alignment = array ? std::max<uint64_t>(8, input.align) : input.align;
-        input.output             = section(array ? std::string_view(arrayName) : std::string_view(input.name), input.type, flags, alignment);
-        OutputSection& output    = sections_[input.output];
+        const char*            arrayName = input.type == ELF::SHT_INIT_ARRAY ? ".init_array" : input.type == ELF::SHT_FINI_ARRAY ? ".fini_array"
+                                                                                                                                 : ".preinit_array";
+        const uint64_t         flags     = tls     ? ELF::SHF_ALLOC | ELF::SHF_WRITE | ELF::SHF_TLS
+                                           : array ? ELF::SHF_ALLOC | ELF::SHF_WRITE
+                                                   : input.flags & (ELF::SHF_ALLOC | ELF::SHF_WRITE | ELF::SHF_EXEC);
+        const uint64_t         alignment = array ? std::max<uint64_t>(8, input.align) : input.align;
+        const std::string_view name      = array ? arrayName : tls ? (input.type == ELF::SHT_NOBITS ? ".tbss" : ".tdata")
+                                                                   : std::string_view(input.name);
+        input.output                     = section(name, input.type, flags, alignment);
+        if (tls)
+        {
+            size_t& tlsSection = input.type == ELF::SHT_NOBITS ? tbss_ : tdata_;
+            tlsSection         = input.output;
+            tlsAlign_          = std::max(tlsAlign_, alignment);
+        }
+        OutputSection& output = sections_[input.output];
         if (input.name == ".eh_frame")
             return mergeUnwindSection(file, input);
         if (array)
@@ -1393,10 +1426,40 @@ namespace
             {
                 if (!relocation.type)
                     continue;
-                Target& target = targets_[file->symbols[relocation.symbol].target];
-                target.used    = true;
-                if (target.imported && target.reference.symbol().type() == 6)
-                    return fail(std::format("{}: imported TLS symbol '{}' needs a supported TLS relocation model", file->name, target.name));
+                Target& target        = targets_[file->symbols[relocation.symbol].target];
+                target.used           = true;
+                const bool localTls   = target.section && (sections_[target.section].flags & ELF::SHF_TLS);
+                const bool dynamicTls = target.imported && target.reference.file->shared && target.reference.symbol().type() == K_STT_TLS;
+                if (relocation.type == ELF::R_TLSGD)
+                {
+                    if (!localTls && !dynamicTls)
+                        return fail(std::format("{}: TLS relocation requires a definition for '{}'", file->name, target.name));
+                    if (target.tlsGot == K_NO_TARGET)
+                    {
+                        target.tlsGot = sections_[got_].bytes.size();
+                        sections_[got_].bytes.resize(target.tlsGot + 16);
+                    }
+                    continue;
+                }
+                if (relocation.type == ELF::R_TLSLD)
+                {
+                    if (!tdata_ && !tbss_)
+                        return fail(std::format("{}: local-dynamic TLS relocation requires a TLS segment", file->name));
+                    if (tlsModuleGot_ == K_NO_TARGET)
+                    {
+                        tlsModuleGot_ = sections_[got_].bytes.size();
+                        sections_[got_].bytes.resize(tlsModuleGot_ + 16);
+                    }
+                    continue;
+                }
+                if (relocation.type == ELF::R_DTPOFF32)
+                {
+                    if (!localTls)
+                        return fail(std::format("{}: module-relative TLS relocation requires a local definition for '{}'", file->name, target.name));
+                    continue;
+                }
+                if (localTls || (target.imported && target.reference.symbol().type() == K_STT_TLS))
+                    return fail(std::format("{}: TLS symbol '{}' needs a supported TLS relocation model", file->name, target.name));
                 if (!target.imported && !target.absolute && !target.section && target.reference.symbol().section)
                     return fail(std::format("{}: symbol '{}' references a discarded metadata section", file->name, target.name));
                 if (target.imported && !target.reference.file->shared && !target.weak)
@@ -1459,6 +1522,19 @@ namespace
     {
         return target.absolute ? target.offset : target.section ? sections_[target.section].address + target.offset
                                                                 : 0;
+    }
+
+    uint64_t ElfImageLink::symbolValue(const Target& target) const
+    {
+        const uint64_t value = address(target);
+        if (target.section && (target.info & 15) == K_STT_TLS)
+            return value - (base_ + tls_.begin);
+        return value;
+    }
+
+    uint16_t ElfImageLink::programCount() const
+    {
+        return (shared_ ? 9 : 10) + (tdata_ || tbss_ ? 1 : 0);
     }
 
     bool ElfImageLink::prepareDynamic()
@@ -1559,9 +1635,11 @@ namespace
             hashes.writeLe32(8 + (bucketCount + target.dynamicIndex) * 4, previous);
             hashes.writeLe32(8 + bucket * 4, target.dynamicIndex);
         }
-        relocationCount_ = 0;
+        relocationCount_ = tlsModuleGot_ != K_NO_TARGET ? 1 : 0;
         for (const Target& target : targets_)
         {
+            if (target.tlsGot != K_NO_TARGET)
+                relocationCount_ += target.imported ? 2 : 1;
             if (target.got != K_NO_TARGET && ((target.imported && !target.copy) || (shared_ && !target.absolute)))
                 ++relocationCount_;
             if (target.copy)
@@ -1635,7 +1713,7 @@ namespace
                 page_ = std::max(page_, output.align);
         }
         base_           = shared_ ? 0 : alignTo(0x400000, page_);
-        uint64_t cursor = 64 + (shared_ ? 9 : 10) * 56;
+        uint64_t cursor = 64 + uint64_t{programCount()} * 56;
         for (size_t group = 0; group < 4; ++group)
         {
             if (group)
@@ -1643,10 +1721,12 @@ namespace
             segments_[group].begin = group ? cursor : 0;
             for (const bool uninitialized : {false, true})
             {
+                if (group == 3 && uninitialized && (tdata_ || tbss_))
+                    layoutTls(cursor);
                 for (size_t index = 1; index < sections_.size(); ++index)
                 {
                     OutputSection& output = sections_[index];
-                    if (!(output.flags & ELF::SHF_ALLOC) || (output.type == ELF::SHT_NOBITS) != uninitialized)
+                    if (!(output.flags & ELF::SHF_ALLOC) || (output.flags & ELF::SHF_TLS) || (output.type == ELF::SHT_NOBITS) != uninitialized)
                         continue;
                     const bool   writable = (output.flags & ELF::SHF_WRITE) != 0;
                     const bool   relro    = output.name == ".dynamic" || output.name == ".got" || output.name.starts_with(".data.rel.ro") || output.type == ELF::SHT_INIT_ARRAY || output.type == ELF::SHT_FINI_ARRAY || output.type == ELF::SHT_PREINIT_ARRAY;
@@ -1686,6 +1766,30 @@ namespace
         return true;
     }
 
+    void ElfImageLink::layoutTls(uint64_t& cursor)
+    {
+        cursor     = alignTo(cursor, tlsAlign_);
+        tls_.begin = tls_.end = cursor;
+        if (tdata_)
+        {
+            OutputSection& output = sections_[tdata_];
+            output.offset         = cursor;
+            output.address        = base_ + cursor;
+            cursor += output.size;
+            tls_.end         = cursor;
+            segments_[3].end = cursor;
+        }
+        if (tbss_)
+        {
+            OutputSection& output = sections_[tbss_];
+            cursor                = alignTo(cursor, output.align);
+            output.offset         = cursor;
+            output.address        = base_ + cursor;
+            cursor += output.size;
+        }
+        tls_.memoryEnd = cursor;
+    }
+
     void ElfImageLink::appendDynamicRelocation(const uint64_t location, const uint32_t type, const Target& target, const int64_t addend)
     {
         dynamicRelocations_.push_back({location, type == ELF::R_RELATIVE ? 0 : target.dynamicIndex, type, addend});
@@ -1693,8 +1797,19 @@ namespace
 
     bool ElfImageLink::relocate()
     {
+        if (tlsModuleGot_ != K_NO_TARGET)
+            dynamicRelocations_.push_back({.address = sections_[got_].address + tlsModuleGot_, .type = ELF::R_DTPMOD64});
         for (const Target& target : targets_)
         {
+            if (target.tlsGot != K_NO_TARGET)
+            {
+                const uint64_t location = sections_[got_].address + target.tlsGot;
+                dynamicRelocations_.push_back({location, target.imported ? target.dynamicIndex : 0, ELF::R_DTPMOD64, 0});
+                if (target.imported)
+                    appendDynamicRelocation(location + 8, ELF::R_DTPOFF64, target);
+                else
+                    sections_[got_].bytes.writeLe64(target.tlsGot + 8, address(target) - (base_ + tls_.begin));
+            }
             if (target.got != K_NO_TARGET)
             {
                 const uint64_t location = sections_[got_].address + target.got;
@@ -1738,17 +1853,34 @@ namespace
                         offset = remapped->second;
                     }
                 }
-                const uint64_t location = output.address + offset;
-                uint64_t       value    = address(target);
-                const bool     got      = relocation.type == ELF::R_GOTPCREL || relocation.type == ELF::R_GOTPCRELX || relocation.type == ELF::R_REX_GOTPCRELX;
-                const bool     relative = relocation.type == ELF::R_PC32 || relocation.type == ELF::R_PLT32 || relocation.type == ELF::R_PC64 || got;
-                const bool     full     = relocation.type == ELF::R_ABS64 || relocation.type == ELF::R_PC64;
+                const uint64_t location  = output.address + offset;
+                uint64_t       value     = address(target);
+                const bool     got       = relocation.type == ELF::R_GOTPCREL || relocation.type == ELF::R_GOTPCRELX || relocation.type == ELF::R_REX_GOTPCRELX;
+                const bool     tlsGot    = relocation.type == ELF::R_TLSGD || relocation.type == ELF::R_TLSLD;
+                const bool     tlsOffset = relocation.type == ELF::R_DTPOFF32;
+                const bool     relative  = relocation.type == ELF::R_PC32 || relocation.type == ELF::R_PLT32 || relocation.type == ELF::R_PC64 || got;
+                const bool     full      = relocation.type == ELF::R_ABS64 || relocation.type == ELF::R_PC64;
                 if (relative && !got && target.imported && !target.copy && target.plt == K_NO_TARGET)
                     return fail(std::format("{}: imported symbol '{}' needs a PLT-compatible relocation", file->name, target.name));
-                if (!relative && relocation.type != ELF::R_ABS64 && relocation.type != ELF::R_32 && relocation.type != ELF::R_32S)
+                if (!relative && !tlsGot && !tlsOffset && relocation.type != ELF::R_ABS64 && relocation.type != ELF::R_32 && relocation.type != ELF::R_32S)
                     return fail(std::format("{}: ELF relocation type {} is not supported for '{}'", file->name, relocation.type, target.name));
                 if (relocation.offset > source.size || (full ? 8u : 4u) > source.size - relocation.offset || output.type == ELF::SHT_NOBITS)
                     return fail(std::format("{}: relocation for '{}' extends beyond its section", file->name, target.name));
+                if (tlsGot || tlsOffset)
+                {
+                    if (tlsGot)
+                    {
+                        const size_t slot = relocation.type == ELF::R_TLSGD ? target.tlsGot : tlsModuleGot_;
+                        value             = sections_[got_].address + slot - location;
+                    }
+                    else
+                        value -= base_ + tls_.begin;
+                    const int64_t result = std::bit_cast<int64_t>(value + static_cast<uint64_t>(relocation.addend));
+                    if (result < INT32_MIN || result > INT32_MAX)
+                        return fail(std::format("{}: TLS relocation for '{}' exceeds its signed 32-bit range", file->name, target.name));
+                    output.bytes.writeLe32(offset, static_cast<uint32_t>(result));
+                    continue;
+                }
                 if (got)
                     value = sections_[got_].address + target.got;
                 else if (relative && target.imported && !target.copy)
@@ -1852,7 +1984,7 @@ namespace
             symbols[entry + 4] = static_cast<std::byte>(target.info);
             symbols[entry + 5] = static_cast<std::byte>(target.visibility);
             symbols.writeLe16(entry + 6, target.absolute ? ELF::SHN_ABS : static_cast<uint16_t>(target.section));
-            symbols.writeLe64(entry + 8, address(target));
+            symbols.writeLe64(entry + 8, symbolValue(target));
             symbols.writeLe64(entry + 16, target.size);
             sections_[versym_].bytes.writeLe16(uint64_t{target.dynamicIndex} * 2, target.version);
         }
@@ -1926,7 +2058,7 @@ namespace
                 symbols[entry + 4] = static_cast<std::byte>(target.info);
                 symbols[entry + 5] = static_cast<std::byte>(target.visibility);
                 symbols.writeLe16(entry + 6, target.absolute ? ELF::SHN_ABS : static_cast<uint16_t>(target.section));
-                symbols.writeLe64(entry + 8, address(target));
+                symbols.writeLe64(entry + 8, symbolValue(target));
                 symbols.writeLe64(entry + 16, target.size);
             }
         }
@@ -1948,7 +2080,7 @@ namespace
     bool ElfImageLink::emit(ByteArray& bytes)
     {
         ByteArray      image(64);
-        const uint16_t programCount = shared_ ? 9 : 10;
+        const uint16_t phCount = programCount();
         image.writeLe32(0, 0x464c457f);
         image[4] = std::byte{2};
         image[5] = std::byte{1};
@@ -1967,11 +2099,11 @@ namespace
         image.writeLe64(40, fileEnd_);
         image.writeLe16(52, 64);
         image.writeLe16(54, 56);
-        image.writeLe16(56, programCount);
+        image.writeLe16(56, phCount);
         image.writeLe16(58, 64);
         image.writeLe16(60, static_cast<uint16_t>(sections_.size()));
         image.writeLe16(62, static_cast<uint16_t>(shstrtab_));
-        appendProgram(image, 6, 4, 64, base_ + 64, programCount * 56, programCount * 56, 8);
+        appendProgram(image, 6, 4, 64, base_ + 64, phCount * 56, phCount * 56, 8);
         if (!shared_)
             appendProgram(image, 3, 4, sections_[interp_].offset, sections_[interp_].address, sections_[interp_].size, sections_[interp_].size, 1);
         for (size_t index = 0; index < 4; ++index)
@@ -1983,12 +2115,14 @@ namespace
         }
         const OutputSection& dynamic = sections_[dynamic_];
         appendProgram(image, 2, 6, dynamic.offset, dynamic.address, dynamic.size, dynamic.size, 8);
+        if (tdata_ || tbss_)
+            appendProgram(image, 7, 4, tls_.begin, base_ + tls_.begin, tls_.end - tls_.begin, tls_.memoryEnd - tls_.begin, tlsAlign_);
         const OutputSection& unwind = sections_[unwind_];
         appendProgram(image, 0x6474e550, 4, unwind.offset, unwind.address, unwind.size, unwind.size, 4);
         appendProgram(image, 0x6474e551, 6, 0, 0, 0, 0, 16);
         const Segment& relro = segments_[2];
         appendProgram(image, 0x6474e552, 4, relro.begin, base_ + relro.begin, relro.end - relro.begin, relro.memoryEnd - relro.begin, 1);
-        SWC_ASSERT(image.size() == 64 + size_t{programCount} * 56);
+        SWC_ASSERT(image.size() == 64 + size_t{phCount} * 56);
         image.resize(fileEnd_);
         for (size_t index = 1; index < sections_.size(); ++index)
         {

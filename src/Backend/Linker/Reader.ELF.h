@@ -32,6 +32,11 @@ namespace ELF
     inline constexpr uint32_t R_GOTPCREL        = 9;
     inline constexpr uint32_t R_32              = 10;
     inline constexpr uint32_t R_32S             = 11;
+    inline constexpr uint32_t R_DTPMOD64        = 16;
+    inline constexpr uint32_t R_DTPOFF64        = 17;
+    inline constexpr uint32_t R_TLSGD           = 19;
+    inline constexpr uint32_t R_TLSLD           = 20;
+    inline constexpr uint32_t R_DTPOFF32        = 21;
     inline constexpr uint32_t R_PC64            = 24;
     inline constexpr uint32_t R_GOTPCRELX       = 41;
     inline constexpr uint32_t R_REX_GOTPCRELX   = 42;

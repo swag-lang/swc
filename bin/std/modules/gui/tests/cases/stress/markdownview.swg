@@ -128,7 +128,7 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_markdown_resident_cap_%.md", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_markdown_resident_cap_", ".md")
     defer discard catch File.delete(fileName)
 
     var source: String
@@ -188,8 +188,7 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_markdown_stream_%.md", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_markdown_stream_", ".md")
     defer discard catch File.delete(fileName)
 
     var source: String
@@ -247,8 +246,7 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_markdown_reverse_stream_%.md", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_markdown_reverse_stream_", ".md")
     defer discard catch File.delete(fileName)
 
     var source: String
@@ -320,8 +318,7 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let fileName      = Path.combine(tempDirectory.toString(), Format.toString("gui_markdown_seek_reversal_%.md", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_markdown_seek_reversal_", ".md")
     defer discard catch File.delete(fileName)
 
     var source: String

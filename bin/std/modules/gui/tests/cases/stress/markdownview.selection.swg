@@ -7,7 +7,7 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_markdown_selection_%.md", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("gui_markdown_selection_", ".md")
     defer discard catch File.delete(fileName)
 
     const opening = "Opening manuscript marker"

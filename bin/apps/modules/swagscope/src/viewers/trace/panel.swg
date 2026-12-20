@@ -17,6 +17,7 @@ struct Panel
     navigation:    maybe *Navigation
     overview:      maybe *Overview
     body:          maybe *Wnd
+    analysis:      maybe *RangeAnalysisPane
 }
 
 impl Panel
@@ -42,7 +43,46 @@ impl Panel
         return result
     }
 
-    mtd retire()->bool => .load.retire()
+    mtd retire()->bool
+    {
+        let analyzed = not .analysis or .analysis.retire()
+        return .load.retire() and analyzed
+    }
+
+    mtd openAnalysis()
+    {
+        let body = unwrap .body
+        let timeline = unwrap .timeline
+        if not .analysis
+        {
+            let pane = RangeAnalysisPane.create(body, timeline)
+            .analysis = pane
+            timeline.sigAnalysisInput += func|pane|(_) { pane.refresh() }
+            body.hookOnEvent = func|body, pane|(_, evt)
+            {
+                if evt is ResizeEvent
+                {
+                    pane.arrange(body.clientRect().height)
+                }
+
+                return false
+            }
+        }
+
+        let pane = .analysis
+        pane.show(true)
+        pane.arrange(body.clientRect().height)
+        pane.refresh()
+        body.applyLayout()
+        pane.list.setFocus()
+    }
+
+    mtd closeAnalysis()
+    {
+        .analysis!.dismiss()
+        .body!.applyLayout()
+        .timeline!.setFocus()
+    }
 
     private mtd reportDetails(timeline: *Timeline)
     {

@@ -37,6 +37,7 @@ owned by a viewer lives in the corresponding domain:
 - [app.scope.video.md](app.scope.video.md) — video viewer
 - [app.scope.font.md](app.scope.font.md) — font viewer
 - [app.scope.midi.md](app.scope.midi.md) — MIDI viewer
+- [app.scope.trace.md](app.scope.trace.md) — performance trace viewer
 
 Reusable engine work remains in the backlog of the standard module that owns it.
 

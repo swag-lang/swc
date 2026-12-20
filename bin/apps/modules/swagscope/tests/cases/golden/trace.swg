@@ -26,6 +26,12 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     frameGoldenTrace(window)
     let view = assume cast(*Panel, window.currentView)
     expect view.runCommand(TraceCommands.Measure, ["--start-us=101000", "--end-us=112800"])
+    let timeline = unwrap view.timeline
+    timeline.selectTrack(timeline.selection.track, .None)
+    expect view.runCommand(TraceCommands.Analyze, [])
+    Swag.drainWork()
+    host.pump()
+    Swag.require(view.analysis!.report.ready)
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.selection.papier")
 }

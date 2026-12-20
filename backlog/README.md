@@ -58,6 +58,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.subtitle.md](app.scope.subtitle.md) | Swag Scope subtitle viewer |
 | [app.scope.table.md](app.scope.table.md) | Swag Scope table viewer |
 | [app.scope.text.md](app.scope.text.md) | Swag Scope plain text viewer |
+| [app.scope.trace.md](app.scope.trace.md) | Swag Scope performance trace viewer |
 | [app.scope.video.md](app.scope.video.md) | Swag Scope video viewer |
 | [app.scope.viewers.md](app.scope.viewers.md) | Contracts shared by Swag Scope viewers |
 | [app.scope.xlsx.md](app.scope.xlsx.md) | Swag Scope XLSX viewer |

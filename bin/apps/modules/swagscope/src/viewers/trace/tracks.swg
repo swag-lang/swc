@@ -87,9 +87,14 @@ impl Timeline
         let eventRow = .document.event(location).row
         if display.hidden or (eventRow and not display.expanded)
         {
+            let wasHidden    = display.hidden
             display.hidden   = false
             display.expanded = display.expanded or eventRow != 0
             .layoutTracks()
+            if wasHidden
+            {
+                .sigAnalysisInput.call(me)
+            }
         }
 
         let row    = ref .rows[display.firstRow + eventRow]
@@ -149,6 +154,7 @@ impl Timeline
         }
 
         .invalidate()
+        .sigAnalysisInput.call(me)
     }
 
     mtd openTrackMenu(position, surfacePosition: Math.Point)->bool
@@ -238,6 +244,10 @@ impl Timeline
 
         .stopTimer(ref .pickTimer)
         .layoutTracks()
+        if id == TraceCommands.HideTracks or id == TraceCommands.ShowTracks
+        {
+            .sigAnalysisInput.call(me)
+        }
     }
 
     mtd trackDisclosure(index: u32, y, height: f32)->Math.Rectangle

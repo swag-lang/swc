@@ -447,3 +447,120 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     let frame = unwrap trace.frames.tryFind(7)
     Swag.require(trace.eventName(frame.value) == "frame 7")
 }
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/analysis/range.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    var catalog: Commands.Catalog
+    expect view.registerCommands(ref catalog, "Trace")
+    expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
+    let plot = timeline.plot()
+    let gap  = timeline.themeMetrics().action_Gap
+    let badge = timeline.localToSurface(Math.Point{plot.horzCenter(), 2.5 * gap})
+    host.click(badge)
+    let pane = unwrap view.analysis
+    Swag.require(pane.isLocallyVisible())
+    finishAnalysis(ref host, pane)
+
+    let report = readAnalysis(view)
+    Swag.require(report.ready and report.allVisible and report.tracks.count == 2)
+    Swag.require(report.interval.endUs - report.interval.startUs == 12)
+    Swag.require(report.occurrences == 6 and report.inclusiveUs == 40 and report.selfUs == 28)
+    Swag.require(report.rows.count == 5 and pane.list.lineCount() == 5)
+    let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.trace.getRangeAnalysis"}""")
+    Swag.require(Utf8.contains(commands, view.commandTarget.toString()))
+    let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getRangeAnalysis"}""")
+    let decoded = expect Mcp.decode!{RangeAnalysisReport}(response, ["ready", "rows", "tracks"])
+    defer Memory.delete(decoded)
+    Swag.require(decoded.ready and decoded.rows.count == 5 and decoded.tracks.count == 2 and decoded.selfUs == 28)
+    Swag.require(report.rows[0].name == "Upload" and report.rows[0].selfUs == 10)
+    for ref row in report.rows
+    {
+        switch row.name.toString()
+        {
+        case "Frame work": Swag.require(row.inclusiveUs == 12 and row.selfUs == 1)
+        case "Decode" where row.first.track == 0:
+            Swag.require(row.occurrences == 2 and row.inclusiveUs == 7 and row.selfUs == 7)
+        case "Marker":
+            Swag.require(row.occurrences == 1 and row.inclusiveUs == 0 and row.selfUs == 0)
+        }
+    }
+
+    var invalidSort: Swag.Error
+    catch view.runCommand(TraceCommands.SortAnalysis, ["--column=5"]) into invalidSort
+    Swag.require(invalidSort.value() is Core.Errors.BadParameterError and pane.report.ready)
+    expect view.runCommand(TraceCommands.SortAnalysis, ["--column=2", "--descending=true"])
+    finishAnalysis(ref host, pane)
+    Swag.require(pane.report.rows[0].name == "Decode" and pane.report.rows[0].occurrences == 2)
+    pane.list.selectLine(0)
+    pane.list.setFocusedIndex(0)
+    pane.list.listView.setFocus()
+    host.keyPress(.Return)
+    Swag.require(timeline.document.contains(timeline.selection))
+    Swag.require(timeline.document.eventName(timeline.selection) == "Decode")
+    Swag.require(timeline.document.event(timeline.selection).start == 2)
+
+    // Change the scope twice before delivering a task notification.
+    host.click(trackPoint(timeline, 0))
+    host.click(trackPoint(timeline, 1))
+    Swag.require(not pane.report.ready and pane.list.lineCount() == 0)
+    finishAnalysis(ref host, pane)
+    let worker = readAnalysis(view)
+    Swag.require(worker.ready and not worker.allVisible and worker.tracks.count == 1)
+    Swag.require(worker.tracks[0].label == "Worker" and worker.occurrences == 1 and worker.selfUs == 10)
+    expect view.runCommand(TraceCommands.HideTracks, [])
+    finishAnalysis(ref host, pane)
+    let main = readAnalysis(view)
+    Swag.require(main.ready and main.allVisible and main.tracks.count == 1 and main.tracks[0].label == "Main")
+    Swag.require(main.occurrences == 5 and main.inclusiveUs == 30 and main.selfUs == 18)
+
+    expect view.runCommand(TraceCommands.Clear, [])
+    expect view.runCommand(TraceCommands.Fit, [])
+    let full = timeline.plot()
+    let y    = full.y - gap * 0.5
+    let start  = timeline.localToSurface(Math.Point{full.x + full.width * 0.2, y})
+    let finish = timeline.localToSurface(Math.Point{full.x + full.width * 0.8, y})
+    host.drag(start, start + {full.width * 0.05, 0})
+    Swag.require(Math.abs(timeline.measurement.startUs - 5) < 0.001 and timeline.measurement.endUs == 16)
+    host.drag(finish, finish + {full.width * 0.10, 0})
+    Swag.require(Math.abs(timeline.measurement.endUs - 18) < 0.001)
+    finishAnalysis(ref host, pane)
+    let adjusted = readAnalysis(view)
+    Swag.require(adjusted.ready and adjusted.occurrences == 5)
+    Swag.require(Math.abs(adjusted.interval.startUs - 5) < 0.001 and Math.abs(adjusted.interval.endUs - 18) < 0.001)
+
+    expect view.runCommand(TraceCommands.ClearMeasurement, [])
+    Swag.require(not pane.report.ready and pane.list.lineCount() == 0)
+    expect view.runCommand(TraceCommands.CloseAnalysis, [])
+    Swag.require(not pane.isLocallyVisible())
+}
+
+func finishAnalysis(host: *Testing.HeadlessHost, pane: *RangeAnalysisPane)
+{
+    for 4 where not pane.report.ready
+    {
+        Swag.drainWork()
+        host.pump()
+    }
+
+    Swag.require(pane.report.ready)
+}
+
+func readAnalysis(view: *Panel)->RangeAnalysisReport
+{
+    var catalog: Commands.Catalog
+    var report: RangeAnalysisReport
+    expect view.registerCommands(ref catalog, "Trace")
+    expect catalog.run(view.commandTarget, TraceCommands.InspectAnalysis,
+                       receive: func|result = ref report|(value) fail
+                       {
+                           deref result = try cast(RangeAnalysisReport, value)
+                       })
+    return report
+}

@@ -68,3 +68,26 @@ err_Invalid Swag Scope ne parvient pas à lire cette trace de performances.
 err_TooLarge Cette trace dépasse les ressources que le viewer peut lui allouer.
 err_TooManyEvents Cette trace contient plus de cinq millions d’événements.
 err_NeedPerfetto La lecture des traces Perfetto natives nécessite trace_processor_shell dans le PATH.
+ui_Analyze Analyser
+ui_AnalysisEvent Événement
+ui_AnalysisTrack Piste
+ui_AnalysisCount Occurrences
+ui_AnalysisInclusive Inclusif
+ui_AnalysisSelf Propre
+ui_AnalysisNeedsRange Glissez sur la règle du temps écoulé pour mesurer une plage.
+ui_AnalysisPending Analyse en cours…
+ui_AnalysisFailed Impossible d’analyser cette plage.
+ui_AnalysisVisibleTracks Pistes visibles
+ui_AnalysisSelectedTracks Pistes sélectionnées
+ui_AnalysisSummary Temps écoulé % · % · % (%)
+ui_AnalysisTotals Durées cumulées % inclusif, % propre · % événements
+cmd_Analyze Analyser la plage mesurée
+cmd_CloseAnalysis Fermer l’analyse de la plage
+cmd_InspectAnalysis Lire l’analyse de la plage
+cmd_SortAnalysis Trier l’analyse de la plage
+desc_Analyze Compte les événements et cumule leurs durées dans la plage mesurée sur les pistes sélectionnées ou visibles.
+desc_CloseAnalysis Ferme l’analyse de la plage mesurée.
+desc_InspectAnalysis Donne les bornes, les pistes incluses et les totaux par événement et par piste.
+desc_SortAnalysis Trie les résultats de l’analyse selon une colonne.
+args_AnalysisSort --column <0 événement, 1 piste, 2 occurrences, 3 inclusif, 4 propre> [--descending=true|false]
+err_AnalysisSort La colonne de tri doit être comprise entre 0 et 4.

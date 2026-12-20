@@ -15,6 +15,10 @@ namespace TraceCommands
     const Range             = "scope.trace.setRange"
     const Measure           = "scope.trace.measureRange"
     const ClearMeasurement  = "scope.trace.clearMeasurement"
+    const Analyze          = "scope.trace.analyzeRange"
+    const CloseAnalysis    = "scope.trace.closeRangeAnalysis"
+    const InspectAnalysis  = "scope.trace.getRangeAnalysis"
+    const SortAnalysis     = "scope.trace.sortRangeAnalysis"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
     const ExpandTracks      = "scope.trace.expandTracks"
@@ -33,7 +37,15 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
                             TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
                             TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range,
-                            TraceCommands.Measure, TraceCommands.ClearMeasurement]
+                            TraceCommands.Measure, TraceCommands.ClearMeasurement,
+                            TraceCommands.Analyze, TraceCommands.CloseAnalysis,
+                            TraceCommands.InspectAnalysis, TraceCommands.SortAnalysis]
+
+private struct SortRangeRequest
+{
+    column:     u32
+    descending: bool
+}
 
 private struct SelectEventRequest
 {
@@ -72,6 +84,10 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.Range:             return {words.cmd_Range, words.desc_Range, .FitWidth}
     case TraceCommands.Measure:           return {words.cmd_Measure, words.desc_Measure, .FitWidth}
     case TraceCommands.ClearMeasurement:  return {words.cmd_ClearMeasurement, words.desc_ClearMeasurement, .WndClose}
+    case TraceCommands.Analyze:           return {words.cmd_Analyze, words.desc_Analyze, .Information}
+    case TraceCommands.CloseAnalysis:     return {words.cmd_CloseAnalysis, words.desc_CloseAnalysis, .WndClose}
+    case TraceCommands.InspectAnalysis:   return {words.cmd_InspectAnalysis, words.desc_InspectAnalysis, .Information}
+    case TraceCommands.SortAnalysis:      return {words.cmd_SortAnalysis, words.desc_SortAnalysis, .Information}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
     case TraceCommands.ExpandTracks:      return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
@@ -103,7 +119,9 @@ impl Panel
         for id in CommandIds where id != TraceCommands.Select and
                                    id != TraceCommands.Inspect and
                                    id != TraceCommands.Range and
-                                   id != TraceCommands.Measure
+                                   id != TraceCommands.Measure and
+                                   id != TraceCommands.InspectAnalysis and
+                                   id != TraceCommands.SortAnalysis
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -112,7 +130,7 @@ impl Panel
 
         let select = commandInfo(TraceCommands.Select)
         entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
-        for id in [TraceCommands.Range, TraceCommands.Measure]
+        for id in [TraceCommands.Range, TraceCommands.Measure, TraceCommands.SortAnalysis]
         {
             let info = commandInfo(id)
             entries.addArgumentCommand(id,
@@ -121,7 +139,7 @@ impl Panel
                                        func|view = me, id|(args) { catch view.runCommand(id, args) },
                                        disabled: .commandDisabled(id),
                                        list: false,
-                                       argumentHelp: texts().args_Range)
+                                       argumentHelp: id == TraceCommands.SortAnalysis ? texts().args_AnalysisSort : texts().args_Range)
         }
     }
 
@@ -143,6 +161,12 @@ impl Panel
                 spec.argumentHelp     = texts().args_Range
                 spec.argumentRequired = true
                 spec.argumentType     = TraceInterval
+            }
+            else if id == TraceCommands.SortAnalysis
+            {
+                spec.argumentHelp     = texts().args_AnalysisSort
+                spec.argumentRequired = true
+                spec.argumentType     = SortRangeRequest
             }
 
             bindings[index] = {
@@ -179,7 +203,12 @@ impl Panel
             return not timeline.document.contains(timeline.selection)
         }
 
-        if id == TraceCommands.ClearMeasurement
+        if id == TraceCommands.CloseAnalysis or id == TraceCommands.InspectAnalysis or id == TraceCommands.SortAnalysis
+        {
+            return not .analysis or not .analysis.isLocallyVisible()
+        }
+
+        if id == TraceCommands.Analyze or id == TraceCommands.ClearMeasurement
         {
             return not timeline.measurement.hasDuration()
         }
@@ -198,7 +227,8 @@ impl Panel
         if arguments.count and
            id != TraceCommands.Select and
            id != TraceCommands.Range and
-           id != TraceCommands.Measure
+           id != TraceCommands.Measure and
+           id != TraceCommands.SortAnalysis
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -224,6 +254,30 @@ impl Panel
              TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
              TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks:
             view.runTrackCommand(id)
+
+        case TraceCommands.Analyze:
+            .openAnalysis()
+
+        case TraceCommands.CloseAnalysis:
+            .closeAnalysis()
+
+        case TraceCommands.InspectAnalysis:
+            if receive
+            {
+                try receive(.analysis!.report)
+            }
+
+        case TraceCommands.SortAnalysis:
+            var request: SortRangeRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.column) or request.column >= RangeColumns.count
+            {
+                fail BadParameterError{texts().err_AnalysisSort}
+            }
+
+            let pane = unwrap .analysis
+            pane.order = {RangeColumns[request.column], request.descending}
+            pane.refresh()
 
         case TraceCommands.ClearMeasurement:
             view.setMeasurement({})

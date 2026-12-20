@@ -6,8 +6,8 @@ using Swag
 // Recursive deletion removes a directory symlink without walking into its target.
 #test
 {
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("core-symlink-root-%", Guid64.random()))
-    let target = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("core-symlink-target-%", Guid64.random()))
+    let root   = CoreTests.makeFilesystemTestPath("symlink_root")
+    let target = CoreTests.makeFilesystemTestPath("symlink_target")
     let link   = Path.combine(root, "linked")
     let marker = Path.combine(target, "keep.txt")
     expect Directory.create(root)
@@ -36,7 +36,7 @@ using Swag
 // A names-only scan uses the same link rules as the full directory metadata scan.
 #test
 {
-    let root        = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("core-file-paths-%", Guid64.random()))
+    let root        = CoreTests.makeFilesystemTestPath("file_paths")
     let regular     = Path.combine(root, "file.txt")
     let directory   = Path.combine(root, "folder.txt")
     let fileLink    = Path.combine(root, "file-link.txt")

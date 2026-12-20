@@ -582,6 +582,7 @@ private struct LoadedModel
     debug:         maybe *Prism.DebugDraw.Overlay
     triangleCount: u64
     sunlight:      f32
+    importedAt:    u64
 }
 
 private impl LoadedModel
@@ -697,9 +698,12 @@ impl ModelView
     // Starts the renderer and the import without waiting for either.
     func create(host: Viewer.Host)->*ModelView fail
     {
+        let services = host.services()
+        let opening  = services.openRequestedAt ? services.openRequestedAt : Time.monotonicTicks()
         let compiler = try modelShaderCompiler()
         let view     = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow(), shaderCompiler: compiler)
         defer #fail Prism.View.close(view)
+        view.recordOpening(.Requested, opening)
         var sky = try builtInSky()
         view.setEnvironment(#move sky)
         let grid = Memory.new!{Prism.DebugDraw.Grid}()
@@ -711,7 +715,7 @@ impl ModelView
             .wndFlags        |= WndFlags.NoFocusRing
             .view            = view
             .grid            = grid
-            .services        = host.services()
+            .services        = services
             .camera          = defaultCamera()
             .initialCamera   = .camera
             .settings        = g_ModelMemory.settings
@@ -894,6 +898,7 @@ impl ModelView
         .prepareAnimation()
 
         let view = unwrap .view
+        view.recordOpening(.Imported, model.importedAt)
         let overlays: [2] Prism.IRenderOverlay = [unwrap .debug, unwrap .grid]
         view.setOverlays(overlays)
         view.setRenderSettings(.frameSettings())
@@ -2182,6 +2187,10 @@ impl IWnd for ModelView
             if .displayedFrame != .collectedFrame and .view
             {
                 .view.setPresentedFrame(.collectedFrame)
+                if not .paintedFrames
+                {
+                    .view.recordOpening(.Presented, Time.monotonicTicks())
+                }
             }
 
             .displayedCamera = .collectedCamera
@@ -2543,6 +2552,7 @@ private func loadModel(fileName: string)->LoadedModel fail
     let options = Prism.ImportOptions{deferMeshBuffers: large, deferImageFiles: large, deferExternalAboveBytes: InlineSceneBytes}
     var result: LoadedModel
     result.scene         = try Prism.Scene.load(fileName, options)
+    result.importedAt    = Time.monotonicTicks()
     result.summary       = Prism.SceneSummary.of(ref result.scene)
     result.triangleCount = result.scene.triangleCount()
     result.sunlight      = directionalIlluminance(ref result.scene)

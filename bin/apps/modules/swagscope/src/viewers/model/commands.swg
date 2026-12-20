@@ -70,7 +70,7 @@ impl IActionUI for ModelCommands
             let active = phase.canStop()
             Gui.describeCommand(evt, Prism.ViewCommands.ToggleProfile)
             evt.name          = active ? strings.cmd_StopProfiling : strings.cmd_StartProfiling
-            evt.disabled      = not view.view or view.paintedFrames == 0 or phase == .Stopping or phase == .Writing
+            evt.disabled      = not view.view or phase == .Stopping or phase == .Writing
             evt.icon          = view.theme().icon(active ? .Stop : .PlaybackSpeed, themeRowIconSize(view.themeMetrics()))
             evt.updatedFields |= .Disabled | .Icon
             return true

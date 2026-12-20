@@ -799,13 +799,18 @@ internal impl View
             }
 
             var woke = true
-            if servicing
+            scope
             {
-                woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(cast(s64, StreamingScheduler.PollIntervalMs))) orelse true
-            }
-            else
-            {
-                view.wake.wait()
+                let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
+                defer view.snapshot.endWait(waiting)
+                if servicing
+                {
+                    woke = catch view.wake.waitFor(Time.Duration.fromMilliseconds(cast(s64, StreamingScheduler.PollIntervalMs))) orelse true
+                }
+                else
+                {
+                    view.wake.wait()
+                }
             }
 
             if thread.requestEnd.isRaised()
@@ -815,7 +820,14 @@ internal impl View
 
             if not woke
             {
-                catch { servicing = try renderer.serviceStreaming(viewDemandOnly: true) } as error
+                catch
+                {
+                    servicing = try renderer.serviceStreaming(viewDemandOnly: true)
+                    if not servicing
+                    {
+                        view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+                    }
+                } as error
                 {
                     servicing = false
                     Sync.scopedLock(ref view.mutex)
@@ -1106,6 +1118,10 @@ internal impl View
                         while pending and not try vulkan.waitQueueFor(0, slot.ticket.value, intervalNs)
                         {
                             pending = try renderer.serviceStreaming(viewDemandOnly: true)
+                            if not pending
+                            {
+                                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+                            }
                         }
 
                         try device.wait(slot.ticket)

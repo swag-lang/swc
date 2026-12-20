@@ -42,7 +42,23 @@ public impl View
 {
     // Returns the current or most recent performance capture of this view.
     mtd profileStatus()->SnapshotStatus => .snapshot.read()
+
+    // Records an opening milestone using the host monotonic clock in [[Core.Time.monotonicTicks]].
+    // Record `Requested` once before starting a new model opening. Later milestones retain their first time.
+    mtd recordOpening(stage: OpeningStage, ticks: u64) => .snapshot.recordOpening(stage, monotonicTicksToNanoseconds(ticks))
 }
+
+// Milestones on the timeline of a model opening.
+public enum OpeningStage
+{
+    Requested            // The host starts opening a model.
+    Imported             // Scene import has returned.
+    Presented            // The host presents its first model frame.
+    StreamingSettled     // The renderer's opening streaming work no longer needs service.
+}
+
+private const OpeningStages    = [OpeningStage.Requested, .Imported, .Presented, .StreamingSettled]
+private const OpeningMarkCount = OpeningStages.count
 
 private struct SnapshotFrame
 {
@@ -54,9 +70,11 @@ private struct SnapshotFrame
 
 struct StreamingSpan
 {
-    name:       string
+    name:       string = ""
     thread:     u64
     start, end: u64
+    asset:      String
+    bytes:      u64
 }
 
 // A worker holds only the recording it started in. An old operation cannot publish into a later capture.
@@ -70,7 +88,7 @@ struct ProfileWork
 
 impl ProfileWork
 {
-    mtd const finish()
+    mtd const finish(asset: string = "", bytes: u64 = 0)
     {
         if let snapshot = .capture where snapshot.collecting.load() == .session
         {
@@ -83,7 +101,8 @@ impl ProfileWork
 
             if snapshot.streaming.count < ProfileSnapshot.MaxStreamingSpans
             {
-                snapshot.streaming.add({.name, Env.Process.currentThreadId(), .start, end})
+                var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes}
+                snapshot.streaming.add(#move span)
             }
             else
             {
@@ -93,6 +112,13 @@ impl ProfileWork
     }
 }
 
+// A condition or event wait can straddle the start or end of a capture.
+struct ProfileWait
+{
+    name:  string = ""
+    start: u64
+}
+
 #[Swag.NoCopy]
 struct ProfileSnapshot
 {
@@ -100,8 +126,10 @@ struct ProfileSnapshot
     const HudKey             = ViewCommands.ToggleProfile.name
     const MaxFrameBytes      = 8 * 1024 * 1024
     const MaxStreamingFrames = 12_000_u32
-    const MaxStreamingSpans  = 32_000_u32
+    const MaxStreamingSpans  = 96_000_u32
     const HudIntervalNs      = 250_000_000_u64
+    const MinWaitNs          = 500_000_u64
+    const MaxWaitSpans       = 8_192_u64
 
     // The host owns the thread handle. The lock protects the data shared with the view worker.
     thread:           Threading.Thread
@@ -117,6 +145,10 @@ struct ProfileSnapshot
     frameRows:        Array!{SnapshotFrame}
     timings:          Array!{FrameStats}
     streaming:        Array!{StreamingSpan}
+    activeWaits:      HashTable!{u64, ProfileWait}
+    waits:            Array!{StreamingSpan}
+    waitSession:      u64
+    opening:          [OpeningMarkCount] u64
     nextHudNs:        u64
     skippedStreaming: u64
     timingBytes:      u64
@@ -230,6 +262,58 @@ impl ProfileSnapshot
         return session ? {me, session, snapshotNow(), name} : ProfileWork{}
     }
 
+    mtd beginWait(name: string)->u64
+    {
+        let thread = Env.Process.currentThreadId()
+        Sync.scopedLock(ref .streamMutex)
+        discard .activeWaits.add(thread, {name, snapshotNow()})
+        return thread
+    }
+
+    mtd endWait(thread: u64)
+    {
+        let end = snapshotNow()
+        Sync.scopedLock(ref .streamMutex)
+        if .waitSession
+        {
+            .appendWait(thread, .activeWaits[thread], end)
+        }
+
+        .activeWaits.remove(thread)
+    }
+
+    mtd appendWait(thread: u64, wait: ProfileWait, end: u64)
+    {
+        let start = Math.max(wait.start, .waitSession)
+        if .waits.count < MaxWaitSpans and end >= start + MinWaitNs
+        {
+            .waits.add({wait.name, thread, start, end})
+        }
+    }
+
+    mtd recordOpening(stage: OpeningStage, time: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        if stage == .Requested
+        {
+            for ref mark in .opening
+            {
+                deref mark = 0
+            }
+        }
+
+        if stage == .StreamingSettled and not .opening[cast(u64, OpeningStage.Presented)]
+        {
+            return
+        }
+
+        let index = cast(u64, stage)
+        if not .opening[index]
+        {
+            .opening[index] = time
+        }
+    }
+
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
     {
@@ -290,6 +374,8 @@ impl ProfileSnapshot
         {
             Sync.scopedLock(ref .streamMutex)
             .streaming        = {}
+            .waits            = {}
+            .waitSession      = 0
             .skippedStreaming = 0
         }
 
@@ -345,6 +431,12 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         {
             snapshot.status.phase = .Recording
             snapshot.nextHudNs    = snapshot.startNs + ProfileSnapshot.HudIntervalNs
+            scope
+            {
+                Sync.scopedLock(ref snapshot.streamMutex)
+                snapshot.waitSession = snapshot.startNs
+            }
+
             snapshot.collecting.store(snapshot.startNs)
             snapshot.show("Profiling, 0 frames")
         }
@@ -361,9 +453,12 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     var timings:          Array!{FrameStats}
     var frames:           Array!{SnapshotFrame}
     var streaming:        Array!{StreamingSpan}
+    var waits:            Array!{StreamingSpan}
+    var opening:          [OpeningMarkCount] u64
     var skippedStreaming: u64
     var origin:           u64
     var metadata:         String
+    var end:              u64
     scope
     {
         Sync.scopedLock(ref snapshot.streamMutex)
@@ -374,10 +469,16 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     scope
     {
         Sync.scopedLock(ref snapshot.mutex)
-        let end = snapshot.stopNs ? Math.min(snapshot.stopNs, deadline) : deadline
+        end = snapshot.stopNs ? Math.min(snapshot.stopNs, deadline) : deadline
         snapshot.status.phase = .Writing
         snapshot.show("Writing profile")
-        origin   = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
+        origin  = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
+        opening = snapshot.opening
+        for time in opening where time and time <= end
+        {
+            origin = Math.min(origin, time)
+        }
+
         metadata = Format.toString("{\"pid\":%,\"logical_cpus\":%,\"clock_frequency_hz\":%,\"start_ns\":%,\"end_ns\":%,\"frames\":%,\"frame_origin_ns\":%,\"timed_frames\":%,\"skipped_frame_stats\":%,\"streaming_frames\":%,\"streaming_spans\":%,\"skipped_streaming_spans\":%}",
                                    Env.Process.currentProcessId(),
                                    Hardware.processorCount(),
@@ -395,8 +496,28 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         frames  = #move snapshot.frameRows
     }
 
+    scope
+    {
+        Sync.scopedLock(ref snapshot.streamMutex)
+        if snapshot.waitSession
+        {
+            for thread, wait in snapshot.activeWaits
+            {
+                snapshot.appendWait(thread, wait, end)
+            }
+        }
+
+        waits = #move snapshot.waits
+        snapshot.waitSession = 0
+    }
+
     var trace = FrameTrace{origin: origin}
     var names: HashTable!{u64, String}
+    for stage, index in OpeningStages where opening[index] and opening[index] <= end
+    {
+        trace.addOpeningMark(stage, opening[index])
+    }
+
     for ref timing in timings
     {
         trace.addTimelineFrame(timing)
@@ -409,6 +530,16 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     for ref span in streaming
     {
         trace.addStreamingSpan(span)
+        if not names.contains(span.thread)
+        {
+            discard names.add(span.thread, Env.Process.threadName(span.thread))
+        }
+    }
+
+    for ref span in waits where Math.min(span.end, end) >= span.start + ProfileSnapshot.MinWaitNs
+    {
+        span.end = Math.min(span.end, end)
+        trace.addWaitSpan(span)
         if not names.contains(span.thread)
         {
             discard names.add(span.thread, Env.Process.threadName(span.thread))

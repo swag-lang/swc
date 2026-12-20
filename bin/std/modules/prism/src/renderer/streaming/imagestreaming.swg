@@ -131,6 +131,7 @@ internal struct NormalZBinding
 // One image of the scene the renderer streams.
 internal struct StreamedImage
 {
+    profileName:  String
     path:         String
     backing:      maybe Streaming.ISource     // Mounted world pack, when the range is in its GLB.
     offset:       u64     // Offset of the encoded image within the file.
@@ -386,15 +387,16 @@ internal impl ImageStreaming
         }
 
         let image = ref .images[index]
-        .imageCount    += 1
-        image.path     = file.path
-        image.backing  = backing
-        image.offset   = file.offset
-        image.size     = file.size
-        image.ktx2     = (file.ktx2 or Utf8.endsWith(file.path, ".ktx2", .Latin1NoCase)) and file.size > Pixel.Ktx2Levels.HeaderSize
-        image.colorUse = usage.color
-        image.dataUse  = usage.data
-        image.greenUse = usage.nonRed
+        .imageCount       += 1
+        image.path        = file.path
+        image.profileName = not file.name.isEmpty() ? file.name : Format.toString("Texture % (%)", index, Path.fileName(file.path) orelse file.path.toString())
+        image.backing     = backing
+        image.offset      = file.offset
+        image.size        = file.size
+        image.ktx2        = (file.ktx2 or Utf8.endsWith(file.path, ".ktx2", .Latin1NoCase)) and file.size > Pixel.Ktx2Levels.HeaderSize
+        image.colorUse    = usage.color
+        image.dataUse     = usage.data
+        image.greenUse    = usage.nonRed
         if not image.ktx2 and not backing
         {
             let bc7    = (.sampled & (1_u64 << cast(u64, TextureFormat.Bc7))) != 0
@@ -465,7 +467,7 @@ internal impl ImageStreaming
     mtd fileRead(image: *const StreamedImage)->Streaming.RequestDesc
     {
         let files: Streaming.ISource = .source
-        return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size}
+        return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size, profileAsset: image.profileName}
     }
 
     mtd requestWhole(image: *StreamedImage)

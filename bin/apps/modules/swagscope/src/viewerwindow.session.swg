@@ -153,7 +153,8 @@ impl ViewerWindow
                   restoreResume = false,
                   archiveMember: string = "")
     {
-        .fileRequest += 1
+        .fileRequest     += 1
+        .fileRequestedAt = Time.monotonicTicks()
         if .choiceLoad.started
         {
             .choiceLoad.task.cancel()
@@ -1208,6 +1209,7 @@ impl ViewerWindow
             .pluginIcon      = me.pluginIcon(plugin, themeActionIconSize(me.themeMetrics()))
             .window          = me
             .hostServices    = viewerHostServices()
+            .hostServices.openRequestedAt = me.openingRequest ? me.fileRequestedAt : 0
         }
 
         let host: Viewer.Host = ref pluginHost

@@ -1,6 +1,7 @@
 # Profile a Prism View
 
-In Swag Scope, open a model and press **F9** to start profiling. Press **F9** again or click the
+In Swag Scope, start opening a model and press **F9** when the viewer is available to start
+profiling. Press **F9** again or click the
 cross on the bottom-right HUD line to stop. The line shows the number of frames completed so
 far. The lens offers the same action as **Start Profiling** or **Stop Profiling**.
 
@@ -17,7 +18,13 @@ You can find it again through **Show Last Perfetto Trace** in the lens. Open the
   system, for example **Prism Device** or **Swag Job**. A thread whose name is unavailable keeps its
   thread ID. Parallel jobs appear on their own tracks.
 - Streaming plans, read dispatch, file reads and decodes appear on the threads that performed
-  them. These operations can span frames. An idle streaming worker has no track in the trace.
+  them. These operations can span frames. Decode and cache lookup boxes show the asset when the
+  loader knows it. Read byte counts appear in the event details.
+- **Opening** shows when the host requested the model, when scene import finished, when the
+  first frame was presented and when opening streaming stopped needing service. Milestones can
+  precede F9, as can the start of a frame that was already in flight.
+- Explicit waits appear on the thread that called the wait. View and read-dispatch waits shorter
+  than 0.5 ms are omitted. A blank interval has no recorded event on that track.
 - **Prism GPU** has one track per queue. Each box is a named GPU pass. For an uncalibrated GPU
   pass, the CPU submission timestamp is used as the origin.
 
@@ -25,7 +32,8 @@ Captures are stored under `Swag/Prism/Profiles` in the user's application data d
 `%APPDATA%` on Windows and `${XDG_DATA_HOME:-~/.local/share}` on Linux. Each capture has its own
 directory. `summary.json` lists the timeline and streaming statistics. The `frames` field counts
 completed view requests, while `timed_frames` counts frames with detailed job and pass timings.
-Detailed timings use an 8 MiB recording budget and streaming records are capped at 12,000 frames.
+Detailed timings use an 8 MiB recording budget. Streaming counters are capped at 12,000 frames
+and streaming work at 96,000 spans. The report counts omitted streaming spans.
 
 ## Automate a capture
 

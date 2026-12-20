@@ -252,6 +252,7 @@ internal struct StreamedMeshLevel
 // One primitive of the scene the renderer streams.
 internal struct StreamedMesh
 {
+    profileName:      String
     primitive:        u32                         // Index in `Renderer.primitives`.
     file:             maybe *PrimitiveFile        // Stable storage borrowed by loader workers.
     backing:          maybe Streaming.ISource     // Mounted world pack, when the ranges are relative to its GLB.
@@ -570,7 +571,7 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -631,7 +632,8 @@ internal impl MeshStreaming
         streamed.head      = .loader.request({source: .source,
                                               resource: streamed.cookPath.toString(),
                                               size: size,
-                                              priority: streamed.requested})
+                                              priority: streamed.requested,
+                                              profileAsset: streamed.profileName})
         .owners.add(streamed.head.id(), index)
     }
 
@@ -664,7 +666,8 @@ internal impl MeshStreaming
                                         size: range.size,
                                         priority: streamed.requested,
                                         key: range.key(),
-                                        decode: decode}))
+                                        decode: decode,
+                                        profileAsset: streamed.profileName}))
         }
 
         var build: func||(*Streaming.DecodeContext) fail
@@ -693,7 +696,7 @@ internal impl MeshStreaming
         }
 
         .forget(streamed.request)
-        streamed.request = .loader.request({priority: streamed.requested, after: ranges.toSlice(), decode: build})
+        streamed.request = .loader.request({priority: streamed.requested, after: ranges.toSlice(), decode: build, profileAsset: streamed.profileName})
         streamed.stage   = .Whole
         .owners.add(streamed.request.id(), index)
 
@@ -1106,7 +1109,8 @@ internal impl MeshStreaming
                                                     resource: MeshCook.Resource,
                                                     offset: slot.part.offset,
                                                     size: slot.part.size,
-                                                    priority: priority})
+                                                    priority: priority,
+                                                    profileAsset: streamed.profileName})
                 }
 
                 .owners.add(slot.request.id(), index)
@@ -1131,7 +1135,7 @@ internal impl MeshStreaming
         reads.reserve(drawn.count)
         for cluster in drawn
         {
-            reads.add(requestMeshCluster(ref .loader, pack, ref dag.clusters[cluster], priority))
+            reads.add(requestMeshCluster(ref .loader, pack, ref dag.clusters[cluster], priority, streamed.profileName))
         }
 
         let merge = func(context: *Streaming.DecodeContext) fail
@@ -1146,7 +1150,7 @@ internal impl MeshStreaming
             try ClusterLevel.merge(ref context.output, parts.toSlice())
         }
 
-        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge})
+        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: streamed.profileName})
 
         // The merge holds the clusters until it has read them.
         for request in reads
@@ -1701,7 +1705,13 @@ internal impl Renderer
                         deref file = primitive.deferred
                     }
 
-                    streaming.meshes.add(StreamedMesh{primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
+                    var name = mesh.name.isEmpty() ? Format.toString("Mesh %", meshIndex) : mesh.name
+                    if mesh.primitives.count > 1
+                    {
+                        name += Format.toString(" · Part %", part + 1)
+                    }
+
+                    streaming.meshes.add(StreamedMesh{profileName: #move name, primitive: index, file: file, backing: backing, proxyBound: proxyBound, cook: {paged: paged}})
                 }
 
                 index += 1

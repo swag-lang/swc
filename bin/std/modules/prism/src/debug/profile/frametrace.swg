@@ -41,7 +41,30 @@ impl FrameTrace
     {
         let start = .microseconds(span.start)
         let end   = .microseconds(span.end)
-        .event(span.name, "streaming", 1, span.thread, start, end - start, "{}")
+        if span.asset.isEmpty()
+        {
+            .event(span.name, "streaming", 1, span.thread, start, end - start, "{}")
+            return
+        }
+
+        let label = Format.toString("% · %", span.name, span.asset)
+        var args  = String.from("{\"asset\":")
+        appendQuoted(ref args, span.asset)
+        args += Format.toString(",\"read_bytes\":%}", span.bytes)
+        .event(label, "streaming", 1, span.thread, start, end - start, args)
+    }
+
+    internal mtd addWaitSpan(span: *const StreamingSpan)
+    {
+        let start = .microseconds(span.start)
+        let end   = .microseconds(span.end)
+        .event(span.name, "wait", 1, span.thread, start, end - start, "{}")
+    }
+
+    internal mtd addOpeningMark(stage: OpeningStage, time: u64)
+    {
+        const Names = ["Model opening started", "Scene import complete", "First frame presented", "Opening streaming settled"]
+        .event(Names[cast(u64, stage)], "opening", 4, 0, .microseconds(time), 0, "{}", instant: true)
     }
 
     private mtd addFrame(stats: *const FrameStats, timeline: bool)
@@ -102,7 +125,7 @@ impl FrameTrace
 
             args += "}"
             .event(label,
-                   "cpu",
+                   timeline and job.waits ? "wait" : "cpu",
                    1,
                    job.thread,
                    frameStart + job.startMs * 1000,
@@ -143,6 +166,10 @@ impl FrameTrace
             result += metadata("process_name", 3, 0, "Frames")
             result += ",\n"
             result += metadata("thread_name", 3, 0, "Frames")
+            result += ",\n"
+            result += metadata("process_name", 4, 0, "Opening")
+            result += ",\n"
+            result += metadata("thread_name", 4, 0, "Opening")
             for tid, name in threads where not name.isEmpty()
             {
                 result += ",\n"
@@ -204,7 +231,7 @@ private impl FrameTrace
     mtd const microseconds(nanoseconds: u64)->f64 => (cast(f64, nanoseconds) - cast(f64, .origin)) / 1000
 
     // Appends a complete event of `duration` microseconds.
-    mtd event(name: string, category: string, process: u32, thread: u64, start, duration: f64, args: string)
+    mtd event(name: string, category: string, process: u32, thread: u64, start, duration: f64, args: string, instant = false)
     {
         if .events.length
         {
@@ -213,6 +240,17 @@ private impl FrameTrace
 
         .events += "{\"name\":"
         appendQuoted(ref .events, name)
+        if instant
+        {
+            .events += Format.toString(",\"cat\":\"%\",\"ph\":\"I\",\"s\":\"t\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"args\":%}",
+                                       category,
+                                       process,
+                                       thread,
+                                       start,
+                                       args)
+            return
+        }
+
         .events += Format.toString(",\"cat\":\"%\",\"ph\":\"X\",\"pid\":%,\"tid\":%,\"ts\":%{f3},\"dur\":%{f3},\"args\":%}",
                                    category,
                                    process,

@@ -148,6 +148,9 @@ struct RequestDesc
         decode:     maybe func||(*DecodeContext) fail     // Turns the bytes read into the data delivered; null delivers them as read.
         parameters: [..] const u8      = []               // Bytes the loader keeps for the decode ([[Prism.Streaming.DecodeContext.parameters]]), for what does not fit in the captures of its closure.
     }
+
+    profileAsset: string = ""
+    profileStage: string = "Decode streamed asset"
 }
 
 // What a decode function reads and writes.
@@ -207,6 +210,8 @@ struct LoaderStats
 #[Swag.NoCopy]
 struct LoadEntry
 {
+    profileAsset:       String
+    profileStage:       string = ""
     read:               Read
     work:               Work
     source:             maybe ISource
@@ -709,6 +714,8 @@ private impl Loader
         let entry = .newEntry()
         entry.source                   = desc.source
         entry.decode                   = desc.decode
+        entry.profileAsset             = desc.profileAsset
+        entry.profileStage             = desc.profileStage
         entry.key                      = desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority
@@ -960,6 +967,7 @@ private impl Loader
         entry.output.free()
         entry.parameters.free()
         entry.read.resource.clear()
+        entry.profileAsset.clear()
         entry.read.destination         = []
         entry.read.borrowedDestination = false
         if let released = entry.releaseDestination
@@ -1277,9 +1285,21 @@ private impl Loader
             {
                 dispatcher.mutex.lock()
                 defer dispatcher.mutex.unlock()
-                while dispatcher.batches.isEmpty() and not dispatcher.advance and not dispatcher.stopping
+                if dispatcher.batches.isEmpty() and not dispatcher.advance and not dispatcher.stopping
                 {
-                    dispatcher.ready.wait(ref dispatcher.mutex)
+                    let capture = .profileCapture
+                    let waiting = capture?.beginWait("Wait for streaming requests") orelse 0
+                    while dispatcher.batches.isEmpty() and
+                          not dispatcher.advance and
+                          not dispatcher.stopping
+                    {
+                        dispatcher.ready.wait(ref dispatcher.mutex)
+                    }
+
+                    if waiting
+                    {
+                        capture!.endWait(waiting)
+                    }
                 }
 
                 if dispatcher.stopping and dispatcher.batches.isEmpty()
@@ -1462,8 +1482,15 @@ private impl Loader
     // Decompresses and decodes an entry, then records its outcome.
     mtd decodeEntry(entry: *LoadEntry)
     {
-        let span = .profileCapture?.beginWork("Decode streamed asset") orelse ProfileWork{}
-        defer span.finish()
+        let span = .profileCapture?.beginWork(entry.profileStage) orelse ProfileWork{}
+        var asset: String
+        if span.capture
+        {
+            asset = not entry.profileAsset.isEmpty() ? entry.profileAsset.toString() : entry.read.resource.toString()
+        }
+
+        let readBytes = entry.read.size
+        defer span.finish(asset, readBytes)
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry      = entry

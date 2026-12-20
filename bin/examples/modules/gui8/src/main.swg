@@ -10,6 +10,7 @@ const PageTop           = 92.0
 const PageBottomMargin  = 48.0
 const ThemeButtonWidth  = 152.0
 const HeaderGap         = 18.0
+const SideListInset     = 6.0
 
 struct PageLayout
 {

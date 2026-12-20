@@ -9,19 +9,18 @@ func createColumnsPage(parent: *Wnd)
                            "Resizable columns, icon margins, alternating rows and stable first-column sizing.",
                            layout.left)
     let files = ListCtrl.createMultiColumns(left,
-                                            Math.Rectangle{18, 92, layout.left.width - 36, layout.left.height - 112})
+                                            Math.Rectangle{SideListInset, 92, layout.left.width - 2 * SideListInset, layout.left.height - 112})
     files.setFrameForm(.Round)
     files.frameFlags.add(.FocusBorder)
     files.setSelectionMode(.Multi)
     files.setIconSize(16)
     addListFlags(files)
     files.addColumn("Name", 140, app.theme.icon(.OpenFile, 16))
-    files.addColumn("Kind", 78)
-    files.addColumn("Owner", 83)
-    files.addColumn("Changed", 102, app.theme.icon(.Sort, 16))
+    files.addColumn("Kind", 64)
+    files.addColumn("Owner", 62)
+    files.addColumn("Changed", 92, app.theme.icon(.Sort, 16))
     files.header.setItemWidthLimits(0, minimum: 130)
-    files.header.itemAt(0).isResizable       = false
-    files.header.itemAt(3).reservesIconSpace = true
+    files.header.itemAt(0).isResizable = false
     for i in 18
     {
         let line = files.createLine(Format.toString("asset_%.swg", i + 1), sampleIcon(i))
@@ -41,16 +40,16 @@ func createColumnsPage(parent: *Wnd)
                             "Clicking headers changes sort order; the example opens on the priority column.",
                             layout.right)
     with let queue = ListCtrl.createMultiColumns(right,
-                                                 Math.Rectangle{18, 92, layout.right.width - 36, layout.right.height - 112})
+                                                 Math.Rectangle{SideListInset, 92, layout.right.width - 2 * SideListInset, layout.right.height - 112})
     {
         .setFrameForm(.Round)
         .setSelectionMode(.Single)
         .setIconSize(16)
         .updateFlags(.AlternateLines)
-        .addColumn("Task", 154, app.theme.icon(.Edit, 16))
-        .addColumn("State", 85)
+        .addColumn("Task", 134, app.theme.icon(.Edit, 16))
+        .addColumn("State", 62)
         .addColumn("Priority", 86, app.theme.icon(.ChevronDown, 16))
-        .addColumn("Assignee", 112)
+        .addColumn("Assignee", 70)
     }
 
     for i in 16

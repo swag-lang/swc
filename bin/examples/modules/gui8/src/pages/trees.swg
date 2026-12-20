@@ -31,7 +31,7 @@ func createTreesPage(parent: *Wnd)
                            "A ListCtrl with child lines becomes a compact tree view.",
                            layout.left)
     let tree = ListCtrl.createSimple(left,
-                                     Math.Rectangle{18, 92, layout.left.width - 36, layout.left.height - 112})
+                                     Math.Rectangle{SideListInset, 92, layout.left.width - 2 * SideListInset, layout.left.height - 112})
     tree.setFrameForm(.Round)
     tree.frameFlags.add(.FocusBorder)
     tree.setSelectionMode(.Single)
@@ -48,16 +48,16 @@ func createTreesPage(parent: *Wnd)
                             "Nested rows can still carry column data and sortable headers.",
                             layout.right)
     let table = ListCtrl.createMultiColumns(right,
-                                            Math.Rectangle{18, 92, layout.right.width - 36, layout.right.height - 112})
+                                            Math.Rectangle{SideListInset, 92, layout.right.width - 2 * SideListInset, layout.right.height - 112})
     table.setFrameForm(.Round)
     table.setSelectionMode(.Multi)
     table.setIconSize(16)
     table.setFirstColumnIconMargin(false)
     addListFlags(table)
-    table.addColumn("Item", 184, app.theme.icon(.ChevronRight, 16))
-    table.addColumn("State", 84)
-    table.addColumn("Size", 76)
-    table.addColumn("Owner", 90)
+    table.addColumn("Item", 150, app.theme.icon(.ChevronRight, 16))
+    table.addColumn("State", 64)
+    table.addColumn("Size", 57)
+    table.addColumn("Owner", 72)
     for i in 5
     {
         let root = table.createLine(Format.toString("folder %", i + 1), sampleIcon(i))

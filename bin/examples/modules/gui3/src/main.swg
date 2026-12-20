@@ -14,10 +14,10 @@ const MinBottomPanelHeight = 214.0
 const ThemeButtonWidth     = 152.0
 const HeaderGap            = 18.0
 
-const SourcePageLexer     = #include("page.lexer.swg")
-const SourcePageStyles    = #include("page.styles.swg")
-const SourcePageModes     = #include("page.modes.swg")
-const SourcePageWorkspace = #include("page.workspace.swg")
+const SourcePageLexer     = #include("pages/lexer.swg")
+const SourcePageStyles    = #include("pages/styles.swg")
+const SourcePageModes     = #include("pages/modes.swg")
+const SourcePageWorkspace = #include("pages/workspace.swg")
 
 struct PagePanelLayout
 {

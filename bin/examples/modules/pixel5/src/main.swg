@@ -133,8 +133,12 @@ func drawWrappedText(painter: *Pixel.Painter, rect: Math.Rectangle, text: string
     format.font.regular = font
     format.palette[0]   = color
     format.lineGap      = 0
-    format.flags        = .WordWrap | .Clip
+    format.flags        = .WordWrap
+
+    // Transform the clip with the gallery so it follows the text when the window resizes.
+    painter.pushClippingSurfaceRect(painter.transform().transformBounds(rect))
     painter.drawRichString(rect, ref richText, format)
+    painter.popClippingRect()
 }
 
 func drawPageHeader(painter: *Pixel.Painter, title, subtitle: string)
@@ -226,7 +230,7 @@ func drawCardTexture(painter: *Pixel.Painter, rect: Math.Rectangle, card: Textur
     textureRect.x      = centerX - textureRect.width * 0.5 + card.options.offsetX
     textureRect.y      = centerY - textureRect.height * 0.5 + card.options.offsetY
 
-    painter.pushClippingRect(rect)
+    painter.pushClippingSurfaceRect(painter.transform().transformBounds(rect))
     painter.setInterpolationMode(card.options.interpolation)
     if not Math.isZeroEpsilon(card.options.angle.radians)
     {

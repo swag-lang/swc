@@ -2,16 +2,25 @@ using Core
 
 impl Image
 {
-    mtd const doCrop(dstImage: *Image, x, y, w, h: s32)
+    private mtd const doCrop(destination: *Image, x, y: s32)
     {
-        let self: *const Image = me
-        var f = {x: x, y: .height - y - h, self: self}
-        dstImage.visitPixels(ref f, stride: w)
+        if not .isValid() or not destination.isValid()
         {
-            let params = cast(*#decltype(f), unwrap userData)
-            var srcPix = params.self.pixels.storage() + (y + params.y) * params.self.rowStride
-            srcPix += cast(u64, (params.x * image.bytesPerPixel))
-            Memory.copy(pix, srcPix, cast(u64, image.rowStride))
+            Swag.panic("cannot crop an invalid image", #curlocation)
+        }
+
+        let sourceStride = cast(u64, .rowStride)
+        let rowBytes     = cast(u64, destination.rowStride)
+        let rows         = cast(u64, destination.height)
+        let target       = destination.pixels.storage()
+
+        // The crop coordinates start at the top, while stored rows start at the bottom.
+        let bottom = cast(u64, .height - y - destination.height)
+        let left   = cast(u64, x) * .bytesPerPixel
+        let source = .pixels.storage() + bottom * sourceStride + left
+        parallel for |source, target, sourceStride, rowBytes| row in rows
+        {
+            Memory.copy(target + row * rowBytes, source + row * sourceStride, rowBytes)
         }
     }
 
@@ -28,7 +37,7 @@ impl Image
         Swag.assert(cw > 0 and ch > 0)
 
         .allocWorkingBuffer(cw, ch, .pixelFormat)
-        .doCrop(.safeWorkingBuffer(), cx, cy, cw, ch)
+        .doCrop(.safeWorkingBuffer(), cx, cy)
         .applyWorkingBuffer()
     }
 
@@ -50,7 +59,7 @@ impl Image
         Swag.assert(cw > 0 and ch > 0)
 
         var result: #returntype = create(cw, ch, .pixelFormat, alphaMode: me.alphaMode)
-        .doCrop(ref result, cx, cy, cw, ch)
+        .doCrop(ref result, cx, cy)
         result.metadata = .metadata
         return result
     }

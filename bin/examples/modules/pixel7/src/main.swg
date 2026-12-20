@@ -194,8 +194,12 @@ func drawWrappedText(painter: *Pixel.Painter, rect: Math.Rectangle, text: string
     format.font.regular = font
     format.palette[0]   = color
     format.lineGap      = 0
-    format.flags        = .WordWrap | .Clip
+    format.flags        = .WordWrap
+
+    // Transform the clip with the gallery so it follows the text when the window resizes.
+    painter.pushClippingSurfaceRect(painter.transform().transformBounds(rect))
     painter.drawRichString(rect, ref richText, format)
+    painter.popClippingRect()
 }
 
 func computeSceneLayout(width, height: s32)->SceneLayout
@@ -254,7 +258,7 @@ func drawCard(painter: *Pixel.Painter, rect: Math.Rectangle, card: DecoderCard)
     painter.drawString(rect.x + 14, rect.y + 11, card.title, g_LabelFont, Argb.DarkSlateBlue)
     drawWrappedText(painter, detailsRect, card.details, g_HelpFont, Argb.DimGray)
 
-    painter.pushClippingRect(previewRect)
+    painter.pushClippingSurfaceRect(painter.transform().transformBounds(previewRect))
     painter.drawTexture(fitTextureRect(previewRect, card.texture), card.texture)
     painter.popClippingRect()
 }

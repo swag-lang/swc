@@ -1,0 +1,61 @@
+/*
+--- Part Two ---
+Unfortunately, considering only horizontal and vertical lines doesn't give you the full picture; you need to also consider diagonal lines.
+
+Because of the limits of the hydrothermal vent mapping system, the lines in your list will only ever be horizontal, vertical, or a diagonal line at exactly 45 degrees. In other words:
+
+An entry like 1,1 -> 3,3 covers points 1,1, 2,2, and 3,3.
+An entry like 9,7 -> 7,9 covers points 9,7, 8,8, and 7,9.
+Considering all lines from the above example would now produce the following diagram:
+
+1.1....11.
+.111...2..
+..2.1.111.
+...1.2.2..
+.112313211
+...1.2....
+..1...1...
+.1.....1..
+1.......1.
+222111....
+You still need to determine the number of points where at least two lines overlap. In the above example, this is still anywhere in the diagram with a 2 or larger - now a total of 12 points.
+
+Consider all of the lines. At how many points do at least two lines overlap?
+*/
+
+using Core
+
+func day5B()
+{
+    let lines = expect File.readAllLines(puzzleInputPath("day05.txt"))
+
+    var r: Parser.RegExp
+    var m: Array!{s32}
+    var total = 0_u64
+
+    const W = 1000_u64
+    m.resize(W * W)
+
+    for l in lines
+    {
+        expect
+        {
+            discard try r.match(#raw "(\d+),(\d+) -> (\d+),(\d+)", deref l)
+            let x0 = try StrConv.toS32(r.getCapture(1))
+            let y0 = try StrConv.toS32(r.getCapture(2))
+            let x1 = try StrConv.toS32(r.getCapture(3))
+            let y1 = try StrConv.toS32(r.getCapture(4))
+        }
+
+        for i in Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) + 1
+        {
+            let x: u64 = x0 + i * Math.sign(x1 - x0)
+            let y: u64 = y0 + i * Math.sign(y1 - y0)
+            let c      = m.ptr2(x, y, W)
+            total   += (deref c == 1 ? 1 : 0)
+            deref c += 1
+        }
+    }
+
+    Swag.assert(total == 17604)
+}

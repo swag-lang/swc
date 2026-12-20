@@ -1,0 +1,24 @@
+/*
+--- Day 3: Toboggan Trajectory ---
+The input is a map of open squares (.) and trees (#) that repeats horizontally.
+Starting at the top-left square, move three columns right and one row down at each step.
+Count the trees encountered before reaching the bottom row.
+*/
+
+using Core
+
+func day3A()
+{
+    let lines = expect File.readAllLines(puzzleInputPath("day03.txt"))
+
+    var total:       u32
+    var column, row: u64
+    while row != lines.count - 1
+    {
+        column = (column + 3) % lines[0].length
+        row    += 1
+        total  += lines[row][column] == '#' ? 1 : 0
+    }
+
+    Swag.assert(total == 211)
+}

@@ -2013,13 +2013,13 @@ private func prependTranslation(transform: Math.Transform2, x, y: f32)->Math.Tra
     return result
 }
 
-// Maps path coordinates in place in the parser, with the same operation order as Transform2.
+// Maps path coordinates with each multiply rounded before the translation.
 #[Swag.Inline]
 private func mapPoint(state: *GroupState, x, y: f32)->Vector2
 {
     let transform = ref state.transform
-    return {x * transform.m11 + y * transform.m21 + transform.tx,
-            x * transform.m12 + y * transform.m22 + transform.ty}
+    return {Math.mulAdd(y, transform.m21, x * transform.m11) + transform.tx,
+            Math.mulAdd(y, transform.m22, x * transform.m12) + transform.ty}
 }
 
 // The single length scale a transform applies, as the square root of the area it multiplies.

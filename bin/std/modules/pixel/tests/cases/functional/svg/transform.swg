@@ -1,5 +1,21 @@
 using Swag, Core
 
+// Rotation and translation put this fringe pixel close to a coverage rounding boundary.
+#test
+{
+    const Source = #raw """
+        <svg width="132" height="96">
+            <rect width="132" height="96" fill="#193942"/>
+            <g transform="translate(60.125 45.7) rotate(-24) translate(-60.125 -45.7)">
+                <path d="M 10,9 H 80 V 73 H 10 Z" fill="#6e9a43"/>
+            </g>
+        </svg>
+        """
+    let drawing = expect Svg.Drawing.parse(Source)
+    let image   = drawing.rasterize(264, 192, 1)
+    Swag.require(image.pixelColor(12, 96).argb == 0xFF33_5642)
+}
+
 // Returns the bounds of the ink a source rasterizes to, in a square of `side` pixels.
 private func inkBounds(source: string, side = 100_s32)->{ minX, minY, maxX, maxY: s32, area: s32 }
 {

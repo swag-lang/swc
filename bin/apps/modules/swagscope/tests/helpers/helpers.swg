@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Gui, Pixel, Video, Viewers
+using Core, Gui, Pixel, Viewers
 
 // The room left on a volume belongs to the machine: pictures and counts must not depend on it.
 #init
@@ -382,40 +382,6 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
     }
 
     Swag.require(not window.readingCover.isLocallyVisible())
-}
-
-// Pauses a film on one decoded picture so load speed cannot choose the photographed frame.
-func pinVideoFrame(view: *Film.Panel, index: u64)
-{
-    var attempts: u32
-    while (not view.openFinished or not view.hasFrame or view.awaitingFrame) and attempts < 5_000
-    {
-        Threading.Thread.sleep(1_ms)
-        view.updatePlayback()
-        attempts += 1
-    }
-
-    Swag.require(view.openFinished and view.hasFrame and not view.awaitingFrame)
-    if view.playing
-    {
-        view.togglePlayback()
-    }
-
-    Swag.require(view.showFrame(index))
-
-    attempts = 0
-    while view.awaitingFrame and attempts < 5_000
-    {
-        Threading.Thread.sleep(1_ms)
-        view.updatePlayback()
-        attempts += 1
-    }
-
-    Swag.require(not view.awaitingFrame and view.frameIndex == index)
-    view.elapsed = index == 0 ? 0 : view.frameSeconds(index)
-    view.refreshTime()
-    view.timeline.setValueWithoutGesture(cast(f32, view.elapsed))
-    Swag.require(not view.playing and view.frameIndex == index)
 }
 
 // Completes queued text reads at the GUI publication boundary, including superseded requests.

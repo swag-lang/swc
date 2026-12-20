@@ -19,6 +19,8 @@ func clickTab(journey: *ScopeJourney, input: *Testing.DesktopInput, tabs: *Scene
 {
     var journey: ScopeJourney
     journey.setup(withWorkspace: true)
+    const FrameSeconds = 1.0_f32 / 60
+    journey.app.setFrameDeltaRange(FrameSeconds, FrameSeconds)
     journey.app.setMotionPreference(.Full)
     let workspace = unwrap journey.window.workspace
     let tabs      = workspace.tabs
@@ -52,7 +54,9 @@ func clickTab(journey: *ScopeJourney, input: *Testing.DesktopInput, tabs: *Scene
     let newest = workspace.scene()
     Swag.require(workspace.scenes.count == 3 and newest != middle and strip.progress < 1)
     clickTab(ref journey, ref input, tabs, 1)
-    Swag.require(pressedAt > 0 and pressedAt < 1 and workspace.scene() == middle)
+    Swag.require(pressedAt > 0 and pressedAt < 1,
+                 Format.toString("tab press reached the strip at progress %", pressedAt))
+    Swag.require(workspace.scene() == middle)
 
     clickTab(ref journey, ref input, tabs, 1, close: true)
     Swag.require(workspace.scenes.count == 2 and workspace.scene() == newest and strip.progress < 1)

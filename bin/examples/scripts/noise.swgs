@@ -48,17 +48,17 @@ impl IPropertyNotify for NoiseParams
 }
 
 var g_NoiseParams: NoiseParams
-var g_Noise:       Noise.FastNoise
 
-func compute()
+func computeImage()
 {
-    g_Noise.seed       = g_NoiseParams.seed
-    g_Noise.kind       = g_NoiseParams.kind
-    g_Noise.frequency  = cast(f32, g_NoiseParams.frequency)
-    g_Noise.octaves    = g_NoiseParams.octaves
-    g_Noise.lacunarity = cast(f32, g_NoiseParams.lacunarity)
-    g_Noise.gain       = cast(f32, g_NoiseParams.gain)
-    g_Image.fillNoise(ref g_Noise)
+    var generator: Noise.FastNoise
+    generator.seed       = g_NoiseParams.seed
+    generator.kind       = g_NoiseParams.kind
+    generator.frequency  = cast(f32, g_NoiseParams.frequency)
+    generator.octaves    = g_NoiseParams.octaves
+    generator.lacunarity = cast(f32, g_NoiseParams.lacunarity)
+    generator.gain       = cast(f32, g_NoiseParams.gain)
+    g_Image.fillNoise(ref generator)
 }
 
 func createUI(wnd: *Wnd)
@@ -74,7 +74,7 @@ func createUI(wnd: *Wnd)
         .properties.addStruct(g_NoiseParams)
         .properties.sigValueChanged += func|wnd|(_, _)
         {
-            compute()
+            computeImage()
             wnd.invalidate()
         }
     }
@@ -87,7 +87,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
     case CreateEvent:
         g_Image = Image.create(Resolution, Resolution, .BGR8)
         createUI(wnd)
-        compute()
+        computeImage()
 
     case PaintEvent as paintEvt:
         let painter  = paintEvt.paintContext.painter

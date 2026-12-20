@@ -227,7 +227,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 // a document, the lines and first lines of code, the sections of Markdown, a font's face.
 #test
 {
-    let folder  = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    let folder  = scopeTestFixtureDirectory()
     var picture = ExplorerEntry{name: "png/title.png", path: Path.combine(folder, "png/title.png")}
     var pdf     = ExplorerEntry{name: "pdf/sample.pdf", path: Path.combine(folder, "pdf/sample.pdf")}
     var code    = ExplorerEntry{name: "cpp/sample.cpp", path: Path.combine(folder, "cpp/sample.cpp")}
@@ -262,7 +262,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
 // document's first line, the names an archive holds and the first bytes of anything else.
 #test
 {
-    var folder = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    var folder = scopeTestFixtureDirectory()
     let read   = func|ref folder|(name: string)->ExplorerEntry
     {
         var result = ExplorerEntry{name: Path.fileName(name) orelse name, path: Path.combine(folder, name)}

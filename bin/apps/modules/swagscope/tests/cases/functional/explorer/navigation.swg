@@ -261,7 +261,7 @@ using Core, Gui, Pixel
     let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let explorer = Explorer.create(window.documentPanel, window)
     explorer.setMode(.Names)
-    let archive = Path.combine(testSourceRoot(#curlocation), "fixtures", "zip/archive.zip")
+    let archive = scopeTestFixturePath("zip/archive.zip")
     explorer.listing = expect ExplorerListing.load(archive)
     explorer.folder  = "docs/"
     explorer.updateBreadcrumb()

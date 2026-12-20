@@ -409,7 +409,8 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
     }
 
     var lines: Array!{HtmlMeasuredLine}
-    let measures = catch HtmlView.measureBodyBlocks(source, {width, height}, ref lines, firstNoteBlock) orelse {}
+    let measuredBlocks = catch HtmlView.measureBodyBlocks(source, {width, height}, ref lines, firstNoteBlock) orelse {}
+    let measures       = measuredBlocks.toSlice()
     if measures.count != firstNoteBlock + result.parts.count
     {
         return result
@@ -432,7 +433,7 @@ func planFootnotePages(body: string, bodyEnds: [..] const u64, notes: [..] const
                                             notes,
                                             measureStarts.toSlice(),
                                             lines.toSlice(),
-                                            measures[firstNoteBlock to],
+                                            measures[firstNoteBlock until measures.count],
                                             firstNoteBlock,
                                             height - Math.max(result.rules[0], result.rules[1]))
     let carriedCount = carried.parts.count

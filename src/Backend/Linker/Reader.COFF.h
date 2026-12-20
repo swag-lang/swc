@@ -41,10 +41,19 @@ struct CoffInputSymbol
     uint32_t value        = 0;
 };
 
+struct CoffWeakExternal
+{
+    Utf8 name;
+    Utf8 fallback;
+    bool searchLibrary = false;
+};
+
 struct CoffObject
 {
     std::vector<CoffInputSection> sections;
     std::vector<CoffInputSymbol>  definedSymbols;
+    std::vector<CoffWeakExternal> weakExternals;
+    std::vector<Utf8>             forcedSymbols;
 };
 
 inline uint32_t coffSectionAlignmentFromCharacteristics(uint32_t characteristics)
@@ -58,7 +67,7 @@ inline uint32_t coffSectionAlignmentFromCharacteristics(uint32_t characteristics
 
 // Decodes a COFF object image. Returns false and fills outDiag on a malformed/unsupported file.
 bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, const ByteArray& bytes);
-bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, std::span<const std::byte> bytes);
+bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, std::span<const std::byte> bytes, std::string_view localNamePrefix = {});
 
 // Validates the complete object but materializes only its defined symbols.
 bool readCoffDefinedSymbols(std::vector<CoffInputSymbol>& outSymbols, Diagnostic& outDiag, std::span<const std::byte> bytes);

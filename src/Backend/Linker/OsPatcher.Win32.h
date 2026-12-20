@@ -22,7 +22,6 @@ class Win32OsPatcher final
 {
 public:
     static bool buildResourceSection(Win32ResourceSection& outSection, Diagnostic& outDiag, const LinkImage& image);
-    static bool buildResourceFile(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& image);
     static void patchResourceSectionRvas(ByteArray& bytes, std::span<const Win32ResourceRvaPatch> patches, uint32_t sectionRva);
 };
 

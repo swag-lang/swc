@@ -91,6 +91,9 @@ bool linkRelocKindFromCoffType(LinkRelocKind& outKind, uint16_t type)
         case PE::REL_AMD64_REL32_5:
             outKind = LinkRelocKind::Rel32;
             return true;
+        case PE::REL_AMD64_SECREL:
+            outKind = LinkRelocKind::SecRel32;
+            return true;
         default:
             return false;
     }
@@ -105,7 +108,44 @@ namespace
         uint32_t         value         = 0;
     };
 
-    bool readCoffContent(std::vector<CoffInputSymbol>& outSymbols, std::vector<CoffInputSection>* outSections, Diagnostic& outDiag, const std::span<const std::byte> bytes, const bool requireLocalRelocations = false)
+    void readCoffDirectives(CoffObject& object, const std::span<const std::byte> bytes)
+    {
+        std::string_view directives{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+        if (directives.starts_with("\xEF\xBB\xBF"))
+            directives.remove_prefix(3);
+        constexpr std::string_view whitespace{" \t\r\n\0", 5};
+        constexpr std::string_view alternateName = "/alternatename:";
+        while (!directives.empty())
+        {
+            const size_t start = directives.find_first_not_of(whitespace);
+            if (start == std::string_view::npos)
+                break;
+            directives.remove_prefix(start);
+            const bool             quoted = directives.front() == '"';
+            const size_t           skip   = quoted ? 1 : 0;
+            const size_t           end    = quoted ? directives.find('"', 1) : directives.find_first_of(whitespace);
+            const std::string_view token  = directives.substr(skip, end == std::string_view::npos ? end : end - skip);
+            directives.remove_prefix(end == std::string_view::npos ? directives.size() : end + skip);
+            const size_t colon = token.find(':');
+            if (colon == std::string_view::npos || colon + 1 == token.size())
+                continue;
+            Utf8 option(token.substr(0, colon + 1));
+            option.make_lower();
+            if (option == "/include:")
+            {
+                object.forcedSymbols.emplace_back(token.substr(colon + 1));
+                continue;
+            }
+            if (option != alternateName)
+                continue;
+            const std::string_view names = token.substr(colon + 1);
+            const size_t           split = names.find('=');
+            if (split != 0 && split != std::string_view::npos && split + 1 < names.size())
+                object.weakExternals.push_back({Utf8{names.substr(0, split)}, Utf8{names.substr(split + 1)}, true});
+        }
+    }
+
+    bool readCoffContent(std::vector<CoffInputSymbol>& outSymbols, CoffObject* outObject, Diagnostic& outDiag, const std::span<const std::byte> bytes, const bool requireLocalRelocations = false, const std::string_view localNamePrefix = {})
     {
         PE::FileHeader fileHeader{};
         if (!tryReadValue(fileHeader, bytes, 0))
@@ -128,7 +168,9 @@ namespace
 
         // Views stay within this call; copy names only when they become owned output symbols or
         // relocations. Auxiliary records retain their index but have no name of their own.
-        std::vector<CoffSymbolRecordView> records(symbolCount);
+        std::vector<CoffSymbolRecordView>                   records(symbolCount);
+        std::vector<std::pair<size_t, PE::WeakExternalAux>> weakExternals;
+        std::vector<std::pair<size_t, Utf8>>                localNames;
         for (size_t i = 0; i < symbolCount;)
         {
             const size_t symbolOffset = symbolTableOffset + i * sizeof(PE::Symbol);
@@ -143,13 +185,45 @@ namespace
             records[i].sectionNumber = record.SectionNumber;
             records[i].value         = record.Value;
 
+            // MSVC reuses names such as $LN6 for separate symbol records, even
+            // within one member. Retain the identity of each local reference.
+            const bool local = record.StorageClass == PE::SYM_CLASS_STATIC || record.StorageClass == PE::SYM_CLASS_LABEL;
+            if (!localNamePrefix.empty() && local && record.SectionNumber > 0 && !records[i].name.empty())
+                localNames.emplace_back(i, std::format("{}{}", localNamePrefix, i));
+
+            if (record.StorageClass == PE::SYM_CLASS_WEAK_EXTERNAL)
+            {
+                PE::WeakExternalAux aux{};
+                if (!record.NumberOfAuxSymbols || i + 1 >= symbolCount || !tryReadValue(aux, bytes, symbolOffset + sizeof(record)))
+                {
+                    outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_truncated_symbols);
+                    return false;
+                }
+                weakExternals.emplace_back(i, aux);
+            }
+
             const size_t step = 1 + record.NumberOfAuxSymbols;
             i += step;
         }
 
+        for (const auto& [index, name] : localNames)
+            records[index].name = name.view();
+
+        for (const auto& [index, aux] : weakExternals)
+        {
+            if (aux.TagIndex >= records.size() || records[aux.TagIndex].name.empty())
+            {
+                outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_reloc_symbol_out_of_range);
+                return false;
+            }
+            if (outObject && !records[index].name.empty() &&
+                (aux.Characteristics == PE::WEAK_SEARCH_NOLIBRARY || aux.Characteristics == PE::WEAK_SEARCH_LIBRARY || aux.Characteristics == PE::WEAK_SEARCH_ALIAS))
+                outObject->weakExternals.push_back({Utf8{records[index].name}, Utf8{records[aux.TagIndex].name}, aux.Characteristics == PE::WEAK_SEARCH_LIBRARY});
+        }
+
         // Validate every section and relocation, even when the caller only needs defined symbols.
-        if (outSections)
-            outSections->resize(sectionCount);
+        if (outObject)
+            outObject->sections.resize(sectionCount);
 
         for (size_t s = 0; s < sectionCount; ++s)
         {
@@ -160,12 +234,32 @@ namespace
                 return false;
             }
 
-            CoffInputSection* section = outSections ? &(*outSections)[s] : nullptr;
+            std::string_view name{reinterpret_cast<const char*>(header.Name), PE::SIZEOF_SHORT_NAME};
+            name = name.substr(0, name.find('\0'));
+            if (name.starts_with('/'))
+            {
+                uint32_t nameOffset     = 0;
+                uint32_t tableSize      = 0;
+                const auto [end, error] = std::from_chars(name.data() + 1, name.data() + name.size(), nameOffset);
+                if (error != std::errc{} || end != name.data() + name.size() || nameOffset < sizeof(tableSize) ||
+                    !tryReadValue(tableSize, bytes, stringTableOffset) || nameOffset >= tableSize ||
+                    !containsRange(bytes, stringTableOffset, tableSize))
+                {
+                    outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_truncated_section);
+                    return false;
+                }
+                name = readStringTableNameView(bytes.first(stringTableOffset + tableSize), stringTableOffset, nameOffset);
+                if (name.empty() || name.size() >= tableSize - nameOffset)
+                {
+                    outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_truncated_section);
+                    return false;
+                }
+            }
+
+            CoffInputSection* section = outObject ? &outObject->sections[s] : nullptr;
             if (section)
             {
-                char nameBuffer[PE::SIZEOF_SHORT_NAME + 1] = {};
-                std::memcpy(nameBuffer, header.Name, PE::SIZEOF_SHORT_NAME);
-                section->name            = Utf8{std::string_view{nameBuffer}};
+                section->name            = Utf8{name};
                 section->characteristics = header.Characteristics;
                 section->isBss           = (header.Characteristics & PE::SCN_CNT_UNINITIALIZED_DATA) != 0;
                 section->bssSize         = section->isBss ? header.SizeOfRawData : 0;
@@ -186,6 +280,8 @@ namespace
                     const auto rawEnd   = rawBegin + header.SizeOfRawData;
                     section->bytes.assign(rawBegin, rawEnd);
                 }
+                if (outObject && name == ".drectve")
+                    readCoffDirectives(*outObject, bytes.subspan(header.PointerToRawData, header.SizeOfRawData));
             }
 
             if (header.NumberOfRelocations == 0 && (header.Characteristics & PE::SCN_LNK_NRELOC_OVFL) == 0)
@@ -267,10 +363,10 @@ bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, const ByteArray&
     return readCoffObject(outObject, outDiag, bytes.span());
 }
 
-bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, const std::span<const std::byte> bytes)
+bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, const std::span<const std::byte> bytes, const std::string_view localNamePrefix)
 {
     outObject = {};
-    return readCoffContent(outObject.definedSymbols, &outObject.sections, outDiag, bytes);
+    return readCoffContent(outObject.definedSymbols, &outObject, outDiag, bytes, false, localNamePrefix);
 }
 
 bool readCoffDefinedSymbols(std::vector<CoffInputSymbol>& outSymbols, Diagnostic& outDiag, const std::span<const std::byte> bytes)
@@ -295,6 +391,15 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
         uint32_t mergedIndex = std::numeric_limits<uint32_t>::max();
     };
 
+    struct Contribution
+    {
+        CoffInputSection*     section;
+        CoffSectionPlacement* placement;
+        std::string_view      name;
+        std::string_view      suffix;
+        bool                  grouped;
+    };
+
     std::unordered_map<Utf8, uint32_t> sectionByName; // name -> outImage.sections index
 
     // Input object names outlive the merge. Copy existing image names before
@@ -313,94 +418,117 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
     for (const LinkSymbol& symbol : outImage.symbols)
         defineName(presentNames.emplace_back(symbol.name).view());
 
-    for (CoffObject& object : objects)
+    std::vector<std::vector<CoffSectionPlacement>> objectPlacements(objects.size());
+    std::vector<Contribution>                      contributions;
+    bool                                           hasGroupedSections = false;
+    for (size_t index = 0; index < objects.size(); ++index)
     {
-        std::vector<CoffSectionPlacement> placements(object.sections.size());
+        CoffObject& object     = objects[index];
+        auto&       placements = objectPlacements[index];
+        placements.resize(object.sections.size());
 
         for (size_t s = 0; s < object.sections.size(); ++s)
         {
             CoffInputSection& section = object.sections[s];
 
-            // CodeView goes to the PDB and the symbol fragment to the image's own table, both through
-            // the linker; neither is a section of the image.
-            if (section.name.view().starts_with(".debug") || section.name.view() == SymbolTable::OBJECT_SECTION)
+            const std::string_view name = section.name.view();
+            if (name.starts_with(".debug") || name == SymbolTable::OBJECT_SECTION ||
+                (section.characteristics & PE::SCN_LNK_REMOVE))
                 continue;
 
-            uint32_t   mergedIdx = 0;
-            const auto it        = sectionByName.find(section.name);
-            if (it == sectionByName.end())
-            {
-                LinkSection merged;
-                merged.name  = section.name;
-                merged.align = 1;
-                mergedIdx    = static_cast<uint32_t>(outImage.sections.size());
-                outImage.sections.push_back(std::move(merged));
-                sectionByName.emplace(section.name, mergedIdx);
-            }
-            else
-            {
-                mergedIdx = it->second;
-            }
+            const size_t           separator = name.find('$');
+            const std::string_view suffix    = separator == std::string_view::npos ? std::string_view{} : name.substr(separator + 1);
+            hasGroupedSections |= separator != std::string_view::npos;
+            contributions.push_back({&section, &placements[s], name.substr(0, separator), suffix, separator != std::string_view::npos});
+        }
+    }
 
-            LinkSection&   merged = outImage.sections[mergedIdx];
-            const uint32_t align  = coffSectionAlignmentFromCharacteristics(section.characteristics);
-            merged.align          = std::max(merged.align, align);
-            merged.flags.add(linkSectionFlagsFromCoffCharacteristics(section.characteristics));
-
-            uint32_t base = 0;
-            if (section.isBss)
-            {
-                merged.bssSize = Math::alignUpU32(merged.bssSize, align);
-                base           = merged.bssSize;
-                merged.bssSize += section.bssSize;
-                merged.flags.add(LinkSectionFlagsE::Uninit);
-            }
-            else
-            {
-                base = Math::alignUpU32(static_cast<uint32_t>(merged.bytes.size()), align);
-                if (merged.bytes.empty())
-                {
-                    merged.bytes = std::move(section.bytes);
-                }
-                else
-                {
-                    merged.bytes.resize(base, std::byte{0});
-                    merged.bytes.insert(merged.bytes.end(), section.bytes.begin(), section.bytes.end());
-                    section.bytes = ByteArray{};
-                }
-            }
-
-            placements[s] = {.base = base, .mergedIndex = mergedIdx};
-
-            for (CoffInputReloc& reloc : section.relocs)
-            {
-                LinkRelocKind kind;
-                if (!linkRelocKindFromCoffType(kind, reloc.type))
-                {
-                    outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_unsupported_reloc);
-                    outDiag.addArgument(Diagnostic::ARG_VALUE, std::to_string(reloc.type));
-                    outDiag.addArgument(Diagnostic::ARG_TARGET, section.name);
-                    return false;
-                }
-
-                LinkReloc out;
-#if SWC_DEBUG_MODE
-                out.sectionIndex = mergedIdx;
-#endif
-                out.offset     = base + reloc.offset;
-                out.symbolName = std::move(reloc.symbolName);
-                out.kind       = kind;
-                // REL32_1 through REL32_5 measure from after the trailing instruction bytes.
-                if (kind == LinkRelocKind::Rel32)
-                    out.addend = PE::REL_AMD64_REL32 - reloc.type;
-                merged.relocs.push_back(std::move(out));
-            }
-
-            // These records are consumed; only definition names must survive the whole merge.
-            std::vector<CoffInputReloc>().swap(section.relocs);
+    // Unadorned sections precede grouped sections, including an empty dollar
+    // suffix. This puts the CRT's .tls start ahead of the .tls$ data.
+    if (hasGroupedSections)
+        std::ranges::stable_sort(contributions, {}, [](const Contribution& section) { return std::pair(section.grouped, section.suffix); });
+    for (const Contribution& contribution : contributions)
+    {
+        CoffInputSection& section = *contribution.section;
+        const Utf8        name(contribution.name);
+        uint32_t          mergedIdx = 0;
+        const auto        it        = sectionByName.find(name);
+        if (it == sectionByName.end())
+        {
+            LinkSection merged;
+            merged.name  = name;
+            merged.align = 1;
+            mergedIdx    = static_cast<uint32_t>(outImage.sections.size());
+            outImage.sections.push_back(std::move(merged));
+            sectionByName.emplace(name, mergedIdx);
+        }
+        else
+        {
+            mergedIdx = it->second;
         }
 
-        for (const CoffInputSymbol& symbol : object.definedSymbols)
+        LinkSection&   merged = outImage.sections[mergedIdx];
+        const uint32_t align  = coffSectionAlignmentFromCharacteristics(section.characteristics);
+        merged.align          = std::max(merged.align, align);
+        merged.flags.add(linkSectionFlagsFromCoffCharacteristics(section.characteristics));
+
+        uint32_t base = 0;
+        if (section.isBss)
+        {
+            merged.bssSize = Math::alignUpU32(merged.bssSize, align);
+            base           = merged.bssSize;
+            merged.bssSize += section.bssSize;
+            merged.flags.add(LinkSectionFlagsE::Uninit);
+        }
+        else
+        {
+            base = Math::alignUpU32(static_cast<uint32_t>(merged.bytes.size()), align);
+            if (merged.bytes.empty())
+            {
+                merged.bytes = std::move(section.bytes);
+            }
+            else
+            {
+                merged.bytes.resize(base, std::byte{0});
+                merged.bytes.insert(merged.bytes.end(), section.bytes.begin(), section.bytes.end());
+                section.bytes = ByteArray{};
+            }
+        }
+
+        *contribution.placement = {.base = base, .mergedIndex = mergedIdx};
+
+        for (CoffInputReloc& reloc : section.relocs)
+        {
+            LinkRelocKind kind;
+            if (!linkRelocKindFromCoffType(kind, reloc.type))
+            {
+                outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_unsupported_reloc);
+                outDiag.addArgument(Diagnostic::ARG_VALUE, std::to_string(reloc.type));
+                outDiag.addArgument(Diagnostic::ARG_TARGET, section.name);
+                return false;
+            }
+
+            LinkReloc out;
+#if SWC_DEBUG_MODE
+            out.sectionIndex = mergedIdx;
+#endif
+            out.offset     = base + reloc.offset;
+            out.symbolName = std::move(reloc.symbolName);
+            out.kind       = kind;
+            // REL32_1 through REL32_5 measure from after the trailing instruction bytes.
+            if (kind == LinkRelocKind::Rel32)
+                out.addend = PE::REL_AMD64_REL32 - reloc.type;
+            merged.relocs.push_back(std::move(out));
+        }
+
+        // These records are consumed; only definition names must survive the whole merge.
+        std::vector<CoffInputReloc>().swap(section.relocs);
+    }
+
+    for (size_t index = 0; index < objects.size(); ++index)
+    {
+        const auto& placements = objectPlacements[index];
+        for (const CoffInputSymbol& symbol : objects[index].definedSymbols)
         {
             if (symbol.sectionIndex >= placements.size() || placements[symbol.sectionIndex].mergedIndex == std::numeric_limits<uint32_t>::max())
                 continue; // defined in a dropped section

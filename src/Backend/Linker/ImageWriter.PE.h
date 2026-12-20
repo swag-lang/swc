@@ -51,6 +51,7 @@ private:
     void     foldIdenticalUnwindInfo();
     void     assignLayout();
     bool     applyRelocations(Diagnostic& outDiag);
+    bool     sortExceptionDirectory(Diagnostic& outDiag);
     void     compressEmbeddedDebugTable();
     void     compactFileLayout();
     void     buildBaseRelocations();

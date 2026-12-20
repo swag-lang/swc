@@ -517,23 +517,6 @@ namespace
         return true;
     }
 
-    void appendResourceRecord(ByteArray& outBytes, const ResourcePayload& payload)
-    {
-        // Integer type and name ordinals give each record a fixed-size resource header.
-        outBytes.appendLe32(static_cast<uint32_t>(payload.bytes.size()));
-        outBytes.appendLe32(32);
-        outBytes.appendLe16(0xFFFF);
-        outBytes.appendLe16(static_cast<uint16_t>(payload.typeId));
-        outBytes.appendLe16(0xFFFF);
-        outBytes.appendLe16(static_cast<uint16_t>(payload.nameId));
-        outBytes.appendLe32(0);
-        outBytes.appendLe16(0);
-        outBytes.appendLe16(static_cast<uint16_t>(payload.langId));
-        outBytes.appendLe32(0);
-        outBytes.appendLe32(0);
-        outBytes.append(payload.bytes.span());
-        outBytes.resize((outBytes.size() + 3) & ~size_t{3});
-    }
 }
 
 bool Win32OsPatcher::buildResourceSection(Win32ResourceSection& outSection, Diagnostic& outDiag, const LinkImage& image)
@@ -543,19 +526,6 @@ bool Win32OsPatcher::buildResourceSection(Win32ResourceSection& outSection, Diag
     if (!collectResourcePayloads(payloads, outDiag, image))
         return false;
     buildResourceTree(outSection, payloads);
-    return true;
-}
-
-bool Win32OsPatcher::buildResourceFile(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& image)
-{
-    outBytes.clear();
-    std::vector<ResourcePayload> payloads;
-    if (!collectResourcePayloads(payloads, outDiag, image))
-        return false;
-
-    appendResourceRecord(outBytes, {.langId = 0});
-    for (const ResourcePayload& payload : payloads)
-        appendResourceRecord(outBytes, payload);
     return true;
 }
 

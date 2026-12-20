@@ -864,8 +864,7 @@ Result NativeArtifactBuilder::partitionObjects() const
     // and the type graph that names them, can share the copies of its dependencies.
     const CompilerInstance& compiler   = builder_->compiler();
     const bool              splitRData = compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
-                            !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs() &&
-                            !compiler.findCompilerTag("Swag.NativeLinker");
+                            !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
     // Object 0 keeps the writable data and the startup code, which leaves it out of folding.
     const uint32_t numJobs     = static_cast<uint32_t>(splitRData ? functionCount + 1 : codePartitions);
     const auto     objectCount = numJobs + (splitRData ? static_cast<uint32_t>(builder_->rdataAllocations.size()) : 0);
@@ -1084,7 +1083,7 @@ Result NativeArtifactBuilder::buildStartup(TaskContext& ctx) const
     builder.setBackendBuildCfg(builder_->compiler().buildCfg().backend);
     uint32_t nextVirtualIntRegIndex = builder.nextVirtualIntRegIndexHint();
 
-    const bool nativeWindowsStartup = ctx.cmdLine().targetOs == Runtime::TargetOs::Windows && builder_->compiler().findCompilerTag("Swag.NativeLinker");
+    const bool nativeWindowsStartup = builder_->usesStaticWindowsRuntime();
     if (nativeWindowsStartup)
     {
         // The native C runtime initializes C++ globals and TLS before calling this entry point.

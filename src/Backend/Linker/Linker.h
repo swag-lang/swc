@@ -38,7 +38,6 @@ public:
     Result      finishLink(const LinkJob& job) const;
 
 protected:
-    Result                prepareNativeLinker(LinkJob& job) const;
     NativeBackendBuilder* builder_ = nullptr;
 };
 

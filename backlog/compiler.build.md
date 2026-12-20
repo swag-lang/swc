@@ -434,3 +434,16 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.
+
+### compiler.build.125 — Link Swag Scope and C++ archives inside swc
+
+- Evidence: Scope's Shaderc launcher selects the host C++ linker. GNU ld exhausted a 6.6 GiB
+  WSL guest during a Release build and reached 5.86 GiB resident memory in a subsequent test
+  link. The bundled archive exposes missing built-in linker contracts around MSVC relocations
+  and TLS, ELF TLS, and C++ runtime initialization and finalization.
+- Next: verify native C++ startup, thread isolation, unwinding, and shutdown using small archive
+  consumers. Exercise shader compilation and model rendering with the integrated linker on both
+  hosts.
+- Done when: both Release Scope executables and their native tests link inside swc. Scope retains
+  its standalone packaging. Measure link time and peak compiler memory for production and test
+  builds with the integrated path.

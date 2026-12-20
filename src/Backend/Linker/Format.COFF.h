@@ -24,19 +24,24 @@ namespace swc::PE
     constexpr uint32_t SCN_MEM_READ               = 0x40000000;
     constexpr uint32_t SCN_MEM_WRITE              = 0x80000000;
 
-    constexpr uint16_t REL_AMD64_ADDR64   = 0x0001;
-    constexpr uint16_t REL_AMD64_ADDR32NB = 0x0003;
-    constexpr uint16_t REL_AMD64_REL32    = 0x0004;
-    constexpr uint16_t REL_AMD64_REL32_1  = 0x0005;
-    constexpr uint16_t REL_AMD64_REL32_2  = 0x0006;
-    constexpr uint16_t REL_AMD64_REL32_3  = 0x0007;
-    constexpr uint16_t REL_AMD64_REL32_4  = 0x0008;
-    constexpr uint16_t REL_AMD64_REL32_5  = 0x0009;
-    constexpr uint16_t REL_AMD64_SECTION  = 0x000a;
-    constexpr uint16_t REL_AMD64_SECREL   = 0x000b;
-    constexpr uint8_t  SYM_CLASS_EXTERNAL = 2;
-    constexpr uint8_t  SYM_CLASS_STATIC   = 3;
-    constexpr uint16_t SYM_DTYPE_FUNCTION = 2;
+    constexpr uint16_t REL_AMD64_ADDR64        = 0x0001;
+    constexpr uint16_t REL_AMD64_ADDR32NB      = 0x0003;
+    constexpr uint16_t REL_AMD64_REL32         = 0x0004;
+    constexpr uint16_t REL_AMD64_REL32_1       = 0x0005;
+    constexpr uint16_t REL_AMD64_REL32_2       = 0x0006;
+    constexpr uint16_t REL_AMD64_REL32_3       = 0x0007;
+    constexpr uint16_t REL_AMD64_REL32_4       = 0x0008;
+    constexpr uint16_t REL_AMD64_REL32_5       = 0x0009;
+    constexpr uint16_t REL_AMD64_SECTION       = 0x000a;
+    constexpr uint16_t REL_AMD64_SECREL        = 0x000b;
+    constexpr uint8_t  SYM_CLASS_EXTERNAL      = 2;
+    constexpr uint8_t  SYM_CLASS_STATIC        = 3;
+    constexpr uint8_t  SYM_CLASS_LABEL         = 6;
+    constexpr uint8_t  SYM_CLASS_WEAK_EXTERNAL = 105;
+    constexpr uint32_t WEAK_SEARCH_NOLIBRARY   = 1;
+    constexpr uint32_t WEAK_SEARCH_LIBRARY     = 2;
+    constexpr uint32_t WEAK_SEARCH_ALIAS       = 3;
+    constexpr uint16_t SYM_DTYPE_FUNCTION      = 2;
 
 #pragma pack(push, 1)
     struct FileHeader
@@ -86,6 +91,13 @@ namespace swc::PE
         uint8_t  NumberOfAuxSymbols;
     };
 
+    struct WeakExternalAux
+    {
+        uint32_t TagIndex;
+        uint32_t Characteristics;
+        uint8_t  Reserved[10];
+    };
+
     struct Relocation
     {
         union
@@ -102,5 +114,6 @@ namespace swc::PE
     static_assert(sizeof(FileHeader) == 20 && offsetof(FileHeader, PointerToSymbolTable) == 8);
     static_assert(sizeof(SectionHeader) == 40 && offsetof(SectionHeader, Characteristics) == 36);
     static_assert(sizeof(Symbol) == 18 && offsetof(Symbol, NumberOfAuxSymbols) == 17);
+    static_assert(sizeof(WeakExternalAux) == sizeof(Symbol));
     static_assert(sizeof(Relocation) == 10 && offsetof(Relocation, Type) == 8);
 }

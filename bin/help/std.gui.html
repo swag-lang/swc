@@ -16096,9 +16096,15 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td id="Gui_ThemeColors_fileKind_Document" class="code-type">fileKind_Document</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a paged document, such as a PDF in a file listing.</p>
 </td></tr>
+<tr><td id="Gui_ThemeColors_fileKind_Folder" class="code-type">fileKind_Folder</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a folder in a file listing or mosaic.</p>
+</td></tr>
 <tr><td id="Gui_ThemeColors_fileKind_Image" class="code-type">fileKind_Image</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a picture in a file listing.</p>
 </td></tr>
 <tr><td id="Gui_ThemeColors_fileKind_Video" class="code-type">fileKind_Video</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a film in a file listing.</p>
+</td></tr>
+<tr><td id="Gui_ThemeColors_fileTile_FolderBk" class="code-type">fileTile_FolderBk</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Ground of the folder silhouette in a thumbnail.</p>
+</td></tr>
+<tr><td id="Gui_ThemeColors_fileTile_FolderBorder" class="code-type">fileTile_FolderBorder</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Hairline of the folder silhouette in a thumbnail.</p>
 </td></tr>
 <tr><td id="Gui_ThemeColors_fileTile_HotBk" class="code-type">fileTile_HotBk</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Ground of the file tile under the pointer.</p>
 </td></tr>
@@ -17442,6 +17448,8 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td id="Gui_ThemePalette_kindDocument" class="code-type">kindDocument</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a paged document, such as a PDF.</p>
 </td></tr>
+<tr><td id="Gui_ThemePalette_kindFolder" class="code-type">kindFolder</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph and thumbnail tint of a folder.</p>
+</td></tr>
 <tr><td id="Gui_ThemePalette_kindImage" class="code-type">kindImage</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a picture.</p>
 </td></tr>
 <tr><td id="Gui_ThemePalette_kindVideo" class="code-type">kindVideo</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a film.</p>
@@ -17824,7 +17832,7 @@ toast.<span class="SFct">show</span>(<span class="SStr">"Copied to the clipboard
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Gui_TrayNotice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Gui.TrayNotice</span> <a class="api-item-permalink" href="#Gui_TrayNotice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/floating/traynotice.swg#L10">src</a></div>
 <p>A nonmodal notification beside an application's notification-area icon.</p>
-<p>The floating card contains a status dot, title, wrapped message, close button, and an optional “do not show again” check button. It leaves after <span class="code-inline">lifetime</span> unless dismissed sooner. The owning application keeps the returned pointer only until <span class="code-inline">sigDismissed</span> fires.</p>
+<p>The floating card contains a status dot, title, close button, optional message and preview, and an optional “do not show again” check button. It leaves after <span class="code-inline">lifetime</span> unless dismissed sooner. The owning application keeps the returned pointer only until <span class="code-inline">sigDismissed</span> fires.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TrayNotice</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -30881,7 +30889,7 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">theme</span>()-&gt;<span class="SCst"><a href="#Gui_Markdown_Style">Style</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_bringToFront" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.bringToFront</span> <a class="api-item-permalink" href="#Gui_Surface_bringToFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1592">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_bringToFront" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.bringToFront</span> <a class="api-item-permalink" href="#Gui_Surface_bringToFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1595">src</a></div>
 <p>Brings the surface to the front of its current Z-order group.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">bringToFront</span>()</span></div>
 </section>
@@ -30918,23 +30926,23 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_disable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.disable</span> <a class="api-item-permalink" href="#Gui_Surface_disable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1622">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_disable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.disable</span> <a class="api-item-permalink" href="#Gui_Surface_disable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1625">src</a></div>
 <p>Disables input for the surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">disable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_enable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.enable</span> <a class="api-item-permalink" href="#Gui_Surface_enable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1603">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_enable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.enable</span> <a class="api-item-permalink" href="#Gui_Surface_enable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1606">src</a></div>
 <p>Enables input for the surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">enable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_hasTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hasTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_hasTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1353">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_hasTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hasTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_hasTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1356">src</a></div>
 <p>Reports whether the native notification-area registration succeeded.</p>
 <p>The icon can still be placed in the system's overflow area.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">hasTrayIcon</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_hide" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hide</span> <a class="api-item-permalink" href="#Gui_Surface_hide" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1726">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_hide" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hide</span> <a class="api-item-permalink" href="#Gui_Surface_hide" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1729">src</a></div>
 <p>Hides the surface without destroying it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">hide</span>()</span></div>
 </section>
@@ -30949,12 +30957,12 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">invalidateRect</span>(rect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_isTopMost" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.isTopMost</span> <a class="api-item-permalink" href="#Gui_Surface_isTopMost" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1589">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_isTopMost" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.isTopMost</span> <a class="api-item-permalink" href="#Gui_Surface_isTopMost" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1592">src</a></div>
 <p>Returns whether the surface belongs to the topmost Z-order group.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isTopMost</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_removeTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.removeTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_removeTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1356">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_removeTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.removeTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_removeTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1359">src</a></div>
 <p>Removes the notification-area icon owned by this surface, if any.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removeTrayIcon</span>()</span></div>
 </section>
@@ -30965,32 +30973,32 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">renderingContext</span>()-&gt;<span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_RenderContext">RenderContext</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestClose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestClose</span> <a class="api-item-permalink" href="#Gui_Surface_requestClose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1378">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestClose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestClose</span> <a class="api-item-permalink" href="#Gui_Surface_requestClose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1381">src</a></div>
 <p>Requests a close through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestClose</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestMaximize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMaximize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMaximize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1402">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestMaximize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMaximize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMaximize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1405">src</a></div>
 <p>Requests maximization through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestMaximize</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestMinimize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMinimize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMinimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1390">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestMinimize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMinimize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMinimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1393">src</a></div>
 <p>Requests minimization through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestMinimize</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestRestore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestRestore</span> <a class="api-item-permalink" href="#Gui_Surface_requestRestore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1414">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestRestore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestRestore</span> <a class="api-item-permalink" href="#Gui_Surface_requestRestore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1417">src</a></div>
 <p>Requests restoration through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestRestore</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_screenToSurface" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.screenToSurface</span> <a class="api-item-permalink" href="#Gui_Surface_screenToSurface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1872">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_screenToSurface" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.screenToSurface</span> <a class="api-item-permalink" href="#Gui_Surface_screenToSurface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1875">src</a></div>
 <p>Converts <span class="code-inline">pt</span> in place from physical screen pixels to logical surface coordinates.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">screenToSurface</span>(pt: *<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_sendCustomMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.sendCustomMessage</span> <a class="api-item-permalink" href="#Gui_Surface_sendCustomMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1477">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_sendCustomMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.sendCustomMessage</span> <a class="api-item-permalink" href="#Gui_Surface_sendCustomMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1480">src</a></div>
 <p>Sends a custom message to the surface created with <span class="code-inline">surfaceId</span>, possibly in another process, and returns whether it was found.</p>
 <p>The target surface view receives a <a href="#Gui_SysUserEvent">Gui.SysUserEvent</a> of kind <span class="code-inline">CustomMessage</span> carrying <span class="code-inline">id</span> and <span class="code-inline">param</span>. The call waits until the message has been handled.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sendCustomMessage</span>(surfaceId: <span class="STpe">string</span>, id: <span class="STpe">u32</span>, param: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -31001,12 +31009,12 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setIcon</span>(icon: <span class="SCst"><a href="#Gui_Icon">Icon</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setOpacity" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setOpacity</span> <a class="api-item-permalink" href="#Gui_Surface_setOpacity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1640">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_setOpacity" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setOpacity</span> <a class="api-item-permalink" href="#Gui_Surface_setOpacity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1643">src</a></div>
 <p>Changes the opacity used to present the whole surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setOpacity</span>(opacity: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setPosition" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setPosition</span> <a class="api-item-permalink" href="#Gui_Surface_setPosition" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1550">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_setPosition" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setPosition</span> <a class="api-item-permalink" href="#Gui_Surface_setPosition" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1553">src</a></div>
 <p>Sets the surface bounds in physical screen pixels, clamped to <a href="#Gui_Surface_minSize">Gui.Surface.minSize</a> and <a href="#Gui_Surface_maxSize">Gui.Surface.maxSize</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPosition</span>(pos: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
@@ -31017,12 +31025,12 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTitle</span>(name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setTopMost" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setTopMost</span> <a class="api-item-permalink" href="#Gui_Surface_setTopMost" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1574">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_setTopMost" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setTopMost</span> <a class="api-item-permalink" href="#Gui_Surface_setTopMost" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1577">src</a></div>
 <p>Enables or disables placement above all non-topmost windows.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTopMost</span>(enabled = <span class="SKwd">true</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_setTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1243">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_setTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_setTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1246">src</a></div>
 <p>Shows <span class="code-inline">icon</span> for this surface in the notification area, with an optional tooltip.</p>
 <p>Interactions reach the surface view as a <a href="#Gui_SysUserEvent">Gui.SysUserEvent</a> whose <a href="#Gui_SysUserEvent_TrayAction">Gui.SysUserEvent.TrayAction</a> reports icon activation and context-menu requests. A second call replaces the icon, and the icon is removed automatically when the surface is destroyed. Nothing is shown without a native window or when <span class="code-inline">icon</span> cannot be converted.</p>
 <p>NIM_SETVERSION selects the Shell's current callback format. If it is unavailable, the window procedure continues to recognize the version 0 mouse notifications.</p>
@@ -31041,13 +31049,13 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">shadowMargin</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_show" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.show</span> <a class="api-item-permalink" href="#Gui_Surface_show" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1659">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_show" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.show</span> <a class="api-item-permalink" href="#Gui_Surface_show" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1662">src</a></div>
 <p>Shows the surface and emits its one-time initialization event when needed.</p>
 <p>A <a href="#Gui_SurfaceFlags_Sheet">Gui.SurfaceFlags.Sheet</a> arrives the way a floating surface does inside a window: it fades in over its owner, without travel, unless motion is reduced.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">show</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showMaximized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMaximized</span> <a class="api-item-permalink" href="#Gui_Surface_showMaximized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1747">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_showMaximized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMaximized</span> <a class="api-item-permalink" href="#Gui_Surface_showMaximized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1750">src</a></div>
 <p>Shows the surface maximized and preserves its current bounds for restoration.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showMaximized</span>()</span></div>
 <p>Shows the surface maximized, with <span class="code-inline">restoreTo</span> as the bounds a later restore returns to.</p>
@@ -31055,23 +31063,23 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showMaximized</span>(restoreTo: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showMinimized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMinimized</span> <a class="api-item-permalink" href="#Gui_Surface_showMinimized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1849">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_showMinimized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMinimized</span> <a class="api-item-permalink" href="#Gui_Surface_showMinimized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1852">src</a></div>
 <p>Shows the surface minimized.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showMinimized</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showNormal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormal</span> <a class="api-item-permalink" href="#Gui_Surface_showNormal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1836">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_showNormal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormal</span> <a class="api-item-permalink" href="#Gui_Surface_showNormal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1839">src</a></div>
 <p>Restores a minimized or maximized surface to its normal bounds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showNormal</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showNormalAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormalAt</span> <a class="api-item-permalink" href="#Gui_Surface_showNormalAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1809">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_showNormalAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormalAt</span> <a class="api-item-permalink" href="#Gui_Surface_showNormalAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1812">src</a></div>
 <p>Leaves a maximized or minimized state and places the surface, in one native transaction.</p>
 <p>Restoring first and placing afterwards publishes two geometry transactions, and the compositor shows the window at its restored bounds in between. Entering full screen from a maximized window is the case that exists, and that intermediate picture is what it looked like. <span class="code-inline">pos</span> is in physical screen pixels and becomes the bounds a later restore uses.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showNormalAt</span>(pos: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showTrayMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showTrayMessage</span> <a class="api-item-permalink" href="#Gui_Surface_showTrayMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1306">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_showTrayMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showTrayMessage</span> <a class="api-item-permalink" href="#Gui_Surface_showTrayMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1309">src</a></div>
 <p>Shows a short notification from the notification-area icon of this surface.</p>
 <p><span class="code-inline">title</span> leads the notification and <span class="code-inline">message</span> says the rest; the system keeps at most 63 UTF-16 units of the first and 255 of the second. The notification is silent, carries the icon set by <a href="#Gui_Surface_setTrayIcon">Gui.Surface.setTrayIcon</a>, and leaves on its own: it asks no answer, and the system may hold it back while the reader asked not to be disturbed. Nothing is shown without a notification-area icon.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showTrayMessage</span>(title, message: <span class="STpe">string</span>)</span></div>
@@ -31083,7 +31091,7 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">size</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_surfaceToScreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.surfaceToScreen</span> <a class="api-item-permalink" href="#Gui_Surface_surfaceToScreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1888">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_surfaceToScreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.surfaceToScreen</span> <a class="api-item-permalink" href="#Gui_Surface_surfaceToScreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1891">src</a></div>
 <p>Converts <span class="code-inline">pt</span> in place from logical surface coordinates to physical screen pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">surfaceToScreen</span>(pt: *<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
 </section>
@@ -31105,7 +31113,7 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">view</span>()-&gt;*<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_win32Handle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.win32Handle</span> <a class="api-item-permalink" href="#Gui_Surface_win32Handle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1182">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_win32Handle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.win32Handle</span> <a class="api-item-permalink" href="#Gui_Surface_win32Handle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/surface.win32.swg#L1190">src</a></div>
 <p>Returns the Win32 window handle owned by this surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">win32Handle</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_HWND">HWND</a></span></span></div>
 </section>
@@ -31417,7 +31425,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Theme_fileGlyph" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Theme.fileGlyph</span> <a class="api-item-permalink" href="#Gui_Theme_fileGlyph" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themeicons.swg#L183">src</a></div>
 <p>Returns the line glyph of a file named <span class="code-inline">name</span> at <span class="code-inline">size</span> logical pixels: a folder, or a page marked with the kind its extension says — a picture, code, a sound, a film, a paged document, an archive.</p>
-<p>A listing draws these rather than the colored icons of the system, so a row reads by its name first and the glyph only says what kind of thing it is. A file kind carries its quiet hue (<span class="code-inline">fileKind_*</span>); a folder uses Arc, the mark of a place to go. A plain file takes the ink its row gives it. Defined kind colors stay the same on hovered and selected rows.</p>
+<p>A listing draws these rather than the colored icons of the system, so a row reads by its name first and the glyph only says what kind of thing it is. A file kind carries its quiet hue (<span class="code-inline">fileKind_*</span>), including folders. A plain file takes the ink its row gives it. Defined kind colors stay the same on hovered and selected rows.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">fileGlyph</span>(name: <span class="STpe">string</span>, isDirectory: <span class="STpe">bool</span>, size = <span class="SNum">16_</span><span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#Gui_Icon">Icon</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -31465,30 +31473,30 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTextColors</span>(fmt: *<span class="SCst"><a href="std.pixel.html#Pixel_RichStringFormat">RichStringFormat</a></span>, mainColor: <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_apply" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.apply</span> <a class="api-item-permalink" href="#Gui_ThemeColors_apply" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L684">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_apply" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.apply</span> <a class="api-item-permalink" href="#Gui_ThemeColors_apply" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L687">src</a></div>
 <p>Derives every semantic color of the theme from <span class="code-inline">p</span>.</p>
 <p>This is the whole rule book, and it is the reason a theme cannot be half written: the palette answers twenty-odd questions and every control is placed by the same relationships, in the same order as the struct above. Read it as the specification of what each part of the interface is allowed to be.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">apply</span>(p: <span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_encrePalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.encrePalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_encrePalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1253">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_encrePalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.encrePalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_encrePalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1259">src</a></div>
 <p>Returns the dark Encre palette.</p>
 <p>It uses slightly cool graphite, Voltage for actions, and Arc for selected items.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encrePalette</span>()-&gt;<span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_papierPalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.papierPalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_papierPalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1322">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_papierPalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.papierPalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_papierPalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1329">src</a></div>
 <p>Returns the light Papier palette.</p>
 <p>It uses warm paper, ink for actions, and a deepened Arc for selected items.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">papierPalette</span>()-&gt;<span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_setDark" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setDark</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setDark" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1239">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_setDark" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setDark</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setDark" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1245">src</a></div>
 <p>Applies Encre, the dark theme.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setDark</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_setLight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setLight</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setLight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1245">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_setLight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setLight</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setLight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1251">src</a></div>
 <p>Applies Papier, the light theme.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setLight</span>()</span></div>
 </section>
@@ -31692,16 +31700,16 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">showMarkup</span>(owner: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, surfacePos: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>, markup: <span class="SKwd">maybe</span> <span class="STpe">string</span>, delay: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_Duration">Duration</a></span> = <span class="SNum">500_</span>ms)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_TrayNotice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TrayNotice.close</span> <a class="api-item-permalink" href="#Gui_TrayNotice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/floating/traynotice.swg#L180">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_TrayNotice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TrayNotice.close</span> <a class="api-item-permalink" href="#Gui_TrayNotice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/floating/traynotice.swg#L205">src</a></div>
 <p>Dismisses this notice without changing its preference control.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_TrayNotice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TrayNotice.open</span> <a class="api-item-permalink" href="#Gui_TrayNotice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/floating/traynotice.swg#L64">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_TrayNotice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TrayNotice.open</span> <a class="api-item-permalink" href="#Gui_TrayNotice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/floating/traynotice.swg#L67">src</a></div>
 <p>Opens a notice near <span class="code-inline">iconOwner</span>'s notification-area icon.</p>
-<p><span class="code-inline">lifetime</span> must be positive. <span class="code-inline">dontShowAgainLabel</span> adds a real check button; toggling it emits <a href="#Gui_TrayNotice_sigOptionChanged">Gui.TrayNotice.sigOptionChanged</a>, and checking it dismisses the notice. The returned notice is owned by its new surface and becomes invalid after <span class="code-inline">sigDismissed</span>. On desktops without icon geometry, the notice stands near the pointer's screen edge.</p>
+<p><span class="code-inline">lifetime</span> must be positive. <span class="code-inline">dontShowAgainLabel</span> adds a real check button; toggling it emits <a href="#Gui_TrayNotice_sigOptionChanged">Gui.TrayNotice.sigOptionChanged</a>, and checking it dismisses the notice. The returned notice is owned by its new surface and becomes invalid after <span class="code-inline">sigDismissed</span>. The title wraps when the available width is narrow. An empty <span class="code-inline">message</span> omits the body text. A valid <a href="std.pixel.html#Pixel_Image">Pixel.Image</a> preview is displayed below the text and scaled down to fit the card without changing its aspect ratio. On desktops without icon geometry, the notice stands near the pointer's screen edge.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">open</span>(iconOwner: *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>, title, message: <span class="STpe">string</span>, dontShowAgainLabel: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>, lifetime: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_Duration">Duration</a></span> = <span class="SNum">10_</span>s)-&gt;<span class="SKwd">maybe</span> *<span class="SCst"><a href="#Gui_TrayNotice">TrayNotice</a></span></span></div>
+<span class="SKwd">func</span> <span class="SFct">open</span>(iconOwner: *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>, title, message: <span class="STpe">string</span>, dontShowAgainLabel: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>, lifetime: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_Duration">Duration</a></span> = <span class="SNum">10_</span>s, preview: <span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> = {})-&gt;<span class="SKwd">maybe</span> *<span class="SCst"><a href="#Gui_TrayNotice">TrayNotice</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_UndoManager_appliedCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">UndoManager.appliedCount</span> <a class="api-item-permalink" href="#Gui_UndoManager_appliedCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/undomgr.swg#L80">src</a></div>
@@ -34931,8 +34939,11 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.ThemeColors.fileKind_Audio|Gui_ThemeColors_fileKind_Audio|Glyph of a sound in a file listing.",
 "v|Gui.ThemeColors.fileKind_Code|Gui_ThemeColors_fileKind_Code|Glyph of source code or structured data in a file listing.",
 "v|Gui.ThemeColors.fileKind_Document|Gui_ThemeColors_fileKind_Document|Glyph of a paged document, such as a PDF in a file listing.",
+"v|Gui.ThemeColors.fileKind_Folder|Gui_ThemeColors_fileKind_Folder|Glyph of a folder in a file listing or mosaic.",
 "v|Gui.ThemeColors.fileKind_Image|Gui_ThemeColors_fileKind_Image|Glyph of a picture in a file listing.",
 "v|Gui.ThemeColors.fileKind_Video|Gui_ThemeColors_fileKind_Video|Glyph of a film in a file listing.",
+"v|Gui.ThemeColors.fileTile_FolderBk|Gui_ThemeColors_fileTile_FolderBk|Ground of the folder silhouette in a thumbnail.",
+"v|Gui.ThemeColors.fileTile_FolderBorder|Gui_ThemeColors_fileTile_FolderBorder|Hairline of the folder silhouette in a thumbnail.",
 "v|Gui.ThemeColors.fileTile_HotBk|Gui_ThemeColors_fileTile_HotBk|Ground of the file tile under the pointer.",
 "v|Gui.ThemeColors.fileTile_SelectedBk|Gui_ThemeColors_fileTile_SelectedBk|Ground of a selected file tile.",
 "v|Gui.ThemeColors.fileTile_SelectedHotBk|Gui_ThemeColors_fileTile_SelectedHotBk|Ground of a selected file tile under the pointer.",
@@ -35550,6 +35561,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.ThemePalette.kindAudio|Gui_ThemePalette_kindAudio|Glyph of a sound.",
 "v|Gui.ThemePalette.kindCode|Gui_ThemePalette_kindCode|Glyph of source code or structured data.",
 "v|Gui.ThemePalette.kindDocument|Gui_ThemePalette_kindDocument|Glyph of a paged document, such as a PDF.",
+"v|Gui.ThemePalette.kindFolder|Gui_ThemePalette_kindFolder|Glyph and thumbnail tint of a folder.",
 "v|Gui.ThemePalette.kindImage|Gui_ThemePalette_kindImage|Glyph of a picture.",
 "v|Gui.ThemePalette.kindVideo|Gui_ThemePalette_kindVideo|Glyph of a film.",
 "v|Gui.ThemePalette.line|Gui_ThemePalette_line|The hairline edge of a field, a card or a separator. Every stronger rule of the theme —",

@@ -7,8 +7,9 @@ using Core, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(880, 560)
+    defer host.shutdown()
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let root   = scopeTestFixtureDirectory()
+    let root   = expect Path.absolute(scopeTestFixtureDirectory())
     let text   = Path.combine(root, "txt")
     let images = Path.combine(root, "png")
 
@@ -17,6 +18,7 @@ using Core, Gui
     completeExplorer(ref host, explorer)
     explorer.navigate(text)
     completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.recentFolder(), text), "the current visit must expose its absolute directory")
     Swag.require(window.exploredFolders.isEmpty())
 
     window.sendCommandEvent(ViewerCommands.Places)
@@ -36,9 +38,10 @@ using Core, Gui
 {
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
-    let window    = workspace.primary
-    let root      = scopeTestFixtureDirectory()
-    let text      = Path.combine(root, "txt")
+    defer host.shutdown()
+    let window = workspace.primary
+    let root   = expect Path.absolute(scopeTestFixtureDirectory())
+    let text   = Path.combine(root, "txt")
 
     window.openExplorer(root)
     let explorer = unwrap window.explorer
@@ -60,8 +63,9 @@ using Core, Gui
 
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
+    defer host.shutdown()
     host.app.setStatePath(state)
-    let root = scopeTestFixtureDirectory()
+    let root = expect Path.absolute(scopeTestFixtureDirectory())
     let text = Path.combine(root, "txt")
 
     workspace.primary.openExplorer(root)

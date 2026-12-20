@@ -63,7 +63,7 @@ def link_options(bin_root, windows):
 
     options = ['--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}']
     if windows:
-        options += ['--tag', 'Swag.StaticWindowsRuntime']
+        options += ['--tag', 'Swag.StaticWindowsRuntime: string = swagscope']
     else:
         options += linux_runtime_options()
     return options

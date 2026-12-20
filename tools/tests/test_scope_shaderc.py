@@ -67,5 +67,5 @@ class ScopeShadercTests(unittest.TestCase):
             library = root / 'apps/.output/shaderc/windows-x64' / valid / 'scope_shaderc.lib'
             self.assertEqual(scope_shaderc.link_options(root, True), [
                 '--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}',
-                '--tag', 'Swag.StaticWindowsRuntime',
+                '--tag', 'Swag.StaticWindowsRuntime: string = swagscope',
             ])

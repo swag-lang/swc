@@ -275,6 +275,30 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
     Swag.require(false, "archive member opening did not settle")
 }
 
+func viewerLoadTimeout(window: *ViewerWindow)->String
+{
+    var reason = Format.toString("Viewer '%' timed out with pending % and restoring %", window.currentFile, not window.pendingFile.isEmpty(), window.readingState.restoring)
+    if window.currentView is Model.ModelView as view
+    {
+        reason.append(Format.toString(". Model preparing %, frames shown %, frames painted %, failure % %",
+                                      view.preparing,
+                                      view.framesShown,
+                                      view.paintedFrames,
+                                      view.failure.kind,
+                                      view.failure.detail))
+        if view.view
+        {
+            let frameFailure = view.view.frameFailure()
+            if not frameFailure.isEmpty()
+            {
+                reason.append(Format.toString(". Renderer reported %", frameFailure))
+            }
+        }
+    }
+
+    return #move reason
+}
+
 // Completes file classification, then the selected viewer's own loading, and lets the activity mark go.
 func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
@@ -335,7 +359,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
         steps += 1
     }
 
-    Swag.require(steps < 4_096)
+    Swag.require(steps < 4_096, viewerLoadTimeout(window))
     window.updateLoadingIndicator()
     expireViewerLoadingLinger(window)
     for 64 where window.readingState.restoring and (window.outgoingView or window.readingCover.isLocallyVisible())

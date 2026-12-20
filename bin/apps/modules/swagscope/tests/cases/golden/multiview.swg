@@ -249,6 +249,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let files = [scopeTestFixturePath("txt/comprehensive.txt"), scopeTestFixturePath("cpp/sample.cpp")]
     workspace.openScene(files, .SideBySide)
     openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    isolateScopeFileSequence(unwrap scene.views[0].document)
     workspace.activeDocument().lens.open(">grid")
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "scene.layouts.paper")
@@ -366,6 +368,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     workspace.openScene(files, .Grid3)
     openViews(ref host, workspace)
     workspace.selectView(1)
+    isolateScopeFileSequence(workspace.activeDocument())
     workspace.toggleMaximized()
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "scene.maximized.paper")
@@ -386,6 +389,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let scene = unwrap workspace.scene()
     let audio = unwrap scene.views[0].document
     finishWaveform(unwrap ScenePlayer.from(audio).sound)
+    isolateScopeFileSequence(audio)
     pinVideoFrame(unwrap ScenePlayer.from(scene.views[3].document).film, 0)
     audio.concealViewerBar()
     let image = host.renderSettled(ref host.surfaceWnd)

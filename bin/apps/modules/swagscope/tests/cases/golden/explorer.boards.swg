@@ -368,14 +368,8 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(grid.playButton!.text() == appStrings().explore_Play)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.AlbumPlay).hidden)
     host.settleAnimations(window)
-    var image  = host.render(ref host.surfaceWnd)
-    var golden = String.from("explorer.album.narrow.paper")
-    #static if #os == Swag.TargetOs.Linux
-    {
-        golden += ".linux"
-    }
-
-    Pixel.Testing.assertImageGolden(ref image, golden)
+    var image = host.render(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "explorer.album.narrow.paper")
 }
 
 // Folders of every kind read as folders before their contents: films, covers, code, models, a

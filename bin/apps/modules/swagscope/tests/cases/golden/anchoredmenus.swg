@@ -33,6 +33,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     openViews(ref host, workspace)
     workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"), newTab: true)
     openViews(ref host, workspace)
+    isolateScopeFileSequence(workspace.activeDocument())
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(ref point)
@@ -56,6 +57,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
     workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     openViews(ref host, workspace)
+    isolateScopeFileSequence(workspace.activeDocument())
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(ref point)
@@ -105,6 +107,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     defer host.shutdown()
     workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"), newTab: true)
     openViews(ref host, workspace)
+    isolateScopeFileSequence(workspace.activeDocument())
     host.finishAnimations()
 
     var captured: bool
@@ -348,6 +351,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 {
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), false)
+    isolateScopeFileSequence(window)
     let view   = assume cast(*PlainText.Panel, window.currentView)
     assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.text.zoom")
     assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.text.options")

@@ -356,6 +356,7 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
 
     completeQueuedViewerFile(ref host, window)
     completeViewerStatistics(ref host, window)
+    isolateScopeFileSequence(window)
     window.applyLayout()
     host.settleAnimations(window, 4)
 

@@ -6,6 +6,7 @@ using Core, Gui, Pixel
 
 const W = 960
 const H = 680
+const DialogButtonHeight = 30.0
 
 var app:           Application
 var g_Surface:     maybe *Surface
@@ -132,7 +133,7 @@ func showFileDialog(mode: FileDlgMode)
 
 func addDlgButton(parent: *Wnd, text: string, fn: func(*Button))
 {
-    let btn = PushButton.create(parent, text, {0, 0, 220, 32})
+    let btn = PushButton.create(parent, text, {0, 0, 220, DialogButtonHeight})
     btn.sigPressed += fn
 }
 
@@ -213,8 +214,8 @@ func createRootView()
     with let stack = StackLayoutCtrl.create(panel, .Top, {})
     {
         .dockStyle = .Center
-        .spacing   = 6
-        .setAllPaddings(16)
+        .spacing   = 4
+        .padding   = {16, 12, 16, 12}
 
         addDlgButton(stack, "About", ref onAbout)
         addDlgButton(stack, "Message: OK", ref onMsgOk)
@@ -231,7 +232,7 @@ func createRootView()
         addDlgButton(stack, "Save File…", func(_) { showFileDialog(.CreateFile) })
         addDlgButton(stack, "Select Folder…", func(_) { showFileDialog(.SelectFolder) })
 
-        with g_ThemeButton = PushButton.create(stack, "Switch to Encre", {0, 0, 220, 32})
+        with g_ThemeButton = PushButton.create(stack, "Switch to Encre", {0, 0, 220, DialogButtonHeight})
         {
             .sigPressed += ref toggleTheme
         }

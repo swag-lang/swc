@@ -978,16 +978,17 @@ artwork or image data; these generated fixtures are covered by this repository's
 - `exr/imageset-parts.exr` SHA-256
   `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
 
-`png/sample.png`, `jpg/sample.jpg`/`jpeg/sample.jpeg`, `bmp/sample.bmp`, `tga/sample.tga`, `jpg/cmyk.jpg`, and
+`png/sample.png`, `jpg/sample.jpg`, `bmp/sample.bmp`, `tga/sample.tga`, `jpg/cmyk.jpg`, and
 `jpg/progressive.jpg` were drawn with Pillow 12.3.0 from original geometry. They depict a
 fictional watershed. These generated images are covered by this repository's licence.
+The format tests exercise `.jpeg` with a temporary copy of `jpg/sample.jpg`.
 Copies appear in `docx/image.docx`, `odt/image.odt`, `odp/sample.odp`,
 `rtf/pictures.rtf`, and `rtf/alternate-picture.rtf`.
 
 | Generated file | Format properties | SHA-256 |
 | --- | --- | --- |
 | `png/sample.png` | RGB, 512×512 | `3304c4b972b9a80095f643b857cf352c6213bd36f4c0c71d1d392fcf6d1f43d8` |
-| `jpg/sample.jpg`, `jpeg/sample.jpeg` | identical baseline RGB JPEG, 1024×768 | `31efe8f0aac20ddd5783bd1e580421dcb0c65153ae3a3d0ef27c7edf53cb1a7e` |
+| `jpg/sample.jpg` | baseline RGB JPEG, 1024×768 | `31efe8f0aac20ddd5783bd1e580421dcb0c65153ae3a3d0ef27c7edf53cb1a7e` |
 | `bmp/sample.bmp` | 24-bit RGB BMP, 4×4 | `911f8622dd9f2eed1fc5d904539b85219917549441bbddf4119a6c1460f44679` |
 | `tga/sample.tga` | 24-bit RLE RGB, 660×441 | `9d0565eea6f1dc93c0a6a373ccaa06aec0faa4d0911c3789dd5c8d3757d5afa2` |
 | `jpg/cmyk.jpg` | four-component CMYK JPEG, 48×32 | `f730e8550ff124f4b06bf6f7f1c7077b0678c524a31e9763c3be86eb89375230` |
@@ -1217,7 +1218,7 @@ They contain original test content and are covered by this repository's licence.
 | `avi/mpeg4-mp3.avi` | Twelve synthetic MPEG-4 Part 2 pictures with a 48 kHz stereo Layer III track. The channels carry 440 Hz and 660 Hz tones. Encoded with FFmpeg through PyAV 17.1.0. |
 | `dts/huffman.dts` | Twelve synthetic 44.1 kHz stereo DTS Core frames with Huffman-coded allocation indices and three-level sample symbols. |
 | `oga/flac.oga` | Byte-identical copy of the Audio suite's `flac-stereo-44100.oga`, a synthetic stereo signal remuxed into Ogg. |
-| `jpe/alias.jpe`, `jfif/alias.jfif` | The same small, generated JFIF image under both JPEG aliases. |
+| `jfif/alias.jfif` | Small, generated JFIF image. The format tests copy it to a `.jpe` filename as well. |
 | `svg/dense-solid.svg` | An original compound path containing 528 small contours and a larger contour with a hole. |
 | `odt/legacy-manifest.odt` | Minimal text package with a legacy external DOCTYPE in its manifest. |
 | `ods/manifest-only.ods` | Minimal spreadsheet with a root media type in the manifest and no separate mimetype member. |

@@ -121,8 +121,8 @@ private struct Fixture
         Fixture{"gif/imageset-animation.gif", "image"},
         Fixture{"ico/imageset-icons.ico", "image"},
         Fixture{"jpg/sample.jpg", "image"},
-        Fixture{"jpeg/sample.jpeg", "image"},
-        Fixture{"jpe/alias.jpe", "image"},
+        Fixture{"sample.jpeg", "image", "jpg/sample.jpg"},
+        Fixture{"alias.jpe", "image", "jfif/alias.jfif"},
         Fixture{"jfif/alias.jfif", "image"},
         Fixture{"viewer.jif", "image", "jpg/sample.jpg"},
         Fixture{"viewer.jfi", "image", "jpg/sample.jpg"},
@@ -333,9 +333,9 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 // Pixel variants are actual decodable images, including hand-authored QOI and renamed aliases.
 #test
 {
-    const Cases: [25] string = [
+    const Cases: [23] string = [
         "bmp/sample.bmp", "dds/imageset-array.dds", "exr/imageset-parts.exr", "gif/imageset-animation.gif",
-        "ico/imageset-icons.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
+        "ico/imageset-icons.ico", "jpg/sample.jpg", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
         "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tiff/imageset-pages-raw.tiff",
         "webp/imageset-animation.webp", "jpg/cmyk.jpg", "jpg/progressive.jpg", "apng/imageset-animation.apng",
         "cur/sample.cur", "webp/icc-profile.webp", "jpg/icc-profile.jpg",
@@ -351,10 +351,16 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
         Swag.require(image.isValid(), name)
     }
 
-    let tif = isolatedScopeFixture("tiff/imageset-pages-raw.tiff", asName: "sample.tif")
-    defer discardIsolatedScopeFixture(tif)
-    let tifImage = expect Image.load(tif)
-    Swag.require(tifImage.isValid())
+    const Aliases = [{source: "tiff/imageset-pages-raw.tiff", name: "sample.tif"},
+                     {source: "jpg/sample.jpg", name: "sample.jpeg"},
+                     {source: "jfif/alias.jfif", name: "alias.jpe"}]
+    for fixtureAlias in Aliases
+    {
+        let path = isolatedScopeFixture(fixtureAlias.source, asName: fixtureAlias.name)
+        defer discardIsolatedScopeFixture(path)
+        let image = expect Image.load(path)
+        Swag.require(image.isValid(), fixtureAlias.name)
+    }
 
     let qoi = expect Image.load(scopeTestFixturePath("qoi/sample.qoi"))
     Swag.require(qoi.width == 2 and qoi.height == 2)

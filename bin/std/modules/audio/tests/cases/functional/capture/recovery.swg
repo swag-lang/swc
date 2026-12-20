@@ -48,7 +48,7 @@ using Swag, Core, Core.Errors
     Swag.require(queue.sampleEnd() == 110 and not recovery.isLost())
 }
 
-// Invalid intervals and overflowing deadlines leave the source available.
+// Invalid intervals and overflowing deadlines leave the current recovery state intact.
 #test
 {
     var queue = expect CaptureQueue.create(1, 1, 0, 1, tolerance: 0)
@@ -60,6 +60,13 @@ using Swag, Core, Core.Errors
     Swag.require(rejected.value() is OverflowError)
     Swag.require(not recovery.isLost() and not queue.sourceIsLost() and queue.sampleEnd() == 0)
     expect recovery.deviceLost(1)
+    discard catch recovery.retryFailed(Swag.U64.Max - 1) into rejected
+    Swag.require(rejected.value() is OverflowError)
+    Swag.require(recovery.isLost() and queue.sourceIsLost())
+    Swag.require(recovery.nextRetryTick() == 3 and queue.sampleEnd() == 1)
+    expect recovery.retryFailed(3)
+    Swag.require(recovery.nextRetryTick() == 5 and queue.sampleEnd() == 3)
+
     discard catch CaptureRecovery.create(ref queue, 1) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }

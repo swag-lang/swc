@@ -21,6 +21,10 @@ func settleCodeLoad(host: *Testing.HeadlessHost, view: *Code.Panel)
 // reached the end of a file that streams through its resident window.
 func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
 {
+    let previousWrapping = Code.g_Wrapping
+    defer Code.g_Wrapping = previousWrapping
+    Code.g_Wrapping = false
+
     let fileName = Testing.tempFilePath("code-scroll-end-", ".cpp")
     defer discard catch File.delete(fileName)
     var source: String
@@ -41,7 +45,7 @@ func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
         view.toggleWrap()
     }
 
-    view.setZoom(zoom)
+    view.setZoom(zoom, remember: false)
     settleCodeLoad(ref host, view)
 
     var last   = -1.0_f32

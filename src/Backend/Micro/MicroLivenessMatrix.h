@@ -6,20 +6,46 @@
 SWC_BEGIN_NAMESPACE();
 
 // An instruction-level cyclic fixed point updates dense rows in place. Acyclic dataflow and
-// the block-level cyclic solver below publish each row once, allowing zero prefixes and
-// suffixes to be omitted without changing register numbering.
+// the block-level cyclic solver below publish each row once. Keep a dense span when it is small
+// and store only nonzero words when live registers are scattered across a larger span.
 class MicroLivenessMatrix
 {
 public:
+    struct Word
+    {
+        uint32_t index;
+        uint64_t bits;
+    };
+
     struct Row
     {
         std::span<const uint64_t> words;
+        std::span<const Word>     sparseWords;
         uint32_t                  firstWord = 0;
 
-        uint32_t endWord() const { return firstWord + static_cast<uint32_t>(words.size()); }
+        struct Iterator
+        {
+            const Row* row;
+            uint32_t   offset = 0;
+
+            Word operator*() const { return row->sparseWords.empty() ? Word{row->firstWord + offset, row->words[offset]} : row->sparseWords[offset]; }
+            void operator++() { ++offset; }
+            bool operator!=(std::default_sentinel_t) const { return offset < row->words.size() + row->sparseWords.size(); }
+        };
+
+        Iterator                begin() const { return {this}; }
+        std::default_sentinel_t end() const { return {}; }
+        bool                    empty() const { return words.empty() && sparseWords.empty(); }
+        uint32_t                endWord() const { return sparseWords.empty() ? firstWord + static_cast<uint32_t>(words.size()) : sparseWords.back().index + 1; }
 
         uint64_t operator[](size_t wordIndex) const
         {
+            if (!sparseWords.empty())
+            {
+                const auto it = std::ranges::lower_bound(sparseWords, wordIndex, {}, &Word::index);
+                return it != sparseWords.end() && it->index == wordIndex ? it->bits : 0;
+            }
+
             const size_t local = wordIndex - firstWord;
             return local < words.size() ? words[local] : 0;
         }
@@ -28,6 +54,13 @@ public:
 
         void copyTo(std::span<uint64_t> destination) const
         {
+            if (!sparseWords.empty())
+            {
+                std::ranges::fill(destination, 0);
+                mergeInto(destination);
+                return;
+            }
+
             SWC_ASSERT(firstWord + words.size() <= destination.size());
             std::ranges::fill(destination.first(firstWord), 0);
             std::ranges::copy(words, destination.begin() + firstWord);
@@ -36,9 +69,9 @@ public:
 
         void mergeInto(std::span<uint64_t> destination) const
         {
-            SWC_ASSERT(firstWord + words.size() <= destination.size());
-            for (size_t word = 0; word < words.size(); ++word)
-                destination[firstWord + word] |= words[word];
+            SWC_ASSERT(endWord() <= destination.size());
+            for (const auto [index, bits] : *this)
+                destination[index] |= bits;
         }
     };
 
@@ -48,6 +81,7 @@ public:
         wordCount_ = words;
         compact_   = compact;
         usedWords_ = 0;
+        sparseBits_.clear();
         if (compact_)
         {
             rows_.resize(rows);
@@ -68,10 +102,12 @@ public:
     {
         SWC_ASSERT(index < rowCount_);
         if (!compact_)
-            return {wordCount_ ? std::span<const uint64_t>{bits_.data() + static_cast<size_t>(index) * wordCount_, wordCount_} : std::span<const uint64_t>{}, 0};
+            return {wordCount_ ? std::span<const uint64_t>{bits_.data() + static_cast<size_t>(index) * wordCount_, wordCount_} : std::span<const uint64_t>{}, {}, 0};
 
         const RowRange& range = rows_[index];
-        return {range.count ? std::span<const uint64_t>{bits_.data() + range.offset, range.count} : std::span<const uint64_t>{}, range.first};
+        if (range.sparse)
+            return {{}, std::span<const Word>{sparseBits_}.subspan(range.offset, range.count), range.first};
+        return {range.count ? std::span<const uint64_t>{bits_.data() + range.offset, range.count} : std::span<const uint64_t>{}, {}, range.first};
     }
 
     uint64_t word(uint32_t index, uint32_t wordIndex) const
@@ -104,6 +140,21 @@ public:
         if (source.empty())
             firstWord = 0;
 
+        if (source.size_bytes() > sizeof(Word))
+        {
+            const size_t nonzeroWords = std::ranges::count_if(source, [](uint64_t word) { return word != 0; });
+            if (nonzeroWords * sizeof(Word) < source.size_bytes())
+            {
+                rows_[index] = {sparseBits_.size(), firstWord, static_cast<uint32_t>(nonzeroWords), true};
+                for (uint32_t local = 0; local < source.size(); ++local)
+                {
+                    if (source[local])
+                        sparseBits_.push_back({firstWord + local, source[local]});
+                }
+                return;
+            }
+        }
+
         const size_t end = usedWords_ + source.size();
         if (end > bits_.size())
             bits_.resize(end);
@@ -125,9 +176,11 @@ private:
         size_t   offset = 0;
         uint32_t first  = 0;
         uint32_t count  = 0;
+        bool     sparse = false;
     };
 
     std::vector<uint64_t> bits_;
+    std::vector<Word>     sparseBits_;
     std::vector<RowRange> rows_;
     size_t                usedWords_ = 0;
     uint32_t              wordCount_ = 0;

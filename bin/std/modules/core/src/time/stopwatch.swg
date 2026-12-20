@@ -61,20 +61,10 @@ public impl Stopwatch
     }
 
     // Returns total elapsed time in milliseconds.
-    mtd const elapsedMilliseconds()->u64
-    {
-        let ticks     = .elapsedTicks()
-        let frequency = monotonicFrequency()
-        return (ticks / frequency) * 1000 + ((ticks % frequency) * 1000) / frequency
-    }
+    mtd const elapsedMilliseconds()->u64 => scaleMonotonicTicks(.elapsedTicks(), MillisecondsPerSecond)
 
     // Returns total elapsed time in microseconds.
-    mtd const elapsedMicroseconds()->u64
-    {
-        let ticks     = .elapsedTicks()
-        let frequency = monotonicFrequency()
-        return (ticks / frequency) * 1000000 + ((ticks % frequency) * 1000000) / frequency
-    }
+    mtd const elapsedMicroseconds()->u64 => scaleMonotonicTicks(.elapsedTicks(), 1_000_000)
 
     // Measures the rest of the calling scope and prints `name` with the elapsed milliseconds when it ends.
     #[Swag.Mixin]

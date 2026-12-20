@@ -169,9 +169,8 @@ namespace
     // Rows arrive in instruction order, making this position the new upper bound.
     void widenSpansFromLiveRow(std::vector<uint32_t>& lo, std::vector<uint32_t>& hi, const MicroLivenessMatrix::Row row, const uint32_t instructionIndex)
     {
-        for (size_t wordIndex = row.firstWord; wordIndex < row.endWord(); ++wordIndex)
+        for (auto [wordIndex, wordBits] : row)
         {
-            uint64_t wordBits = row.words[wordIndex - row.firstWord];
             while (wordBits)
             {
                 const size_t denseIndex = wordIndex * 64ull + std::countr_zero(wordBits);
@@ -889,9 +888,8 @@ void MicroRegisterAllocationPass::computeGlobalBenefits(std::vector<uint64_t>& o
         const uint64_t weight = K_LOOP_DEPTH_WEIGHTS[std::min(depth, static_cast<uint32_t>(K_LOOP_DEPTH_WEIGHTS.size() - 1))];
 
         const auto liveRow = liveInVirtualBits_.row(idx);
-        for (size_t wordIndex = liveRow.firstWord; wordIndex < liveRow.endWord(); ++wordIndex)
+        for (auto [wordIndex, wordBits] : liveRow)
         {
-            uint64_t wordBits = liveRow.words[wordIndex - liveRow.firstWord];
             while (wordBits)
             {
                 const size_t denseIndex = wordIndex * 64ull + std::countr_zero(wordBits);
@@ -1433,12 +1431,11 @@ void MicroRegisterAllocationPass::beginLoopResidency(const LoopRegion& region, c
     const auto  headerLiveRow = liveInVirtualBits_.row(region.header);
     // Enumerating live bits avoids probing every function register; bit order
     // is dense-register order, so the stable use-count sort keeps its ties.
-    for (size_t wordIndex = 0; wordIndex < headerLiveRow.words.size(); ++wordIndex)
+    for (auto [wordIndex, wordBits] : headerLiveRow)
     {
-        uint64_t wordBits = headerLiveRow.words[wordIndex];
         while (wordBits)
         {
-            const uint32_t denseIndex = static_cast<uint32_t>((headerLiveRow.firstWord + wordIndex) * 64ull + std::countr_zero(wordBits));
+            const uint32_t denseIndex = static_cast<uint32_t>(wordIndex * 64ull + std::countr_zero(wordBits));
             wordBits &= wordBits - 1ull;
             if (denseIndex >= vregs.size())
                 continue;
@@ -2192,12 +2189,11 @@ void MicroRegisterAllocationPass::preallocateLoopCarriedSlots()
         hasLoopHeader = true;
 
         const auto row = liveInVirtualBits_.row(header);
-        for (size_t wordIndex = 0; wordIndex < row.words.size(); ++wordIndex)
+        for (auto [wordIndex, wordBits] : row)
         {
-            uint64_t wordBits = row.words[wordIndex];
             while (wordBits)
             {
-                const uint32_t denseIndex = static_cast<uint32_t>((row.firstWord + wordIndex) * 64ull + std::countr_zero(wordBits));
+                const uint32_t denseIndex = static_cast<uint32_t>(wordIndex * 64ull + std::countr_zero(wordBits));
                 wordBits &= wordBits - 1ull;
                 if (denseIndex < vregs.size() && !states_[denseIndex].pinned)
                     states_[denseIndex].loopCarriedHome = true;
@@ -2567,7 +2563,7 @@ void MicroRegisterAllocationPass::analyzeLiveness()
             for (const uint32_t successor : successors)
             {
                 const auto row = liveInVirtualBits_.row(successor);
-                if (row.words.empty())
+                if (row.empty())
                     continue;
                 firstVirtualWord = std::min(firstVirtualWord, row.firstWord);
                 lastVirtualWord  = std::max(lastVirtualWord, row.endWord());
@@ -2706,8 +2702,8 @@ void MicroRegisterAllocationPass::analyzeLiveness()
         {
             SWC_ASSERT(successors[0] < instructionCount_);
             const auto succInVirtual = liveInVirtualBits_.row(successors[0]);
-            for (size_t wordIndex = succInVirtual.firstWord; wordIndex < succInVirtual.endWord(); ++wordIndex)
-                recordLiveOutWord(wordIndex, succInVirtual.words[wordIndex - succInVirtual.firstWord]);
+            for (const auto [wordIndex, wordBits] : succInVirtual)
+                recordLiveOutWord(wordIndex, wordBits);
         }
         else
         {
@@ -2817,9 +2813,8 @@ void MicroRegisterAllocationPass::markCurrentVirtualLiveOut(const uint32_t instr
     {
         SWC_ASSERT(successors[0] < instructionCount_);
         const auto succInVirtual = liveInVirtualBits_.row(successors[0]);
-        for (size_t wordIndex = succInVirtual.firstWord; wordIndex < succInVirtual.endWord(); ++wordIndex)
+        for (auto [wordIndex, wordBits] : succInVirtual)
         {
-            uint64_t wordBits = succInVirtual.words[wordIndex - succInVirtual.firstWord];
             while (wordBits)
             {
                 const uint32_t bitInWord = std::countr_zero(wordBits);

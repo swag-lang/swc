@@ -50,12 +50,6 @@ var g_NeedsPaint = true
 var g_Page:  s32
 var g_Cards: [PageCount][CardsPerPage] DecoderCard
 
-func dataPath(fileName: string, loc = #callerlocation)->String
-{
-    let srcPath = Path.directoryName(loc.fileName) orelse ""
-    return Path.combine(Path.combine(srcPath, "assets"), fileName)
-}
-
 func loadFonts() fail
 {
     let regular = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
@@ -80,7 +74,9 @@ func normalizeSource(image: Image)->Image
 
 func loadSource(fileName: string)->Image fail
 {
-    let image = try Image.load(dataPath(fileName))
+    let sourceDir = Path.directoryName(#curlocation.fileName)
+    let path      = Path.combine(sourceDir, "..", "datas", fileName)
+    let image     = try Image.load(path)
     return normalizeSource(image)
 }
 

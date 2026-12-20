@@ -193,16 +193,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // an unchanged frame lengthens the one before it.
 #test
 {
-    let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-tests")
-    if not Directory.exists(folder)
-    {
-        expect Directory.create(folder)
-    }
-
-    var name = String.from("animation-")
-    name += Guid64.random().toString()
-    name += ".gif"
-    let path = Path.combine(folder, name)
+    let path = makeTempGifPath()
     defer catch File.delete(path)
 
     let red    = Color.fromArgb(255, 220, 40, 40)
@@ -249,8 +240,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
     let frame = animationFrame(1, Color.fromArgb(255, 220, 40, 40))
     for loopCount in LoopCounts
     {
-        let name = Format.toString("gif-loop-count-%-%.gif", loopCount, Guid64.random())
-        let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+        let path = makeTempGifPath()
         defer discard catch File.delete(path)
 
         var writer = expect Gif.AnimationWriter.create(path, 40, 30, {loopCount: loopCount})
@@ -266,10 +256,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // Ending before the first frame still writes a complete GIF stream.
 #test
 {
-    var name = String.from("gif-empty-")
-    name += Guid64.random().toString()
-    name += ".gif"
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     var writer = expect Gif.AnimationWriter.create(path, 1, 1)
@@ -283,10 +270,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // A long unchanged screen interval is split without losing time at GIF's delay limit.
 #test
 {
-    var name = String.from("gif-long-delay-")
-    name += Guid64.random().toString()
-    name += ".gif"
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     let frame  = animationFrame(2, Color.fromArgb(255, 220, 40, 40))
@@ -315,10 +299,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // An impossible duration is rejected before it can corrupt the writer's clock.
 #test
 {
-    var name = String.from("gif-overflow-")
-    name += Guid64.random().toString()
-    name += ".gif"
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     let frame  = animationFrame(2, Color.fromArgb(255, 220, 40, 40))
@@ -338,10 +319,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // An image whose public pixel buffer was released is rejected before frame processing reads it.
 #test
 {
-    var name = String.from("gif-invalid-frame-")
-    name += Guid64.random().toString()
-    name += ".gif"
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     var frame = Image.create(1, 1, .RGB8)
@@ -390,15 +368,9 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
         }
     }
 
-    var plainName = String.from("gif-plain-")
-    plainName += Guid64.random().toString()
-    plainName += ".gif"
-    var ditherName = String.from("gif-dither-")
-    ditherName += Guid64.random().toString()
-    ditherName += ".gif"
-    let plainPath  = Path.combine(Env.getSpecialDirectory(.Temp).toString(), plainName)
-    let ditherPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(), ditherName)
+    let plainPath = makeTempGifPath()
     defer catch File.delete(plainPath)
+    let ditherPath = makeTempGifPath()
     defer catch File.delete(ditherPath)
 
     var plain = expect Gif.AnimationWriter.create(plainPath, 32, 16)
@@ -424,13 +396,12 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 {
     const Width  = 280
     const Height = 112
-    let first     = gifQualityFrame(0)
-    let second    = gifQualityFrame(2)
-    let plainPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                 Format.toString("gif-quality-plain-%.gif", Guid64.random()))
-    let ditherPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                  Format.toString("gif-quality-dither-%.gif", Guid64.random()))
+    let first  = gifQualityFrame(0)
+    let second = gifQualityFrame(2)
+
+    let plainPath = makeTempGifPath()
     defer catch File.delete(plainPath)
+    let ditherPath = makeTempGifPath()
     defer catch File.delete(ditherPath)
 
     var plain = expect Gif.AnimationWriter.create(plainPath, Width, Height)
@@ -459,8 +430,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // A change of channel layout alone still extends the previous frame's delay.
 #test
 {
-    let name = Format.toString("gif-channel-layout-%.gif", Guid64.random())
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     let baseColor   = Color.fromArgb(255, 20, 45, 99)
@@ -500,8 +470,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // Colors in the padded part of a reused global table remain available to later frames.
 #test
 {
-    let name = Format.toString("gif-padded-colors-%.gif", Guid64.random())
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     const Width  = 61
@@ -546,8 +515,7 @@ func localPaletteFlags(bytes: [..] const u8)->Array!{bool}
 // A caller can reuse its image after adding each frame, including a cropped change.
 #test
 {
-    let name = Format.toString("gif-reused-input-%.gif", Guid64.random())
-    let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), name)
+    let path = makeTempGifPath()
     defer discard catch File.delete(path)
 
     var source = Image.create(37, 29, .BGRA8)

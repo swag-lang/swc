@@ -1209,6 +1209,7 @@ SWC_TEST_BEGIN(RegAlloc_LivenessRowsPreserveGlobalBitsAcrossStorageReuse)
         expected[row][row * 7]         = 1ull << (row * 5);
         expected[row][words - row - 1] = 1ull << (63 - row);
     }
+    std::ranges::fill(std::span(expected.back()).subspan(rows - 1), 0x1234ull);
 
     for (const bool compact : {true, false, true})
     {
@@ -1221,9 +1222,17 @@ SWC_TEST_BEGIN(RegAlloc_LivenessRowsPreserveGlobalBitsAcrossStorageReuse)
                 std::ranges::copy(expected[row], matrix.denseRow(row).begin());
         }
         matrix.finishRows();
+        if (compact && (matrix.row(1).sparseWords.size() != 2 || !matrix.row(rows - 1).sparseWords.empty()))
+            return Result::Error;
 
         for (uint32_t row = 0; row < rows; ++row)
         {
+            std::array<uint64_t, words> visited{};
+            for (const auto [index, bits] : matrix.row(row))
+                visited[index] = bits;
+            if (visited != expected[row])
+                return Result::Error;
+
             std::array<uint64_t, words> copy;
             copy.fill(~0ull);
             matrix.row(row).copyTo(copy);
@@ -1248,7 +1257,7 @@ SWC_TEST_BEGIN(RegAlloc_LivenessRowsPreserveGlobalBitsAcrossStorageReuse)
     matrix.reset(1, words, true, false);
     matrix.assignRow(0, words, {});
     matrix.finishRows();
-    return matrix.row(0).words.empty() && !matrix.contains(0, words * 64 - 1) ? Result::Continue : Result::Error;
+    return matrix.row(0).empty() && !matrix.contains(0, words * 64 - 1) ? Result::Continue : Result::Error;
 }
 SWC_TEST_END()
 

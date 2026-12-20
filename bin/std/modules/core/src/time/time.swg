@@ -55,16 +55,15 @@ internal const MaxTicks:    u64 = (DaysTo10000 * TicksPerDay) - 1
 internal const MaxMillisecondsToYear10000: u64 = DaysTo10000 * MillisecondsPerDay
 
 // Returns monotonic milliseconds from an unspecified origin.
-func monotonicMilliseconds()->u64 => scaleMonotonic(1000)
+func monotonicMilliseconds()->u64 => scaleMonotonicTicks(monotonicTicks(), MillisecondsPerSecond)
 
 // Returns monotonic microseconds from an unspecified origin.
-func monotonicMicroseconds()->u64 => scaleMonotonic(1_000_000)
+func monotonicMicroseconds()->u64 => scaleMonotonicTicks(monotonicTicks(), 1_000_000)
 
-// Converts the monotonic counter to `unitsPerSecond` units without losing the fraction of the frequency.
+// Scale the whole seconds and the remaining ticks separately to avoid multiplying the full counter.
 #[Swag.Inline]
-private func scaleMonotonic(unitsPerSecond: u64)->u64
+internal func scaleMonotonicTicks(ticks, unitsPerSecond: u64)->u64
 {
-    let ticks           = monotonicTicks()
     let frequency       = monotonicFrequency()
     let elapsedSeconds  = ticks / frequency
     let remainingTicks  = ticks % frequency

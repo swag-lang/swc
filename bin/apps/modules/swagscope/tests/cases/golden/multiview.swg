@@ -11,6 +11,7 @@ using Core, Gui, Pixel, Audio
 
     workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
     openViews(ref host, workspace)
+    isolateScopeFileSequence(workspace.activeDocument())
     host.paint(ref host.surfaceWnd)
     workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
     openViews(ref host, workspace)

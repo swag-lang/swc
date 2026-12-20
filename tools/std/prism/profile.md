@@ -53,6 +53,8 @@ tab for capture counts and paths.
   streaming stopped needing service. On an opening capture, the Prism View thread shows the
   startup work that led to those milestones, including work before F9. A capture started after
   opening settles starts with the work of that capture.
+  The Vulkan pipeline-cache file is read on a worker during device and shader-cache setup. The
+  view thread shows any remaining wait for the file before it creates the native cache object.
 - Explicit waits appear on the thread that called the wait. View and read-dispatch waits shorter
   than 0.5 ms are omitted. A blank interval has no recorded event on that track.
 - **Prism GPU** has one track per queue. Each box is a named GPU pass. For an uncalibrated GPU

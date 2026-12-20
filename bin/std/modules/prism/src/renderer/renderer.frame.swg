@@ -369,22 +369,22 @@ internal impl Renderer
 
     // Returns the passes of the view about to be drawn, those of the view before forgotten.
     //
-    // The passes name the renderer and the world, so they have no default: each view starts them
-    // from zeros, as a local of their type does.
+    // The previous view's recorders have completed. Reuse the array storage and clear the
+    // per-view state, whose passes hold references to the previous world and frame.
     mtd resetViewPasses()->*ViewPasses
     {
         var result = .viewPasses
         if result
         {
-            Swag.drop(result)
-        }
-        else
-        {
-            result      = cast(*ViewPasses, Memory.alloc(#sizeof(ViewPasses), alignment: #alignof(ViewPasses)))
-            .viewPasses = result
+            result.storage.clear()
+            Swag.drop(ref result.state)
+            Memory.clear(cast([*] void, ref result.state), #sizeof(ViewPassState))
+            return result
         }
 
+        result = cast(*ViewPasses, Memory.alloc(#sizeof(ViewPasses), alignment: #alignof(ViewPasses)))
         Memory.clear(cast([*] void, result), #sizeof(ViewPasses))
+        .viewPasses = result
         return result
     }
 

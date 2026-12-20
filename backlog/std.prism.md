@@ -7016,6 +7016,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   Bistro exterior at its full 1280x800 on the integrated Arc, about 85 to 95 ms a frame at rest.
   About 70 ms of that frame scales with the pixels (forward, final gather, emissive samples, traced
   reflections, histories, anti-aliasing).
+- Evidence: four alternating fixed-scale captures of the settled Bistro at High, with 1478×768
+  output, gave median sums of GPU pass times of 48.2–48.3 ms at 739×384 and 70.2–86.2 ms at
+  1109×576. At the larger size, `forward` averaged 13.0–14.2 ms, `emissive samples` 9.6–12.5 ms,
+  `g-buffer` 9.5–12.0 ms, `adaptive final gather` 8.3–9.8 ms and `traced reflection trace`
+  8.3–9.2 ms. The `forward` timing includes the visibility-buffer resolve, opaque draws and the
+  background when enabled. The G-buffer averaged 10.2 ms in both 739×384 captures.
 - Evidence: every level but `Reference` now turns dynamic resolution on (`setQuality`). The
   controller follows the GPU time of the frame, or its critical path when the frame is not timed
   (`FrameMeasure.of`), not the interval between presents. It ignores its first 4 frames, so a
@@ -7139,6 +7145,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   capture of the first control, the center of the image stayed within 15 RGB levels of mean
   error from 8.5 and 9.0 s with the new path, against 11.8 and 14.1 s before. The first image
   took longer in the new runs, and final lighting convergence and GPU frame time varied.
+- Evidence: in four warm-cache Bistro openings, the last streamed file read and decode ended
+  4.9–8.1 s before the opening streaming milestone. The device was still running the streaming
+  pump and traced-scene update in its final service step. Identify what keeps `streamingNeedsService`
+  true during that tail, and separate publication that changes the image from retirement.
 - Next: measure between-graph publication on a hardware device, isolate the worst driver calls,
   and move dedicated allocation retirement off that path while keeping it charged through
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source
@@ -7181,13 +7191,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 
 ### std.prism.147 — Reuse per-view pass storage
 
-- Evidence: `Renderer.resetViewPasses` drops its renderer-owned `ViewPasses` before clearing it for
-  every view. `ViewPasses` contains dynamic pass arrays such as `recorders`, `shadowPasses` and
-  `filterPasses`; `Array.opDrop` frees their storage, so a warm render allocates those lists again.
-- Next: measure allocations across repeated frames, map the last graph use of each pass array, and
-  retain capacity only after its borrowed recorders are no longer in use.
-- Done when: warmed frames reuse pass-array storage across views without changing recorder
-  lifetimes or the commands submitted by the graph.
+- Outcome: `Renderer.resetViewPasses` clears the recorder, pane, blend, shadow and filter arrays
+  after the preceding view has submitted its lists. The next view keeps their buffers and starts
+  with cleared per-view state. The renderer tests check buffer reuse and multiview submission.
 
 ### std.prism.148 — Reduce the time to open a graphics device for an interactive view
 
@@ -7195,9 +7201,17 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   first frame at 2.32 s. The Prism View thread spent 867 ms inside `vkCreateInstance`, 220 ms
   reading the graphics pipeline cache file, and 98 ms creating the native pipeline cache object.
   The first submitted frame included 191 ms declaring passes and 167 ms uploading scene resources.
-- Next: compare reopening a model in the same process with a fresh process. Test instance reuse
-  and overlapping the pipeline-cache file read with device setup. Keep adapter and validation
-  selection observable and measure the first presented frame in both scenarios.
+- Evidence: in two same-process Bistro pairs, the first `vkCreateInstance` took 771–820 ms and
+  the second took 6–12 ms. A shared-instance prototype removed the second call and the instance
+  setup around it, 11–17 ms in total. The first presented frame varied more than that saving.
+  The interactive views keep independent instances.
+- Outcome: once the adapter is chosen, a worker reads the pipeline-cache file while the view
+  creates the device and opens the shader cache. In four Bistro openings the 176–197 ms read
+  overlapped 110–125 ms of setup, leaving 61–81 ms of wait before native cache creation. The file
+  is replaced atomically when saved. Variance across openings masked any first-image gain.
+- Next: investigate the cost of the first Vulkan instance in a fresh process. Compare moving work
+  before the first open request with repeated scene opens at the same camera and resolution.
+  Measure time to first presentation and time to settled streaming separately.
 - Done when: warm openings measurably reach the first presented frame sooner with the same
   rendering features and without delaying an unrelated view or retaining resources after close.
 - Related: std.prism.024, std.prism.026

@@ -238,7 +238,7 @@ btnPush_Normal.radius   3
 ```
 
 A whole theme is the first folder and nothing else. Copy
-[`bin/examples/modules/gui10/src/sepia.tweak`](../../../bin/examples/modules/gui10/src/sepia.tweak)
+[`bin/examples/modules/gui10/datas/themes/sepia.tweak`](../../../bin/examples/modules/gui10/datas/themes/sepia.tweak)
 to start one. Sheets are the only way an application or a user adds a third look.
 `Application.loadTheme(name)` resolves `themes/<name>.tweak` through the resource bundle. An
 application theme starts from Encre or Papier and changes tokens. It does not reopen the roles:

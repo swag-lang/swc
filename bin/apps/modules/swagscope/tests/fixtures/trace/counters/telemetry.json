@@ -1,0 +1,20 @@
+{
+  "traceEvents": [
+    {"ph":"M","name":"process_name","pid":14,"tid":0,"args":{"name":"Capture"}},
+    {"ph":"M","name":"thread_name","pid":14,"tid":8,"args":{"name":"Acquisition"}},
+    {"ph":"X","name":"Acquire samples","pid":14,"tid":8,"ts":0,"dur":57000},
+    {"ph":"X","name":"Read sensor","pid":14,"tid":8,"ts":5000,"dur":12500},
+    {"ph":"X","name":"Read sensor","pid":14,"tid":8,"ts":24000,"dur":22000},
+    {"ph":"C","name":"Airflow","pid":14,"tid":8,"ts":0,"interpolation":"linear","args":{"speed":-3,"load":22,"units":{"speed":"m/s","load":"%"}}},
+    {"ph":"C","name":"Airflow","pid":14,"tid":8,"ts":9000,"args":{"speed":1,"load":34}},
+    {"ph":"C","name":"Airflow","pid":14,"tid":8,"ts":15000,"args":{"speed":4,"load":60}},
+    {"ph":"C","name":"Airflow","pid":14,"tid":8,"ts":16000,"args":{"speed":2,"load":27}},
+    {"ph":"C","name":"Airflow","pid":14,"tid":8,"ts":22000,"args":{"speed":null,"load":null}},
+    {"ph":"C","name":"Airflow","pid":14,"tid":9,"ts":39000,"args":{"speed":-2,"load":13}},
+    {"ph":"C","name":"Airflow","pid":14,"tid":8,"ts":57000,"args":{"speed":3,"load":42}},
+    {"ph":"C","name":"Queue depth","pid":14,"tid":8,"ts":0,"interpolation":"step","args":{"value":1}},
+    {"ph":"C","name":"Queue depth","pid":14,"tid":8,"ts":20000,"args":{"value":5}},
+    {"ph":"C","name":"Queue depth","pid":14,"tid":8,"ts":48000,"args":{"value":2}},
+    {"ph":"C","name":"Queue depth","pid":14,"tid":8,"ts":57000,"args":{"value":1}}
+  ]
+}

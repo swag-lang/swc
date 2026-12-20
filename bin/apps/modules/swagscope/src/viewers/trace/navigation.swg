@@ -26,7 +26,7 @@ impl Navigation
     func create(parent: *Wnd, path: string)->*Navigation
     {
         let size        = parent.themeMetrics()
-        let height      = themeActionButtonSize(size) + 2 * size.action_Gap + size.inspector_RowGap
+        let height      = themeActionButtonSize(size) + size.action_Gap + size.inspector_RowGap
         with let result = Wnd.create!{Navigation}(parent, "scope.trace.navigation", {0, 0, 0, height})
         {
             .dockStyle = .Top
@@ -118,7 +118,9 @@ impl Navigation
         let fit = compact ? height : fitLabel
         let y   = Math.round((box.height - size.inspector_RowGap - height) * 0.5)
         .fit.setPosition(box.right() - fit, y, fit, height)
-        .occurrences.setPosition(.fit.position.x - height - size.action_Gap, y, height, height)
+        let readingHeight = Math.min(height, .occurrences.maxSize.y)
+        .occurrences.setPosition(.fit.position.x - height - size.action_Gap,
+                                 Math.round(y + (height - readingHeight) * 0.5), height, readingHeight)
     }
 }
 

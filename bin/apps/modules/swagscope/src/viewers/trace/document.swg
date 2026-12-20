@@ -48,6 +48,7 @@ enum TrackRole
     Queue
     Thread
     Named
+    Counter
 }
 
 struct Track
@@ -61,6 +62,7 @@ struct Track
     events:           Array!{Event}
     rows:             Array!{Row}
     frameEnds:        Array!{f64}
+    counter:          CounterSeries
 }
 
 struct Document
@@ -87,6 +89,11 @@ impl Track
 {
     mtd const displayDetail()->String
     {
+        if .role == .Counter
+        {
+            return .counter.unit.isEmpty() ? String.from(texts().ui_CounterSeries) : .counter.unit
+        }
+
         if .id.isEmpty()
         {
             return {}
@@ -364,6 +371,7 @@ impl Document
         })
 
         var difference: [OverviewBins + 1] s32
+        var samples:    [OverviewBins] u32
         let scale           = cast(f64, OverviewBins) / .duration
         var previousProcess = NoIndex
         var palette         = 3_u32
@@ -371,6 +379,11 @@ impl Document
         {
             try checkCancelled()
             track.index(first)
+            if track.role == .Counter
+            {
+                try track.indexCounter()
+            }
+
             if track.label.isEmpty()
             {
                 track.label = Format.toString(texts().ui_Track, track.id)
@@ -391,15 +404,23 @@ impl Document
             case .Opening: track.palette = 0
             case .Frame:   track.palette = 2
             case .Queue:   track.palette = 3
+            case .Counter: track.palette = Hash.hash32(track.label) % NameColorCount
             default:       track.palette = palette
             }
 
             for ref event in track.events
             {
                 let startBin = Math.min(OverviewBins - 1, cast(u32, event.start * scale))
-                let endBin   = Math.min(OverviewBins - 1, cast(u32, event.end * scale))
-                if not event.wait
+                if track.role == .Counter
                 {
+                    if Math.isFinite(event.value)
+                    {
+                        samples[startBin] += 1
+                    }
+                }
+                else if not event.wait
+                {
+                    let endBin = Math.min(OverviewBins - 1, cast(u32, event.end * scale))
                     difference[startBin]   += 1
                     difference[endBin + 1] -= 1
                 }
@@ -415,6 +436,16 @@ impl Document
             active += difference[index]
             .overview[index] = Math.sqrt(cast(f32, active))
             peak   = Math.max(peak, .overview[index])
+        }
+
+        // Counter-only files show the density of recorded samples in the overview.
+        if not peak
+        {
+            for count, index in samples
+            {
+                .overview[index] = Math.sqrt(cast(f32, count))
+                peak = Math.max(peak, .overview[index])
+            }
         }
 
         for ref height in .overview where peak > 0

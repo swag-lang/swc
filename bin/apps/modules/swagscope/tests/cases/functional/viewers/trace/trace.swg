@@ -823,3 +823,101 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
         Swag.require(not row.submissionEnd and not row.measuredGpu)
     }
 }
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/counters/telemetry.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    let speedIndex = fixtureTrack(timeline, "Airflow · speed")
+    let loadIndex = fixtureTrack(timeline, "Airflow · load")
+    let stepIndex = fixtureTrack(timeline, "Queue depth")
+    let speed = ref timeline.document.tracks[speedIndex]
+    let load = ref timeline.document.tracks[loadIndex]
+    Swag.require(speed.role == .Counter and load.role == .Counter)
+    Swag.require(speed.counter.unit == "m/s" and load.counter.unit == "%" and speed.counter.interpolation == .Linear)
+    Swag.require(speed.events.count == 7 and load.events.count == 7 and timeline.document.tracks[stepIndex].counter.interpolation == .Step)
+    Swag.require(not Math.isFinite(speed.events[4].value) and speed.events[5].value == -2)
+
+    let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.listCounterSeries"}""")
+    let list = expect Mcp.decode!{CounterSeriesList}(response, ["series"])
+    defer Memory.delete(list)
+    Swag.require(list.series.count == 3)
+    expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=39000"])
+    let call = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%"]}""", speedIndex)
+    let encoded = expect window.lens.runMcpCommand(call)
+    let range = expect Mcp.decode!{CounterRangeReport}(encoded, ["series", "samples", "minimum", "maximum"])
+    defer Memory.delete(range)
+    Swag.require(range.series.track == speedIndex and range.samples == 4 and range.minimum == -2 and range.maximum == 4)
+    Swag.require(range.interval.startUs == 9000 and range.interval.endUs == 39000)
+
+    let emptyCall = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%","--start-us=21000","--end-us=38000"]}""", speedIndex)
+    let empty = expect window.lens.runMcpCommand(emptyCall)
+    let emptyRange = expect Mcp.decode!{CounterRangeReport}(empty, ["samples", "interval"])
+    defer Memory.delete(emptyRange)
+    Swag.require(emptyRange.samples == 0 and emptyRange.interval.startUs == 21000 and emptyRange.interval.endUs == 38000)
+
+    let plot = timeline.plot()
+    let row = speedIndex < timeline.tracks.count ? timeline.tracks[speedIndex].firstRow : NoIndex
+    let point = Math.Point{plot.x + plot.width * (15000.0 / 57000.0), timeline.rowTop(plot, row) + 10}
+    let hit = timeline.localToSurface(point)
+    host.moveMouse(hit)
+    Swag.require(timeline.hovered.track == speedIndex and timeline.document.event(timeline.hovered).value == 4)
+    let tip = timeline.eventTip(timeline.hovered)
+    Swag.require(Utf8.contains(tip, "4 m/s") and Utf8.contains(tip, "15000 µs"))
+    let gap = timeline.counterHit(speedIndex, 22000, 50)
+    Swag.require(not timeline.document.contains(gap))
+
+    let sliceIndex = fixtureTrack(timeline, "Acquisition")
+    let normalHeight = timeline.rows[timeline.tracks[sliceIndex].firstRow].height
+    let tallHeight = timeline.rows[row].height
+    Swag.require(tallHeight > normalHeight and timeline.tracks[speedIndex].expanded)
+    let top = timeline.rowTop(plot, row)
+    let disclosure = timeline.trackDisclosure(speedIndex, top, tallHeight)
+    let chevron = timeline.localToSurface(Math.Point{disclosure.horzCenter(), disclosure.vertCenter()})
+    host.click(chevron)
+    Swag.require(not timeline.tracks[speedIndex].expanded and timeline.rows[timeline.tracks[speedIndex].firstRow].height == normalHeight)
+    expect view.runCommand(TraceCommands.ExpandTracks, [])
+    Swag.require(timeline.tracks[speedIndex].expanded and timeline.rows[timeline.tracks[speedIndex].firstRow].height == tallHeight)
+}
+
+#test
+{
+    var track: Track
+    track.events.resize(8194)
+    for ref event, index in track.events
+    {
+        event.start = cast(f64, index)
+        event.end = event.start
+        event.value = 2
+    }
+
+    track.events[64].value = Swag.F64.NaN
+    track.events[128].value = -100
+    track.events[8191].value = 990
+    expect track.indexCounter()
+    let envelope = track.counterBounds(track.counterIndex(64), track.counterIndex(8191, after: true))
+    Swag.require(envelope.minimum == -100 and envelope.maximum == 990 and envelope.count == 8127)
+    Swag.require(track.counterBounds(64, 65).count == 0)
+    Swag.require(track.counterBounds(127, 129).minimum == -100 and track.counterBounds(127, 129).count == 2)
+}
+
+#test
+{
+    if configuredTraceProcessor().isEmpty()
+    {
+        return
+    }
+
+    let document = expect loadDocument(scopeTestFixturePath("trace/counters/sensor.perfetto-trace"))
+    Swag.require(document.tracks.count == 1 and document.count == 4)
+    Swag.require(document.overview[0] == 1 and document.overview[1] == 0)
+    let series = ref document.tracks[0]
+    Swag.require(series.role == .Counter and series.label == "Temperature" and series.counter.unit == "deg C")
+    let bounds = series.counterBounds(0, series.events.count)
+    Swag.require(bounds.count == 4 and bounds.minimum == -3.5 and bounds.maximum == 4)
+}

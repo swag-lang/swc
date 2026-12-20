@@ -114,3 +114,17 @@ func frameGoldenTrace(window: *ViewerWindow)
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.frame-analysis.papier")
 }
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/counters/telemetry.json"), false, width: 1220, height: 720)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=45000"])
+    var image = host.renderSettled(window)
+    Pixel.Testing.assertImageGolden(ref image, "trace.counters.encre")
+}

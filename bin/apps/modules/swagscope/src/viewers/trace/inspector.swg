@@ -117,7 +117,11 @@ impl Inspector
         }
 
         .rows.add({label: String.from(texts().ui_Start), value: timeText(event.start)})
-        .rows.add({label: String.from(texts().ui_End), value: timeText(event.end)})
+        if track.role != .Counter
+        {
+            .rows.add({label: String.from(texts().ui_End), value: timeText(event.end)})
+        }
+
         if event.isFrame
         {
             if let timing = .timeline.document.timingAt(location)
@@ -125,7 +129,7 @@ impl Inspector
                 .appendFrameReadings(timing)
             }
         }
-        if Math.isFinite(event.value)
+        if Math.isFinite(event.value) and track.role != .Counter
         {
             .rows.add({label: String.from(texts().ui_Value), value: Format.toString("%", event.value)})
         }
@@ -376,9 +380,11 @@ impl Inspector
         painter.drawString(left + dot + 2 * size.action_Gap, tagY, trackText, .labelFont, colors.softText)
 
         let durationY = y + 3 * row
-        painter.drawString(left, durationY, timeText(event.end - event.start), .durationFont, colors.text)
-        let durationLabel = event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
-        painter.drawString(left, durationY + .durationFont.height + size.action_Gap, durationLabel, .labelFont, colors.softText)
+        let isCounter = track.role == .Counter
+        let reading = isCounter ? counterValueText(event.value, track.counter.unit) : timeText(event.end - event.start)
+        let label = isCounter ? texts().ui_Value : event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
+        painter.drawString(left, durationY, Painter.elideString(reading, .durationFont, width), .durationFont, colors.text)
+        painter.drawString(left, durationY + .durationFont.height + size.action_Gap, label, .labelFont, colors.softText)
         painter.fillRect({left, .rowsTop() - size.action_Gap, width, 1}, colors.line)
     }
 

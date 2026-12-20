@@ -1,5 +1,22 @@
 # Swag Scope
 
+## Inspect performance traces
+
+Swag Scope opens Chrome Trace Event JSON and native Perfetto captures. For the native format,
+install Perfetto Trace Processor or set `SWAG_SCOPE_TRACE_PROCESSOR` to its executable path.
+
+A Chrome counter event (`ph: "C"`) can record several numeric fields in `args`. Scope draws a
+track per field and reads the optional `unit` or per-field `args.units` when supplied. Explicit
+`linear` and `step` interpolation connect samples within a series. A `null` value breaks the
+line. Perfetto counter tracks use the recorded units and display individual samples.
+
+Hover for the exact value and timestamp. Drag on the time ruler to read the recorded minimum and
+maximum in each expanded counter track. Collapse a track to give it the same height as a slice
+track. `scope.trace.listCounterSeries` lists the tracks and
+`scope.trace.getCounterRange --track INDEX` returns the minimum, maximum and sample count for
+the measured range or visible interval. Pass both `--start-us` and `--end-us` to query an
+explicit range. Both endpoints include samples at that time.
+
 ## Online movie posters and music covers
 
 Folder exploration asks TMDB first for a film's poster, synopsis and rating. If TMDB has no exact

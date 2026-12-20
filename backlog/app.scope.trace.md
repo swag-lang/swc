@@ -16,20 +16,6 @@ lifecycle, resource policy, and standalone delivery are covered by
 | Tracy | Which frames or zones account for an outlier, and did a change improve their distribution? Tracy ties inclusive and self-time statistics, per-zone histograms, frame statistics, and comparisons between captures to timeline inspection. [Zone statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4473-L4492) · [Compare traces](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744) |
 | Superluminal | Which code path accounts for the time, and was the thread running or waiting? Published examples use the per-thread timeline alongside a sampled call tree and function-time distribution to investigate hot code and stalls. [NVIDIA Kit profiling example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows) · [Godot rendering investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md) |
 
-### app.scope.trace.005 — Plot recorded counters as time series
-
-- Evidence: Chrome counter import reads a scalar `value` or `count` and the Perfetto bridge
-  projects each counter sample as a zero-duration event. Scope draws these as markers. Perfetto
-  models counters as values that vary over time, including per-core frequency and RSS.
-  [Scope Chrome parser](../bin/apps/modules/swagscope/src/viewers/trace/chrome.swg)
-  · [Perfetto counters](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/analysis/perfetto-sql-getting-started.md#counters)
-- Next: give samples separate series identities and retain numeric fields, units, and available
-  interpolation metadata. Render a value axis, precise sample hover, and a min/max-preserving
-  overview for dense data.
-- Done when: a fixture with several values per Chrome counter event displays separate named
-  series. A native sample series uses the same rendering path. Short extrema, gaps and negative
-  values remain visible, and a selected range can report its recorded minimum and maximum.
-
 ### app.scope.trace.006 — Follow recorded dependencies between tracks
 
 - Evidence: the Chrome reader pairs async begin/end records and admits flow phases `s`, `t`, and

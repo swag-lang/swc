@@ -35,6 +35,12 @@ private func readText(reader: *Serialization.Read.Json, property: string)->Strin
     return {}
 }
 
+private func readCounterText(reader: *Serialization.Read.Json, property: string)->String fail
+{
+    let source = (try reader.objectPropertySource(property)) orelse ""
+    return source.count and source[0] == '"' ? try readText(reader, property) : String{}
+}
+
 private func readNumber!{T}(reader: *Serialization.Read.Json, property: string, defaultValue: T)->T fail
 {
     if try reader.beginElement({name: property})
@@ -207,6 +213,113 @@ impl ChromeTrace
         }
     }
 
+    private mtd readCounters(reader: *Serialization.Read.Json, name: string, start: f64) fail
+    {
+        let raw = (try reader.objectPropertySource("args")) orelse ""
+        if not raw.count or raw[0] != '{'
+        {
+            return
+        }
+
+        let pid = try readId(reader, "pid")
+        let source = pid.isEmpty() ? try readId(reader, "tid") : pid
+        let process = .builder.intern(source)
+        let id = (try reader.objectPropertySource("id2")) orelse ((try reader.objectPropertySource("id")) orelse "")
+        let scopeName = try readText(reader, "scope")
+        let unit = try readCounterText(reader, "unit")
+        let interpolation = try readCounterText(reader, "interpolation")
+        var args: Serialization.Read.Json
+        let nodes = try args.indexValues(raw, EventLimit + 1)
+        var fieldReader: Serialization.Read.Json
+        var unitMap: Serialization.Read.Json
+        try args.startRead(raw)
+        try args.beginSection(.Unordered)
+        let seriesUnits = (try args.objectPropertySource("units")) orelse ""
+        if seriesUnits.count and seriesUnits[0] == '{'
+        {
+            try unitMap.startRead(seriesUnits)
+            try unitMap.beginSection(.Unordered)
+        }
+
+        let defaultUnit = unit.isEmpty() ? try readCounterText(ref args, "unit") : unit
+        let mode = interpolation.isEmpty() ? try readCounterText(ref args, "interpolation") : interpolation
+        let nameId = .builder.intern(name)
+        let scopeId = .builder.intern(scopeName)
+        let streamId = .builder.intern(id)
+        for ref node in nodes where node.parent == 0 and (node.kind == .Number or node.kind == .Null)
+        {
+            try fieldReader.startRead(raw[node.keyStart until node.keyEnd])
+            let field = try fieldReader.readNative!{String}()
+            if node.kind == .Null and (field == "unit" or field == "units" or field == "interpolation")
+            {
+                continue
+            }
+
+            let fieldId = .builder.intern(field)
+            // Counter series occupy their own key space alongside ordinary event tracks.
+            let series = Format.toString("%/%/%/%/%", process, nameId, scopeId, streamId, fieldId)
+            let key = (1_u64 << 63) | cast(u64, .builder.intern(series))
+            let index = .builder.track(key, process, "")
+            let track = ref .builder.document.tracks[index]
+            if track.role != .Counter
+            {
+                let title = name.count ? name : texts().ui_CounterSeries
+                track.role = .Counter
+                track.label = field == "value" ? String.from(title) : Format.toString("% · %", title, field)
+                track.counter.field = field
+            }
+
+            var fieldUnit = defaultUnit
+            if seriesUnits.count and seriesUnits[0] == '{'
+            {
+                let item = try readCounterText(ref unitMap, field)
+                if not item.isEmpty()
+                {
+                    fieldUnit = item
+                }
+            }
+
+            if not fieldUnit.isEmpty() and not track.counter.unitConflict
+            {
+                if track.counter.unit.isEmpty()
+                {
+                    track.counter.unit = fieldUnit
+                }
+                else if track.counter.unit != fieldUnit
+                {
+                    track.counter.unit.clear()
+                    track.counter.unitConflict = true
+                }
+            }
+
+            if not mode.isEmpty() and not track.counter.interpolationConflict
+            {
+                let style = mode == "linear" ? CounterInterpolation.Linear :
+                            mode == "step" or mode == "step-after" ? CounterInterpolation.Step : CounterInterpolation.Samples
+                if track.counter.interpolationSet and track.counter.interpolation != style
+                {
+                    track.counter.interpolation = .Samples
+                    track.counter.interpolationConflict = true
+                }
+                else
+                {
+                    track.counter.interpolation = style
+                    track.counter.interpolationSet = true
+                }
+            }
+
+            let value = node.kind == .Number ? (catch StrConv.toF64(raw[node.start until node.end]) orelse Swag.F64.NaN) : Swag.F64.NaN
+            try .builder.add(index, {start: start, end: start, name: .builder.intern(track.label), value: value})
+        }
+
+        if seriesUnits.count and seriesUnits[0] == '{'
+        {
+            try unitMap.endSection()
+        }
+
+        try args.endSection()
+    }
+
     private mtd readTiming(reader: *Serialization.Read.Json, phase: string) fail
     {
         let start = try readNumber(reader, "ts", Swag.F64.NaN)
@@ -216,6 +329,12 @@ impl ChromeTrace
         }
 
         let name     = try readText(reader, "name")
+        if phase == "C"
+        {
+            try .readCounters(reader, name, start)
+            return
+        }
+
         let category = try readText(reader, "cat")
         let track    = try .track(reader)
         var event    = Event{start: start, end: start, name: .builder.intern(name)}
@@ -263,15 +382,6 @@ impl ChromeTrace
             if cpu and not event.wait
             {
                 event.wait = catch readNumber(reader, "waits", false) orelse false
-            }
-
-            if phase == "C"
-            {
-                event.value = catch readNumber(reader, "value", Swag.F64.NaN) orelse Swag.F64.NaN
-                if not Math.isFinite(event.value)
-                {
-                    event.value = catch readNumber(reader, "count", Swag.F64.NaN) orelse Swag.F64.NaN
-                }
             }
 
             try reader.endSection()

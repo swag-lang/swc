@@ -37,6 +37,7 @@ impl Timeline
 
             .groups.backPtr().endTrack += 1
             .tracks[index].group = cast(u32, .groups.count - 1)
+            .tracks[index].expanded = track.role == .Counter and not .thumbnail
         }
     }
 
@@ -111,10 +112,13 @@ impl Timeline
         let display = ref .tracks[index]
         display.firstRow = cast(u32, .rows.count)
         .visibleTracks += 1
-        let count = display.expanded ? .document.tracks[index].rows.count : 1
+        let track = ref .document.tracks[index]
+        let count = display.expanded ? track.rows.count : 1
+        let tallerChart = track.role == .Counter and display.expanded and not .thumbnail
+        let firstHeight = tallerChart ? headerHeight + 2 * eventPitch : headerHeight
         for row in count
         {
-            let height = row ? eventPitch : headerHeight
+            let height = row ? eventPitch : firstHeight
             .rows.add({index, cast(u32, row), .contentHeight, height})
             .contentHeight += height
         }
@@ -356,7 +360,7 @@ impl Timeline
             let all    = id == TraceCommands.ExpandAllTracks or id == TraceCommands.CollapseAllTracks
             for ref display, index in .tracks where display.shown and (all or display.selected)
             {
-                if .document.tracks[index].rows.count > 1 and display.expanded != expand
+                if .trackCanExpand(index) and display.expanded != expand
                 {
                     return false
                 }
@@ -401,7 +405,7 @@ impl Timeline
             let all    = id == TraceCommands.ExpandAllTracks or id == TraceCommands.CollapseAllTracks
             for ref display, index in .tracks where display.shown and (all or display.selected)
             {
-                display.expanded = expand and .document.tracks[index].rows.count > 1
+                display.expanded = expand and .trackCanExpand(index)
             }
         }
 
@@ -414,9 +418,15 @@ impl Timeline
         }
     }
 
+    private mtd trackCanExpand(index: u64)->bool
+    {
+        let track = ref .document.tracks[index]
+        return track.role == .Counter or track.rows.count > 1
+    }
+
     mtd trackDisclosure(index: u32, y, height: f32)->Math.Rectangle
     {
-        if .thumbnail or .document.tracks[index].rows.count <= 1
+        if .thumbnail or not .trackCanExpand(index)
         {
             return {}
         }
@@ -450,16 +460,19 @@ impl Timeline
 
         let dotX  = left + (.thumbnail ? 0 : iconSlot)
         let pinned = .tracks[index].pinned
-        let textX = dotX + (pinned ? size.menuPopup_IconSize : dot) + 2 * gap
+        let markSlot = .thumbnail ? dot : size.chevron_Size
+        let markX    = dotX + (markSlot - dot) * 0.5
+        let textX    = dotX + markSlot + 2 * gap
         let width = Math.max(0, left + room - textX)
-        if pinned
+        if pinned or (track.role == .Counter and not .thumbnail)
         {
-            let icon = .theme().icon(.PlacePin, size.menuPopup_IconSize)
-            icon.paint(painter, dotX, Math.round(center - icon.sizeY * 0.5), colors.series[track.palette])
+            let icon = .theme().icon(pinned ? .PlacePin : .Histogram, size.menuPopup_IconSize)
+            let x = Math.round(dotX + (markSlot - icon.sizeX) * 0.5)
+            icon.paint(painter, x, Math.round(center - icon.sizeY * 0.5), colors.series[track.palette])
         }
         else
         {
-            painter.fillRoundRect({dotX, center - dot * 0.5, dot, dot},
+            painter.fillRoundRect({markX, center - dot * 0.5, dot, dot},
                                   size.corner_Chip,
                                   size.corner_Chip,
                                   colors.series[track.palette])

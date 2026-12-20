@@ -36,6 +36,8 @@ namespace TraceCommands
     const ToggleFrameAnalysis = "scope.trace.toggleFrameAnalysis"
     const SetFrameBudget      = "scope.trace.setFrameBudget"
     const InspectFrameAnalysis = "scope.trace.getFrameAnalysis"
+    const ListCounters      = "scope.trace.listCounterSeries"
+    const InspectCounter    = "scope.trace.getCounterRange"
     const InspectTrackLayout = "scope.trace.getTrackLayout"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
@@ -64,7 +66,14 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.PinTracks, TraceCommands.UnpinTracks, TraceCommands.FindTracks,
                             TraceCommands.SetGroupCollapsed, TraceCommands.FilterTracks, TraceCommands.SelectTrack,
                             TraceCommands.PreviousTrack, TraceCommands.NextTrack, TraceCommands.InspectTrackLayout,
-                            TraceCommands.ToggleFrameAnalysis, TraceCommands.SetFrameBudget, TraceCommands.InspectFrameAnalysis]
+                            TraceCommands.ToggleFrameAnalysis, TraceCommands.SetFrameBudget, TraceCommands.InspectFrameAnalysis,
+                            TraceCommands.ListCounters, TraceCommands.InspectCounter]
+
+private struct CounterRangeRequest
+{
+    track: u32
+    startUs, endUs: f64
+}
 
 private struct GroupCollapseRequest
 {
@@ -147,6 +156,8 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.ToggleFrameAnalysis:  return {words.cmd_ToggleFrameAnalysis, words.desc_ToggleFrameAnalysis, .Histogram}
     case TraceCommands.SetFrameBudget:       return {words.cmd_SetFrameBudget, words.desc_SetFrameBudget, .Options}
     case TraceCommands.InspectFrameAnalysis: return {words.cmd_InspectFrameAnalysis, words.desc_InspectFrameAnalysis, .Information}
+    case TraceCommands.ListCounters:        return {words.cmd_ListCounters, words.desc_ListCounters, .Histogram}
+    case TraceCommands.InspectCounter:      return {words.cmd_InspectCounter, words.desc_InspectCounter, .Histogram}
     case TraceCommands.InspectTrackLayout: return {words.cmd_InspectTrackLayout, words.desc_InspectTrackLayout, .Information}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
@@ -190,7 +201,9 @@ impl Panel
                                    id != TraceCommands.SelectTrack and
                                    id != TraceCommands.InspectTrackLayout and
                                    id != TraceCommands.SetFrameBudget and
-                                   id != TraceCommands.InspectFrameAnalysis
+                                   id != TraceCommands.InspectFrameAnalysis and
+                                   id != TraceCommands.ListCounters and
+                                   id != TraceCommands.InspectCounter
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -259,6 +272,13 @@ impl Panel
                 spec.argumentHelp     = texts().args_SetFrameBudget
                 spec.argumentRequired = true
                 spec.argumentType     = FrameAnalysisOptions
+            }
+
+            else if id == TraceCommands.InspectCounter
+            {
+                spec.argumentHelp     = texts().args_InspectCounter
+                spec.argumentRequired = true
+                spec.argumentType     = CounterRangeRequest
             }
 
             bindings[index] = {
@@ -351,7 +371,8 @@ impl Panel
            id != TraceCommands.SetGroupCollapsed and
            id != TraceCommands.FilterTracks and
            id != TraceCommands.SelectTrack and
-           id != TraceCommands.SetFrameBudget
+           id != TraceCommands.SetFrameBudget and
+           id != TraceCommands.InspectCounter
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -421,6 +442,47 @@ impl Panel
             if receive
             {
                 try receive(view.readTrackLayout())
+            }
+
+        case TraceCommands.ListCounters:
+            if receive
+            {
+                var report: Array!{CounterSeriesInfo}
+                for ref track, index in view.document.tracks where track.role == .Counter
+                {
+                    report.add(track.inspectCounter(cast(u32, index)))
+                }
+
+                try receive(CounterSeriesList{report})
+            }
+
+        case TraceCommands.InspectCounter:
+            var request: CounterRangeRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.track) or request.track >= view.document.tracks.count or
+               view.document.tracks[request.track].role != .Counter
+            {
+                fail BadParameterError{texts().err_CounterTrack}
+            }
+
+            let hasStart = parsed.isSet(ref request.startUs)
+            let hasEnd = parsed.isSet(ref request.endUs)
+            let interval = hasStart and hasEnd ? TraceInterval{request.startUs, request.endUs} :
+                           view.measurement.hasDuration() ? view.measurement :
+                           TraceInterval{view.start, Math.min(view.document.duration, view.start + view.span)}
+            if hasStart != hasEnd or not Math.isFinite(interval.startUs) or not Math.isFinite(interval.endUs) or
+               interval.startUs < 0 or not interval.hasDuration() or interval.endUs > view.document.duration
+            {
+                fail BadParameterError{texts().err_Range}
+            }
+
+            if receive
+            {
+                let track = ref view.document.tracks[request.track]
+                let bounds = track.counterBounds(track.counterIndex(interval.startUs), track.counterIndex(interval.endUs, after: true))
+                try receive(CounterRangeReport{series: track.inspectCounter(request.track), interval: interval,
+                                               samples: bounds.count, minimum: bounds.count ? bounds.minimum : 0,
+                                               maximum: bounds.count ? bounds.maximum : 0})
             }
 
         case TraceCommands.ToggleFrameAnalysis:

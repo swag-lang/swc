@@ -179,3 +179,12 @@ ui_GpuClockUnknown Inconnue
 ui_GpuUnmeasured Non mesurée
 ui_FrameOverlappingWaits Attentes dans la plage de l’image
 ui_SubmissionOverlappingWaits Attentes dans la plage CPU
+ui_CounterSeries Compteur
+ui_CounterGap Aucun échantillon
+ui_CounterRange Min %{g5} · Max %{g5}
+cmd_ListCounters Lister les séries de compteurs
+desc_ListCounters Donne les pistes de compteurs, les champs, les unités et l’interpolation.
+cmd_InspectCounter Lire une plage de compteur
+desc_InspectCounter Compte les échantillons d’un compteur et donne leurs valeurs minimale et maximale sur un intervalle.
+args_InspectCounter --track <indice de piste de compteur à partir de zéro> [--start-us <microsecondes écoulées> --end-us <microsecondes écoulées>] Utilise par défaut la plage mesurée ou visible.
+err_CounterTrack Indiquez l’indice d’une piste de compteur.

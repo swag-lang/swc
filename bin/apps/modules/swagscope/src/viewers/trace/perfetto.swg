@@ -13,13 +13,13 @@ func configuredTraceProcessor()->String
 }
 
 private const Query = """
-    SELECT lane, hex(group_name), hex(track_name), start_ns, end_ns, hex(event_name), sample
+    SELECT lane, hex(group_name), hex(track_name), start_ns, end_ns, hex(event_name), sample, hex(unit) AS unit_hex
     FROM (
       SELECT 's' || slice.track_id AS lane,
              coalesce(process.name, 'Slices') AS group_name,
              coalesce(track.name, thread.name, 'Track ' || slice.track_id) AS track_name,
              slice.ts AS start_ns, slice.ts + max(0, slice.dur) AS end_ns,
-             coalesce(slice.name, '') AS event_name, '' AS sample
+             coalesce(slice.name, '') AS event_name, '' AS sample, '' AS unit
       FROM slice JOIN track ON track.id = slice.track_id
       LEFT JOIN thread_track ON thread_track.id = slice.track_id
       LEFT JOIN thread USING (utid)
@@ -27,12 +27,12 @@ private const Query = """
       UNION ALL
       SELECT 'p' || sched.cpu, 'CPU scheduling', 'CPU ' || sched.cpu,
              sched.ts, sched.ts + max(0, sched.dur),
-             coalesce(thread.name, 'TID ' || thread.tid), ''
+             coalesce(thread.name, 'TID ' || thread.tid), '', ''
       FROM sched JOIN thread USING (utid) WHERE thread.tid != 0
       UNION ALL
       SELECT 'c' || counter.track_id, 'Counters',
              coalesce(counter_track.name, 'Track ' || counter.track_id),
-             counter.ts, counter.ts, coalesce(counter_track.name, ''), cast(counter.value AS text)
+             counter.ts, counter.ts, coalesce(counter_track.name, ''), cast(counter.value AS text), coalesce(counter_track.unit, '')
       FROM counter JOIN counter_track ON counter_track.id = counter.track_id
     ) LIMIT 5000001
     """
@@ -86,7 +86,7 @@ func parsePerfettoCsv(source: string)->Document fail
 {
     var builder:    Builder
     var lineNumber: u64
-    var header:     bool
+    var header, hasUnit: bool
     var origin:     s64
     for line in Tokenize.splitLines(source)
     {
@@ -108,13 +108,15 @@ func parsePerfettoCsv(source: string)->Document fail
                 fail InvalidFormatError{texts().err_Invalid}
             }
 
+            hasUnit = Utf8.contains(line, "unit_hex")
             header = true
             continue
         }
 
-        var fields:   [7] string = ["", "", "", "", "", "", ""]
+        var fields: [8] string = ["", "", "", "", "", "", "", ""]
+        let columns = hasUnit ? 8 : 7
         var position: u64
-        for index in fields.count - 1
+        for index in columns - 1
         {
             let end = Utf8.indexOf(line, ','_rune, position)
             if end == Swag.U64.Max
@@ -126,7 +128,7 @@ func parsePerfettoCsv(source: string)->Document fail
             position      = end + 1
         }
 
-        fields[6] = csvCell(Latin1.trim(line[position to]))
+        fields[columns - 1] = csvCell(Latin1.trim(line[position to]))
         let start = try StrConv.toS64(fields[3])
         let end   = try StrConv.toS64(fields[4])
         if not builder.document.count
@@ -138,9 +140,15 @@ func parsePerfettoCsv(source: string)->Document fail
         let track = builder.track(builder.intern(fields[0]), builder.intern(group), fields[0])
         if builder.document.tracks[track].group.isEmpty()
         {
-            builder.document.tracks[track].group = group
-            builder.document.tracks[track].label = try unhex(fields[2])
-            builder.document.tracks[track].role = .Named
+            let lane = ref builder.document.tracks[track]
+            lane.group = group
+            lane.label = try unhex(fields[2])
+            lane.role  = Utf8.startsWith(fields[0], "c") ? .Counter : .Named
+            if lane.role == .Counter
+            {
+                lane.counter.field = "value"
+                lane.counter.unit  = try unhex(fields[7])
+            }
         }
 
         let name     = try unhex(fields[5])

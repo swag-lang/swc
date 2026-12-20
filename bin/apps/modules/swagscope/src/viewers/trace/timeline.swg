@@ -344,6 +344,11 @@ impl Timeline
         let row     = .rows[rowIndex]
         let track   = ref .document.tracks[row.track]
         let time    = .timeAt(plot, position.x)
+        if track.role == .Counter
+        {
+            return .counterHit(row.track, time, .span / plot.width * (2 * .themeMetrics().action_Gap))
+        }
+
         let pad     = .span / plot.width * 2
         let indexes = ref track.rows[row.row].events
         let y       = .rowTop(plot, rowIndex)
@@ -413,6 +418,12 @@ impl Timeline
     {
         let event = .document.event(location)
         let name  = .document.eventName(location)
+        let track = ref .document.tracks[location.track]
+        if track.role == .Counter
+        {
+            return Format.toString("%\n%  %{g} µs", name, counterValueText(event.value, track.counter.unit), event.start)
+        }
+
         var tip   = Format.toString("% · %",
                                     name.count ? tipExcerpt(name, 256) : String.from(texts().ui_Unnamed),
                                     timeText(event.end - event.start))
@@ -476,13 +487,16 @@ impl Timeline
         else if let track = .trackAt(position) where track != NoIndex
         {
             .setFocus()
-            .selectTrack(track, modifiers)
             let row        = ref .rows[.tracks[track].firstRow]
             let disclosure = .trackDisclosure(track, .rowTop(plot, .tracks[track].firstRow), row.height)
             if disclosure.contains(position)
             {
-                .tracks[track].expanded = not .tracks[track].expanded
-                .layoutTracks()
+                .selectTrack(track, .None)
+                .sendCommandEvent(.tracks[track].expanded ? TraceCommands.CollapseTracks : TraceCommands.ExpandTracks)
+            }
+            else
+            {
+                .selectTrack(track, modifiers)
             }
 
             return true
@@ -752,7 +766,8 @@ impl Timeline
             let x = Math.round(.xAt(plot, time))
             if x >= plot.x
             {
-                painter.fillRect({x, plot.y - gap, 1, plot.height + gap}, colors.line)
+                painter.fillRect({x, plot.y, 1, plot.height}, colors.line.withAlphaF32(0.65))
+                painter.fillRect({x, plot.y - gap, 1, gap}, colors.strongLine)
                 let label = axisTimeText(time, step, .start >= 1_000_000.0)
                 let width = Painter.measureString(label, .monoFont).width
                 if x + gap + width <= plot.right()
@@ -872,12 +887,13 @@ impl Timeline
             if row.row == NoIndex
             {
                 let icon = .theme().icon(.groups[.tracks[row.track].group].collapsed ? .ChevronRight : .ChevronDown, size.chevron_Size)
-                let inset = .thumbnail ? 0 : icon.sizeX + size.action_Gap
+                let inset = .thumbnail ? 0 : size.menuPopup_IconSize + size.action_Gap
                 let title = Painter.elideString(track.group, .monoFont, Math.max(0, room - inset))
                 painter.fillRect({box.x, y, box.width, height}, colors.surface)
                 if not .thumbnail
                 {
-                    icon.paint(painter, left, Math.round(y + (height - icon.sizeY) * 0.5), colors.softText)
+                    icon.paint(painter, Math.round(left + (size.menuPopup_IconSize - icon.sizeX) * 0.5),
+                               Math.round(y + (height - icon.sizeY) * 0.5), colors.softText)
                 }
 
                 painter.drawString(left + inset, y + (height - .monoFont.height) * 0.5, title, .monoFont, colors.softText)
@@ -970,7 +986,15 @@ impl Timeline
                 let row = ref .rows[index]
                 if row.row != NoIndex
                 {
-                    .paintEvents(painter, plot, deref row, .rowTop(plot, index), linked, selectedFrame)
+                    let y = .rowTop(plot, index)
+                    if .document.tracks[row.track].role == .Counter
+                    {
+                        .paintCounter(painter, plot, deref row, y)
+                    }
+                    else
+                    {
+                        .paintEvents(painter, plot, deref row, y, linked, selectedFrame)
+                    }
                 }
             }
 

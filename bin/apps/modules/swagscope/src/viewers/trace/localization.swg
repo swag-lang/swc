@@ -186,6 +186,15 @@ struct Texts
     desc_InspectFrameAnalysis:     string = "Read frame periods, span durations, available GPU timings, and the budget summary."
     args_SetFrameBudget:           string = "[--budget-ms <positive milliseconds>] [--over-budget=true/false]"
     err_FrameBudget:               string = "The frame budget must be a positive number of milliseconds."
+    ui_CounterSeries:              string = "Counter"
+    ui_CounterGap:                 string = "No sample"
+    ui_CounterRange:               string = "Min %{g5} · Max %{g5}"
+    cmd_ListCounters:              string = "List Counter Series"
+    desc_ListCounters:             string = "Read the recorded counter tracks, field names, units, and interpolation."
+    cmd_InspectCounter:            string = "Read Counter Range"
+    desc_InspectCounter:           string = "Count the samples of a counter and read its recorded minimum and maximum in an interval."
+    args_InspectCounter:           string = "--track <zero-based counter track index> [--start-us <elapsed microseconds> --end-us <elapsed microseconds>] Defaults to the measurement or visible interval."
+    err_CounterTrack:              string = "Provide the index of a counter track."
 }
 
 private const FrenchName = "lang/fr/scope.trace.tweak"

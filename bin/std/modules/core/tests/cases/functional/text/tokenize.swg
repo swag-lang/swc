@@ -43,6 +43,8 @@ func assertStringArray(values: Array!{string}, expected: [..] const string)->boo
     let bytes = Tokenize.split("alpha,beta,gamma", ','_u8, maxSplit: 2)
     let expected: [3] string = ["alpha", "beta", "gamma"]
     Swag.require(assertStringArray(bytes, expected))
+    let withEmpty = Tokenize.split("alpha,,beta,gamma", ','_u8, maxSplit: 2)
+    Swag.require(assertStringArray(withEmpty, ["alpha", "beta,gamma"]))
 
     let byString = Tokenize.split("left::middle::right", "::", maxSplit: 1)
     let expectedString: [2] string = ["left", "middle::right"]
@@ -92,4 +94,17 @@ func assertStringArray(values: Array!{string}, expected: [..] const string)->boo
     let byAny = Tokenize.splitAny("éone🙂🙂twoü", separators, removeEmpty: false)
     let expectedAny: [4] string = ["éone", "", "two", ""]
     Swag.require(assertStringArray(byAny, expectedAny))
+}
+
+// Byte searches may match inside a UTF-8 character, even beyond one vector of input.
+#test
+{
+    const Source = "0123456789abcdeféxyz0123456789abcdef"
+    let split = Tokenize.split(Source, 0xA9_u8)
+    Swag.require(assertStringArray(split, [Source[until 17], "xyz0123456789abcdef"]))
+    Swag.require(Tokenize.sliceToDelimiter(Source, 0xA9_u8) == Source[until 18])
+    Swag.require(Tokenize.sliceToDelimiter(Source, 0xA9_u8, includeDelimiter: false) == Source[until 17])
+
+    let words = Tokenize.split("0123456789abcdefabABleftAB", "AB", removeEmpty: false)
+    Swag.require(assertStringArray(words, ["0123456789abcdefab", "left", ""]))
 }

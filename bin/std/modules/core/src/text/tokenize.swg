@@ -97,23 +97,19 @@ func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->A
         return result
     }
 
+    let separators: [1] u8 = [separator]
     var startByte:  u64
     var splitCount: u32
 
     while startByte != byteCount and (not maxSplit or splitCount != maxSplit)
     {
-        var endByte = startByte
-        while endByte != byteCount and src[endByte] != separator
+        let endByte = Utf8.indexOfAny(src, separators, startByte)
+        if endByte == Swag.U64.Max
         {
-            endByte += 1
+            break
         }
 
         addSplitPart(ref result, src[startByte until endByte], removeEmpty)
-        if endByte == byteCount
-        {
-            return result
-        }
-
         startByte  = endByte + 1
         splitCount += 1
     }
@@ -131,13 +127,7 @@ func split(src: string, separator: string, maxSplit: u32 = 0, removeEmpty = true
     let separatorBytes = separator.count
 
     var result: #returntype
-    if not byteCount
-    {
-        addSplitPart(ref result, src, removeEmpty)
-        return result
-    }
-
-    if not separatorBytes
+    if not byteCount or not separatorBytes
     {
         addSplitPart(ref result, src, removeEmpty)
         return result
@@ -148,23 +138,13 @@ func split(src: string, separator: string, maxSplit: u32 = 0, removeEmpty = true
 
     while startByte != byteCount and (not maxSplit or splitCount != maxSplit)
     {
-        var endByte = startByte
-        while endByte != byteCount
+        let endByte = Utf8.indexOf(src, separator, startByte)
+        if endByte == Swag.U64.Max
         {
-            if Utf8.startsWith(src[endByte until byteCount], separator)
-            {
-                break
-            }
-
-            endByte += 1
+            break
         }
 
         addSplitPart(ref result, src[startByte until endByte], removeEmpty)
-        if endByte == byteCount
-        {
-            return result
-        }
-
         startByte  = endByte + separatorBytes
         splitCount += 1
     }
@@ -276,31 +256,18 @@ func alphanumericPrefix(str: string)->string
 // remains, the result extends to the end of `source`.
 func sliceToDelimiter(source: string, delimiter: u8, startByteIndex = 0_u64, includeDelimiter = true)->string
 {
-    var start  = source.buffer
-    var length = source.count
-    if startByteIndex >= length
+    if startByteIndex >= source.count
     {
-        return Swag.makeString(start, 0)
+        return Swag.makeString(source.buffer, 0)
     }
 
-    length -= startByteIndex
-    start  += startByteIndex
-    var scan = start
-    while length
+    let delimiters: [1] u8 = [delimiter]
+    let match = Utf8.indexOfAny(source, delimiters, startByteIndex)
+    if match == Swag.U64.Max
     {
-        if deref scan == delimiter
-        {
-            if includeDelimiter
-            {
-                scan += 1
-            }
-
-            return Swag.makeString(start, cast(u64, (scan - start)))
-        }
-
-        scan   += 1
-        length -= 1
+        return source[startByteIndex to]
     }
 
-    return Swag.makeString(start, cast(u64, (scan - start)))
+    let endByte = includeDelimiter ? match + 1 : match
+    return source[startByteIndex until endByte]
 }

@@ -300,6 +300,26 @@ func smallVolume()->ProbeVolume
     return result
 }
 
+// Small errors in the receiver position at a cell edge leave a fresh grid in the same cell.
+#test
+{
+    var exact = smallVolume()
+    exact.adapt({center: {0, 2, 0}, width: 1, height: 1})
+    exact.follow({})
+    Swag.require(exact.origins[0][1] == 1)
+
+    var rounded = smallVolume()
+    let below = cast #bit (f32, 0x3FFF_FFFF_u32)
+    rounded.adapt({center: {0, below, 0}, width: 1, height: 1})
+    rounded.follow({})
+    Swag.require(rounded.origins[0] == exact.origins[0])
+
+    var previous = smallVolume()
+    previous.adapt({center: {0, 1.99, 0}, width: 1, height: 1})
+    previous.follow({})
+    Swag.require(previous.origins[0][1] == 0)
+}
+
 // Compact axes keep their probes even when the eye moves along an axis that needs scrolling.
 #test
 {

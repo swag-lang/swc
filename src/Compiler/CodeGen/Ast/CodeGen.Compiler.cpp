@@ -241,16 +241,6 @@ Result AstCompilerFunc::codeGenPostNode(CodeGen& codeGen)
     return codeGenCompilerFunctionEpilogue(codeGen);
 }
 
-Result AstCompilerMessageFunc::codeGenPreNodeChild(CodeGen& codeGen, const AstNodeRef& childRef) const
-{
-    return codeGenCompilerFunctionBody(codeGen, childRef, nodeBodyRef);
-}
-
-Result AstCompilerMessageFunc::codeGenPostNode(CodeGen& codeGen)
-{
-    return codeGenCompilerFunctionEpilogue(codeGen);
-}
-
 Result AstCompilerRunBlock::codeGenPreNodeChild(CodeGen& codeGen, const AstNodeRef& childRef) const
 {
     if (!isActiveCompilerRunRoot(codeGen))

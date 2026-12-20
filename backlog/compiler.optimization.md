@@ -1103,7 +1103,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: the Release preset fuses `a * b + c` and `c - a * b` into a fused multiply-add,
   including the two-statement form, and assumes no NaN and no infinity, so `x != x` can fold away.
-  Setting `cfg.backend.math.*` in `module.swg` is overridden by `-bc release`. `softgpu`
+  Setting `cfg.backend.math.*` in `module.swg` is overridden by `-bc release`. `Prism.SoftGpu`
   keeps determinism only through `Swag.mulAdd`, bit-level NaN tests and a guard test
   (`det.compiler.swg`); one missed product-plus-sum changes a rendered pixel.
 - Next: decide whether a module may pin the floating-point policy it needs, and document the

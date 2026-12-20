@@ -157,7 +157,7 @@ struct Token
     static bool isReserved(TokenId id) { return toKind(id).hasAll(TokenIdKindE::Reserved); }
 
     // The compiler function blocks that turn into a symbol in the native artifact, as opposed
-    // to the ones the compiler consumes itself ('#run', '#ast', '#message').
+    // to the ones the compiler consumes itself ('#run', '#ast').
     static bool isNativeArtifactCompilerFunc(TokenId id) { return toKind(id).hasAll(TokenIdKindE::NativeArtifactCompilerFunc); }
 
     static bool isOpArithmetic(TokenId id) { return toKind(id).hasAll(TokenIdKindE::OpArithmetic); }

@@ -32,19 +32,13 @@ namespace Command
             return ScopedTimedLog::joinStatItems(statParts);
         }
 
-        Result finishNonArtifactBackend(CompilerInstance& compiler)
-        {
-            TaskContext outputCtx(compiler);
-            return CommandRun::afterPauses(outputCtx, [&] { return compiler.ensureCompilerMessagePass(Runtime::CompilerMsgKind::PassBeforeOutput); });
-        }
-
         Result finishBuildBackend(CompilerInstance& compiler, const bool runArtifact)
         {
             const Runtime::BuildCfgBackendKind backendKind = effectiveBackendKind(compiler.cmdLine(), compiler.buildCfg().backendKind);
             compiler.buildCfg().backendKind                = backendKind;
 
             if (!Runtime::backendKindProducesNativeArtifact(backendKind))
-                return finishNonArtifactBackend(compiler);
+                return Result::Continue;
 
             const bool runExecutable = runArtifact && backendKind == Runtime::BuildCfgBackendKind::Executable;
 
@@ -209,8 +203,6 @@ namespace Command
             std::optional<ScopedTimedLog> stage;
             if (ScopedTimedLog::isOutputEnabled(ctx, ScopedTimedLog::Stage::JIT))
                 stage.emplace(ctx, ScopedTimedLog::Stage::JIT);
-
-            SWC_RESULT(CommandRun::afterPauses(ctx, [&] { return compiler.ensureCompilerMessagePass(Runtime::CompilerMsgKind::PassBeforeRunByteCode); }));
 
             std::vector<SymbolFunction*>         allFunctions;
             std::vector<SymbolFunction*>         initFunctions;

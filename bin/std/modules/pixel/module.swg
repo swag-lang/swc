@@ -44,6 +44,34 @@ renderer.end()
 let image = cpu.surfaceImage()
 ```
 
+## Render with OpenGL
+
+The OpenGL backend, [[Pixel.RenderOgl]], draws through the [[Pixel.Ogl]] binding surface that
+this module also carries: the canonical OpenGL bindings, generated from the pinned Khronos
+registry and usable by applications that issue OpenGL commands directly. Backends follow one
+layout, shared with Prism: each lives under `src/device/<api>/`, and the raw native bindings of an
+API sit in an `api/` folder under its backend, so only that folder knows the native names.
+
+Call [[Pixel.Ogl.glInitExtensions]] only after making a rendering context current.
+OpenGL 1.1 entry points come from the platform library; later core and extension
+entry points are resolved from that current context. Raw `gl*` names, `GL_*`
+constants, scalar widths, and pointer shapes follow the pinned Khronos registry.
+
+On Windows, `Pixel.Ogl.Platform.Win32.createContext` owns a WGL context and its acquired
+window device context, and borrows a [[Core.Env.Window]] that must outlive it. On
+Linux, `Pixel.Ogl.Platform.Xcb.createContext` provides an owned EGL OpenGL 3.3
+compatibility context for an X11 window with an initial surface that borrows a
+[[Core.Env.Window]]; destroy that surface before its window. The Linux adapter needs
+libGL.so.1, libEGL.so.1 and EGL_EXT_platform_xcb. Linux renderers can use `Context.takeSurface` and
+`Context.createSurface` to own several window surfaces independently while sharing one context.
+Each surface must be destroyed before its window and before the context. A drawable borrowed
+on the UI thread can be passed to `createContextForDrawable` on the rendering thread.
+For offscreen GPU rendering, `Pixel.Ogl.Platform.Egl.createOffscreenContext` creates an EGL pbuffer
+without an X11 connection. It requires EGL_MESA_platform_surfaceless. `Platform.Egl.Context`
+and `Surface` alias the existing EGL owners in `Platform.Xcb`; `Context.createPbufferSurface`
+creates another pbuffer on the same display, including a compatible window context's display.
+No CPU fallback is selected. Native Wayland contexts are not provided.
+
 The image content selects a decoder when possible, with the filename extension as a
 hint and fallback for formats without a distinctive signature. The filename
 extension selects the encoder when saving. Operations that can reject malformed
@@ -51,11 +79,15 @@ data, fail to access a file, or fail in a backend use Swag's normal `fail` mecha
 */
 
 #import("core")
-#import("ogl")
 #import("truetype")
 #static if #os == Swag.TargetOs.Windows
 {
     #import("win32")
+}
+
+#static if #os == Swag.TargetOs.Linux
+{
+    #import("linux")
 }
 
 #run

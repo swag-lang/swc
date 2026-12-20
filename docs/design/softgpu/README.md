@@ -1,14 +1,16 @@
 # SoftGpu
 
-SoftGpu is a CPU software GPU implemented as a standard module. It parses and executes SPIR-V,
-samples image textures, rasterizes primitives and merges fragment outputs. It depends on Core and
-uses `Core.Math` for general floating-point operations.
+SoftGpu is a CPU software GPU. It is the engine under Prism's software device and lives in the
+Prism module, in `bin/std/modules/prism/src/device/cpu/softgpu/`, as `Prism.SoftGpu`. It parses and
+executes SPIR-V, samples image textures, rasterizes primitives and merges fragment outputs. It
+knows nothing of the rest of Prism, depends on Core only, and uses `Core.Math` for general
+floating-point operations.
 
 ## Layers
 
-- `SoftGpu.Image` owns texture storage, formats, decoding, samplers and shader image operations.
-- `SoftGpu.Spirv` owns SPIR-V parsing, entry-point metadata, instruction execution and bindings.
-- `SoftGpu.Raster` owns clipping, primitive setup, rasterization, interpolation, depth/stencil tests
+- `Prism.SoftGpu.Image` owns texture storage, formats, decoding, samplers and shader image operations.
+- `Prism.SoftGpu.Spirv` owns SPIR-V parsing, entry-point metadata, instruction execution and bindings.
+- `Prism.SoftGpu.Raster` owns clipping, primitive setup, rasterization, interpolation, depth/stencil tests
   and color merging.
 
 ## Math ownership
@@ -23,5 +25,5 @@ raster contracts.
 
 ## Validation
 
-Run `python3 tools/tool.py std test softgpu` for the module's functional tests. Its GLSL and SPIR-V
-fixtures are documented in `bin/std/modules/softgpu/tests/fixtures/spirv/README.md`.
+Run `python3 tools/tool.py std test --module prism --test-file /softgpu/` for its functional tests.
+Its GLSL and SPIR-V fixtures are documented in `bin/std/modules/prism/tests/fixtures/spirv/README.md`.

@@ -82,12 +82,6 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Function)]
     attr NoInline()
 
-    // Declares a body-less function that is generated empty and left out of the module API.
-    //
-    // A generator reads such placeholders at compile time and supplies the real implementations.
-    #[AttrUsage(AttributeUsage.Function)]
-    attr PlaceHolder()
-
     // Makes the function a macro: its body is expanded at each call site, in a scope of its own.
     #[AttrUsage(AttributeUsage.Function)]
     attr Macro()

@@ -41,7 +41,6 @@ class ExternalModuleManager;
 class Global;
 class SourceFile;
 class JITExecManager;
-class CompilerMessageTypeInfoJob;
 class NativeBackendBuilder;
 class MicroGuardReport;
 class MicroOptimizerStats;
@@ -86,23 +85,6 @@ public:
         Utf8              linkModuleName;
         std::vector<Utf8> transitiveImports;
         bool              hasSharedRuntimeHook = false;
-    };
-
-    struct CompilerMessageEvent
-    {
-        Runtime::CompilerMsgKind kind   = Runtime::CompilerMsgKind::PassAfterSemantic;
-        Symbol*                  symbol = nullptr;
-    };
-
-    struct CompilerMessageListener
-    {
-        SymbolFunction*                   function        = nullptr;
-        AstNodeRef                        nodeRef         = AstNodeRef::invalid();
-        uint64_t                          mask            = 0;
-        size_t                            nextReplayIndex = 0;
-        size_t                            nextEventIndex  = 0;
-        std::vector<CompilerMessageEvent> replayEvents;
-        std::unordered_set<const Symbol*> replayedSymbols;
     };
 
     struct GeneratedSourceAppendResult
@@ -201,8 +183,6 @@ public:
     const Runtime::ICompiler&       runtimeCompiler() const { return runtimeCompiler_; }
     const Runtime::IAllocator&      runtimeAllocator() const { return runtimeAllocator_; }
     bool                            runtimeAllocatorSafety() const { return runtimeAllocatorSafety_; }
-    Runtime::CompilerMessage&       runtimeCompilerMessage() { return runtimeCompilerMessage_; }
-    const Runtime::CompilerMessage& runtimeCompilerMessage() const { return runtimeCompilerMessage_; }
     JITMemoryManager&               jitMemMgr();
     const JITMemoryManager&         jitMemMgr() const;
     JITExecManager&                 jitExecMgr();
@@ -396,11 +376,7 @@ public:
     bool                               freesPropagationAlreadyDone(uint64_t signature) const;
     void                               noteFreesPropagationDone(uint64_t signature);
     std::vector<SemaEscapeSummaryEdge> takeEscapeSummaryEdges();
-    void                               registerCompilerMessageFunction(SymbolFunction* symbol, AstNodeRef nodeRef, uint64_t mask);
     void                               onSymbolSemaCompleted(TaskContext& ctx, Symbol& symbol);
-    Result                             ensureCompilerMessagePass(Runtime::CompilerMsgKind kind);
-    Result                             executePendingCompilerMessages(TaskContext& ctx);
-    bool                               hasCompilerMessageInterest(Runtime::CompilerMsgKind kind) const;
     Result                             appendGeneratedSource(GeneratedSourceAppendResult& outResult, Utf8& outBecause, std::string_view sectionText, uint32_t codeOffsetInSection);
     // Full in-memory content of the per-thread generated-source dump at the given path (the bytes that are
     // flushed to the .gen.<thread>.swgsrc file). Used to checksum generated sources without racing the on-disk flush.
@@ -493,7 +469,6 @@ private:
     ModuleApiPerThreadData& threadModuleApiData();
     void                    ownJob(std::unique_ptr<Job> job) const;
 
-    friend class CompilerMessageTypeInfoJob;
     friend class TaskContext;
     friend struct DependencyPlanBuilder;
     friend struct ModuleSetupInputApplier;
@@ -588,13 +563,6 @@ private:
         std::unique_ptr<WorkspaceModuleLink>* pendingDependency     = nullptr;
     };
 
-    struct CompilerMessageTypeInfoPrepRequest
-    {
-        SourceFile* listenerFile = nullptr;
-        AstNodeRef  ownerNodeRef = AstNodeRef::invalid();
-        TypeRef     typeRef      = TypeRef::invalid();
-    };
-
     SourceFile&       addResolvedFile(fs::path path, FileFlags flags);
     SourceFile&       addResolvedLoadedFile(fs::path path, FileFlags flags, std::string_view content);
     void              appendResolvedFiles(std::vector<fs::path>& paths, FileFlags flags, std::string_view apiModuleName = {});
@@ -623,9 +591,7 @@ private:
     const SourceView* findFirstSourceViewByNormalizedPath(const Utf8& normalizedPath) const;
     const SourceView* findSourceViewByNormalizedPathAndRuntimeLine(const Utf8& normalizedPath, uint32_t runtimeLine) const;
 
-    static const Runtime::CompilerMessage* runtimeCompilerGetMessage(const CompilerInstance* owner);
     static Runtime::BuildCfg*              runtimeCompilerGetBuildCfg(CompilerInstance* owner);
-    static void                            runtimeCompilerCompileString(const CompilerInstance* owner, Runtime::String str);
     const SourceView*                      findSourceViewByLocation(const Runtime::SourceCodeLocation& location) const;
 
     const CommandLine*                          cmdLine_ = nullptr;
@@ -713,10 +679,9 @@ private:
     std::once_flag                                                   runtimeCompilerOnce_;
     Runtime::ICompiler                                               runtimeCompiler_{};
     Runtime::IAllocator                                              runtimeAllocator_{};
-    Runtime::CompilerMessage                                         runtimeCompilerMessage_{};
     mutable std::unique_ptr<JITExecManager>                          jitExecMgr_;
     mutable std::once_flag                                           jitExecMgrOnce_;
-    void*                                                            runtimeCompilerITable_[4]{};
+    void*                                                            runtimeCompilerITable_[2]{};
     mutable std::shared_mutex                                        sourceStorageMutex_;
     mutable std::shared_mutex                                        sourceChecksumsMutex_;
     mutable std::unordered_map<fs::path, std::array<uint8_t, 32>>    sourceChecksums_;
@@ -779,16 +744,6 @@ private:
     mutable std::mutex                                    freesPropagationMutex_;
     std::array<uint64_t, 8>                               freesPropagationSignatures_{};
     uint32_t                                              freesPropagationSignatureCursor_ = 0;
-    mutable std::mutex                                    compilerMessageDispatchMutex_;
-    std::deque<CompilerMessageListener>                   compilerMessageListeners_;
-    std::vector<CompilerMessageEvent>                     compilerMessageLog_;
-    mutable std::shared_mutex                             compilerMessageTypeInfoMutex_;
-    std::unordered_map<TypeRef, const Runtime::TypeInfo*> compilerMessageTypeInfoCache_;
-    std::unordered_set<TypeRef>                           compilerMessageTypeInfoPrepScheduled_;
-    std::deque<CompilerMessageTypeInfoPrepRequest>        compilerMessageTypeInfoPrepQueue_;
-    std::atomic<uint64_t>                                 compilerMessageActiveMask_         = 0;
-    std::atomic<uint64_t>                                 compilerMessageExecutedPassMask_   = 0;
-    std::atomic<bool>                                     compilerMessageTypeInfoPrepFailed_ = false;
     std::once_flag                                        nativeRuntimeContextTlsIdOffsetOnce_;
     std::once_flag                                        nativeRuntimeContextThreadOffsetOffsetOnce_;
     std::once_flag                                        nativeProcessInfoOffsetOnce_;
@@ -825,14 +780,6 @@ private:
     void   logBefore();
     void   processCommand();
     void   setupRuntimeCompiler();
-    bool   tryGetCompilerMessageTypeInfo(TypeRef typeRef, const Runtime::TypeInfo*& outType);
-    void   cacheCompilerMessageTypeInfo(TypeRef typeRef, const Runtime::TypeInfo* runtimeTypeInfo);
-    bool   tryPopCompilerMessageTypeInfoPreparation(CompilerMessageTypeInfoPrepRequest& outRequest);
-    void   markCompilerMessageTypeInfoPreparationFailed();
-    void   enqueueCompilerMessageTypeInfoPreparation(TaskContext& ctx, const SymbolFunction* listenerFunction, AstNodeRef ownerNodeRef, const CompilerMessageEvent& event);
-    Result ensureCompilerMessageTypeInfoPrepared(TaskContext& ctx, const SymbolFunction* listenerFunction, AstNodeRef ownerNodeRef, const CompilerMessageEvent& event);
-    Result prepareCompilerMessageTypeInfo(Sema& sema, TypeRef typeRef, AstNodeRef ownerNodeRef);
-    Result fillRuntimeCompilerMessage(Sema& sema, AstNodeRef ownerNodeRef, const CompilerMessageEvent& event);
 };
 
 SWC_END_NAMESPACE();

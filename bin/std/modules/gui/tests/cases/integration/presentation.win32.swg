@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Core, Pixel, Win32, Ogl
+using Core, Pixel, Win32, Pixel.Ogl
 
 // Publish full paints, partial paints and native placements through the composition swap chain.
 #[Swag.TestTag("integration.host.windows")]

@@ -63,7 +63,7 @@ straight from the compiler:
   Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a
   Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.
 - **Module examples** show the GUI toolkit (`gui1` to `gui11`), the vector renderer
-  (`pixel1` to `pixel8`) and OpenGL (`opengl1` to `opengl3`).
+  (`pixel1` to `pixel8`).
 - **Advent of Code** solutions for every year from 2015 to 2024 exercise the language
   on algorithmic work.
 

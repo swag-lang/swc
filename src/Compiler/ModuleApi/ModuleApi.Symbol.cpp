@@ -165,8 +165,6 @@ namespace ModuleApi
 
         if (symbol.isFunction() && symbol.decl()->isNot(AstNodeId::FunctionDecl) && symbol.decl()->isNot(AstNodeId::AttrDecl))
             return;
-        if (symbol.isFunction() && symbol.attributes().hasRtFlag(RtAttributeFlagsE::PlaceHolder))
-            return;
 
         if (symbol.isImpl() && !isEmptyPublicInterfaceImpl)
             return;

@@ -1,13 +1,16 @@
 # OpenGL Backlog
 
-This backlog covers the `std/ogl` binding and context dispatch. Renderer behavior belongs in
+This backlog covers the OpenGL binding and context dispatch, `Pixel.Ogl`, which lives in `std/pixel`
+under `src/device/ogl/api/` (it began as the `std/ogl` module and was merged into Pixel with its
+backend). Renderer behavior belongs in
 [std.pixel.md](std.pixel.md), and host integration in [platform.portability.md](platform.portability.md).
 
 ### std.ogl.001 — Bind extension dispatch to the current context
 
-- Evidence: `meta.swg` generates one module variable per extension function.
-  `glInitExtensions` overwrites those variables for the calling context and wrappers unwrap the
-  result. A second context can replace the first context's dispatch, and callers cannot ask the
+- Evidence: `tools/std/ogl/generate-extensions.py` generates one module variable and one wrapper
+  per extension function (it replaced a compile-time `meta.swg`, whose wrappers a caller in the
+  same module could not link). `glInitExtensions` overwrites those variables for the calling
+  context and wrappers unwrap the result. A second context can replace the first context's dispatch, and callers cannot ask the
   binding which required commands are unavailable. [glad multi-context example](https://github.com/Dav1dde/glad/tree/glad2/example/c)
 - Next: make resolved commands and advertised capabilities belong to an explicit context dispatch
   object, then migrate Pixel's hardware renderer to a checked required-command set.

@@ -146,19 +146,6 @@ AstNodeRef Parser::parseCompilerFunc()
     return nodeRef;
 }
 
-AstNodeRef Parser::parseCompilerMessageFunc()
-{
-    auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::CompilerMessageFunc>(consume());
-    const TokenRef openRef  = ref();
-
-    expectAndConsume(TokenId::SymLeftParen, DiagnosticId::parser_err_expected_token_before);
-    nodePtr->nodeParamRef = parseExpression();
-    expectAndConsumeClosing(TokenId::SymRightParen, openRef);
-
-    nodePtr->nodeBodyRef = parseFunctionBody();
-    return nodeRef;
-}
-
 AstNodeRef Parser::parseCompilerRun()
 {
     if (nextIs(TokenId::SymLeftCurly))

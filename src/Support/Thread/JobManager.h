@@ -86,7 +86,6 @@ public:
     // Why the semantic driver woke every sleeper of a client after a barrier round.
     enum class BarrierCause : uint8_t
     {
-        CompilerMessages,
         Changed,
         CompilerDefined,
         LazyBody,

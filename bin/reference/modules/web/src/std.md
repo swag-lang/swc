@@ -37,9 +37,11 @@ slots, and several drawing inputs borrow it.
 
 | Module | Namespace | Upstream surface |
 |---|---|---|
-| [std.ogl](std.ogl.html) | `Ogl` | OpenGL declarations and Windows context integration |
 | [std.win32](std.win32.html) | `Win32`, `Win32.Gdi32`, `Win32.Gdiplus`, `Win32.XInput` | Windows SDK, GDI, GDI+, and XInput declarations |
 | [std.linux](std.linux.html) | `Linux` | Raw GNU/Linux x86-64 bindings and EGL declarations used by the host backends |
+
+The OpenGL and Vulkan bindings are not modules of their own: they ship with the code that
+uses them, as `Pixel.Ogl` in `std.pixel` and `Prism.Vulkan` in `std.prism`.
 
 Binding pages are searchable declaration indices, not replacements for the
 upstream Microsoft or Khronos specifications. The Windows APIs share one page,
@@ -51,7 +53,7 @@ native functions retain their upstream contracts.
 The standard workspace targets x86-64 on Windows and Linux. Portable modules keep
 operating-system code in narrow host leaves, so the same source builds on both. High-level modules pull
 their dependencies transitively: for example, `gui` imports `pixel`, and
-`pixel` imports `core`, `ogl`, and `truetype`. Import the module your code uses
+`pixel` imports `core` and `truetype`, and carries its OpenGL bindings. Import the module your code uses
 directly; do not depend on a transitive import remaining part of another
 module's implementation.
 

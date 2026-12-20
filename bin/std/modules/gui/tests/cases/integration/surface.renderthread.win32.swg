@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Core, Win32, Ogl
+using Core, Win32, Pixel.Ogl
 
 // Repainting while minimized must not replace the native icon bounds with the full-size frame.
 // Restoration retains the latest normal placement, including before the first maximize.
@@ -158,8 +158,8 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
 {
     var app: Application
     let surface  = expect app.createSurface(40, 40, 320, 180, surfaceId: "gui-render-owner-test")
-    let context  = Ogl.wglGetCurrentContext()
-    let drawable = Ogl.wglGetCurrentDC()
+    let context  = Pixel.Ogl.wglGetCurrentContext()
+    let drawable = Pixel.Ogl.wglGetCurrentDC()
     Swag.require(context != null, "the window owner must own the default OpenGL context")
     let windowDC = GetDC(surface.win32Handle())
     defer ReleaseDC(surface.win32Handle(), windowDC)
@@ -173,8 +173,8 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     {
         surface.setPosition(Math.Rectangle{40, 40, cast(f32, (320 + step * 2)), 180})
         surface.paint()
-        Swag.require(Ogl.wglGetCurrentContext() == context)
-        Swag.require(Ogl.wglGetCurrentDC() == drawable)
+        Swag.require(Pixel.Ogl.wglGetCurrentContext() == context)
+        Swag.require(Pixel.Ogl.wglGetCurrentDC() == drawable)
         Swag.require(surface.rt.colorBuffer.isValid())
     }
 }

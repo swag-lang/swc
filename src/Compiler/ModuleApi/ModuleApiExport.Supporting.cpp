@@ -89,7 +89,7 @@ namespace
 
         if (const auto* function = symbol.safeCast<SymbolFunction>())
         {
-            if (function->isGenericInstance() || function->attributes().hasRtFlag(RtAttributeFlagsE::PlaceHolder))
+            if (function->isGenericInstance())
                 return false;
 
             if (const SymbolStruct* owner = function->ownerStruct(); owner && owner->isGenericInstance())

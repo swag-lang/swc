@@ -592,7 +592,7 @@ namespace
             return false;
 
         const TokenId tokenId = sema.token(decl->codeRef()).id;
-        return tokenId == TokenId::CompilerRun || tokenId == TokenId::CompilerAst || tokenId == TokenId::CompilerFuncMessage;
+        return tokenId == TokenId::CompilerRun || tokenId == TokenId::CompilerAst;
     }
 
     // GlobalZero becomes .bss, which emits no bytes and loses compile-time

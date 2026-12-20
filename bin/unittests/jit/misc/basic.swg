@@ -11,9 +11,11 @@ struct S
     #assert(V == 123)
 }
 
+func runExprVoidProbe() {}
+
 #test
 {
-    const V = #run Swag.compiler().compileString("const _x = 0")     // swc-expected-error {{sema_err_run_expr_void}}
+    const V = #run runExprVoidProbe()     // swc-expected-error {{sema_err_run_expr_void}}
 }
 
 #test
@@ -55,7 +57,6 @@ struct S
 {
     const Cfg = #run deref unwrap Swag.compiler().getBuildCfg()
     #assert(#typeof(Cfg) == Swag.Build.Config)
-    // const toto = #run Swag.compiler().compileString("toto")
 }
 
 #test

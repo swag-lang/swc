@@ -36,7 +36,6 @@ enum class RtAttributeFlagsE : uint64_t
     Compiler       = 1 << 9,
     Inline         = 1 << 10,
     NoInline       = 1 << 11,
-    PlaceHolder    = 1 << 12,
     Macro          = 1 << 14,
     Mixin          = 1 << 15,
     Implicit       = 1 << 16,

@@ -264,7 +264,7 @@ namespace
         uint32_t sourceLine = overload.sourceLine;
 
         // CustomSrc also marks ordinary command-line files. Only generated #ast
-        // and compileString dumps combine it with SkipFmt at their creation sites.
+        // dumps combine it with SkipFmt at their creation sites.
         if (overload.file->hasFlag(FileFlagsE::CustomSrc) && overload.file->mustSkipFormat())
         {
             // Generated dumps are local diagnostic artifacts, never repository sources.

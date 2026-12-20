@@ -1,6 +1,6 @@
 #global if #os == Swag.TargetOs.Windows
 
-using Core, Win32, Ogl
+using Core, Win32, Pixel.Ogl
 
 // Owns the DirectComposition target and registers its back buffer in the surface's WGL context.
 #[Swag.NoCopy]

@@ -1021,9 +1021,6 @@ AstNodeRef Parser::parseTopLevelStmt()
         case TokenId::CompilerRun:
             return parseCompilerFunc();
 
-        case TokenId::CompilerFuncMessage:
-            return parseCompilerMessageFunc();
-
         case TokenId::KwdPublic:
         case TokenId::KwdPrivate:
         case TokenId::KwdInternal:

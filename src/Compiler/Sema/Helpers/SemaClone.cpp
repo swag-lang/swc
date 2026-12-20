@@ -2057,11 +2057,6 @@ AstNodeRef AstCompilerFunc::semaClone(Sema& sema, const CloneContext& cloneConte
     return cloneNodeMembers<AstNodeId::CompilerFunc, &AstCompilerFunc::nodeBodyRef>(sema, *this, cloneContext);
 }
 
-AstNodeRef AstCompilerMessageFunc::semaClone(Sema& sema, const CloneContext& cloneContext) const
-{
-    return cloneNodeMembers<AstNodeId::CompilerMessageFunc, &AstCompilerMessageFunc::nodeParamRef, &AstCompilerMessageFunc::nodeBodyRef>(sema, *this, cloneContext);
-}
-
 AstNodeRef AstCompilerInject::semaClone(Sema& sema, const CloneContext& cloneContext) const
 {
     const AstNodeRef newRef          = cloneNodeCopy<AstNodeId::CompilerInject>(sema, *this);

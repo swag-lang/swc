@@ -61,9 +61,9 @@ Cooks GLSL into SPIR-V through a [[Prism.Cook.Cache]]: a compiled shader is an a
 other, found by the content it is made from in any tier, and compiled only when no tier holds it.
 
 The key of a shader hashes its text with line endings normalized, its stage, entry point,
-dialect, [[Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
-([[Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
-([[Vulkan.Shader.ICompiler.compilerIdentity]]), along with the key of every included file. Included files are
+dialect, [[Prism.Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
+([[Prism.Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
+([[Prism.Vulkan.Shader.ICompiler.compilerIdentity]]), along with the key of every included file. Included files are
 discovered dependencies of a [[Prism.Cook.Graph]]: each file is an asset of its own, keyed by its
 content and includes, and a manifest beside the shader lists them. A later lookup finds the shader
 without reading its text again, and a changed include cooks again exactly the shaders above it

@@ -22,8 +22,6 @@ const char* Job::kindName(const JobKind kind)
             return "JitPatch";
         case JobKind::JitExec:
             return "JitExec";
-        case JobKind::CompilerMessage:
-            return "CompilerMessage";
         case JobKind::NativeArtifact:
             return "NativeArtifact";
         case JobKind::NativeObj:

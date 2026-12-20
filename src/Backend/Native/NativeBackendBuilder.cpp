@@ -1775,7 +1775,6 @@ void NativeBackendBuilder::adoptArtifactPaths()
 Result NativeBackendBuilder::run()
 {
     SWC_ASSERT(compiler_ != nullptr);
-    SWC_RESULT(compiler_->ensureCompilerMessagePass(Runtime::CompilerMsgKind::PassBeforeOutput));
     SWC_RESULT(validateTarget());
 
     {
@@ -1801,10 +1800,6 @@ Result NativeBackendBuilder::run()
 Result NativeBackendBuilder::prepareForLink()
 {
     SWC_ASSERT(compiler_ != nullptr);
-    {
-        SWC_SCHED_PHASE(ctx_.global().jobMgr(), "before output messages");
-        SWC_RESULT(compiler_->ensureCompilerMessagePass(Runtime::CompilerMsgKind::PassBeforeOutput));
-    }
     SWC_RESULT(validateTarget());
 
     {

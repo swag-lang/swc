@@ -1,13 +1,14 @@
-# `std/softgpu`
+# `Prism.SoftGpu`
 
-The `softgpu` module is a CPU SPIR-V interpreter, image sampler, rasterizer and output merger. Its
+`SoftGpu` lives in `std/prism`, under `src/device/cpu/softgpu/` (it began as the `std/softgpu`
+module and was merged into Prism, whose software device is its only client). It is a CPU SPIR-V interpreter, image sampler, rasterizer and output merger. Its
 math operations use `Core.Math`. The module design lives in
 [docs/design/softgpu/README.md](../docs/design/softgpu/README.md).
 
 ### std.softgpu.001 — Run the module tests on Windows
 
 - Evidence: texture, raster and SPIR-V outputs have only been validated on Linux.
-- Next: run the `softgpu` suite in Release on Windows and compare its recorded outputs.
+- Next: run the SoftGpu tests of Prism (`tests/cases/functional/softgpu/`) in Release on Windows and compare its recorded outputs.
 - Done when: every result matches or a configuration-specific difference is explained and fixed.
 - Related: compiler.optimization.166
 

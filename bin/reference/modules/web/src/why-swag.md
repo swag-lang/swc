@@ -122,9 +122,7 @@ Three build configurations exist. `devmode` keeps the runtime guards with optimi
 
 Swag has no template sub-language and no preprocessor. The compiler contains a JIT and runs your
 functions while it builds your program. `#run` evaluates an ordinary function, `#assert` checks the
-result before code generation starts, `#ast` turns a string into declarations, and `#message`
-registers a handler that sees the functions, types and globals the compiler is processing and can add
-source in response.
+result before code generation starts, and `#ast` turns a string into declarations.
 
 ```swag
 func buildMask(bitCount: u32)->u32

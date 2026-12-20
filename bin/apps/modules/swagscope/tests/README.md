@@ -964,20 +964,20 @@ The SwagScope raster fixtures in this matrix are generated locally or have their
 recorded individually. Its DDS, KTX2, PSD and EXR fixtures below contain no upstream image data.
 Separately licensed POI presentation image assets are unchanged.
 
-`dds/imageset-array.dds`/`dds/sample.dds` and `ktx2/imageset-array.ktx2`/`ktx2/sample.ktx2` are generated texture
-arrays. Each texture has two layers and two mip levels with distinct synthetic colors. The PSD
-pair has three original color layers with 4×4, 2×2 and 2×2 dimensions and
-are written with ImageMagick 7.1.1-43 Q16. The multipart EXR pair has two named 2×2 scanline parts
-with synthetic RGB float channels, written with OpenEXR 3.5.4 and NumPy. The fixtures use no external
+`dds/imageset-array.dds` and `ktx2/imageset-array.ktx2` are generated texture arrays. Each has two
+layers and two mip levels with distinct synthetic colors. `psd/imageset-layers-0.psd` has three
+original color layers measuring 4×4, 2×2 and 2×2, written with ImageMagick 7.1.1-43 Q16.
+`exr/imageset-parts.exr` has two named 2×2 scanline parts with synthetic RGB float channels,
+written with OpenEXR 3.5.4 and NumPy. The fixtures use no external
 artwork or image data; these generated fixtures are covered by this repository's licence.
 
-- DDS SHA-256 (both `dds/imageset-array.dds` and `dds/sample.dds`):
+- `dds/imageset-array.dds` SHA-256
   `8cfca1b95229312860c6786a3a5c293378a4ccef529f87a532aa87017d803c0f`
-- KTX2 SHA-256 (both `ktx2/imageset-array.ktx2` and `ktx2/sample.ktx2`):
+- `ktx2/imageset-array.ktx2` SHA-256
   `cfe6197524baa6adb1b22e1b936e9181f63e9f3b95ab7ebb37d2ff8942a95217`
-- PSD SHA-256 (both `psd/imageset-layers-0.psd` and `psd/sample.psd`):
+- `psd/imageset-layers-0.psd` SHA-256
   `d76ff457b41cfe93cfd3e565758c7c3c1fbc4148d9b7cd27eb47672c3f9628cc`
-- EXR SHA-256 (both `exr/imageset-parts.exr` and `exr/sample.exr`):
+- `exr/imageset-parts.exr` SHA-256
   `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
 
 `png/sample.png`, `jpg/sample.jpg`/`jpeg/sample.jpeg`, `bmp/sample.bmp`, `tga/sample.tga`, `jpg/cmyk.jpg`, and

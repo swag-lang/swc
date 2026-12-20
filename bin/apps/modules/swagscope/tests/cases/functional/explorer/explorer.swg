@@ -62,16 +62,38 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 // Filesystem and ZIP locations expose the same immediate-child model, including implicit folders.
 #test
 {
-    var listing = expect ExplorerListing.load(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))
-    Swag.require(not listing.isArchive and listing.entries.count >= 7)
-    var found = false
-    for ref entry in listing.entries where entry.name == "comprehensive.txt"
+    let folder = Testing.tempFilePath("scope-immediate-children-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+
+    const Files = ["comprehensive.txt", "one.txt", "two.txt", "three.txt", "four.txt", "five.txt"]
+    for name in Files
     {
-        found = true
-        Swag.require(not entry.directory and entry.size > 0 and not entry.modified.isEmpty())
+        expect File.writeAllText(Path.combine(folder, name), name)
     }
 
-    Swag.require(found)
+    let docs = Path.combine(folder, "docs")
+    expect Directory.create(docs)
+    expect File.writeAllText(Path.combine(docs, "readme.txt"), "Read me.")
+
+    var listing = expect ExplorerListing.load(folder)
+    Swag.require(not listing.isArchive and listing.entries.count == Files.count + 1)
+    var foundFile, foundFolder: bool
+    for ref entry in listing.entries
+    {
+        if entry.name == "comprehensive.txt"
+        {
+            foundFile = true
+            Swag.require(not entry.directory and entry.size > 0 and not entry.modified.isEmpty())
+        }
+        else if entry.name == "docs"
+        {
+            foundFolder = true
+            Swag.require(entry.directory)
+        }
+    }
+
+    Swag.require(foundFile and foundFolder)
 
     var archive = expect ExplorerListing.load(fixture("zip/archive.zip"))
     Swag.require(archive.isArchive)

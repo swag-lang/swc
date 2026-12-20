@@ -861,10 +861,53 @@ impl Explorer
                          icon: .theme().icon(.Sort, size))
         }
 
+        if .locationViewerPath().count and not .window.index.locations.isEmpty()
+        {
+            page.addLink(text.explore_Special,
+                         "",
+                         func|view = me|(choices) { view.describeLocationViewers(choices) },
+                         icon: .theme().icon(.More, size))
+        }
+
         page.addCommand(ViewerCommands.Refresh, .window)
         if not .pinFolder.isLocallyVisible()
         {
             page.addCommand(ViewerCommands.PinFolder, .window)
+        }
+    }
+
+    private mtd locationViewerPath()->string
+    {
+        if .listingMatchesRequest and
+           not .listing.isArchive and
+           not .listing.isFileStore and
+           not .failure.isLocallyVisible()
+        {
+            return .listing.path
+        }
+
+        return ""
+    }
+
+    private mtd describeLocationViewers(page: *OptionSheet.Page)
+    {
+        let size = themeRowIconSize(.themeMetrics())
+        for ref entry in .window.index.locations
+        {
+            let id   = entry.openCommand.toString()
+            let icon = .theme().icon(entry.plugin.icon, size)
+            page.addAction(entry.plugin.openName(),
+                           func|view = me, id|()
+                           {
+                               let path = view.locationViewerPath()
+                               if path.count
+                               {
+                                   let option = Format.toString("--paths=%", path)
+                                   view.window.sendCommandEvent(id, [option.toString()])
+                               }
+                           },
+                           closesSheet: true,
+                           icon: icon)
         }
     }
 

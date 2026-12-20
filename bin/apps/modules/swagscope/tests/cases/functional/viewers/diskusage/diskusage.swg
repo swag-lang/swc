@@ -165,6 +165,28 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(window.runWindowCommand("scope.location.chooseFixture", []))
     host.app.sigFrame.clear()
     Swag.require(window.locationView.view == view and window.isLocationViewer())
+
+    Swag.require(window.runCommand(ViewerCommands.ReturnToExplorer))
+    completeExplorer(ref host, explorer)
+    var usedSpecial: bool
+    host.app.sigFrame += func|host = ref host, ref usedSpecial|(_)
+    {
+        let sheet = host.capturedOptionSheet()
+        if not sheet or usedSpecial
+        {
+            return
+        }
+
+        usedSpecial = true
+        Swag.require(sheet.activateRow(appStrings().explore_Special))
+        Swag.require(sheet.page.rows.count == 2)
+        Swag.require(sheet.activateRow("Open Fixture Viewer"))
+    }
+
+    explorer.showModeMenu()
+    host.app.sigFrame.clear()
+    Swag.require(usedSpecial and window.locationView.view == view and window.isLocationViewer())
+    Swag.require(Path.equals(window.locationRequest.paths[0], root))
     window.closeFile()
     Swag.require(not window.locationView.view)
 }

@@ -142,6 +142,7 @@ struct AppStrings
     explore_Organization:          string = "Arrange Thumbnails"     // Tooltip of the thumbnail arrangement choice.
     explore_ShowTileCaption:       string = "Show thumbnail captions"
     explore_Columns:               string = "Columns"                            // Group of the columns the Details listing can show.
+    explore_Special:               string = "Special"                            // Group of viewers for the current folder.
     explore_FitColumns:            string = "Fit to Width"                       // Command resizing the Details columns to fill the page.
     explore_ResetColumns:          string = "Reset Columns"                      // Command giving the Details listing its default columns back.
     explore_Created:               string = "Created"                            // Details column: when the file was created.

@@ -262,7 +262,7 @@ impl ViewerWindow
             .addRestSource(func|window = me|(results) { window.describeViewerChoices(results) })
             for entry in me.index.locations
             {
-                .addCommand(func()->string => appStrings().lens_Folder, entry.chooseCommand)
+                .addCommand(func()->string => appStrings().lens_Folder, entry.chooseCommand, inMenu: false)
                 .addCommand(func()->string => appStrings().lens_Folder, entry.openCommand, inMenu: false)
             }
 

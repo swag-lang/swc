@@ -42,6 +42,7 @@ var g_Renderer:    Pixel.RenderOgl
 late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
 var g_RC:          Pixel.RenderContext
+var g_NeedsPaint = true
 
 late var g_TitleFont:    *Pixel.Font
 late var g_SubtitleFont: *Pixel.Font
@@ -169,6 +170,12 @@ func onResize(window: *Env.Window, width, height: s32)
     g_RC.width  = width
     g_RC.height = height
     g_Painter.setContentScale(window.dpiScale())
+    g_NeedsPaint = true
+}
+
+func onPaint(_: *Env.Window)
+{
+    g_NeedsPaint = true
 }
 
 #main
@@ -191,16 +198,26 @@ func onResize(window: *Env.Window, width, height: s32)
     // initialized only after the renderer.
     try initContent()
     g_Window.callbacks.onResize = ref onResize
+    g_Window.callbacks.onPaint  = ref onPaint
     try g_Window.show()
 
+    let smoke = Env.isSmokeRun()
     var loop: Env.WindowLoop
-    if Env.isSmokeRun()
+    if smoke
     {
         loop.smokeFrames = TestFrames
     }
 
     while loop.next()
     {
-        try display()
+        if g_NeedsPaint or smoke
+        {
+            g_NeedsPaint = false
+            try display()
+        }
+        else
+        {
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(8))
+        }
     }
 }

@@ -488,7 +488,7 @@ impl ViewerWindow
 
     // Closes the current file and forgets its reading state, stops the slide show and the change
     // watch, and returns to the empty window or its explorer without choosing a control.
-    mtd closeFile(forExplorer = false)
+    mtd closeFile(forExplorer = false, rememberExplorer = true)
     {
         .sceneAutoPlay = false
         .captureResume()
@@ -509,7 +509,7 @@ impl ViewerWindow
             }
 
             .explorer.leave()
-            .explorer.setShown(false)
+            .explorer.setShown(false, rememberFolder: rememberExplorer and not forExplorer)
         }
 
         .fileRequest += 1

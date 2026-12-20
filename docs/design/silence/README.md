@@ -872,9 +872,10 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   together. The places stand in a column of 260 beside the reading, or under it when the page is
   narrower than 720, as one list in sections: **Pinned** (a filled star, unpinned by the star that replaces
   the detail under the hand), **Folders** (the system's desktop, documents, downloads, pictures,
-  videos and music), **Drives** (a line case glyph) and **Recent Folders** (the folders explored
-  lately, at most six). Pinned and recent folders show their parent in faint mono. The row under
-  the hand is raised. An unavailable drive or pinned folder stays listed with the critical glyph.
+  videos and music), **Drives** (a line case glyph) and **Recent Folders** (up to six folders, each
+  taken from the last location shown when an Explorer closes). Pinned and recent folders show
+  their parent in faint mono. The row under the hand is raised. An unavailable drive or pinned
+  folder stays listed with the critical glyph.
   Places appear before their availability checks finish. Tab reaches the recent tiles, actions
   and places, and scrolls the focused item into view. A long tile name scrolls on hover. A folder
   appears once on the page, in its first section. The page scrolls when taller than the window,

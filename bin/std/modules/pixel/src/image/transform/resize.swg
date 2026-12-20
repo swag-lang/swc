@@ -799,8 +799,7 @@ namespace ResizeTools
             else
             {
                 filtered.convertAlphaTo(.Straight)
-                let result = filtered.convertedTo(dstImage.pixelFormat)
-                Memory.copy(dstImage.pixels.storage(), result.pixels.storage(), dstImage.byteCount)
+                filtered.writeConvertedPixels(dstImage)
             }
 
             return

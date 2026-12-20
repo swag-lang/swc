@@ -225,6 +225,19 @@ impl Image
         }
     }
 
+    // Writes converted pixels into another allocated image of the same dimensions.
+    internal mtd const writeConvertedPixels(target: *Image)
+    {
+        if .pixelFormat == target.pixelFormat and .alphaMode == target.alphaMode
+        {
+            Memory.copy(target.pixels.storage(), .pixels.storage(), .byteCount)
+        }
+        else
+        {
+            .doChangePf(target)
+        }
+    }
+
     // Converts the image in place to another packed pixel representation.
     //
     // Integer destinations clamp and quantize, grayscale destinations use luminance,

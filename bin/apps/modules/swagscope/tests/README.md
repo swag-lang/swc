@@ -1251,7 +1251,7 @@ retains the LLVM project licence.
 | `mp4/hevc.mp4` | `video/mp4/ffmpeg-hevc-main.mp4` | `4176a643fec7f415cba4a0d73129efba39f88a9e96929cccc05cfe1ae7b6fae5` |
 | `opus/hybrid.opus` | `audio/opus/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
 | `pdf/jpeg.pdf` | `gui/pdf/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
-| `mp4/glint-aac-mjpeg.mp4`, `mp4/sample.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
+| `mp4/glint-aac-mjpeg.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
 | `mkv/ffmpeg-h264-two-aac.mkv`, `viewer.mkv` | `video/mkv/ffmpeg-h264-two-aac.mkv` | `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d` |
 | `mp3/sample.mp3` | `audio/mp3/mp3-mono-16000.mp3` | `a834631631d8e8cbeb9a548fe33651ac52f0f5b0febb96c3463fecf13a6510bf` |
 | `pdf/object-stream.pdf` | `gui/pdf/pdfbox-object-stream.pdf` | `7fdc2c96c17d94cd12ee8372d1693c194cfb7f8e9aead0eed761c2e646234624` |

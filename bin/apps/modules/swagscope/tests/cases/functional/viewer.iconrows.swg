@@ -194,7 +194,7 @@ func checkIconRows(file: string)
 
 #test
 {
-    checkIconRows("mp4/sample.mp4")
+    checkIconRows("mp4/glint-aac-mjpeg.mp4")
 }
 
 // The measure the rows keep is the one of the top strip.

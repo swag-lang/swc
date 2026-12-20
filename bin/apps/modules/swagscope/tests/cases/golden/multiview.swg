@@ -156,6 +156,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
+    let moviePath = isolatedScopeFixture("mp4/glint-aac-mjpeg.mp4", asName: "sample.mp4")
+    defer discardIsolatedScopeFixture(moviePath)
     let alternatePath = isolatedScopeFixture("mp4/ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
     defer discardIsolatedScopeFixture(alternatePath)
     var host: Testing.HeadlessHost
@@ -164,7 +166,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
 
-    let files = [scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/sample.mp4"),
+    let files = [scopeTestFixturePath("avi/sample.avi"), moviePath,
                  alternatePath, scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .Grid2)
     let scene = unwrap workspace.scene()
@@ -307,6 +309,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
+    let moviePath = isolatedScopeFixture("mp4/glint-aac-mjpeg.mp4", asName: "sample.mp4")
+    defer discardIsolatedScopeFixture(moviePath)
     let alternatePath = isolatedScopeFixture("mp4/ffmpeg-h264-baseline.mp4", asName: "viewer.h264.mp4")
     defer discardIsolatedScopeFixture(alternatePath)
     Swag.require(Sound.acquireEngine(.NoSound))
@@ -315,7 +319,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
 
-    let files = [scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/sample.mp4"),
+    let files = [scopeTestFixturePath("avi/sample.avi"), moviePath,
                  alternatePath, scopeTestFixturePath("mp4/ffmpeg-h264-baseline.mp4")]
     workspace.openScene(files, .Grid2)
     let scene = unwrap workspace.scene()
@@ -337,13 +341,15 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
+    let moviePath = isolatedScopeFixture("mp4/glint-aac-mjpeg.mp4", asName: "sample.mp4")
+    defer discardIsolatedScopeFixture(moviePath)
     let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
     host.setReducedMotion(false)
-    let files = [scopeTestFixturePath("mp4/sample.mp4"), picturePath]
+    let files = [moviePath, picturePath]
     workspace.openScene(files, .Stacked)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
@@ -378,13 +384,15 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #[Swag.TestTag("golden")]
 #test
 {
+    let moviePath = isolatedScopeFixture("mp4/glint-aac-mjpeg.mp4", asName: "sample.mp4")
+    defer discardIsolatedScopeFixture(moviePath)
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 480)
     defer host.shutdown()
     workspace.openScene([scopeTestFixturePath("wav/pacman-beginning.wav"), scopeTestFixturePath("png/sample.png"),
-                         scopeTestFixturePath("cpp/sample.cpp"), scopeTestFixturePath("mp4/sample.mp4")],
+                         scopeTestFixturePath("cpp/sample.cpp"), moviePath],
                         .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()

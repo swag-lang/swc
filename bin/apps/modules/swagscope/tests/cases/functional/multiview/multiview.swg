@@ -770,7 +770,7 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let file = scopeTestFixturePath("y4m/sample.y4m")
-    workspace.openScene([file, scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/sample.mp4")], .Grid2)
+    workspace.openScene([file, scopeTestFixturePath("avi/sample.avi"), scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4")], .Grid2)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
     let title = Format.toString(appStrings().scene_Videos, 3)

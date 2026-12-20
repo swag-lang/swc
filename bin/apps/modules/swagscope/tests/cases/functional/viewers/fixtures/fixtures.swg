@@ -156,7 +156,7 @@ private struct Fixture
         Fixture{"viewer.oga", "sound", "ogg/sample.ogg"},
         Fixture{"oga/flac.oga", "sound"},
         Fixture{"opus/sample.opus", "sound"},
-        Fixture{"mp4/sample.mp4", "video"},
+        Fixture{"mp4/glint-aac-mjpeg.mp4", "video"},
         Fixture{"mp4/synthetic-field.mp4", "video"},
         Fixture{"viewer.m4v", "video", "mp4/glint-aac-mjpeg.mp4"},
         Fixture{"viewer.mov", "video", "mp4/glint-aac-mjpeg.mp4"},

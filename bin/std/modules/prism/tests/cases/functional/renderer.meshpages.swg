@@ -39,12 +39,12 @@ func settleClusters(renderer: *Renderer, world: *const RenderWorld, camera: Orbi
     Swag.require(false, "the clusters did not settle")
 }
 
-// Bytes of clusters the close view of the waves reads at most, cold: the 160,736 bytes of the
-// whole pages of the groups its cut refines, 829,304 before the pages were quantized
+// Release bytes of clusters the close view of the waves reads at most, cold: the 160,736
+// bytes of the whole pages of the groups its cut refines, 829,304 before the pages were quantized
 // (std.prism.099). A refined group needs every child, in view or not, so that a moving view never
 // reaches one missing; reading only the children in view took 104,408 bytes of float pages, and
 // sent whole regions of a moving view back to coarser products.
-const CloseViewBytes = 160_736_u64
+const ReleaseCloseViewBytes = 160_736_u64
 
 // Counts edges by position so that a boundary shared by two clusters is an interior edge.
 func countRegionEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}, edges: *HashTable!{u64, u32})
@@ -831,7 +831,20 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
                            mesh.levels[0].bytes)
         }
 
-        Swag.require(read <= CloseViewBytes, "the close view read more clusters than it needs")
+        var wanted: Array!{f32}
+        dag.cut(ref wanted, clusterViewOf(near, 64, 1))
+        var wantedBytes = 0_u64
+        for group, number in dag.groups where wanted[number] > 0
+        {
+            wantedBytes += group.bytes
+        }
+
+        Swag.require(read <= wantedBytes, "the close view read more bytes than its refined groups hold")
+        #static if #cfg == "release"
+        {
+            Swag.require(read <= ReleaseCloseViewBytes, "the close view exceeded the Release streaming budget")
+        }
+
         Swag.require(close.residentRegions * 4 < dag.clusters.count)
 
         // Resident clusters share the buffers of the page pool: the shading pass binds each chunk

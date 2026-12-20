@@ -13,20 +13,6 @@ owns recording. Shared viewer lifecycle, resource policy, and standalone deliver
 | Tracy | Which frames or zones account for an outlier, and did a change improve their distribution? Tracy ties inclusive and self-time statistics, per-zone histograms, frame statistics, and comparisons between captures to timeline inspection. [Zone statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4473-L4492) · [Compare traces](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744) |
 | Superluminal | Which code path accounts for the time, and was the thread running or waiting? Published examples use the per-thread timeline alongside a sampled call tree and function-time distribution to investigate hot code and stalls. [NVIDIA Kit profiling example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows) · [Godot rendering investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md) |
 
-### app.scope.trace.003 — Organize tracks for dense captures
-
-- Evidence: individual tracks support multi-selection, hiding, and expansion. Process headings
-  are painted display rows and the list follows document order. Perfetto adds track finding,
-  non-destructive filters, and pinning at the top. [Scope track layout](../bin/apps/modules/swagscope/src/viewers/trace/tracks.swg)
-  · [Perfetto track controls](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/visualization/perfetto-ui.md#finding-tracks)
-- Next: give process groups and tracks stable display identities. Add group collapse and pinning,
-  followed by a track finder and name/process filters that compose with manual visibility.
-- Done when: Frames and chosen CPU/GPU tracks stay visible during vertical scrolling, groups can
-  be folded as a unit, and clearing a filter restores the prior display state. Keyboard and named
-  commands can reach the same tracks. View state restored for the same capture preserves the
-  chosen layout through a resize.
-- Related: app.scope.viewers.003
-
 ### app.scope.trace.004 — Diagnose slow Prism frames
 
 - Evidence: the viewer links frame indices to GPU passes and frames the selected CPU and GPU

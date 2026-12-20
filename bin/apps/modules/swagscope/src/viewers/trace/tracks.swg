@@ -5,8 +5,9 @@ using Core, Gui, Pixel
 
 struct TrackDisplay
 {
-    firstRow: u32
-    hidden, expanded, selected: bool
+    firstRow: u32 = NoIndex
+    group:    u32
+    hidden, expanded, selected, pinned, shown, matchesFilter: bool
 }
 
 struct DisplayRow
@@ -15,49 +16,148 @@ struct DisplayRow
     top, height: f32     // Logical pixels from the top of the track list.
 }
 
+struct TrackGroup
+{
+    firstTrack, endTrack: u32
+    collapsed: bool
+}
+
 impl Timeline
 {
+    mtd indexTrackGroups()
+    {
+        var previousProcess = NoIndex
+        for ref track, index in .document.tracks
+        {
+            if track.process != previousProcess
+            {
+                .groups.add({cast(u32, index), cast(u32, index), false})
+                previousProcess = track.process
+            }
+
+            .groups.backPtr().endTrack += 1
+            .tracks[index].group = cast(u32, .groups.count - 1)
+        }
+    }
+
     mtd layoutTracks()
     {
         .rows.clear()
         .visibleTracks = 0
         .contentHeight = 0
 
-        let size            = .themeMetrics()
-        let groupHeight     = Math.ceil(2 * size.inspector_RowGap)
-        let eventPitch      = .eventHeight() + .eventGap()
-        let labelHeight     = Math.ceil(.headingFont.height + .monoFont.height + size.action_Gap)
-        let headerHeight    = Math.max(size.control_InspectorHeight, Math.max(eventPitch, labelHeight))
-        var previousProcess = NoIndex
-        for ref track, index in .document.tracks where not .tracks[index].hidden
+        let size         = .themeMetrics()
+        let groupHeight  = Math.ceil(2 * size.inspector_RowGap)
+        let eventPitch   = .eventHeight() + .eventGap()
+        let labelHeight  = Math.ceil(.headingFont.height + .monoFont.height + size.action_Gap)
+        let headerHeight = Math.max(size.control_InspectorHeight, Math.max(eventPitch, labelHeight))
+        let filter = .trackFilter.toString()
+        for ref display, index in .tracks
         {
-            let display    = ref .tracks[index]
-            let trackIndex = cast(u32, index)
-            if track.process != previousProcess
+            display.firstRow = NoIndex
+            let track = ref .document.tracks[index]
+            display.matchesFilter = not filter.count or
+                                    Utf8.indexOf(track.label, filter, comparisonType: .UnicodeNoCase) != Swag.U64.Max or
+                                    Utf8.indexOf(track.group, filter, comparisonType: .UnicodeNoCase) != Swag.U64.Max or
+                                    Utf8.indexOf(track.id, filter, comparisonType: .UnicodeNoCase) != Swag.U64.Max or
+                                    Utf8.indexOf(.document.names[track.process], filter, comparisonType: .UnicodeNoCase) != Swag.U64.Max
+            display.shown = not display.hidden and (display.matchesFilter or index == .revealedTrack) and
+                            (display.pinned or not .groups[display.group].collapsed or index == .revealedTrack)
+            if display.shown and display.pinned
             {
-                if not track.group.isEmpty() and track.group != track.label
+                .appendTrackRows(cast(u32, index), headerHeight, eventPitch)
+            }
+        }
+
+        .pinnedRowCount = .rows.count
+        .pinnedHeight   = .contentHeight
+        for ref group in .groups
+        {
+            var heading = false
+            for index in group.firstTrack until group.endTrack
+            {
+                let display = ref .tracks[index]
+                if display.pinned or display.hidden
                 {
-                    .rows.add({trackIndex, NoIndex, .contentHeight, groupHeight})
-                    .contentHeight += groupHeight
+                    continue
                 }
 
-                previousProcess = track.process
-            }
+                if not heading and (display.shown or (group.collapsed and display.matchesFilter))
+                {
+                    if .groupHasHeading(group)
+                    {
+                        .rows.add({index, NoIndex, .contentHeight, groupHeight})
+                        .contentHeight += groupHeight
+                    }
 
-            .visibleTracks   += 1
-            display.firstRow = cast(u32, .rows.count)
-            let count = display.expanded ? track.rows.count : 1
-            for row in count
-            {
-                let height = row ? eventPitch : headerHeight
-                .rows.add({trackIndex, cast(u32, row), .contentHeight, height})
-                .contentHeight += height
+                    heading = true
+                }
+
+                if display.shown
+                {
+                    .appendTrackRows(index, headerHeight, eventPitch)
+                }
             }
         }
 
         .clearHover()
         .scrollRows(.rowOffset)
+        .scrollRows(.pinnedOffset, pinned: true)
         .invalidate()
+    }
+
+    private mtd appendTrackRows(index: u32, headerHeight, eventPitch: f32)
+    {
+        let display = ref .tracks[index]
+        display.firstRow = cast(u32, .rows.count)
+        .visibleTracks += 1
+        let count = display.expanded ? .document.tracks[index].rows.count : 1
+        for row in count
+        {
+            let height = row ? eventPitch : headerHeight
+            .rows.add({index, cast(u32, row), .contentHeight, height})
+            .contentHeight += height
+        }
+    }
+
+    mtd rowsArea(plot: Math.Rectangle, pinned: bool)->Math.Rectangle
+    {
+        let height = Math.min(.pinnedHeight, plot.height * (.pinnedRowCount < .rows.count ? 0.6 : 1))
+        if pinned
+        {
+            return {plot.x, plot.y, plot.width, height}
+        }
+
+        return {plot.x, plot.y + height, plot.width, plot.height - height}
+    }
+
+    mtd visibleRowAt(plot: Math.Rectangle, y: f32)->u64
+    {
+        if y < plot.y or y >= plot.bottom()
+        {
+            return .rows.count
+        }
+
+        let fixed = .rowsArea(plot, true)
+        let pinned = y < fixed.bottom()
+        let local = pinned ? y - plot.y + .pinnedOffset : y - fixed.bottom() + .pinnedHeight + .rowOffset
+        let index = .rowAt(local)
+        return pinned and index >= .pinnedRowCount ? .rows.count : index
+    }
+
+    mtd rowTop(plot: Math.Rectangle, index: u64)->f32
+    {
+        let row = ref .rows[index]
+        return index < .pinnedRowCount ? plot.y + row.top - .pinnedOffset :
+               .rowsArea(plot, false).y + row.top - .pinnedHeight - .rowOffset
+    }
+
+    mtd visibleRows(plot: Math.Rectangle, pinned: bool)->{first, end: u64}
+    {
+        let area   = .rowsArea(plot, pinned)
+        let offset = pinned ? .pinnedOffset : .pinnedHeight + .rowOffset
+        let limit  = pinned ? .pinnedRowCount : .rows.count
+        return {Math.min(limit, .rowAt(offset)), Math.min(limit, .rowAt(offset + area.height) + 1)}
     }
 
     mtd const rowAt(position: f32)->u64
@@ -83,42 +183,57 @@ impl Timeline
 
     mtd revealTrack(location: Location)
     {
-        let display  = ref .tracks[location.track]
+        let display = ref .tracks[location.track]
         let eventRow = .document.event(location).row
-        if display.hidden or (eventRow and not display.expanded)
+        let wasShown = display.shown
+        if not display.shown or (eventRow and not display.expanded)
         {
-            let wasHidden    = display.hidden
-            display.hidden   = false
+            display.hidden = false
             display.expanded = display.expanded or eventRow != 0
+            .revealedTrack = location.track
             .layoutTracks()
-            if wasHidden
-            {
-                .sigAnalysisInput.call(me)
-            }
         }
 
-        let row    = ref .rows[display.firstRow + eventRow]
-        let bottom = row.top + row.height
-        let height = .plot().height
-        if row.top < .rowOffset
+        .scrollToTrack(location.track, eventRow)
+        if not wasShown
         {
-            .scrollRows(row.top)
+            .sigAnalysisInput.call(me)
         }
-        else if bottom > .rowOffset + height
+    }
+
+    mtd scrollToTrack(track: u32, eventRow = 0_u32)
+    {
+        let display = ref .tracks[track]
+        if not display.shown
         {
-            .scrollRows(bottom - height)
+            return
+        }
+
+        let index  = display.firstRow + eventRow
+        let plot   = .plot()
+        let area   = .rowsArea(plot, display.pinned)
+        let top    = .rowTop(plot, index)
+        let bottom = top + .rows[index].height
+        let offset = display.pinned ? .pinnedOffset : .rowOffset
+        if top < area.y
+        {
+            .scrollRows(offset + top - area.y, pinned: display.pinned)
+        }
+        else if bottom > area.bottom()
+        {
+            .scrollRows(offset + bottom - area.bottom(), pinned: display.pinned)
         }
     }
 
     mtd trackAt(position: Math.Point)->u32
     {
         let plot = .plot()
-        if position.x >= plot.x or position.y < plot.y or position.y >= plot.bottom()
+        if position.x >= plot.x
         {
             return NoIndex
         }
 
-        let index = .rowAt(position.y - plot.y + .rowOffset)
+        let index = .visibleRowAt(plot, position.y)
         if index < .rows.count and .rows[index].row != NoIndex
         {
             return .rows[index].track
@@ -127,15 +242,43 @@ impl Timeline
         return NoIndex
     }
 
+    mtd const groupHasHeading(group: *const TrackGroup)->bool
+    {
+        let first = ref .document.tracks[group.firstTrack]
+        return not first.group.isEmpty() and (first.group != first.label or group.endTrack - group.firstTrack > 1)
+    }
+
+    mtd setGroupCollapsed(group: u32, collapsed: bool)
+    {
+        if .groups[group].collapsed != collapsed
+        {
+            .groups[group].collapsed = collapsed
+            .revealedTrack = NoIndex
+            .layoutTracks()
+            .sigAnalysisInput.call(me)
+        }
+    }
+
+    mtd setTrackFilter(query: string)
+    {
+        if .trackFilter != query
+        {
+            .trackFilter = query
+            .revealedTrack = NoIndex
+            .layoutTracks()
+            .sigAnalysisInput.call(me)
+        }
+    }
+
     mtd selectTrack(track: u32, modifiers: Input.KeyModifiers)
     {
-        if modifiers & .Shift and .trackAnchor != NoIndex
+        if modifiers & .Shift and .trackAnchor != NoIndex and .tracks[.trackAnchor].shown
         {
-            let first = Math.min(track, .trackAnchor)
-            let last  = Math.max(track, .trackAnchor)
-            for ref display, index in .tracks where not display.hidden
+            let first = Math.min(.tracks[track].firstRow, .tracks[.trackAnchor].firstRow)
+            let last  = Math.max(.tracks[track].firstRow, .tracks[.trackAnchor].firstRow)
+            for ref display in .tracks where display.shown
             {
-                let inRange = index >= first and index <= last
+                let inRange = display.firstRow >= first and display.firstRow <= last
                 display.selected = inRange or (modifiers & .Control and display.selected)
             }
         }
@@ -186,11 +329,24 @@ impl Timeline
     {
         switch id
         {
+        case TraceCommands.FindTracks:
+            return false
+
         case TraceCommands.ShowTracks:
-            return .visibleTracks == .tracks.count
+            for ref display in .tracks where display.hidden
+            {
+                return false
+            }
 
         case TraceCommands.HideTracks:
-            for ref display in .tracks where display.selected and not display.hidden
+            for ref display in .tracks where display.selected and display.shown
+            {
+                return false
+            }
+
+        case TraceCommands.PinTracks, TraceCommands.UnpinTracks:
+            let pinned = id == TraceCommands.PinTracks
+            for ref display in .tracks where display.shown and display.selected and display.pinned != pinned
             {
                 return false
             }
@@ -198,7 +354,7 @@ impl Timeline
         default:
             let expand = id == TraceCommands.ExpandTracks or id == TraceCommands.ExpandAllTracks
             let all    = id == TraceCommands.ExpandAllTracks or id == TraceCommands.CollapseAllTracks
-            for ref display, index in .tracks where not display.hidden and (all or display.selected)
+            for ref display, index in .tracks where display.shown and (all or display.selected)
             {
                 if .document.tracks[index].rows.count > 1 and display.expanded != expand
                 {
@@ -221,7 +377,7 @@ impl Timeline
             }
 
         case TraceCommands.HideTracks:
-            for ref display in .tracks where display.selected
+            for ref display in .tracks where display.selected and display.shown
             {
                 display.hidden   = true
                 display.selected = false
@@ -233,10 +389,17 @@ impl Timeline
                 .select({})
             }
 
+        case TraceCommands.PinTracks, TraceCommands.UnpinTracks:
+            let pinned = id == TraceCommands.PinTracks
+            for ref display in .tracks where display.shown and display.selected
+            {
+                display.pinned = pinned
+            }
+
         default:
             let expand = id == TraceCommands.ExpandTracks or id == TraceCommands.ExpandAllTracks
             let all    = id == TraceCommands.ExpandAllTracks or id == TraceCommands.CollapseAllTracks
-            for ref display, index in .tracks where not display.hidden and (all or display.selected)
+            for ref display, index in .tracks where display.shown and (all or display.selected)
             {
                 display.expanded = expand and .document.tracks[index].rows.count > 1
             }
@@ -244,7 +407,8 @@ impl Timeline
 
         .stopTimer(ref .pickTimer)
         .layoutTracks()
-        if id == TraceCommands.HideTracks or id == TraceCommands.ShowTracks
+        if id == TraceCommands.HideTracks or id == TraceCommands.ShowTracks or
+           id == TraceCommands.PinTracks or id == TraceCommands.UnpinTracks
         {
             .sigAnalysisInput.call(me)
         }
@@ -285,12 +449,22 @@ impl Timeline
         }
 
         let dotX  = left + (.thumbnail ? 0 : iconSlot)
-        let textX = dotX + dot + 2 * gap
+        let pinned = .tracks[index].pinned
+        let textX = dotX + (pinned ? size.menuPopup_IconSize : dot) + 2 * gap
         let width = Math.max(0, left + room - textX)
-        painter.fillRoundRect({dotX, center - dot * 0.5, dot, dot},
-                              size.corner_Chip,
-                              size.corner_Chip,
-                              colors.series[track.palette])
+        if pinned
+        {
+            let icon = .theme().icon(.PlacePin, size.menuPopup_IconSize)
+            icon.paint(painter, dotX, Math.round(center - icon.sizeY * 0.5), colors.series[track.palette])
+        }
+        else
+        {
+            painter.fillRoundRect({dotX, center - dot * 0.5, dot, dot},
+                                  size.corner_Chip,
+                                  size.corner_Chip,
+                                  colors.series[track.palette])
+        }
+
         let label = Painter.elideString(track.label, .headingFont, width)
         painter.drawString(textX, top, label, .headingFont, colors.text)
         if not detail.isEmpty()

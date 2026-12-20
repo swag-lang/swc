@@ -119,3 +119,27 @@ args_OccurrenceFilters [--selected-tracks=true/false] [--measured-range=true/fal
 args_OccurrenceSort --column <0 événement, 1 piste, 2 début, 3 durée> [--descending=true/false]
 err_OccurrenceSort La colonne de tri doit être comprise entre 0 et 3.
 err_OccurrenceFilters Utilisez des durées positives ou nulles et indiquez la clé de l’argument pour rechercher une valeur.
+ui_FindTracks Filtrer par piste, processus ou identifiant
+ui_CloseTrackFinder Fermer la recherche de pistes
+cmd_PinTracks Épingler les pistes sélectionnées
+desc_PinTracks Maintient les pistes sélectionnées en haut de la chronologie.
+cmd_UnpinTracks Désépingler les pistes sélectionnées
+desc_UnpinTracks Replace les pistes sélectionnées dans leurs groupes de processus.
+cmd_SetGroupCollapsed Régler le repli du groupe de pistes
+desc_SetGroupCollapsed Replie ou déplie les pistes d’un processus.
+cmd_FindTracks Basculer la recherche de pistes
+desc_FindTracks Affiche ou ferme la recherche de pistes au-dessus de la chronologie.
+cmd_FilterTracks Filtrer les pistes de la chronologie
+desc_FilterTracks Affiche les pistes dont le nom, le processus ou l’identifiant contient la recherche.
+cmd_SelectTrack Sélectionner une piste de la trace
+desc_SelectTrack Sélectionne une piste visible et affiche son en-tête.
+cmd_PreviousTrack Piste visible précédente
+desc_PreviousTrack Sélectionne la piste précédente dans l’ordre d’affichage.
+cmd_NextTrack Piste visible suivante
+desc_NextTrack Sélectionne la piste suivante dans l’ordre d’affichage.
+cmd_InspectTrackLayout Lire la disposition des pistes
+desc_InspectTrackLayout Donne les pistes visibles, leurs groupes et leur état d’épinglage ou de repli.
+args_SetGroupCollapsed --group <indice du groupe à partir de zéro> --collapsed <true ou false>
+args_FilterTracks --query <partie du nom, processus ou identifiant, vide pour effacer>
+args_SelectTrack --track <indice d’une piste visible à partir de zéro dans la trace>
+err_SetGroupCollapsed Indiquez un groupe possédant un en-tête et son état de repli.

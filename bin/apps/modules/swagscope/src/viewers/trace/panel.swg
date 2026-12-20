@@ -17,6 +17,9 @@ struct Panel
     navigation:    maybe *Navigation
     overview:      maybe *Overview
     body:          maybe *Wnd
+    trackFinder:   maybe *Wnd
+    trackFilterBox: maybe *EditBox
+    fileVersion:    File.Version
     analysis:      maybe *RangeAnalysisPane
     occurrences:   maybe *OccurrencePane
     occurrenceFilters: OccurrenceFilters
@@ -51,6 +54,7 @@ impl Panel
             }
         }
 
+        result.fileVersion = catch File.version(host.fileName()) orelse File.Version{}
         result.load.start(host.fileName(), ref loadDocument, result)
         return result
     }
@@ -239,7 +243,7 @@ impl Panel
         {
             let track = ref document.tracks[trackIndex]
             let display = ref timeline.tracks[trackIndex]
-            if eventIndex >= track.events.count or (filters.selectedTracks and (display.hidden or not display.selected))
+            if eventIndex >= track.events.count or (filters.selectedTracks and (not display.shown or not display.selected))
             {
                 trackIndex += 1
                 eventIndex = 0
@@ -383,6 +387,7 @@ private impl IWnd for Panel
         if evt.kind == .LanguageChanged
         {
             .occurrences?.translate()
+            .translateTrackFinder()
             if let timeline = .timeline
             {
                 .reportDetails(timeline)

@@ -57,6 +57,7 @@ enum TrackRole
 struct Track
 {
     label, group, id: String
+    sourceKey:        u64
     process:          u32
     isFrame:          bool
     role:             TrackRole = .Thread
@@ -466,7 +467,7 @@ impl Builder
 
         let index = cast(u32, .document.tracks.count)
         .trackIds.add(key, index)
-        .document.tracks.add(Track{id: String.from(trackId), process: process})
+        .document.tracks.add(Track{id: String.from(trackId), sourceKey: key, process: process})
         return index
     }
 

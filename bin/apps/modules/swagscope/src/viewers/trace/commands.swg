@@ -25,6 +25,15 @@ namespace TraceCommands
     const OccurrenceFilters   = "scope.trace.setOccurrenceFilters"
     const PreviousSlice       = "scope.trace.previousSlice"
     const NextSlice           = "scope.trace.nextSlice"
+    const PinTracks         = "scope.trace.pinTracks"
+    const UnpinTracks       = "scope.trace.unpinTracks"
+    const SetGroupCollapsed = "scope.trace.setGroupCollapsed"
+    const FindTracks        = "scope.trace.toggleTrackFinder"
+    const FilterTracks      = "scope.trace.filterTracks"
+    const SelectTrack       = "scope.trace.selectTrack"
+    const PreviousTrack     = "scope.trace.previousTrack"
+    const NextTrack         = "scope.trace.nextTrack"
+    const InspectTrackLayout = "scope.trace.getTrackLayout"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
     const ExpandTracks      = "scope.trace.expandTracks"
@@ -35,7 +44,8 @@ namespace TraceCommands
 
 const TrackCommands = [TraceCommands.HideTracks, TraceCommands.ShowTracks,
                        TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
-                       TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks]
+                       TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
+                       TraceCommands.PinTracks, TraceCommands.UnpinTracks, TraceCommands.FindTracks]
 
 private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut,
                             TraceCommands.Frame, TraceCommands.Clear,
@@ -47,7 +57,26 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.Analyze, TraceCommands.CloseAnalysis,
                             TraceCommands.InspectAnalysis, TraceCommands.SortAnalysis,
                             TraceCommands.ToggleOccurrences, TraceCommands.SortOccurrences, TraceCommands.InspectOccurrences,
-                            TraceCommands.OccurrenceFilters, TraceCommands.PreviousSlice, TraceCommands.NextSlice]
+                            TraceCommands.OccurrenceFilters, TraceCommands.PreviousSlice, TraceCommands.NextSlice,
+                            TraceCommands.PinTracks, TraceCommands.UnpinTracks, TraceCommands.FindTracks,
+                            TraceCommands.SetGroupCollapsed, TraceCommands.FilterTracks, TraceCommands.SelectTrack,
+                            TraceCommands.PreviousTrack, TraceCommands.NextTrack, TraceCommands.InspectTrackLayout]
+
+private struct GroupCollapseRequest
+{
+    group: u32
+    collapsed: bool
+}
+
+private struct TrackFilterRequest
+{
+    query: String
+}
+
+private struct TrackSelectionRequest
+{
+    track: u32
+}
 
 private struct SortRangeRequest
 {
@@ -103,6 +132,15 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.OccurrenceFilters:   return {words.cmd_OccurrenceFilters, words.desc_OccurrenceFilters, .Options}
     case TraceCommands.PreviousSlice:       return {words.cmd_PreviousSlice, words.desc_PreviousSlice, .ChevronLeft}
     case TraceCommands.NextSlice:           return {words.cmd_NextSlice, words.desc_NextSlice, .ChevronRight}
+    case TraceCommands.PinTracks:          return {words.cmd_PinTracks, words.desc_PinTracks, .PlacePin}
+    case TraceCommands.UnpinTracks:        return {words.cmd_UnpinTracks, words.desc_UnpinTracks, .PlacePin}
+    case TraceCommands.SetGroupCollapsed: return {words.cmd_SetGroupCollapsed, words.desc_SetGroupCollapsed, .ChevronRight}
+    case TraceCommands.FindTracks:         return {words.cmd_FindTracks, words.desc_FindTracks, .Filter}
+    case TraceCommands.FilterTracks:       return {words.cmd_FilterTracks, words.desc_FilterTracks, .Filter}
+    case TraceCommands.SelectTrack:        return {words.cmd_SelectTrack, words.desc_SelectTrack, .GoTo}
+    case TraceCommands.PreviousTrack:      return {words.cmd_PreviousTrack, words.desc_PreviousTrack, .ChevronUp}
+    case TraceCommands.NextTrack:          return {words.cmd_NextTrack, words.desc_NextTrack, .ChevronDown}
+    case TraceCommands.InspectTrackLayout: return {words.cmd_InspectTrackLayout, words.desc_InspectTrackLayout, .Information}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
     case TraceCommands.ExpandTracks:      return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
@@ -139,7 +177,11 @@ impl Panel
                                    id != TraceCommands.SortAnalysis and
                                    id != TraceCommands.SortOccurrences and
                                    id != TraceCommands.OccurrenceFilters and
-                                   id != TraceCommands.InspectOccurrences
+                                   id != TraceCommands.InspectOccurrences and
+                                   id != TraceCommands.SetGroupCollapsed and
+                                   id != TraceCommands.FilterTracks and
+                                   id != TraceCommands.SelectTrack and
+                                   id != TraceCommands.InspectTrackLayout
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -149,7 +191,8 @@ impl Panel
         let select = commandInfo(TraceCommands.Select)
         entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
         for id in [TraceCommands.Range, TraceCommands.Measure, TraceCommands.SortAnalysis,
-                   TraceCommands.SortOccurrences, TraceCommands.OccurrenceFilters]
+                   TraceCommands.SortOccurrences, TraceCommands.OccurrenceFilters, TraceCommands.SetGroupCollapsed,
+                   TraceCommands.FilterTracks, TraceCommands.SelectTrack]
         {
             let info = commandInfo(id)
             entries.addArgumentCommand(id,
@@ -194,6 +237,14 @@ impl Panel
                 spec.argumentType     = OccurrenceFilters
             }
 
+            else if id == TraceCommands.SetGroupCollapsed or id == TraceCommands.FilterTracks or id == TraceCommands.SelectTrack
+            {
+                spec.argumentHelp     = traceArgumentHelp(id)
+                spec.argumentRequired = true
+                spec.argumentType     = id == TraceCommands.SetGroupCollapsed ? GroupCollapseRequest :
+                                        id == TraceCommands.FilterTracks ? TrackFilterRequest : TrackSelectionRequest
+            }
+
             bindings[index] = {
                 spec: spec,
                 disabled: .commandDisabled(id),
@@ -218,7 +269,7 @@ impl Panel
         }
 
         let timeline = .timeline
-        if id == TraceCommands.Inspect
+        if id == TraceCommands.Inspect or id == TraceCommands.InspectTrackLayout
         {
             return false
         }
@@ -248,6 +299,11 @@ impl Panel
             return not timeline.measurement.hasDuration()
         }
 
+        if id == TraceCommands.PreviousTrack or id == TraceCommands.NextTrack
+        {
+            return timeline.neighboringTrack(id == TraceCommands.PreviousTrack) == NoIndex
+        }
+
         for trackCommand in TrackCommands where id == trackCommand
         {
             return timeline.trackCommandDisabled(id)
@@ -265,7 +321,10 @@ impl Panel
            id != TraceCommands.Measure and
            id != TraceCommands.SortAnalysis and
            id != TraceCommands.OccurrenceFilters and
-           id != TraceCommands.SortOccurrences
+           id != TraceCommands.SortOccurrences and
+           id != TraceCommands.SetGroupCollapsed and
+           id != TraceCommands.FilterTracks and
+           id != TraceCommands.SelectTrack
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -289,8 +348,53 @@ impl Panel
 
         case TraceCommands.HideTracks, TraceCommands.ShowTracks,
              TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
-             TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks:
+             TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
+             TraceCommands.PinTracks, TraceCommands.UnpinTracks:
             view.runTrackCommand(id)
+
+        case TraceCommands.FindTracks:
+            .toggleTrackFinder()
+
+        case TraceCommands.FilterTracks:
+            var request: TrackFilterRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.query)
+            {
+                fail BadParameterError{texts().args_FilterTracks}
+            }
+
+            view.setTrackFilter(request.query)
+            .syncTrackFilter()
+
+        case TraceCommands.SetGroupCollapsed:
+            var request: GroupCollapseRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.group) or not parsed.isSet(ref request.collapsed) or
+               request.group >= view.groups.count or not view.groupHasHeading(ref view.groups[request.group])
+            {
+                fail BadParameterError{texts().err_SetGroupCollapsed}
+            }
+
+            view.setGroupCollapsed(request.group, request.collapsed)
+
+        case TraceCommands.SelectTrack:
+            var request: TrackSelectionRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.track) or request.track >= view.tracks.count or not view.tracks[request.track].shown
+            {
+                fail BadParameterError{texts().args_SelectTrack}
+            }
+
+            view.focusTrack(request.track)
+
+        case TraceCommands.PreviousTrack, TraceCommands.NextTrack:
+            view.focusTrack(view.neighboringTrack(id == TraceCommands.PreviousTrack))
+
+        case TraceCommands.InspectTrackLayout:
+            if receive
+            {
+                try receive(view.readTrackLayout())
+            }
 
         case TraceCommands.Analyze:
             .openAnalysis()
@@ -336,7 +440,7 @@ impl Panel
                 report.filters = .occurrenceFilters
                 for ref row in report.rows
                 {
-                    row.hidden = view.tracks[row.location.track].hidden
+                    row.hidden = not view.tracks[row.location.track].shown
                 }
 
                 try receive(report)
@@ -415,6 +519,9 @@ private func traceArgumentHelp(id: string)->string
     case TraceCommands.SortAnalysis:      return texts().args_AnalysisSort
     case TraceCommands.SortOccurrences:   return texts().args_OccurrenceSort
     case TraceCommands.OccurrenceFilters:  return texts().args_OccurrenceFilters
+    case TraceCommands.SetGroupCollapsed: return texts().args_SetGroupCollapsed
+    case TraceCommands.FilterTracks:       return texts().args_FilterTracks
+    case TraceCommands.SelectTrack:        return texts().args_SelectTrack
     default: return texts().args_Range
     }
 }

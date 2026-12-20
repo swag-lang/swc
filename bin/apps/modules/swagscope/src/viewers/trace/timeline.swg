@@ -37,6 +37,13 @@ struct Timeline
     document:      Document
     tracks:        Array!{TrackDisplay}
     rows:          Array!{DisplayRow}
+    groups:        Array!{TrackGroup}
+    trackFilter:   String
+    pinnedHeight:  f32
+    pinnedRowCount: u64
+    pinnedOffset:  f32
+    dragPinned:    bool
+    revealedTrack: u32 = NoIndex
     contentHeight: f32
     visibleTracks: u32
     trackAnchor:   u32 = NoIndex
@@ -80,6 +87,7 @@ impl Timeline
             .span            = .document.duration
             .refreshFonts()
             .tracks.resize(.document.tracks.count)
+            .indexTrackGroups()
             .layoutTracks()
         }
 
@@ -150,6 +158,13 @@ impl Timeline
     {
         .stopTimer(ref .pickTimer)
         .selection = location
+        let previousReveal = .revealedTrack
+        if previousReveal != NoIndex and previousReveal != location.track
+        {
+            .revealedTrack = NoIndex
+            .layoutTracks()
+        }
+
         if reveal and .document.contains(location)
         {
             .revealTrack(location)
@@ -165,6 +180,11 @@ impl Timeline
                     .setRange(event.start - .span * 0.5, .span)
                 }
             }
+        }
+
+        if previousReveal != NoIndex and previousReveal != location.track and not .tracks[previousReveal].shown
+        {
+            .sigAnalysisInput.call(me)
         }
 
         .sigSelection.call(me)
@@ -265,32 +285,36 @@ impl Timeline
         return Math.clamp(.timeAt(plot, clamped), 0.0, .document.duration)
     }
 
-    mtd scrollRows(offset: f32)
+    mtd scrollRows(offset: f32, pinned = false)
     {
-        let maximum = Math.max(0, .contentHeight - .plot().height)
-        let next    = Math.clamp(offset, 0, maximum)
-        if next != .rowOffset
+        let area = .rowsArea(.plot(), pinned)
+        let content = pinned ? .pinnedHeight : .contentHeight - .pinnedHeight
+        let current = pinned ? ref .pinnedOffset : ref .rowOffset
+        let next = Math.clamp(offset, 0, Math.max(0, content - area.height))
+        if next != deref current
         {
-            .rowOffset = next
+            deref current = next
             .clearHover()
             .invalidate()
         }
     }
 
-    private mtd scrollbar()->Math.Rectangle
+    private mtd scrollbar(pinned: bool)->Math.Rectangle
     {
-        let plot = .plot()
+        let area = .rowsArea(.plot(), pinned)
         let size = .themeMetrics()
-        if plot.height <= 0 or .contentHeight <= plot.height
+        let content = pinned ? .pinnedHeight : .contentHeight - .pinnedHeight
+        if area.height <= 0 or content <= area.height
         {
             return {}
         }
 
-        let height   = Math.min(plot.height, Math.max(size.scrollBar_BoxMinSize, plot.height * plot.height / .contentHeight))
-        let fraction = .rowOffset / (.contentHeight - plot.height)
+        let height   = Math.min(area.height, Math.max(size.scrollBar_BoxMinSize, area.height * area.height / content))
+        let offset   = pinned ? .pinnedOffset : .rowOffset
+        let fraction = offset / (content - area.height)
         let width    = size.scrollBar_Size - 2 * size.scrollBar_BoxPadding
-        return {plot.right() + (size.scrollBar_HitSize - width) * 0.5,
-                plot.y + fraction * (plot.height - height), width, height}
+        return {area.right() + (size.scrollBar_HitSize - width) * 0.5,
+                area.y + fraction * (area.height - height), width, height}
     }
 
     private mtd const timeAt(plot: Math.Rectangle, x: f32)->f64
@@ -311,7 +335,7 @@ impl Timeline
             return {}
         }
 
-        let rowIndex = .rowAt(position.y - plot.y + .rowOffset)
+        let rowIndex = .visibleRowAt(plot, position.y)
         if rowIndex >= .rows.count or .rows[rowIndex].row == NoIndex
         {
             return {}
@@ -322,7 +346,7 @@ impl Timeline
         let time    = .timeAt(plot, position.x)
         let pad     = .span / plot.width * 2
         let indexes = ref track.rows[row.row].events
-        let y       = plot.y + row.top - .rowOffset
+        let y       = .rowTop(plot, rowIndex)
         let band    = .eventBand(row, y)
         var hit: Location
         let first   = track.firstEndingAt(row.row, time - pad)
@@ -415,14 +439,17 @@ impl Timeline
         }
 
         let plot  = .plot()
-        let thumb = .scrollbar()
+        .dragPinned = position.y < .rowsArea(plot, true).bottom()
+        let area    = .rowsArea(plot, .dragPinned)
+        let thumb   = .scrollbar(.dragPinned)
         if thumb.height and position.x >= plot.right() and position.y >= plot.y
         {
             .drag = .Scrollbar
             if not thumb.contains(position)
             {
-                let fraction = (position.y - plot.y) / plot.height
-                .scrollRows(fraction * .contentHeight - plot.height * 0.5)
+                let fraction = (position.y - area.y) / area.height
+                let content = .dragPinned ? .pinnedHeight : .contentHeight - .pinnedHeight
+                .scrollRows(fraction * content - area.height * 0.5, pinned: .dragPinned)
             }
         }
         else if plot.contains(position) and plot.width > 0
@@ -433,12 +460,25 @@ impl Timeline
         {
             .drag = .Measure
         }
+        else if not .thumbnail and position.x < plot.x and position.y < plot.y
+        {
+            .sendCommandEvent(TraceCommands.FindTracks)
+            return true
+        }
+        else if let index = .visibleRowAt(plot, position.y) where position.x < plot.x and index < .rows.count and .rows[index].row == NoIndex
+        {
+            let group = .tracks[.rows[index].track].group
+            let arg = Format.toString("--group=%", group)
+            .sendCommandEvent(TraceCommands.SetGroupCollapsed, [arg.toString(), .groups[group].collapsed ?
+                              "--collapsed=false" : "--collapsed=true"])
+            return true
+        }
         else if let track = .trackAt(position) where track != NoIndex
         {
             .setFocus()
             .selectTrack(track, modifiers)
             let row        = ref .rows[.tracks[track].firstRow]
-            let disclosure = .trackDisclosure(track, plot.y + row.top - .rowOffset, row.height)
+            let disclosure = .trackDisclosure(track, .rowTop(plot, .tracks[track].firstRow), row.height)
             if disclosure.contains(position)
             {
                 .tracks[track].expanded = not .tracks[track].expanded
@@ -459,7 +499,7 @@ impl Timeline
         {
             .startMeasurement(plot, position)
         }
-        .dragOffset = .rowOffset
+        .dragOffset = .dragPinned ? .pinnedOffset : .rowOffset
         .moved      = false
         .clearHover()
         .invalidate()
@@ -501,8 +541,10 @@ impl Timeline
         switch .drag
         {
         case .Scrollbar where plot.height > 0:
-            let travel = Math.max(1, plot.height - .scrollbar().height)
-            .scrollRows(.dragOffset + delta.y * (.contentHeight - plot.height) / travel)
+            let area = .rowsArea(plot, .dragPinned)
+            let travel = Math.max(1, area.height - .scrollbar(.dragPinned).height)
+            let content = .dragPinned ? .pinnedHeight : .contentHeight - .pinnedHeight
+            .scrollRows(.dragOffset + delta.y * (content - area.height) / travel, pinned: .dragPinned)
 
         case .Pan where .moved and plot.width > 0:
             if not .app().keyboard.isKeyPressed(.Space)
@@ -512,7 +554,7 @@ impl Timeline
             }
 
             .setRange(.dragTime - .span * cast(f64, delta.x / plot.width), .span)
-            .scrollRows(.dragOffset - delta.y)
+            .scrollRows(.dragOffset - delta.y, pinned: .dragPinned)
 
         case .Measure where plot.width > 0:
             .previewEnd = .measurementTime(plot, position.x)
@@ -611,7 +653,7 @@ impl Timeline
             {
                 .dragPoint  = position
                 .dragTime   = .start
-                .dragOffset = .rowOffset
+                .dragOffset = .dragPinned ? .pinnedOffset : .rowOffset
             }
         }
         else if plot.contains(position) and (modifiers & .Shift or Math.abs(delta.x) > Math.abs(delta.y))
@@ -621,7 +663,10 @@ impl Timeline
         }
         else
         {
-            .scrollRows(.rowOffset - delta.y * .themeMetrics().inspector_RowGap / 12)
+            let area = .rowsArea(plot, true)
+            let pinned = position.y >= area.y and position.y < area.bottom() and .pinnedHeight > area.height
+            let offset = pinned ? .pinnedOffset : .rowOffset
+            .scrollRows(offset - delta.y * .themeMetrics().inspector_RowGap / 12, pinned: pinned)
         }
 
         return true
@@ -667,6 +712,11 @@ impl Timeline
                         Format.toString(texts().ui_VisibleTracks, .visibleTracks, .document.tracks.count)
         let count = Painter.elideString(countText, .monoFont, room)
         painter.drawString(left, top, title, .headingFont, colors.text)
+        if not .thumbnail and room >= 4 * size.menuPopup_IconSize
+        {
+            let icon = .theme().icon(.Filter, size.menuPopup_IconSize)
+            icon.paint(painter, Math.round(plot.x - gap - icon.sizeX), Math.round(top), .trackFilter.isEmpty() ? colors.softText : colors.link)
+        }
         if not .thumbnail
         {
             painter.drawString(left, y, count, .monoFont, colors.softText)
@@ -797,27 +847,40 @@ impl Timeline
         }
     }
 
-    private mtd paintRows(painter: *Painter, plot: Math.Rectangle)
+    private mtd paintRowHeaders(painter: *Painter, plot: Math.Rectangle, pinned: bool)
     {
-        let colors = .themeColors()
+        let area = .rowsArea(plot, pinned)
+        if area.height <= 0
+        {
+            return
+        }
+
         let box    = .clientRect()
         let size   = .themeMetrics()
-        let gap    = size.action_Gap
-        let low    = .rowAt(.rowOffset)
-        let high   = Math.min(.rows.count, .rowAt(.rowOffset + plot.height) + 1)
+        let colors = .themeColors()
         let room   = Math.max(0, plot.x - box.x - 2 * size.inspector_LabelGap)
-        painter.pushClippingRect({box.x, plot.y, box.width, plot.height})
-        for index in low until high
+        let left   = box.x + size.inspector_LabelGap
+        let range  = .visibleRows(plot, pinned)
+        painter.pushClippingRect({box.x, area.y, box.width, area.height})
+        defer painter.popClippingRect()
+        for index in range.first until range.end
         {
             let row    = ref .rows[index]
             let track  = ref .document.tracks[row.track]
-            let y      = plot.y + row.top - .rowOffset
+            let y      = .rowTop(plot, index)
             let height = row.height
             if row.row == NoIndex
             {
-                let title = Painter.elideString(track.group, .monoFont, room)
+                let icon = .theme().icon(.groups[.tracks[row.track].group].collapsed ? .ChevronRight : .ChevronDown, size.chevron_Size)
+                let inset = .thumbnail ? 0 : icon.sizeX + size.action_Gap
+                let title = Painter.elideString(track.group, .monoFont, Math.max(0, room - inset))
                 painter.fillRect({box.x, y, box.width, height}, colors.surface)
-                painter.drawString(box.x + size.inspector_LabelGap, y + (height - .monoFont.height) * 0.5, title, .monoFont, colors.softText)
+                if not .thumbnail
+                {
+                    icon.paint(painter, left, Math.round(y + (height - icon.sizeY) * 0.5), colors.softText)
+                }
+
+                painter.drawString(left + inset, y + (height - .monoFont.height) * 0.5, title, .monoFont, colors.softText)
                 continue
             }
 
@@ -839,15 +902,25 @@ impl Timeline
             if not row.row
             {
                 painter.fillRect({box.x, y, box.width, 1}, colors.line)
-                .paintTrackHeader(painter, row.track, box.x + size.inspector_LabelGap, y, room, height)
+                .paintTrackHeader(painter, row.track, left, y, room, height)
             }
         }
+    }
 
+    private mtd paintRows(painter: *Painter, plot: Math.Rectangle)
+    {
+        let colors = .themeColors()
+        let box    = .clientRect()
+        let size   = .themeMetrics()
+        let gap    = size.action_Gap
+        let fixed  = .rowsArea(plot, true)
+        let scrolled = .rowsArea(plot, false)
+        .paintRowHeaders(painter, plot, false)
+        .paintRowHeaders(painter, plot, true)
         var rows = plot
-        rows.height = Math.min(rows.height, .contentHeight - .rowOffset)
+        rows.height = fixed.height + Math.min(scrolled.height, .contentHeight - .pinnedHeight - .rowOffset)
         painter.fillRect({plot.x - 1, plot.y, 1, rows.height}, colors.line)
         painter.fillRect({box.x, rows.bottom(), box.width, 1}, colors.line)
-        painter.popClippingRect()
         .paintRuler(painter, rows)
         painter.pushClippingRect(rows)
 
@@ -882,22 +955,46 @@ impl Timeline
             }
         }
 
-        for index in low until high
+        for pinned in [false, true]
         {
-            let row = ref .rows[index]
-            if row.row != NoIndex
+            let area = .rowsArea(plot, pinned)
+            if area.height <= 0
             {
-                let y = plot.y + row.top - .rowOffset
-                .paintEvents(painter, plot, deref row, y, linked, selectedFrame)
+                continue
             }
+
+            let range = .visibleRows(plot, pinned)
+            painter.pushClippingRect(area)
+            for index in range.first until range.end
+            {
+                let row = ref .rows[index]
+                if row.row != NoIndex
+                {
+                    .paintEvents(painter, plot, deref row, .rowTop(plot, index), linked, selectedFrame)
+                }
+            }
+
+            painter.popClippingRect()
         }
 
         painter.popClippingRect()
         .paintMeasurement(painter, plot)
-        let thumb = .scrollbar()
-        if not .thumbnail and thumb.height
+        if fixed.height
         {
-            painter.fillRoundRect(thumb, size.corner_Chip, size.corner_Chip, .drag == .Scrollbar ? colors.softText : colors.strongLine)
+            painter.fillRect({box.x, fixed.bottom(), box.width, 1}, colors.strongLine)
+        }
+
+        if not .thumbnail
+        {
+            for pinned in [false, true]
+            {
+                let thumb = .scrollbar(pinned)
+                if thumb.height
+                {
+                    let active = .drag == .Scrollbar and .dragPinned == pinned
+                    painter.fillRoundRect(thumb, size.corner_Chip, size.corner_Chip, active ? colors.softText : colors.strongLine)
+                }
+            }
         }
 
         painter.drawRoundRect(box, size.corner_Control, size.corner_Control, colors.line)
@@ -1021,6 +1118,7 @@ private impl IWnd for Timeline
     {
         .clearHover()
         .scrollRows(.rowOffset)
+        .scrollRows(.pinnedOffset, pinned: true)
     }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
@@ -1106,6 +1204,12 @@ private impl IWnd for Timeline
                 .releaseDrag(.dragPoint)
             }
 
+            return
+        }
+
+        if evt.kind == .Pressed and evt.modifiers == .Control and (evt.key == .Up or evt.key == .Down)
+        {
+            .sendCommandEvent(evt.key == .Up ? TraceCommands.PreviousTrack : TraceCommands.NextTrack)
             return
         }
 

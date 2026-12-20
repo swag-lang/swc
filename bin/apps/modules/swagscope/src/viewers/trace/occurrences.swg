@@ -202,7 +202,7 @@ impl OccurrencePane
         let timeline = unwrap .panel.timeline
         let track = ref timeline.document.tracks[row.location.track]
         line.setItem(0, timeline.document.eventName(row.location))
-        let hidden = timeline.tracks[row.location.track].hidden
+        let hidden = not timeline.tracks[row.location.track].shown
         let label  = hidden ? Format.toString(texts().ui_OccurrenceHidden, track.label) : track.label
         line.setItem(1, label)
         for ref value, column in [timeText(row.startUs), timeText(row.durationUs)]
@@ -256,7 +256,7 @@ impl OccurrencePane
             {
                 let location = Location{cast(u32, match.major), cast(u32, match.minor)}
                 let event = timeline.document.event(location)
-                .state.rows.add({location, event.start, event.end - event.start, timeline.tracks[location.track].hidden})
+                .state.rows.add({location, event.start, event.end - event.start, not timeline.tracks[location.track].shown})
             }
 
             .sort(.sortColumn, .descending)

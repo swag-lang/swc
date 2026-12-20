@@ -198,7 +198,7 @@ impl RangeAnalysisPane
         }
 
         .report = {interval: .timeline.measurement, allVisible: true}
-        for ref display in .timeline.tracks where not display.hidden and display.selected
+        for ref display in .timeline.tracks where display.shown and display.selected
         {
             .report.allVisible = false
             break
@@ -207,7 +207,7 @@ impl RangeAnalysisPane
         for ref track, index in .timeline.document.tracks
         {
             let display = ref .timeline.tracks[index]
-            if not display.hidden and (.report.allVisible or display.selected)
+            if display.shown and (.report.allVisible or display.selected)
             {
                 .report.tracks.add({cast(u32, index), track.label, track.group, track.id})
             }

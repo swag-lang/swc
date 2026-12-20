@@ -70,6 +70,7 @@ struct ViewerReadingState
     htmlTextOffset:         u64  = Swag.U64.Max
     htmlLineFraction:       f32
     htmlAtStart:            bool
+    traceLayout:            Viewers.Trace.SavedTrackLayout
 
     // Navigation history belongs to the document session and survives tab switches.
     #[Serialization.NoSerialize]
@@ -181,12 +182,13 @@ impl ViewerReadingState
         .htmlLineFraction    = 0
         .htmlAtStart         = false
         .sourceVersion       = {}
+        .traceLayout         = {}
         .soundSampleFrame    = Swag.U64.Max
         .panelOpen           = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
-        if key != "pdf" and key != "comic" and key != "hex" and not (session.view is Viewers.Pptx.Panel)
+        if key != "pdf" and key != "comic" and key != "hex" and key != "trace" and not (session.view is Viewers.Pptx.Panel)
         {
             var path: Array!{u32}
             .captureScrolls(unwrap session.view, ref path)
@@ -291,6 +293,10 @@ impl ViewerReadingState
                     .epubAtStart         = position.isAtStart()
                 }
             }
+
+        case Viewers.Trace.Panel as view where view.timeline:
+            .fileIdentity = viewerFileIdentity(view.fileVersion)
+            .traceLayout  = view.timeline!.captureTrackLayout()
 
         case Viewers.Picture.Panel as view:
             .imageZoom     = view.imageView.zoom
@@ -503,6 +509,14 @@ impl ViewerReadingState
                              (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
         switch session.view
         {
+        case Viewers.Trace.Panel as view:
+            restoreScrolls = false
+            if view.timeline and .matchesFileVersion(view.fileVersion)
+            {
+                view.timeline.restoreTrackLayout(ref .traceLayout)
+                view.syncTrackFilter()
+            }
+
         case Viewers.Html.Panel as view:
 
             // Live reloads preserve the visible viewport on the same file. A durable position

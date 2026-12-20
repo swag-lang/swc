@@ -428,7 +428,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     let row  = ref timeline.rows[timeline.tracks[track].firstRow]
     let plot = timeline.plot()
     let x    = timeline.clientRect().x + (plot.x - timeline.clientRect().x) * 0.7
-    let y    = plot.y + row.top + row.height * 0.5
+    let y    = timeline.rowTop(plot, timeline.tracks[track].firstRow) + row.height * 0.5
     return timeline.localToSurface(Math.Point{x, y})
 }
 
@@ -622,4 +622,85 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     Swag.require(not timeline.tracks[0].hidden)
     expect view.runCommand(TraceCommands.ClearMeasurement, [])
     Swag.require(pane.state.rows.isEmpty())
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/bistro-orbit.json"), false, width: 900, height: 480)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    let frames  = fixtureTrack(timeline, "Frames")
+    let compute = fixtureTrack(timeline, "Compute")
+    let copy    = fixtureTrack(timeline, "Copy")
+    let device  = fixtureTrack(timeline, "Prism Device")
+    let jobs    = fixtureTrack(timeline, "Scene jobs")
+    let cpu     = timeline.tracks[device].group
+    timeline.selectTrack(copy, .None)
+    expect view.runCommand(TraceCommands.HideTracks, [])
+    timeline.selectTrack(frames, .None)
+    timeline.selectTrack(compute, .Control)
+    timeline.selectTrack(device, .Control)
+    expect view.runCommand(TraceCommands.PinTracks, [])
+    Swag.require(timeline.pinnedRowCount == 3 and timeline.tracks[frames].firstRow == 0)
+    let pinnedTop = timeline.rowTop(timeline.plot(), timeline.tracks[device].firstRow)
+    timeline.scrollRows(10_000)
+    Swag.require(timeline.rowOffset > 0 and timeline.rowTop(timeline.plot(), timeline.tracks[device].firstRow) == pinnedTop)
+    let pinnedRow = ref timeline.rows[timeline.tracks[device].firstRow]
+    Swag.require(timeline.visibleRowAt(timeline.plot(), pinnedTop + pinnedRow.height * 0.5) == timeline.tracks[device].firstRow)
+
+    window.resize(980, 620)
+    host.pump()
+    timeline.scrollRows(0)
+    for ref row, index in timeline.rows where row.row == NoIndex and timeline.tracks[row.track].group == cpu
+    {
+        let local = Math.Point{26, timeline.rowTop(timeline.plot(), index) + row.height * 0.5}
+        host.click(timeline.localToSurface(local))
+        break
+    }
+
+    Swag.require(timeline.groups[cpu].collapsed and not timeline.tracks[jobs].shown and timeline.tracks[device].shown)
+    let plot = timeline.plot()
+    host.click(timeline.localToSurface(Math.Point{plot.x - 12, 12}))
+    let finder = unwrap view.trackFilterBox
+    Swag.require(finder.isVisible())
+    finder.setText("gPu QuEuEs")
+    Swag.require(timeline.visibleTracks == 2 and timeline.tracks[compute].shown and not timeline.tracks[copy].shown)
+    host.keyPress(.Return)
+    Swag.require(timeline.trackAnchor == compute and timeline.hasFocus())
+    host.keyPress(.Down, .Control)
+    Swag.require(timeline.trackAnchor == fixtureTrack(timeline, "Graphics"))
+
+    finder.setText("")
+    Swag.require(timeline.trackFilter.isEmpty() and timeline.tracks[frames].shown and timeline.tracks[copy].hidden)
+    Swag.require(timeline.groups[cpu].collapsed and not timeline.tracks[jobs].shown)
+    finder.setText("GPU")
+    let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getTrackLayout"}""")
+    let layout = expect Mcp.decode!{TrackLayoutReport}(response, ["filter", "tracks", "groups"])
+    defer Memory.delete(layout)
+    Swag.require(layout.filter == "GPU" and layout.tracks[frames].pinned and layout.groups[cpu].collapsed)
+
+    window.reloadCurrentFile()
+    completeQueuedViewerFile(ref host, window)
+    host.pump()
+    let reloaded = assume cast(*Panel, window.currentView)
+    let restored = unwrap reloaded.timeline
+    Swag.require(restored.trackFilter == "GPU" and restored.tracks[frames].pinned and restored.tracks[copy].hidden)
+    Swag.require(restored.groups[cpu].collapsed and restored.tracks[compute].firstRow == 0)
+    expect reloaded.runCommand(TraceCommands.FilterTracks, ["--query="])
+    Swag.require(restored.tracks[frames].shown and restored.tracks[device].shown and not restored.tracks[jobs].shown)
+}
+
+func fixtureTrack(timeline: *Timeline, label: string)->u32
+{
+    for ref track, index in timeline.document.tracks where track.label == label
+    {
+        return cast(u32, index)
+    }
+
+    Swag.require(false, label)
+    return NoIndex
 }

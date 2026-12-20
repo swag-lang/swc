@@ -2043,8 +2043,8 @@ impl WorksheetChart
                 {
                     for value, index in series.values
                     {
-                        let curveX = centered ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
-                        let curveY = Math.isFinite(value) ? plot.y + plot.height * cast(f32, ((seriesHigh - value) / (seriesHigh - seriesLow))) : Swag.F32.NaN
+                        let curveX = centered ? Math.mulAdd(slotWidth, cast(f32, index) + 0.5, plot.x) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
+                        let curveY = Math.isFinite(value) ? Math.mulAdd(plot.height, cast(f32, (seriesHigh - value) / (seriesHigh - seriesLow)), plot.y) : Swag.F32.NaN
                         curve.add({curveX, curveY})
                     }
 
@@ -2067,8 +2067,8 @@ impl WorksheetChart
                         continue
                     }
 
-                    let pointX = centered ? plot.x + slotWidth * (cast(f32, index) + 0.5) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
-                    let point  = Math.Vector2{pointX, plot.y + plot.height * cast(f32, ((seriesHigh - value) / (seriesHigh - seriesLow)))}
+                    let pointX = centered ? Math.mulAdd(slotWidth, cast(f32, index) + 0.5, plot.x) : plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
+                    let point  = Math.Vector2{pointX, Math.mulAdd(plot.height, cast(f32, (seriesHigh - value) / (seriesHigh - seriesLow)), plot.y)}
                     if .columns and not series.asLine
                     {
                         let center   = plot.x + slotWidth * (cast(f32, index) + 0.5)

@@ -34,8 +34,8 @@ func drawSmoothSegment(painter: *Painter, before, start, finish, after: Math.Vec
         let b = 3 * u * u * t
         let c = 3 * u * t * t
         let d = t * t * t
-        let x = a * start.x + b * startX + c * endX + d * finish.x
-        let y = a * start.y + b * startY + c * endY + d * finish.y
+        let x = Math.mulAdd(d, finish.x, Math.mulAdd(c, endX, Math.mulAdd(b, startX, a * start.x)))
+        let y = Math.mulAdd(d, finish.y, Math.mulAdd(c, endY, Math.mulAdd(b, startY, a * start.y)))
         painter.drawLine(last.x, last.y, x, y, color, width)
         last = {x, y}
     }
@@ -117,7 +117,9 @@ func drawSplineSegment(painter: *Painter, start, finish: Math.Vector2, startMome
         let x = start.x + (finish.x - start.x) * cast(f32, step) / cast(f32, SplineSteps)
         let c = cast(f64, step) / cast(f64, SplineSteps)
         let a = 1 - c
-        let y = a * cast(f64, start.y) + c * cast(f64, finish.y) + ((a * a * a - a) * startMoment + (c * c * c - c) * finishMoment) * span * span / 6
+        let linear = Math.mulAdd(c, cast(f64, finish.y), a * cast(f64, start.y))
+        let curve  = Math.mulAdd(Math.mulAdd(c * c, c, -c), finishMoment, Math.mulAdd(a * a, a, -a) * startMoment)
+        let y      = linear + curve * span * span / 6
         painter.drawLine(last.x, last.y, x, cast(f32, y), color, width)
         last = {x, cast(f32, y)}
     }

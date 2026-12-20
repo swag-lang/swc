@@ -389,8 +389,8 @@ impl WorksheetChart
                        Math.isFinite(series.xValues[pointIndex]) and
                        Math.isFinite(y)
                     {
-                        spot = {plot.x + Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5) * plot.width,
-                                plot.bottom() - Math.clamp(yScale.ratio(y), -4, 5) * plot.height}
+                        spot = {Math.mulAdd(Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5), plot.width, plot.x),
+                                Math.mulAdd(Math.clamp(yScale.ratio(y), -4, 5), -plot.height, plot.bottom())}
                     }
 
                     curve.add(spot)
@@ -415,7 +415,7 @@ impl WorksheetChart
 
                 let fx    = Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5)
                 let fy    = Math.clamp(yScale.ratio(y), -4, 5)
-                let point = Math.Vector2{plot.x + fx * plot.width, plot.bottom() - fy * plot.height}
+                let point = Math.Vector2{Math.mulAdd(fx, plot.width, plot.x), Math.mulAdd(fy, -plot.height, plot.bottom())}
                 if series.curveVisible and hasPrevious
                 {
                     if series.smooth and not moments.isEmpty()

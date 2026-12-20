@@ -345,6 +345,79 @@ impl ViewerWindow
 {
     private mtd chooseLocationPaths(entry: *const LocationViewerEntry, initial: string)->Array!{String}
     {
+        var volumes = catch Directory.drives() orelse {}
+        #static if #os == Swag.TargetOs.Linux
+        {
+            // These system trees contain their own mounts and do not belong in the volume picker.
+            for index in reversed(volumes.count)
+            {
+                let path = volumes[index].toString()
+                if Utf8.startsWith(path, "/dev/") or
+                   Utf8.startsWith(path, "/proc/") or
+                   Utf8.startsWith(path, "/sys/")
+                {
+                    volumes.removeAtOrdered(index)
+                }
+            }
+        }
+
+        if volumes.isEmpty()
+        {
+            return .chooseFolderPaths(entry, initial)
+        }
+
+        volumes.sort()
+        let texts  = appStrings()
+        let dialog = FormDlg.create(unwrap .surface, {title: entry.plugin.chooseName(),
+                                                      confirmButtonText: entry.plugin.name()})
+        let choice = dialog.form.addChoiceField(texts.location_Volume)
+        var selected:     u32
+        var prefixLength: u64
+        for ref volume, index in volumes
+        {
+            let path = volume.toString()
+            choice.addItem(path)
+
+            // Prefer the most specific mounted volume containing the current location.
+            if path.count > prefixLength and
+               (Path.equals(initial, path[until path.count - 1]) or
+                (initial.count >= path.count and Path.equals(initial[until path.count], path)))
+            {
+                selected     = cast(u32, index)
+                prefixLength = path.count
+            }
+        }
+
+        choice.setSelectedIndex(selected, notify: false)
+        const ChooseFolders = "scope.location.inputFolders"
+        with let browse = PushButton.create(dialog, texts.location_ChooseFolders, {}, ChooseFolders, .Flat)
+        {
+            .fitWidthToLabel()
+            .sigPressed += func|dialog|(button) { dialog.closeWithResult(button.id) }
+        }
+
+        dialog.setLeadingControl(browse)
+        var paths: #returntype
+        dialog.validateResult = func|choice, ref volumes, ref paths|(_, result)
+        {
+            if result == Dialog.BtnOk
+            {
+                paths.add(volumes[choice.selectedIndex])
+            }
+
+            return true
+        }
+
+        if dialog.doModal() == ChooseFolders
+        {
+            return .chooseFolderPaths(entry, initial)
+        }
+
+        return paths
+    }
+
+    private mtd chooseFolderPaths(entry: *const LocationViewerEntry, initial: string)->Array!{String}
+    {
         let surface = unwrap .surface
         let dialog  = EditDlg.createMultiLine(surface, {title: entry.plugin.chooseName(),
                                                         message: appStrings().location_PathHint,
@@ -371,18 +444,25 @@ impl ViewerWindow
         }
 
         var paths: #returntype
-        if dialog.doModal() == Dialog.BtnOk
+        dialog.validateResult = func|dialog, ref paths|(_, result)
         {
-            for line in Tokenize.split(dialog.text(), '\n'_u8)
+            if result == Dialog.BtnOk
             {
-                let path = Utf8.endsWith(line, "\r") ? line[until line.count - 1] : line
-                if path.count
+                let text = dialog.text()
+                for line in Tokenize.split(text, '\n'_u8)
                 {
-                    paths.add(path)
+                    let path = Utf8.endsWith(line, "\r") ? line[until line.count - 1] : line
+                    if path.count
+                    {
+                        paths.add(path)
+                    }
                 }
             }
+
+            return true
         }
 
+        discard dialog.doModal()
         return paths
     }
 }

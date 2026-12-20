@@ -82,12 +82,12 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     return {view: label}
 }
 
-// A second location viewer opens through its descriptor and leaves the Explorer's state intact.
+// A location viewer can open a whole volume from home and can also preserve an Explorer listing.
 #test
 {
     let root = makeUsageFixture()
     defer discard catch Directory.delete(root, recurse: true)
-    var registry = createViewerPluginRegistry()
+    var registry        = createViewerPluginRegistry()
     let fileViewerCount = registry.plugins.count
     expect registry.register(Viewer.LocationPlugin{key: "fixture",
                                                    name: func()->string => "Fixture Viewer",
@@ -99,9 +99,38 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     var host: Testing.HeadlessHost
     host.setup(960, 660)
+    defer host.shutdown()
     shipFrame(ref host)
     registerAppStrings(ref host.app.resources)
     let window = ViewerWindow.create(ref host.surfaceWnd, #move registry)
+
+    // Use the fixture viewer so choosing a real volume does not start a system-wide scan.
+    var volume: String
+    host.app.sigFrame += func|ref volume|(app)
+    {
+        for surface in app.surfaces where not surface.isHidden
+        {
+            if surface.view() is FormDlg as dialog
+            {
+                let choice = expect cast(*ComboBox, dialog.form.rows[0].field)
+                Swag.require(choice.items.count > 0)
+                let index = cast(u32, choice.items.count - 1)
+                choice.setSelectedIndex(index, notify: false)
+                volume = choice.items[index]!.name.text
+                Swag.require(dialog.closeWithResult(Dialog.BtnOk))
+                return
+            }
+        }
+    }
+
+    Swag.require(not window.isExploring())
+    Swag.require(window.runWindowCommand("scope.location.chooseFixture", []))
+    host.app.sigFrame.clear()
+    Swag.require(not volume.isEmpty() and window.isLocationViewer())
+    let expectedVolume = expect Path.absolute(volume)
+    Swag.require(Path.equals(window.locationRequest.paths[0], expectedVolume))
+    window.closeFile()
+
     window.openExplorer(root)
     let explorer = unwrap window.explorer
     explorer.setMode(.Details)
@@ -113,7 +142,28 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(view.id == "scope.testLocation" and window.locationRequest.paths[0] == root)
     Swag.require(window.runCommand(ViewerCommands.ReturnToExplorer))
     Swag.require(window.isExploring() and explorer.modeChoice == .Details)
-    Swag.require(window.runWindowCommand("scope.location.openFixture", [token.toString()]))
+
+    host.app.sigFrame += func|host = ref host, root = root.toString()|(app)
+    {
+        for surface in app.surfaces where not surface.isHidden
+        {
+            if surface.view() is FormDlg as dialog
+            {
+                host.clickWnd(unwrap dialog.childById("scope.location.inputFolders"))
+                return
+            }
+
+            if surface.view() is EditDlg as dialog
+            {
+                Swag.require(dialog.text() == root)
+                Swag.require(dialog.closeWithResult(Dialog.BtnOk))
+                return
+            }
+        }
+    }
+
+    Swag.require(window.runWindowCommand("scope.location.chooseFixture", []))
+    host.app.sigFrame.clear()
     Swag.require(window.locationView.view == view and window.isLocationViewer())
     window.closeFile()
     Swag.require(not window.locationView.view)

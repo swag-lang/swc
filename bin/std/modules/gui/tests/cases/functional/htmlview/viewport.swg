@@ -133,11 +133,7 @@ using Core, Pixel
     expect File.writeAllText(fileName, "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10' fill='#ff0000'/></svg>")
     let source = Format.toString("<html><head><style>body{margin:0}</style></head><body><img id='image' src='%' style='width:20px;height:20px'/></body></html>", fileName)
     var host: Testing.HeadlessHost
-    host.setup(500, 300)
-    let view = HtmlView.createText(ref host.root, source)
-    view.resize(500, 300)
-    view.applyLayout()
-    view.rebuild()
+    let view   = openHeadlessHtmlView(ref host, source, 500, 300)
     Swag.require(view.setFixedViewport(200, 100))
     let image = view.layout.constBox(view.boxOfNode(view.elementById("image"))).rect
     Swag.require(image.width == 20 and
@@ -217,11 +213,7 @@ using Core, Pixel
 
     let source = Format.toString("<html><head><style>body{margin:0}</style></head><body><img src='%' style='position:absolute;left:160px;top:20px;width:80px;height:60px'/></body></html>", fileName)
     var host: Testing.HeadlessHost
-    host.setup(500, 300)
-    let view = HtmlView.createText(ref host.root, source)
-    view.resize(500, 300)
-    view.applyLayout()
-    view.rebuild()
+    let view   = openHeadlessHtmlView(ref host, source, 500, 300)
     Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
     view.scroll.setScrollPos(view.scroll.scrollSize.x, view.scroll.scrollSize.y)
 
@@ -253,11 +245,7 @@ using Core, Pixel
 {
     let source = "<html><head><style>body{margin:0}a{display:block;width:60px;height:30px}</style></head><body><a id='target' href='#next'>Open</a><p id='next' style='margin-top:400px'>Next</p></body></html>"
     var host: Testing.HeadlessHost
-    host.setup(500, 300)
-    let view = HtmlView.createText(ref host.root, source)
-    view.resize(500, 300)
-    view.applyLayout()
-    view.rebuild()
+    let view   = openHeadlessHtmlView(ref host, source, 500, 300)
     Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
     view.scroll.setScrollPos(40, 20)
 

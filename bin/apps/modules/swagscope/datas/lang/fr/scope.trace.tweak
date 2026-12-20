@@ -1,0 +1,46 @@
+ui_Name Trace de performances
+ui_NativeFormat Perfetto · Protobuf
+ui_JsonFormat Trace Event · JSON
+ui_GzipFormat Trace Event · JSON compressé
+ui_Fit Trace entière
+ui_TrackId TID %
+ui_QueueId File %
+ui_Overview Vue d’ensemble
+ui_Elapsed Temps écoulé
+ui_TrackCount % pistes
+ui_Tracks Pistes
+ui_Track Piste %
+ui_Process Processus %
+ui_Total % · % pistes · % événements
+ui_TotalFrames % · % pistes · % images · % événements
+ui_NoEvents Cette trace ne contient aucun événement affichable.
+ui_FrameEvent Cadrer l’événement
+ui_Selection Événement sélectionné
+ui_Unnamed Événement sans nom
+ui_Start Début dans la capture
+ui_End Fin dans la capture
+ui_Duration Durée totale
+ui_Self Temps propre
+ui_Frame Image liée
+ui_Value Valeur
+ui_Children Événements imbriqués
+ui_Find Rechercher un événement
+cmd_Fit Afficher toute la trace
+cmd_ZoomIn Agrandir le zoom
+cmd_ZoomOut Réduire le zoom
+cmd_Frame Cadrer l’événement sélectionné
+cmd_Select Sélectionner un événement
+cmd_Clear Fermer les détails
+cmd_Inspect Lire l’état de la chronologie
+desc_Fit Affiche toute la durée de la capture.
+desc_ZoomIn Agrandit le centre de la plage de temps visible.
+desc_ZoomOut Affiche une plage de temps plus large autour du centre.
+desc_Frame Centre la plage de temps sur l’événement sélectionné.
+desc_Select Inspecte un événement d’après ses indices de piste et d’événement.
+desc_Clear Efface la sélection et libère la place des détails.
+desc_Inspect Donne la plage visible, le nombre de pistes et l’événement sélectionné.
+args_Select --track <indice de piste à partir de zéro> --event <indice d’événement à partir de zéro> [--reveal=true|false]
+err_Invalid Swag Scope ne parvient pas à lire cette trace de performances.
+err_TooLarge Cette trace dépasse les ressources que le viewer peut lui allouer.
+err_TooManyEvents Cette trace contient plus de cinq millions d’événements.
+err_NeedPerfetto La lecture des traces Perfetto natives nécessite trace_processor_shell dans le PATH.

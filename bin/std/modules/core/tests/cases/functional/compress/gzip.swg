@@ -160,3 +160,23 @@ const ReferenceText = "RFC 1952 test payload\n"
     Swag.require(checksumError.value() is Errors.InvalidFormatError)
     Swag.require(Slice.equals(result.toSlice(), cast([..] const u8, "RFC 1952 test payload\ntail")))
 }
+
+// A probe can recover decoded bytes when the compressed block or trailer is still unavailable.
+#test
+{
+    var gzip: Gzip
+    let expected = expect gzip.peekMember(ReferenceMember[until ReferenceMember.count - 11], 12)
+    Swag.require(cast(string, expected.toSlice()) == "RFC 1952 tes")
+
+    var bytes: [8192] u8
+    for ref byte in bytes
+    {
+        deref byte = 'a'_u8
+    }
+
+    let stored = expect gzip.compress(bytes, .NoCompression)
+    let prefix = expect gzip.peekMember(stored.toSlice()[until 64], 24)
+    Swag.require(prefix.count == 24 and prefix[0] == 'a' and prefix[23] == 'a')
+    let decoded = expect gzip.decompress(stored.toSlice())
+    Swag.require(decoded.count == bytes.count)
+}

@@ -47,6 +47,22 @@ impl ModelView
         .profileToast().show(texts().ui_ProfileSaved, action: name)
     }
 
+    mtd openProfileTimelineBinding()->Commands.Binding
+    {
+        return {spec: {name: ModelCommands.OpenProfileTimeline, title: texts().cmd_OpenProfileTimeline,
+                       description: texts().ui_OpenProfileTimelineHelp},
+                disabled: .profileTimeline.isEmpty(),
+                invoke: func|view = me|(_, arguments, _) fail
+                {
+                    if arguments.count or not File.exists(view.profileTimeline)
+                    {
+                        fail BadParameterError{"A saved trace is required and this command takes no arguments"}
+                    }
+
+                    view.postCommandEvent(TabCommands.OpenItem, ["--path", view.profileTimeline])
+                }}
+    }
+
     mtd profileTimelineBinding()->Commands.Binding
     {
         let strings = texts()
@@ -94,7 +110,7 @@ impl ModelView
         if not .profileNotice
         {
             let toast = Toast.create(me, "scope.model.profileNotice")
-            toast.sigAction += func|view = me|(_) { view.postCommandEvent(ModelCommands.RevealProfileTimeline) }
+            toast.sigAction += func|view = me|(_) { view.postCommandEvent(ModelCommands.OpenProfileTimeline) }
             .profileNotice  = toast
         }
 

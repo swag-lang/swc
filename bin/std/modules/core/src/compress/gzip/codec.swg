@@ -163,6 +163,19 @@ impl Gzip
         }
     }
 
+    // Reads up to `limit` bytes of the first gzip member for format identification.
+    //
+    // The compressed buffer may end inside the member. An invalid or incomplete header fails
+    // with [[Core.Errors.InvalidFormatError]]. Decoding can return fewer than `limit` bytes.
+    // The returned prefix is unverified. Use [[Core.Compress.Gzip.decompress]] to load the file
+    // and validate its data, checksum, and size.
+    mtd peekMember(buffer: [..] const u8, limit: u64)->Array!{u8} fail
+    {
+        var member: GzipMember
+        let headerSize = try readGzipHeader(buffer, ref member)
+        return .decoder.decompressPrefix(buffer[headerSize to], limit)
+    }
+
     // Appends the verified content of the first gzip member in `buffer` to `result`.
     //
     // `maxOutputSize` bounds the bytes appended. `maxHeaderSize` bounds the bytes consumed

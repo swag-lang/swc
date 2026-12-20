@@ -1,0 +1,71 @@
+#global internal
+#global namespace Viewers.Trace
+
+using Core, Gui
+
+struct Texts
+{
+    ui_Name:           string = "Performance Trace"
+    ui_NativeFormat:   string = "Perfetto · Protobuf"
+    ui_JsonFormat:     string = "Trace Event · JSON"
+    ui_GzipFormat:     string = "Trace Event · Compressed JSON"
+    ui_Fit:            string = "Entire Trace"
+    ui_QueueId:        string = "Queue %"
+    ui_TrackId:        string = "TID %"
+    ui_Overview:       string = "Overview"
+    ui_Elapsed:        string = "Elapsed Time"
+    ui_TrackCount:     string = "% tracks"
+    ui_Tracks:         string = "Tracks"
+    ui_Track:          string = "Track %"
+    ui_Process:        string = "Process %"
+    ui_Total:          string = "% · % tracks · % events"
+    ui_TotalFrames:    string = "% · % tracks · % frames · % events"
+    ui_NoEvents:       string = "This trace contains no displayable events."
+    ui_FrameEvent:     string = "Frame Event"
+    ui_Selection:      string = "Selected Event"
+    ui_Unnamed:        string = "Unnamed Event"
+    ui_Start:          string = "Start in trace"
+    ui_End:            string = "End in trace"
+    ui_Duration:       string = "Total duration"
+    ui_Self:           string = "Self time"
+    ui_Frame:          string = "Related frame"
+    ui_Value:          string = "Value"
+    ui_Children:       string = "Nested Events"
+    ui_Find:           string = "Find an Event"
+    cmd_Fit:           string = "Fit Entire Trace"
+    cmd_ZoomIn:        string = "Zoom In"
+    cmd_ZoomOut:       string = "Zoom Out"
+    cmd_Frame:         string = "Frame Selected Event"
+    cmd_Select:        string = "Select Trace Event"
+    cmd_Clear:         string = "Close Event Details"
+    cmd_Inspect:       string = "Read Trace View"
+    desc_Fit:          string = "Show the complete time range."
+    desc_ZoomIn:       string = "Magnify the center of the visible time range."
+    desc_ZoomOut:      string = "Show more time around the center of the view."
+    desc_Frame:        string = "Center the time range on the current event."
+    desc_Select:       string = "Inspect the event at a track and event index."
+    desc_Clear:        string = "Clear the selected event and free its space."
+    desc_Inspect:      string = "Read the visible time range, track count, and selected event."
+    args_Select:       string = "--track <zero-based track index> --event <zero-based event index> [--reveal=true|false]"
+    err_Invalid:       string = "Swag Scope could not read this performance trace."
+    err_TooLarge:      string = "This trace exceeds the viewer’s resource limit."
+    err_TooManyEvents: string = "This trace contains more than five million events."
+    err_NeedPerfetto:  string = "Opening native Perfetto traces requires trace_processor_shell on PATH."
+}
+
+private const FrenchName = "lang/fr/scope.trace.tweak"
+private const FrenchText = #include("../../../datas/lang/fr/scope.trace.tweak")
+private var g_Texts: Texts
+
+func texts()->*const Texts => ref g_Texts
+
+func registerTexts(app: *Application)
+{
+    app.resources.addEmbedded(FrenchName, FrenchText)
+    Gui.registerStrings!{Texts}(ref g_Texts, "scope.trace")
+}
+
+#run
+{
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchText), requireComplete: true)
+}

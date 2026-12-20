@@ -85,12 +85,12 @@ private impl NameKey
 //
 // A file that cannot be opened or read yields no bytes rather than an error: not being able to
 // look inside says the same thing as looking and recognizing nothing.
-private func readProbeHead(fileName: string)->Array!{u8}
+private func readProbeHead(fileName: string, limit: u64)->Array!{u8}
 {
     var result: #returntype
     var stream = catch File.openReadLive(fileName) { return result }
 
-    result.resize(Viewer.ProbeHeadSize)
+    result.resize(limit)
     var readErrorOutcome: Swag.Error
     var count: #decltype(expect stream.read(result.toSlice()))
     catch { count = try stream.read(result.toSlice()) } into readErrorOutcome
@@ -128,6 +128,7 @@ func createViewerPluginRegistry()->ViewerPluginRegistry
     expect result.register(Viewers.Sound.viewerPlugin())
     expect result.register(Viewers.Typeface.viewerPlugin())
     expect result.register(Viewers.Midi.viewerPlugin())
+    expect result.register(Viewers.Trace.viewerPlugin())
     expect result.register(Viewers.Model.viewerPlugin())
     expect result.register(Viewers.Table.viewerPlugin())
     expect result.register(Viewers.Rtf.viewerPlugin())
@@ -261,8 +262,9 @@ impl ViewerPluginRegistry
         matched.resize(.plugins.count)
         let key = NameKey.from(fileName)
 
-        let head    = readProbeHead(fileName)
-        var content = Viewer.ProbeContent{fileName: fileName, head: head.toSlice(), claimedText: true}
+        let size = Viewers.Trace.canTryFile(fileName) ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
+        let head = readProbeHead(fileName, size)
+        var content = Viewer.ProbeContent{fileName: fileName, head: head.toSlice()[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
         if Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
         {
@@ -274,6 +276,16 @@ impl ViewerPluginRegistry
                 content.claimedText = false
                 break
             }
+        }
+
+        // A proven trace is more specific than the generic source and archive viewers.
+        for plugin, index in .plugins where plugin.key == Viewers.Trace.ViewerKey and Viewers.Trace.recognizes(head.toSlice())
+        {
+            result.add(ViewerPluginChoice{index, plugin.key, .Content})
+            matched[index]      = true
+            content.claimed     = true
+            content.claimedText = false
+            break
         }
 
         for plugin, index in .plugins where plugin.matchNames and not matched[index]
@@ -291,7 +303,7 @@ impl ViewerPluginRegistry
             content.claimedText = content.claimedText and plugin.textual
         }
 
-        for plugin, index in .plugins where not matched[index] and plugin.probe and plugin.probe(content)
+        for plugin, index in .plugins where not matched[index] and plugin.key != Viewers.Trace.ViewerKey and plugin.probe and plugin.probe(content)
         {
             result.add(ViewerPluginChoice{index, plugin.key, .Content})
             matched[index]      = true
@@ -302,6 +314,15 @@ impl ViewerPluginRegistry
         for plugin, index in .plugins where not matched[index] and key.matchingSelector(plugin, wildcard: true).count
         {
             result.add(ViewerPluginChoice{index, plugin.key, .Fallback})
+        }
+
+        if Viewers.Trace.canTryFile(fileName)
+        {
+            for plugin, index in .plugins where not matched[index] and plugin.key == Viewers.Trace.ViewerKey
+            {
+                result.add(ViewerPluginChoice{index, plugin.key, .Fallback})
+                break
+            }
         }
 
         return result

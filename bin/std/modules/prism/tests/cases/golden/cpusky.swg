@@ -103,5 +103,5 @@ func skyImage()->Pixel.Image
     metered.autoExposure.adaptationSpeed = 0
     var meteredImage = expect renderImage(gpu, ref renderer, ref scene, camera, metered, frames: 3)
     Swag.require(differ(ref meteredImage, ref plain), "the auto exposure is inert")
-    Pixel.Testing.assertImageGolden(ref meteredImage, windowsGoldenName("cpu/lights/auto-exposure"))
+    Pixel.Testing.assertImageGolden(ref meteredImage, "cpu/lights/auto-exposure")
 }

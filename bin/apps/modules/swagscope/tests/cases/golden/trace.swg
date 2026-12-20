@@ -9,7 +9,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/bistro-orbit.json"), false, width: 1370, height: 810)
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
-    var image = host.render(window)
+    var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.overview.encre")
 }
 
@@ -24,8 +24,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     frameGoldenTrace(window)
-    host.settleAnimations(window, 4)
-    var image = host.render(window)
+    var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.selection.papier")
 }
 
@@ -33,21 +32,27 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/bistro-orbit.json"), false, width: 1370, height: 810)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/bistro-orbit.json"), false, width: 690, height: 720)
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
-    expect host.app.setLanguage("fr")
-    defer expect host.app.setLanguage(ReferenceLanguage)
 
-    frameGoldenTrace(window)
-    host.settleAnimations(window, 4)
-    var image = host.render(window)
-    Pixel.Testing.assertImageGolden(ref image, "trace.selection.encre")
+    let view     = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    timeline.selectTrack(1, .None)
+    timeline.selectTrack(3, .Shift)
+    expect view.runCommand(TraceCommands.HideTracks, [])
+    expect view.runCommand(TraceCommands.ExpandAllTracks, [])
+    timeline.selectTrack(4, .None)
+    timeline.selectTrack(5, .Shift)
+    timeline.setRange(77_000, 32_000)
+
+    var image = host.renderSettled(window)
+    Pixel.Testing.assertImageGolden(ref image, "trace.expanded.encre")
 }
 
 func frameGoldenTrace(window: *ViewerWindow)
 {
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     var focus: Location
     for ref track, trackIndex in timeline.document.tracks where track.label == "Prism Device"

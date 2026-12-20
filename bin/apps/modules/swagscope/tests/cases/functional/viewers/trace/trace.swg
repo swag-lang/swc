@@ -4,9 +4,9 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 
 #test
 {
-    let source = scopeTestFixturePath("trace/render.json")
+    let source   = scopeTestFixturePath("trace/render.json")
     let registry = createViewerPluginRegistry()
-    let choices = registry.choices(source)
+    let choices  = registry.choices(source)
     Swag.require(choices.count and choices[0].key == ViewerKey)
     Swag.require(choices[0].source == .Content)
 
@@ -59,7 +59,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, "{\"traceEvents\":[{\"name\":\"Controller\"}],\"frames\":14}")
     let registry = createViewerPluginRegistry()
-    let choices = registry.choices(path)
+    let choices  = registry.choices(path)
     Swag.require(choices.count and choices[0].key != ViewerKey)
 
     let bare = "[{\"pid\":\"renderer\",\"tid\":\"main\",\"ts\":5,\"ph\":\"X\",\"name\":\"paint\",\"dur\":0.5}]"
@@ -83,7 +83,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     source += "\",\"traceEvents\":[{\"ph\":\"X\",\"pid\":1,\"tid\":2,\"ts\":0,\"dur\":16,\"name\":\"Task\"}]}"
     expect File.writeAllBytes(path, source.toSlice())
     let registry = createViewerPluginRegistry()
-    let choices = registry.choices(path)
+    let choices  = registry.choices(path)
     Swag.require(choices.count and choices[0].key == ViewerKey)
 }
 
@@ -107,7 +107,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     expect File.writeAllBytes(path, encoded.toSlice())
 
     let registry = createViewerPluginRegistry()
-    let choices = registry.choices(path)
+    let choices  = registry.choices(path)
     Swag.require(choices.count and choices[0].key == ViewerKey and choices[0].source == .Content)
     let trace = expect loadDocument(path)
     Swag.require(trace.count == 5)
@@ -143,9 +143,9 @@ using Core, Gui, Gui.Testing, Viewers.Trace
         return
     }
 
-    let path = scopeTestFixturePath("trace/track-events.perfetto-trace")
+    let path     = scopeTestFixturePath("trace/track-events.perfetto-trace")
     let registry = createViewerPluginRegistry()
-    let choices = registry.choices(path)
+    let choices  = registry.choices(path)
     Swag.require(choices.count and choices[0].key == ViewerKey)
     let trace = expect loadDocument(path)
     Swag.require(trace.count == 2 and trace.tracks.count == 1)
@@ -160,32 +160,42 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
-    let timeline = unwrap view.timeline
+    let view      = assume cast(*Panel, window.currentView)
+    let timeline  = unwrap view.timeline
     let inspector = unwrap view.inspector
     Swag.require(timeline.document.count == 5)
     Swag.require(not inspector.isLocallyVisible())
     Swag.require(window.sendComputeCommandStateEvent(TraceCommands.Fit).accepted)
 
-    let overview = unwrap view.overview
+    let overview      = unwrap view.overview
     let overviewWidth = overview.clientRect().width
-    let whole = timeline.span
-    let minibounds = overview.graph()
-    let minimap = overview.localToSurface(minibounds.center())
+    let whole         = timeline.span
+    let minibounds    = overview.graph()
+    let minimap       = overview.localToSurface(minibounds.center())
     host.click(minimap)
     Swag.require(timeline.span < whole)
     let beforeResize = timeline.span
-    let edge = overview.localToSurface(Math.Point{minibounds.x + minibounds.width * cast(f32, (timeline.start + timeline.span) / whole), minibounds.vertCenter()})
+    let edge         = overview.localToSurface(Math.Point{minibounds.x + minibounds.width * cast(f32, (timeline.start + timeline.span) / whole), minibounds.vertCenter()})
     host.drag(edge, edge + {30, 0})
     Swag.require(timeline.span > beforeResize)
     window.sendCommandEvent(TraceCommands.Fit)
 
-    let pointer = timeline.surfaceRect().center()
+    let plot    = timeline.plot()
+    let anchor  = 0.63_f32
+    let pointer = timeline.localToSurface(Math.Point{plot.x + plot.width * anchor, plot.vertCenter()})
     host.mouseWheel(pointer, 120)
-    Swag.require(timeline.span < whole and timeline.start > 0)
+    Swag.require(timeline.span == whole)
+    host.drag(pointer, pointer - {48, 0})
+    Swag.require(timeline.start == 0)
+
+    host.setKeyState(.Space, true)
+    host.mouseWheel(pointer, 120)
+    Swag.require(timeline.span < whole * 0.5 and timeline.start > 0)
+    Swag.require(Math.abs(timeline.start + timeline.span * cast(f64, anchor) - whole * cast(f64, anchor)) < 0.01)
     let beforeDrag = timeline.start
     host.drag(pointer, pointer - {48, 0})
     Swag.require(timeline.start > beforeDrag)
+    host.setKeyState(.Space, false)
     window.sendCommandEvent(TraceCommands.Fit)
     Swag.require(timeline.span == whole)
 
@@ -203,8 +213,10 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(not inspector.isLocallyVisible())
 
     let navigation = unwrap view.navigation
-    host.click(navigation.find.surfaceRect().center())
     Swag.require(window.searchBar.isLocallyVisible())
+    Swag.require(navigation.surfaceRect().contains(window.searchBox.surfaceRect().center()))
+    host.keyPress(.F, .Control)
+    Swag.require(window.focusedWindow() == window.searchBox)
     window.searchBox.setText("Shadow pass")
     for 8 where window.searchTimer
     {
@@ -221,6 +233,110 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     }
 
     Swag.require(showsAsset)
+    host.keyPress(.Escape)
+    Swag.require(window.searchBar.isLocallyVisible())
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/render.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view     = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    Swag.require(timeline.visibleTracks == 3)
+    let initialRows = timeline.rows.count
+    let frame       = trackPoint(timeline, 0)
+    let queue       = trackPoint(timeline, 1)
+    let cpu         = trackPoint(timeline, 2)
+    host.click(frame)
+    host.click(cpu, modifiers: .Shift)
+    Swag.require(timeline.tracks[0].selected and timeline.tracks[1].selected and timeline.tracks[2].selected)
+    host.click(queue, modifiers: .Control)
+    Swag.require(timeline.tracks[0].selected and not timeline.tracks[1].selected and timeline.tracks[2].selected)
+
+    host.clickPopupMenuItemWhenShown(TraceCommands.ExpandTracks)
+    host.click(cpu, .Right)
+    Swag.require(host.autoHandled, host.autoFailure)
+    Swag.require(timeline.rows.count == initialRows + 1 and timeline.tracks[2].expanded)
+
+    expect view.runCommand(TraceCommands.CollapseAllTracks, [])
+    Swag.require(timeline.rows.count == initialRows and not timeline.tracks[2].expanded)
+    host.clickPopupMenuItemWhenShown(TraceCommands.HideTracks)
+    host.click(cpu, .Right)
+    Swag.require(host.autoHandled, host.autoFailure)
+    Swag.require(timeline.visibleTracks == 1 and timeline.tracks[0].hidden and timeline.tracks[2].hidden)
+
+    // Revealing a nested search result restores its track and exposes its row.
+    expect view.runCommand(TraceCommands.Select, ["--track=2", "--event=1"])
+    Swag.require(timeline.visibleTracks == 2 and timeline.tracks[2].expanded)
+    host.clickPopupMenuItemWhenShown(TraceCommands.ShowTracks)
+    host.click(timeline.localToSurface(Math.Point{10, 10}), .Right)
+    Swag.require(host.autoHandled, host.autoFailure)
+    Swag.require(timeline.visibleTracks == 3)
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/render.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view      = assume cast(*Panel, window.currentView)
+    let timeline  = unwrap view.timeline
+    let inspector = unwrap view.inspector
+    let plot      = timeline.plot()
+    let row       = ref timeline.rows[timeline.tracks[1].firstRow]
+    let queueY    = plot.y + (cast(f32, row.top) + cast(f32, row.units) * 0.5) * timeline.rowUnit()
+    let event     = timeline.localToSurface(Math.Point{plot.x + plot.width * 0.90, queueY})
+
+    host.moveMouse(event)
+    Swag.require(timeline.hovered.track == 1 and timeline.hovered.event == 0)
+    let tip = timeline.eventTip(timeline.hovered)
+    Swag.require(Utf8.contains(tip, "Shadow pass") and Utf8.contains(tip, "layers"))
+
+    host.click(event)
+    Swag.require(not inspector.isLocallyVisible())
+    host.doubleClick(event)
+    Swag.require(inspector.isLocallyVisible() and not timeline.pickTimer)
+    Swag.require(timeline.start == 16_100 and timeline.span == 3700)
+    Swag.require(timeline.document.eventName(timeline.selection) == "Shadow pass")
+
+    expect view.runCommand(TraceCommands.Clear, [])
+    expect view.runCommand(TraceCommands.Fit, [])
+    host.click(event)
+    host.fireTimer(unwrap timeline.pickTimer)
+    Swag.require(inspector.isLocallyVisible() and timeline.span == timeline.document.duration)
+}
+
+#test
+{
+    const Overlapping = #raw """
+        [
+            {"ph":"X","name":"Frame","cat":"frame","pid":1,"tid":1,"ts":0,"dur":10,"args":{"frame_index":1}},
+            {"ph":"X","name":"Frame","cat":"frame","pid":1,"tid":1,"ts":4,"dur":2,"args":{"frame_index":2}},
+            {"ph":"X","name":"Frame","cat":"wait","pid":2,"tid":1,"ts":5,"dur":3}
+        ]
+        """
+    let trace  = expect loadChrome(Overlapping)
+    let frames = ref trace.tracks[0]
+    Swag.require(frames.rows.count == 1 and frames.rows[0].events.count == 2)
+    Swag.require(frames.firstEndingAt(0, 7) == 0 and frames.firstEndingAt(0, 11) == 2)
+    Swag.require(frames.events[1].parent == 0 and frames.selfTime(0) == 8)
+    Swag.require(frames.events[0].name == frames.events[1].name)
+    Swag.require(frames.events[0].name == trace.tracks[1].events[0].name)
+}
+
+func trackPoint(timeline: *Timeline, track: u32)->Math.Point
+{
+    let row  = ref timeline.rows[timeline.tracks[track].firstRow]
+    let plot = timeline.plot()
+    let x    = timeline.clientRect().x + (plot.x - timeline.clientRect().x) * 0.7
+    let y    = plot.y + (cast(f32, row.top) + cast(f32, row.units) * 0.5) * timeline.rowUnit()
+    return timeline.localToSurface(Math.Point{x, y})
 }
 
 #test

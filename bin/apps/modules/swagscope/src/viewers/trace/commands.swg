@@ -5,15 +5,32 @@ using Core, Core.Errors, Gui, Pixel
 
 namespace TraceCommands
 {
-    const Fit     = "scope.trace.fit"
-    const ZoomIn  = "scope.trace.zoomIn"
-    const ZoomOut = "scope.trace.zoomOut"
-    const Frame   = "scope.trace.frameSelection"
-    const Clear   = "scope.trace.clearSelection"
-    const Select  = "scope.trace.selectEvent"
-    const Inspect = "scope.trace.getView"
-    const Range   = "scope.trace.setRange"
+    const Fit               = "scope.trace.fit"
+    const ZoomIn            = "scope.trace.zoomIn"
+    const ZoomOut           = "scope.trace.zoomOut"
+    const Frame             = "scope.trace.frameSelection"
+    const Clear             = "scope.trace.clearSelection"
+    const Select            = "scope.trace.selectEvent"
+    const Inspect           = "scope.trace.getView"
+    const Range             = "scope.trace.setRange"
+    const HideTracks        = "scope.trace.hideTracks"
+    const ShowTracks        = "scope.trace.showAllTracks"
+    const ExpandTracks      = "scope.trace.expandTracks"
+    const CollapseTracks    = "scope.trace.collapseTracks"
+    const ExpandAllTracks   = "scope.trace.expandAllTracks"
+    const CollapseAllTracks = "scope.trace.collapseAllTracks"
 }
+
+const TrackCommands = [TraceCommands.HideTracks, TraceCommands.ShowTracks,
+                       TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
+                       TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks]
+
+private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut,
+                            TraceCommands.Frame, TraceCommands.Clear,
+                            TraceCommands.HideTracks, TraceCommands.ShowTracks,
+                            TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
+                            TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
+                            TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range]
 
 private struct TraceRangeRequest
 {
@@ -47,13 +64,19 @@ func commandInfo(id: string)->CommandInfo
     let words = texts()
     switch id
     {
-    case TraceCommands.Fit:     return {words.cmd_Fit, words.desc_Fit, .FitView}
-    case TraceCommands.ZoomIn:  return {words.cmd_ZoomIn, words.desc_ZoomIn, .ZoomIn}
-    case TraceCommands.ZoomOut: return {words.cmd_ZoomOut, words.desc_ZoomOut, .ZoomOut}
-    case TraceCommands.Frame:   return {words.cmd_Frame, words.desc_Frame, .FitWidth}
-    case TraceCommands.Clear:   return {words.cmd_Clear, words.desc_Clear, .WndClose}
-    case TraceCommands.Select:  return {words.cmd_Select, words.desc_Select, .GoTo}
-    case TraceCommands.Range:   return {words.cmd_Range, words.desc_Range, .FitWidth}
+    case TraceCommands.Fit:               return {words.cmd_Fit, words.desc_Fit, .FitView}
+    case TraceCommands.ZoomIn:            return {words.cmd_ZoomIn, words.desc_ZoomIn, .ZoomIn}
+    case TraceCommands.ZoomOut:           return {words.cmd_ZoomOut, words.desc_ZoomOut, .ZoomOut}
+    case TraceCommands.Frame:             return {words.cmd_Frame, words.desc_Frame, .FitWidth}
+    case TraceCommands.Clear:             return {words.cmd_Clear, words.desc_Clear, .WndClose}
+    case TraceCommands.Select:            return {words.cmd_Select, words.desc_Select, .GoTo}
+    case TraceCommands.Range:             return {words.cmd_Range, words.desc_Range, .FitWidth}
+    case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
+    case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
+    case TraceCommands.ExpandTracks:      return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
+    case TraceCommands.CollapseTracks:    return {words.cmd_CollapseTracks, words.desc_CollapseTracks, .ChevronRight}
+    case TraceCommands.ExpandAllTracks:   return {words.cmd_ExpandAllTracks, words.desc_ExpandAllTracks, .ChevronDown}
+    case TraceCommands.CollapseAllTracks: return {words.cmd_CollapseAllTracks, words.desc_CollapseAllTracks, .ChevronRight}
     default: return {words.cmd_Inspect, words.desc_Inspect, .Information}
     }
 }
@@ -69,7 +92,7 @@ impl Panel
 {
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        for id in [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut, TraceCommands.Frame, TraceCommands.Clear]
+        for id in CommandIds where id != TraceCommands.Select and id != TraceCommands.Inspect and id != TraceCommands.Range
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -84,10 +107,8 @@ impl Panel
 
     mtd registerCommands(catalog: *Commands.Catalog, label: string) fail
     {
-        let ids = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut, TraceCommands.Frame,
-                   TraceCommands.Clear, TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range]
-        var bindings: [ids.count] Commands.Binding
-        for id, index in ids
+        var bindings: [CommandIds.count] Commands.Binding
+        for id, index in CommandIds
         {
             let info = commandInfo(id)
             var spec = Commands.Spec{name: id, title: info.title, description: info.description}
@@ -138,6 +159,11 @@ impl Panel
             return not timeline.document.contains(timeline.selection)
         }
 
+        for trackCommand in TrackCommands where id == trackCommand
+        {
+            return timeline.trackCommandDisabled(id)
+        }
+
         return not timeline.document.count
     }
 
@@ -166,12 +192,21 @@ impl Panel
         case TraceCommands.Clear:
             view.select({})
 
+        case TraceCommands.HideTracks, TraceCommands.ShowTracks,
+             TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
+             TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks:
+            view.runTrackCommand(id)
+
         case TraceCommands.Range:
             var request: TraceRangeRequest
             let parsed = try CommandLine.parse(ref request, arguments)
-            if not parsed.isSet(ref request.startUs) or not parsed.isSet(ref request.endUs) or
-               not Math.isFinite(request.startUs) or not Math.isFinite(request.endUs) or
-               request.startUs < 0 or request.endUs <= request.startUs or request.endUs > view.document.duration
+            if not parsed.isSet(ref request.startUs) or
+               not parsed.isSet(ref request.endUs) or
+               not Math.isFinite(request.startUs) or
+               not Math.isFinite(request.endUs) or
+               request.startUs < 0 or
+               request.endUs <= request.startUs or
+               request.endUs > view.document.duration
             {
                 fail BadParameterError{texts().err_Range}
             }
@@ -182,7 +217,9 @@ impl Panel
             var request: SelectEventRequest
             let parsed   = try CommandLine.parse(ref request, arguments)
             let location = Location{request.track, request.event}
-            if not parsed.isSet(ref request.track) or not parsed.isSet(ref request.event) or not view.document.contains(location)
+            if not parsed.isSet(ref request.track) or
+               not parsed.isSet(ref request.event) or
+               not view.document.contains(location)
             {
                 fail BadParameterError{"A trace track and an event on that track are required"}
             }
@@ -198,9 +235,9 @@ impl Panel
                     tracks: view.document.tracks.count, events: view.document.count, selected: selected}
                 if selected
                 {
-                    report.track = view.selection.track
-                    report.event = view.selection.event
-                    report.name  = view.document.eventName(view.selection)
+                    report.track   = view.selection.track
+                    report.event   = view.selection.event
+                    report.name    = view.document.eventName(view.selection)
                     report.details = catch view.document.eventArguments(view.selection) orelse Array!{EventArgument}{}
                 }
 

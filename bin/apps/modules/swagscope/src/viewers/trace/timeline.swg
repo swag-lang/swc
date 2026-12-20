@@ -6,8 +6,8 @@ using Core, Gui, Pixel
 private enum Drag
 {
     None
-    Trace
-    Tracks
+    Pick
+    Pan
     Scrollbar
 }
 
@@ -16,18 +16,26 @@ struct Timeline
 {
     using wnd: Wnd
 
-    document:     Document
-    start, span:  f64
-    selection:    Location
-    hovered:      Location
-    rowOffset:    f32
-    drag:         Drag
-    dragPoint:    Math.Point
-    dragTime:     f64
-    moved:        bool
-    thumbnail:    bool
-    sigSelection: SigArray!{func||(*Wnd)}
-    sigViewport:  SigArray!{func||(*Wnd)}
+    document:      Document
+    tracks:        Array!{TrackDisplay}
+    rows:          Array!{DisplayRow}
+    contentUnits:  u32
+    visibleTracks: u32
+    trackAnchor:   u32 = NoIndex
+    start, span:   f64
+    selection:     Location
+    hovered:       Location
+    rowOffset:     f32
+    drag:          Drag
+    dragPoint:     Math.Point
+    dragTime:      f64
+    dragOffset:    f32
+    pendingPick:   Location
+    pickTimer:     maybe *Timer
+    moved:         bool
+    thumbnail:     bool
+    sigSelection:  SigArray!{func||(*Wnd)}
+    sigViewport:   SigArray!{func||(*Wnd)}
 
     late
     {
@@ -48,6 +56,8 @@ impl Timeline
             .document        = #move document
             .span            = .document.duration
             .refreshFonts()
+            .tracks.resize(.document.tracks.count)
+            .layoutTracks()
         }
 
         return result
@@ -69,8 +79,7 @@ impl Timeline
 
         .span  = span
         .start = left
-        .hovered = {}
-        .toolTip.clear()
+        .clearHover()
         .sigViewport.call(me)
         .invalidate()
     }
@@ -116,23 +125,11 @@ impl Timeline
 
     mtd select(location: Location, reveal = false)
     {
+        .stopTimer(ref .pickTimer)
         .selection = location
         if reveal and .document.contains(location)
         {
-            let track  = ref .document.tracks[location.track]
-            let row    = ref .document.rows[track.firstRow + track.events[location.event].row]
-            let top    = cast(f32, row.top) * .rowUnit()
-            let bottom = top + cast(f32, row.units) * .rowUnit()
-            let height = .plot().height
-            if top < .rowOffset
-            {
-                .scrollRows(top)
-            }
-            else if bottom > .rowOffset + height
-            {
-                .scrollRows(bottom - height)
-            }
-
+            .revealTrack(location)
             .frame()
         }
 
@@ -145,14 +142,14 @@ impl Timeline
         let sizes = .themeMetrics()
         .labelFont   = .theme().createDefaultFont(sizes.defaultFontSize)
         .headingFont = .theme().createDefaultFont(sizes.defaultFontSize, .SemiBold)
-        .monoFont  = .theme().createDefaultFontFs(sizes.defaultFixedFontSize - 2)
+        .monoFont    = .theme().createDefaultFontFs(sizes.defaultFixedFontSize - 2)
     }
 
-    private mtd rowUnit()->f32 => .themeMetrics().inspector_RowGap
+    mtd rowUnit()->f32 => .themeMetrics().inspector_RowGap
 
-    private mtd contentHeight()->f32 => cast(f32, .document.contentUnits) * .rowUnit()
+    private mtd contentHeight()->f32 => cast(f32, .contentUnits) * .rowUnit()
 
-    private mtd plot()->Math.Rectangle
+    mtd plot()->Math.Rectangle
     {
         let box  = .clientRect()
         let size = .themeMetrics()
@@ -161,15 +158,14 @@ impl Timeline
         return {box.x + left, top, Math.max(0, box.width - left - size.scrollBar_HitSize), Math.max(0, box.bottom() - top)}
     }
 
-    private mtd scrollRows(offset: f32)
+    mtd scrollRows(offset: f32)
     {
         let maximum = Math.max(0, .contentHeight() - .plot().height)
-        let next = Math.clamp(offset, 0, maximum)
+        let next    = Math.clamp(offset, 0, maximum)
         if next != .rowOffset
         {
             .rowOffset = next
-            .hovered = {}
-            .toolTip.clear()
+            .clearHover()
             .invalidate()
         }
     }
@@ -183,9 +179,9 @@ impl Timeline
             return {}
         }
 
-        let height = Math.min(plot.height, Math.max(size.scrollBar_BoxMinSize, plot.height * plot.height / .contentHeight()))
+        let height   = Math.min(plot.height, Math.max(size.scrollBar_BoxMinSize, plot.height * plot.height / .contentHeight()))
         let fraction = .rowOffset / (.contentHeight() - plot.height)
-        let width = size.scrollBar_Size - 2 * size.scrollBar_BoxPadding
+        let width    = size.scrollBar_Size - 2 * size.scrollBar_BoxPadding
         return {plot.right() + (size.scrollBar_HitSize - width) * 0.5,
                 plot.y + fraction * (plot.height - height), width, height}
     }
@@ -208,41 +204,110 @@ impl Timeline
             return {}
         }
 
-        let rowIndex = .document.rowAt((position.y - plot.y + .rowOffset) / .rowUnit())
-        if rowIndex >= .document.rows.count
+        let rowIndex = .rowAt((position.y - plot.y + .rowOffset) / .rowUnit())
+        if rowIndex >= .rows.count or .rows[rowIndex].row == NoIndex
         {
             return {}
         }
 
-        let row = .document.rows[rowIndex]
-        if row.row == NoIndex
-        {
-            return {}
-        }
-
+        let row     = .rows[rowIndex]
         let track   = ref .document.tracks[row.track]
         let time    = .timeAt(plot, position.x)
         let pad     = .span / plot.width * 2
         let indexes = ref track.rows[row.row].events
-        let index   = track.firstEndingAt(row.row, time - pad)
-        if index < indexes.count and track.events[indexes[index]].start <= time + pad
+        let y       = plot.y + cast(f32, row.top) * .rowUnit() - .rowOffset
+        let band    = .eventBand(row, y)
+        var hit: Location
+        let first   = track.firstEndingAt(row.row, time - pad)
+        for at in first until indexes.count
         {
-            return {row.track, indexes[index]}
+            let index = indexes[at]
+            let event = ref track.events[index]
+            if event.start > time + pad
+            {
+                break
+            }
+
+            var inside = position.y >= band.top and position.y < band.top + band.height
+            if track.role == .Opening and event.start == event.end
+            {
+                let center = .markerCenter(row, y, at)
+                inside = Math.abs(position.y - center) <= 2 * .themeMetrics().action_Gap
+            }
+
+            if not inside or event.end < time - pad
+            {
+                continue
+            }
+
+            hit = {row.track, index}
+            if not track.isFrame
+            {
+                break
+            }
         }
 
-        return {}
+        return hit
     }
 
-    private mtd startDrag(position: Math.Point)->bool
+    mtd clearHover()
+    {
+        if .hovered.track != NoIndex
+        {
+            .hovered = {}
+            ToolTip.hide(me)
+        }
+    }
+
+    private mtd updateHover(position, surfacePosition: Math.Point)
+    {
+        let hit = .hit(position)
+        if hit.track == .hovered.track and hit.event == .hovered.event
+        {
+            return
+        }
+
+        .clearHover()
+        .hovered = hit
+        if .document.contains(hit)
+        {
+            let tip = .eventTip(hit)
+            ToolTip.show(me, surfacePosition, tip.toString())
+        }
+
+        .invalidate()
+    }
+
+    mtd const eventTip(location: Location)->String
+    {
+        let event = .document.event(location)
+        let name  = .document.eventName(location)
+        var tip   = Format.toString("% · %",
+                                    name.count ? tipExcerpt(name, 256) : String.from(texts().ui_Unnamed),
+                                    timeText(event.end - event.start))
+        if Math.isFinite(event.value)
+        {
+            tip += Format.toString("\n%  %", texts().ui_Value, event.value)
+        }
+
+        if event.argsSize
+        {
+            let start = cast(u64, event.argsOffset)
+            let args  = cast(string, .document.arguments[start until start + event.argsSize])
+            tip += Format.toString("\n%", tipExcerpt(args, 768))
+        }
+
+        return tip
+    }
+
+    private mtd startDrag(position: Math.Point, modifiers: Input.KeyModifiers)->bool
     {
         if not .document.count
         {
             return false
         }
 
-        let plot = .plot()
-        .dragPoint = position
-        .moved     = false
+        let plot  = .plot()
         let thumb = .scrollbar()
         if thumb.height and position.x >= plot.right() and position.y >= plot.y
         {
@@ -252,63 +317,75 @@ impl Timeline
                 let fraction = (position.y - plot.y) / plot.height
                 .scrollRows(fraction * .contentHeight() - plot.height * 0.5)
             }
-
-            .dragTime = .rowOffset
         }
         else if plot.contains(position) and plot.width > 0
         {
-            .drag     = .Trace
-            .dragTime = .start
+            .drag = .app().keyboard.isKeyPressed(.Space) ? .Pan : .Pick
         }
-        else if position.y >= plot.y and position.x < plot.x
+        else if let track = .trackAt(position) where track != NoIndex
         {
-            .drag     = .Tracks
-            .dragTime = .rowOffset
+            .setFocus()
+            .selectTrack(track, modifiers)
+            let localX = position.x - .clientRect().x
+            let size   = .themeMetrics()
+            if .document.tracks[track].rows.count > 1 and localX < size.inspector_LabelGap + size.menuPopup_IconSize + size.action_Gap
+            {
+                .tracks[track].expanded = not .tracks[track].expanded
+                .layoutTracks()
+            }
+
+            return true
         }
         else
         {
             return false
         }
 
+        .stopTimer(ref .pickTimer)
+        .dragPoint  = position
+        .dragTime   = .start
+        .dragOffset = .rowOffset
+        .moved      = false
+        .clearHover()
+        .invalidate()
         .setFocus()
         .captureMouse()
         return true
     }
 
-    private mtd moveDrag(position: Math.Point)
+    private mtd movePointer(position, surfacePosition: Math.Point)
     {
-        let plot     = .plot()
-        let delta    = position - .dragPoint
+        let plot       = .plot()
+        let navigation = .drag == .Pan or (.app().keyboard.isKeyPressed(.Space) and plot.contains(position))
+        if navigation
+        {
+            .app().setFrameCursor(Cursor.from(.Move))
+        }
+
+        let delta = position - .dragPoint
         .moved = .moved or Math.abs(delta.x) + Math.abs(delta.y) >= .themeMetrics().action_Gap
         switch .drag
         {
         case .Scrollbar where plot.height > 0:
             let travel = Math.max(1, plot.height - .scrollbar().height)
-            .scrollRows(cast(f32, .dragTime) + delta.y * (.contentHeight() - plot.height) / travel)
+            .scrollRows(.dragOffset + delta.y * (.contentHeight() - plot.height) / travel)
 
-        case .Trace where .moved and plot.width > 0:
+        case .Pan where .moved and plot.width > 0:
+            if not .app().keyboard.isKeyPressed(.Space)
+            {
+                .releaseDrag(position)
+                return
+            }
+
             .setRange(.dragTime - .span * cast(f64, delta.x / plot.width), .span)
+            .scrollRows(.dragOffset - delta.y)
 
-        case .Tracks where .moved:
-            .scrollRows(cast(f32, .dragTime) - delta.y)
+        case .None where not navigation:
+            .updateHover(position, surfacePosition)
 
         case .None:
-            let hit = .hit(position)
-            if hit.track != .hovered.track or hit.event != .hovered.event
-            {
-                .hovered = hit
-                if .document.contains(hit)
-                {
-                    let event = .document.event(hit)
-                    .toolTip = Format.toString("% · %", .document.eventName(hit), timeText(event.end - event.start))
-                }
-                else
-                {
-                    .toolTip.clear()
-                }
-
-                .invalidate()
-            }
+            .clearHover()
+            .invalidate()
 
         default:
             break
@@ -317,7 +394,7 @@ impl Timeline
 
     private mtd releaseDrag(position: Math.Point)
     {
-        let pick = .drag == .Trace and not .moved
+        let pick = .drag == .Pick and not .moved
         .drag = .None
         .releaseMouse()
         if pick
@@ -325,9 +402,39 @@ impl Timeline
             let location = .hit(position)
             if .document.contains(location)
             {
-                sendSelection(me, location, false)
+                if .document.contains(.selection)
+                {
+                    sendSelection(me, location, false)
+                    return
+                }
+
+                // Opening the inspector moves the plot. Give a second click a chance to hit
+                // the same box before the first one changes the layout.
+                .pendingPick = location
+                .stopTimer(ref .pickTimer)
+                .pickTimer = .addTimer(Time.Duration.fromMilliseconds(.app().mouse.doubleClickTimeMs))
             }
         }
+    }
+
+    private mtd zoomEvent(position: Math.Point)->bool
+    {
+        if .app().keyboard.isKeyPressed(.Space)
+        {
+            return .startDrag(position, .None)
+        }
+
+        let location = .hit(position)
+        if not .document.contains(location)
+        {
+            return false
+        }
+
+        .select(location)
+        let event = .document.event(location)
+        let span  = Math.max(event.end - event.start, .minimumSpan())
+        .setRange((event.start + event.end - span) * 0.5, span)
+        return true
     }
 
     private mtd wheel(position, delta: Math.Point, modifiers: Input.KeyModifiers)->bool
@@ -338,21 +445,40 @@ impl Timeline
             return false
         }
 
-        if not plot.contains(position)
+        if plot.contains(position) and .app().keyboard.isKeyPressed(.Space) and delta.y != 0
         {
-            .scrollRows(.rowOffset - delta.y * .rowUnit() / 12)
+            .zoom(Math.pow(1.007, cast(f64, -delta.y)), cast(f64, (position.x - plot.x) / plot.width))
+            if .drag == .Pan
+            {
+                .dragPoint  = position
+                .dragTime   = .start
+                .dragOffset = .rowOffset
+            }
         }
-        else if modifiers & .Shift or Math.abs(delta.x) > Math.abs(delta.y)
+        else if plot.contains(position) and (modifiers & .Shift or Math.abs(delta.x) > Math.abs(delta.y))
         {
             let amount = delta.x != 0 ? delta.x : delta.y
             .setRange(.start - .span * cast(f64, amount / plot.width), .span)
         }
         else
         {
-            .zoom(Math.pow(1.0025, cast(f64, -delta.y)), cast(f64, (position.x - plot.x) / plot.width))
+            .scrollRows(.rowOffset - delta.y * .rowUnit() / 12)
         }
 
         return true
+    }
+
+    private mtd eventBand(row: DisplayRow, y: f32)->{top, height: f32}
+    {
+        let size   = .themeMetrics()
+        let height = cast(f32, row.units) * .rowUnit()
+        let band   = Math.min(height - 2 * size.action_Gap, size.keycap_Height)
+        return {y + (height - band) * 0.5, band}
+    }
+
+    private mtd markerCenter(row: DisplayRow, y: f32, index: u64)->f32
+    {
+        return y + cast(f32, row.units) * .rowUnit() * (index % 2 ? 0.73 : 0.27)
     }
 
     private mtd paintRuler(painter: *Painter, plot: Math.Rectangle)
@@ -364,16 +490,24 @@ impl Timeline
         let left   = box.x + size.inspector_LabelGap
         let top    = box.y + 2 * gap
         let y      = plot.y - .monoFont.height - 2 * gap
-        painter.fillRoundRect({box.x, box.y, box.width, plot.y - box.y}, size.corner_Control, size.corner_Control,
-                              0, 0, colors.surface)
-        let room    = Math.max(0, plot.x - left - gap)
-        let title   = Painter.elideString(texts().ui_Tracks, .headingFont, room)
-        let count   = Painter.elideString(Format.toString(texts().ui_TrackCount, .document.tracks.count), .monoFont, room)
+        painter.fillRoundRect({box.x, box.y, box.width, plot.y - box.y},
+                              size.corner_Control,
+                              size.corner_Control,
+                              0,
+                              0,
+                              colors.surface)
+        let room      = Math.max(0, plot.x - left - gap)
+        let title     = Painter.elideString(texts().ui_Tracks, .headingFont, room)
+        let countText = .visibleTracks == .document.tracks.count ?
+                        Format.toString(texts().ui_TrackCount, .visibleTracks) :
+                        Format.toString(texts().ui_VisibleTracks, .visibleTracks, .document.tracks.count)
+        let count = Painter.elideString(countText, .monoFont, room)
         painter.drawString(left, top, title, .headingFont, colors.text)
         if not .thumbnail
         {
             painter.drawString(left, y, count, .monoFont, colors.softText)
         }
+
         painter.fillRect({plot.x - 1, box.y, 1, plot.y - box.y}, colors.line)
         painter.pushClippingRect({plot.x, box.y, plot.width, plot.height + plot.y - box.y})
         painter.drawString(plot.x + gap, top, texts().ui_Elapsed, .headingFont, colors.softText)
@@ -430,13 +564,13 @@ impl Timeline
         let size   = .themeMetrics()
         let unit   = .rowUnit()
         let gap    = size.action_Gap
-        let low    = .document.rowAt(.rowOffset / unit)
-        let high   = Math.min(.document.rows.count, .document.rowAt((.rowOffset + plot.height) / unit) + 1)
+        let low    = .rowAt(.rowOffset / unit)
+        let high   = Math.min(.rows.count, .rowAt((.rowOffset + plot.height) / unit) + 1)
         let room   = Math.max(0, plot.x - box.x - 2 * size.inspector_LabelGap)
         painter.pushClippingRect({box.x, plot.y, box.width, plot.height})
         for index in low until high
         {
-            let row    = ref .document.rows[index]
+            let row    = ref .rows[index]
             let track  = ref .document.tracks[row.track]
             let y      = plot.y + cast(f32, row.top) * unit - .rowOffset
             let height = cast(f32, row.units) * unit
@@ -453,28 +587,20 @@ impl Timeline
                 painter.fillRect({box.x, y, box.width, height}, Color.lerp(colors.ground, colors.raised, 0.26))
             }
 
-            if row.track == .selection.track
+            if .tracks[row.track].selected
             {
                 painter.fillRect({box.x, y, plot.x - box.x, height}, colors.selection)
-                painter.fillRect({box.x, y, 2, height}, colors.arc)
+            }
+
+            if row.track == .selection.track or .tracks[row.track].selected
+            {
+                painter.fillRect({box.x, y, size.focusRing_Size, height}, colors.arc)
             }
 
             if not row.row
             {
                 painter.fillRect({box.x, y, box.width, 1}, colors.line)
-                let dot   = size.corner_Control
-                let color = colors.series[track.palette]
-                let left  = box.x + size.inspector_LabelGap
-                let extra = track.displayDetail()
-                let top   = extra.isEmpty() ? y + (height - .labelFont.height) * 0.5 : y + gap
-                painter.fillRoundRect({left, top + (.labelFont.height - dot) * 0.5, dot, dot}, size.corner_Chip, size.corner_Chip, color)
-                let label = Painter.elideString(track.label, .headingFont, Math.max(0, room - dot - 2 * gap))
-                painter.drawString(left + dot + 2 * gap, top, label, .headingFont, colors.text)
-                if not extra.isEmpty()
-                {
-                    let detail = Painter.elideString(extra, .monoFont, Math.max(0, room - dot - 2 * gap))
-                    painter.drawString(left + dot + 2 * gap, top + .labelFont.height, detail, .monoFont, colors.softText)
-                }
+                .paintTrackHeader(painter, row.track, box.x + size.inspector_LabelGap, y, room, height)
             }
         }
 
@@ -519,7 +645,7 @@ impl Timeline
 
         for index in low until high
         {
-            let row = ref .document.rows[index]
+            let row = ref .rows[index]
             if row.row != NoIndex
             {
                 let y = plot.y + cast(f32, row.top) * unit - .rowOffset
@@ -546,21 +672,20 @@ impl Timeline
         let end     = .start + .span
         let pixel   = .span / plot.width
         let inset   = size.action_Gap
-        let height  = cast(f32, row.units) * .rowUnit()
-        let band    = Math.min(height - 2 * inset, size.keycap_Height)
-        let top     = y + (height - band) * 0.5
+        let band    = .eventBand(row, y)
         let radius  = size.corner_Chip
-        let stripe  = row.track % 2 ? Color.lerp(colors.ground, colors.raised, 0.26) : colors.ground
-        let series  = colors.series[track.palette]
-        let tint    = Color.lerp(stripe, series, row.row ? 0.29 : 0.46)
-        let hoverTint = Color.lerp(stripe, series, 0.62)
-        var ink = colors.text
-        ink.ensureContrast(tint, 4.5)
-        var hoverInk = colors.text
-        hoverInk.ensureContrast(hoverTint, 4.5)
-        let waitTint = Color.lerp(stripe, colors.softText, 0.18)
-        let hoverWait = Color.lerp(stripe, colors.softText, 0.30)
-        var at      = track.firstEndingAt(row.row, .start)
+        var tints, hoverTints, inks, hoverInks: [NameColorCount] Color
+        for color in NameColorCount
+        {
+            tints[color]      = Color.lerp(colors.ground, colors.series[color], 0.46)
+            hoverTints[color] = Color.lerp(colors.ground, colors.series[color], 0.62)
+            inks[color]       = colors.text
+            hoverInks[color]  = colors.text
+            inks[color].ensureContrast(tints[color], 4.5)
+            hoverInks[color].ensureContrast(hoverTints[color], 4.5)
+        }
+
+        var at = track.firstEndingAt(row.row, .start)
         while at < indexes.count
         {
             let index = indexes[at]
@@ -570,14 +695,21 @@ impl Timeline
                 break
             }
 
+            if event.end < .start
+            {
+                at += 1
+                continue
+            }
+
             let selected = row.track == .selection.track and index == .selection.event
             let hover    = row.track == .hovered.track and index == .hovered.event
+            let palette  = .document.nameColors[event.name]
             let left     = Math.max(plot.x, .xAt(plot, event.start))
             let right    = Math.min(plot.right(), .xAt(plot, event.end))
             if track.role == .Opening and event.start == event.end
             {
-                let center = y + height * (at % 2 ? 0.73 : 0.27)
-                let marker = selected ? colors.arc : hover ? colors.text : series
+                let center = .markerCenter(row, y, at)
+                let marker = selected ? colors.arc : hover ? hoverTints[palette] : colors.series[palette]
                 painter.fillRect({left, center - 2 * inset, 1, 4 * inset}, marker)
                 painter.fillRoundRect({left - inset * 0.5, center - inset * 0.5, inset, inset}, radius, radius, marker)
                 let next = at + 2 < indexes.count ? Math.min(plot.right(), .xAt(plot, track.events[indexes[at + 2]].start)) : plot.right()
@@ -592,9 +724,9 @@ impl Timeline
                 continue
             }
 
-            let width    = Math.max(Math.isFinite(event.value) or (event.end == event.start and (selected or hover)) ? 3 : 1, right - left)
-            let color = selected ? colors.arc : event.wait ? (hover ? hoverWait : waitTint) : hover ? hoverTint : tint
-            let box = Math.Rectangle{left, top, Math.max(1, width - (width >= 3 ? 1 : 0)), band}
+            let width = Math.max(Math.isFinite(event.value) or (event.end == event.start and (selected or hover)) ? 3 : 1, right - left)
+            let color = selected ? colors.arc : hover ? hoverTints[palette] : tints[palette]
+            let box   = Math.Rectangle{left, band.top, Math.max(1, width - (width >= 3 ? 1 : 0)), band.height}
             if box.width >= 2 * radius
             {
                 painter.fillRoundRect(box, radius, radius, color)
@@ -605,7 +737,9 @@ impl Timeline
             }
 
             let related = (row.track == linked.track and index == linked.event) or
-                          (selectedFrame >= 0 and track.role == .Queue and event.frame == selectedFrame)
+                          (selectedFrame >= 0 and
+                           track.role == .Queue and
+                           event.frame == selectedFrame)
             if not selected and related
             {
                 if box.width >= 2 * radius
@@ -622,12 +756,18 @@ impl Timeline
             {
                 let label   = .document.names[event.name].toString()
                 let clipped = Painter.elideString(label, .monoFont, width - 2 * inset)
-                painter.drawString(left + inset, top + (band - .monoFont.height) * 0.5, clipped, .monoFont,
-                                   selected ? colors.onArc : event.wait ? colors.text : hover ? hoverInk : ink)
+                painter.drawString(left + inset,
+                                   band.top + (band.height - .monoFont.height) * 0.5,
+                                   clipped,
+                                   .monoFont,
+                                   selected ? colors.onArc : hover ? hoverInks[palette] : inks[palette])
             }
 
             at += 1
-            if width <= 1 and at < indexes.count and track.events[indexes[at]].end < event.end + pixel
+            if width <= 1 and
+               not track.isFrame and
+               at < indexes.count and
+               track.events[indexes[at]].end < event.end + pixel
             {
                 at = Math.max(at, track.firstEndingAt(row.row, event.end + pixel))
             }
@@ -637,7 +777,11 @@ impl Timeline
 
 private impl IWnd for Timeline
 {
-    mtd impl onResizeEvent(_: *ResizeEvent) => .scrollRows(.rowOffset)
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        .clearHover()
+        .scrollRows(.rowOffset)
+    }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
@@ -669,25 +813,61 @@ private impl IWnd for Timeline
         .paintRows(painter, plot)
     }
 
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        if evt.timer == .pickTimer
+        {
+            .stopTimer(ref .pickTimer)
+            sendSelection(me, .pendingPick, false)
+        }
+    }
+
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
         let position = .surfaceToLocal(evt.surfacePos)
         switch evt.kind
         {
-        case .Pressed where evt.button == .Left: evt.accepted = .startDrag(position)
-        case .Move:                              .moveDrag(position)
-        case .Released where .drag != .None:     .releaseDrag(position)
-        case .Wheel:                             evt.accepted = .wheel(position, evt.delta, evt.modifiers)
+        case .Pressed where evt.button == .Left:
+            evt.accepted = .startDrag(position, evt.modifiers)
 
-        case .Leave: .hovered = {}
+        case .DoubleClick where evt.button == .Left:
+            evt.accepted = .zoomEvent(position)
+
+        case .Released where evt.button == .Left and .drag != .None:
+            .releaseDrag(position)
+
+        case .Released where evt.button == .Right:
+            evt.accepted = .openTrackMenu(position, evt.surfacePos)
+
+        case .Move:
+            .movePointer(position, evt.surfacePos)
+
+        case .Wheel:
+            evt.accepted = .wheel(position, evt.delta, evt.modifiers)
+
+        case .Leave:
+            .clearHover()
             .invalidate()
 
-        default: evt.accepted = false
+        default:
+            evt.accepted = false
         }
     }
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
+        if evt.key == .Space and evt.modifiers == .None and evt.kind != .Character
+        {
+            .clearHover()
+            .invalidate()
+            if evt.kind == .Released and .drag == .Pan
+            {
+                .releaseDrag(.dragPoint)
+            }
+
+            return
+        }
+
         if evt.kind != .Pressed or evt.modifiers != .None
         {
             evt.accepted = false
@@ -709,6 +889,23 @@ private impl IWnd for Timeline
         default:                   evt.accepted = false
         }
     }
+}
+
+private func tipExcerpt(text: string, limit: u64)->String
+{
+    var end = Math.min(text.count, limit)
+    while end < text.count and end > 0 and (text[end] & 0xC0) == 0x80
+    {
+        end -= 1
+    }
+
+    var excerpt = safeMediaText(text[until end])
+    if end < text.count
+    {
+        excerpt += "…"
+    }
+
+    return excerpt
 }
 
 func timeText(microseconds: f64)->String

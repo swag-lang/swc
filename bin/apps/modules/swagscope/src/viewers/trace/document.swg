@@ -3,9 +3,10 @@
 
 using Core, Core.Errors
 
-const NoIndex      = Swag.U32.Max
-const EventLimit   = 5_000_000_u64
-const OverviewBins = 512_u32
+const NoIndex        = Swag.U32.Max
+const EventLimit     = 5_000_000_u64
+const OverviewBins   = 512_u32
+const NameColorCount = 4_u32
 
 struct Event
 {
@@ -57,33 +58,26 @@ struct Track
 {
     label, group, id: String
     process:          u32
-    firstRow:         u32
     isFrame:          bool
     role:             TrackRole = .Thread
     palette:          u32
     events:           Array!{Event}
     rows:             Array!{Row}
-}
-
-struct DisplayRow
-{
-    track, row: u32     // NoIndex identifies the group heading before a track.
-    top, units: u32     // Offset and height in layout units, independent of the window scale.
+    frameEnds:        Array!{f64}
 }
 
 struct Document
 {
-    names:    Array!{String}
-    tracks:   Array!{Track}
-    frames:   HashTable!{s64, Location}
-    gpuBounds: HashTable!{s64, FrameBounds}
-    arguments: Array!{u8}
-    rows:     Array!{DisplayRow}
-    overview: [OverviewBins] f32
-    count:    u64
-    origin:   f64
-    duration: f64
-    contentUnits: u32
+    names:      Array!{String}
+    tracks:     Array!{Track}
+    nameColors: Array!{u32}
+    frames:     HashTable!{s64, Location}
+    gpuBounds:  HashTable!{s64, FrameBounds}
+    arguments:  Array!{u8}
+    overview:   [OverviewBins] f32
+    count:      u64
+    origin:     f64
+    duration:   f64
 }
 
 private struct OccupiedRow
@@ -126,6 +120,13 @@ impl Track
             return 0
         })
 
+        if .isFrame
+        {
+            .rows.add(Row{})
+            .frameEnds.reserve(.events.count)
+        }
+
+        var frameEnd: f64
         var occupied = PriorityQueue!{OccupiedRow}.create(func(a, b) => a.end < b.end ? -1 : a.end > b.end ? 1 : 0)
         var free     = PriorityQueue!{u32}.create(func(a, b) => deref a < deref b ? -1 : deref a > deref b ? 1 : 0)
         var parents, lastChild: Array!{u32}
@@ -137,21 +138,32 @@ impl Track
             event.own     = event.end - event.start
             event.covered = event.start
 
-            // A row never overlaps itself, so its ending times can be searched directly.
-            while occupied.count and occupied.peekPtr().end <= event.start
+            if .isFrame
             {
-                free.push(occupied.pop().row)
+                // Frame spans share one row even when they overlap. Search their running maximum.
+                event.row = 0
+                .rows[0].events.add(cast(u32, index))
+                frameEnd = Math.max(frameEnd, event.end)
+                .frameEnds.add(frameEnd)
             }
-
-            let row = free.count ? free.pop() : cast(u32, .rows.count)
-            if row == .rows.count
+            else
             {
-                .rows.add(Row{})
-            }
+                // Other rows never overlap themselves, so their ending times can be searched directly.
+                while occupied.count and occupied.peekPtr().end <= event.start
+                {
+                    free.push(occupied.pop().row)
+                }
 
-            event.row = row
-            .rows[row].events.add(cast(u32, index))
-            occupied.push({end: event.end, row: row})
+                let row = free.count ? free.pop() : cast(u32, .rows.count)
+                if row == .rows.count
+                {
+                    .rows.add(Row{})
+                }
+
+                event.row = row
+                .rows[row].events.add(cast(u32, index))
+                occupied.push({end: event.end, row: row})
+            }
 
             while parents.count
             {
@@ -194,7 +206,8 @@ impl Track
         while low < high
         {
             let middle = low + (high - low) / 2
-            if .events[indexes[middle]].end < time
+            let end    = .isFrame ? .frameEnds[middle] : .events[indexes[middle]].end
+            if end < time
             {
                 low = middle + 1
             }
@@ -238,7 +251,7 @@ impl Document
         {
             try reader.startRead(bytes[node.keyStart until node.keyEnd])
             let name = try reader.readNative!{String}()
-            let raw = bytes[node.start until node.end]
+            let raw  = bytes[node.start until node.end]
             var value: String
             if node.kind == .String
             {
@@ -254,27 +267,6 @@ impl Document
         }
 
         return result
-    }
-
-    mtd const rowAt(position: f32)->u64
-    {
-        var low = 0_u64
-        var high = .rows.count
-        while low < high
-        {
-            let middle = low + (high - low) / 2
-            let row = ref .rows[middle]
-            if cast(f32, row.top + row.units) <= position
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low
     }
 
     mtd finish() fail
@@ -365,10 +357,10 @@ impl Document
             return Utf8.compare(a.id, b.id)
         })
 
-        var difference:    [OverviewBins + 1] s32
-        let scale = cast(f64, OverviewBins) / .duration
+        var difference: [OverviewBins + 1] s32
+        let scale           = cast(f64, OverviewBins) / .duration
         var previousProcess = NoIndex
-        var palette = 3_u32
+        var palette         = 3_u32
         for ref track, trackIndex in .tracks
         {
             try checkCancelled()
@@ -385,12 +377,6 @@ impl Document
                     palette = palette % 3 + 1
                 }
 
-                if not track.group.isEmpty() and track.group != track.label
-                {
-                    .rows.add({cast(u32, trackIndex), NoIndex, .contentUnits, 2})
-                    .contentUnits += 2
-                }
-
                 previousProcess = track.process
             }
 
@@ -400,13 +386,6 @@ impl Document
             case .Frame:   track.palette = 2
             case .Queue:   track.palette = 3
             default:       track.palette = palette
-            }
-            track.firstRow = cast(u32, .rows.count)
-            for row in track.rows.count
-            {
-                let units = row ? 2_u32 : 4_u32
-                .rows.add({cast(u32, trackIndex), cast(u32, row), .contentUnits, units})
-                .contentUnits += units
             }
 
             for ref event, index in track.events
@@ -418,6 +397,7 @@ impl Document
                     difference[startBin]   += 1
                     difference[endBin + 1] -= 1
                 }
+
                 if event.frame >= 0 and track.isFrame and not .frames.tryFind(event.frame)
                 {
                     .frames.add(event.frame, {cast(u32, trackIndex), cast(u32, index)})
@@ -473,6 +453,7 @@ impl Builder
         let index = cast(u32, .document.names.count)
         .dictionary.add(key, index)
         .document.names.add(key)
+        .document.nameColors.add(Hash.hash32(name) % NameColorCount)
         return index
     }
 

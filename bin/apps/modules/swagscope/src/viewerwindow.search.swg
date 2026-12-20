@@ -938,7 +938,11 @@ impl ViewerWindow
             return
         }
 
-        .searchShown = true
+        if not .traceSearchNavigation()
+        {
+            .searchShown = true
+        }
+
         .searchBar.show()
         if .searchComparison != .lineComparison()
         {
@@ -969,6 +973,12 @@ impl ViewerWindow
                 .explorer!.focusContent()
             }
 
+            return
+        }
+
+        if .traceSearchNavigation()
+        {
+            .viewerFocusTarget()?.setFocus()
             return
         }
 
@@ -1063,7 +1073,7 @@ impl ViewerWindow
         .refreshSearchPresentation()
         .searchBox.enable(available)
         .searchOptionsButton.enable(available)
-        .searchBar.show(available and .searchShown and not .isExploring())
+        .searchBar.show(available and (.searchShown or .traceSearchNavigation() != null) and not .isExploring())
         .updateDocumentInsets()
         .documentHost.applyLayout()
         .currentActions?.show()

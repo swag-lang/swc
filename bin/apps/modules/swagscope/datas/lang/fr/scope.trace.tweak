@@ -8,6 +8,7 @@ ui_QueueId File %
 ui_Overview Vue d’ensemble
 ui_Elapsed Temps écoulé
 ui_TrackCount % pistes
+ui_VisibleTracks % pistes sur %
 ui_Tracks Pistes
 ui_Track Piste %
 ui_Process Processus %
@@ -27,7 +28,7 @@ ui_Children Événements imbriqués
 ui_Arguments Détails de l’événement
 ui_AssetType Type de ressource
 ui_BytesRead Octets lus
-ui_Find Rechercher un événement
+ui_Find Rechercher des événements
 cmd_Fit Afficher toute la trace
 cmd_ZoomIn Agrandir le zoom
 cmd_ZoomOut Réduire le zoom
@@ -36,6 +37,18 @@ cmd_Select Sélectionner un événement
 cmd_Clear Fermer les détails
 cmd_Inspect Lire l’état de la chronologie
 cmd_Range Afficher une plage de temps
+cmd_HideTracks Masquer les pistes sélectionnées
+cmd_ShowTracks Afficher toutes les pistes
+cmd_ExpandTracks Développer les pistes sélectionnées
+cmd_CollapseTracks Réduire les pistes sélectionnées
+cmd_ExpandAllTracks Développer toutes les pistes
+cmd_CollapseAllTracks Réduire toutes les pistes
+desc_HideTracks Masque les pistes sélectionnées dans la chronologie.
+desc_ShowTracks Rétablit toutes les pistes masquées.
+desc_ExpandTracks Affiche les lignes d’événements imbriqués dans les pistes sélectionnées.
+desc_CollapseTracks Ramène les pistes sélectionnées à une seule ligne.
+desc_ExpandAllTracks Affiche les lignes d’événements imbriqués dans toutes les pistes visibles.
+desc_CollapseAllTracks Ramène chaque piste visible à une seule ligne.
 desc_Fit Affiche toute la durée de la capture.
 desc_ZoomIn Agrandit le centre de la plage de temps visible.
 desc_ZoomOut Affiche une plage de temps plus large autour du centre.

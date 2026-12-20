@@ -1261,6 +1261,38 @@ SWC_TEST_BEGIN(RegAlloc_LivenessRowsPreserveGlobalBitsAcrossStorageReuse)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(RegAlloc_LivenessSharesUnchangedChunksAcrossRows)
+{
+    MicroLivenessMatrix       matrix;
+    std::array<uint64_t, 322> first{};
+    std::ranges::fill(std::span(first).subspan(7, 57), 3);
+    std::ranges::fill(std::span(first).subspan(128), 5);
+    auto second = first;
+    second[129] = 9;
+    matrix.reset(2, static_cast<uint32_t>(first.size()), true, true);
+    matrix.assignRow(0, 7, std::span(first).subspan(7));
+    matrix.assignRow(1, 7, std::span(second).subspan(7));
+    matrix.finishRows();
+
+    const auto firstRow  = matrix.row(0);
+    const auto secondRow = matrix.row(1);
+    if (firstRow.chunks.size() != 6 || secondRow.chunks.size() != 6 ||
+        firstRow.chunks[0] != secondRow.chunks[0] || firstRow.chunks[1] != 0 ||
+        firstRow.chunks[2] == secondRow.chunks[2] || firstRow.chunks[5] != secondRow.chunks[5])
+        return Result::Error;
+
+    std::array<uint64_t, 322> decoded{};
+    firstRow.copyTo(decoded);
+    if (decoded != first)
+        return Result::Error;
+    decoded.fill(0);
+    for (const auto [index, bits] : secondRow)
+        decoded[index] = bits;
+    if (decoded != second || secondRow[6] != 0 || secondRow[65] != 0 || secondRow[129] != 9 || secondRow[322] != 0)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_BlockLivenessMatchesInstructionFixedPoint)
 {
     MicroBlockLiveness solver;
@@ -1290,6 +1322,17 @@ SWC_TEST_BEGIN(RegAlloc_BlockLivenessMatchesInstructionFixedPoint)
         graph.defs[10] = {2, 191};
         graph.uses[11] = {191};
         SWC_RESULT(verifyBlockLiveness(solver, graph, words));
+
+        // Move reads and writes into different chunks, including the final partial chunk.
+        constexpr uint32_t wideWords = 257;
+        graph.edge(3, 5);
+        graph.edge(7, 5);
+        graph.uses[1].push_back(4099);
+        graph.defs[3].push_back(4099);
+        graph.uses[7].push_back(8193);
+        graph.defs[9].push_back(8193);
+        graph.uses[11].push_back(wideWords * 64 - 1);
+        SWC_RESULT(verifyBlockLiveness(solver, graph, wideWords));
     }
 
     // An isolated self-loop on every instruction, and a lone instruction without edges.

@@ -2254,6 +2254,11 @@ impl Application
         var evt = DestroyEvent{}
         wnd.sendEvent(ref evt)
 
+        if wnd.parent is SurfaceWnd as frame where frame.view != null and frame.view == wnd
+        {
+            frame.view = null
+        }
+
         .unregisterWnd(wnd)
 
         // Remove from parent

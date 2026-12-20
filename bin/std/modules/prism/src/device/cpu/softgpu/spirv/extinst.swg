@@ -130,13 +130,13 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     case GlslOp.Sin:
         for i in n
         {
-            f[d + i] = Math.sin(f[a + i])
+            f[d + i] = cast(f32, Math.sin(cast(f64, f[a + i])))
         }
 
     case GlslOp.Cos:
         for i in n
         {
-            f[d + i] = Math.cos(f[a + i])
+            f[d + i] = cast(f32, Math.cos(cast(f64, f[a + i])))
         }
 
     case GlslOp.Tan:

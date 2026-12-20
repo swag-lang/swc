@@ -561,6 +561,13 @@ using Swag, Core
     input[1] = 0x3F40_0000     // The product of its coordinates.
     let solidAngle = runWords("trans.spv", input, 152)
     Swag.require(solidAngle[6] == 0x3EE0_5512)
+
+    // Sample angles at which the host's single-precision sine and cosine differ.
+    input[0] = 0x3DB4_A43E
+    input[2] = 0x3E4E_8F4A
+    let directions = runWords("trans.spv", input, 152)
+    Swag.require(directions[0] == 0x3DB4_684D)
+    Swag.require(directions[20] == 0x3F7A_CF2C)
 }
 
 // Opcode family `nofma`: 8 invocations, 7 words each.

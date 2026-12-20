@@ -256,10 +256,39 @@ impl VulkanDevice
         endStage("Create Vulkan instance")
         try result.pickPhysicalDevice()
         endStage("Select graphics adapter")
-        try result.createDevice()
-        endStage("Create graphics device and queues")
-        try result.createCaches(profile)
-        endStage("Open graphics pipeline cache")
+
+        scope
+        {
+            // The adapter and driver identify the cache as soon as the physical device is selected.
+            let cachePath = result.pipelineCachePath()
+            var pipelineData: Array!{u8}
+            var cacheRead: Swag.Work
+            cacheRead.submit(func|path = cachePath.toString(), profile, ref pipelineData|()
+            {
+                let start = profile ? snapshotNow() : 0
+                if File.exists(path)
+                {
+                    pipelineData = catch File.readAllBytes(path) orelse Array!{u8}{}
+                }
+
+                discard (profile?.recordStartupWork("Read Vulkan pipeline cache file", start) orelse 0)
+            })
+
+            try result.createDevice()
+            endStage("Create graphics device and queues")
+            result.openShaderCache()
+            endStage("Open cooked shader cache")
+            let awaitingCache = not cacheRead.isDone()
+            cacheRead.wait()
+            if awaitingCache
+            {
+                endStage("Wait for Vulkan pipeline cache file")
+            }
+
+            try result.createPipelineCache(pipelineData.toSlice())
+            endStage("Create Vulkan pipeline cache")
+        }
+
         result.shaderCache.setCompileObserver(onCompile)
         try result.createTables()
         endStage("Create Vulkan descriptor tables")
@@ -881,10 +910,9 @@ internal impl VulkanDevice
         return host and device ? HostDomain : .VK_TIME_DOMAIN_DEVICE_KHR
     }
 
-    // Opens the tiers of the cooked shaders, the thread that cooks them, and the pipeline cache.
-    mtd createCaches(profile: maybe *ProfileSnapshot) fail
+    // Opens the tiers of the cooked shaders and starts their workers.
+    mtd openShaderCache()
     {
-        var stageStart = profile ? snapshotNow() : 0
         catch Directory.create(.cacheDirectory, true)
         var baked = String.from(.options.bakedShaders)
         if baked.isEmpty()
@@ -917,20 +945,12 @@ internal impl VulkanDevice
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
         .cookThread.start("Prism Shader", .Background)
         .imageExecutor.start("Prism Upload")
-        stageStart = profile?.recordStartupWork("Open cooked shader cache", stageStart) orelse 0
+    }
 
-        var data: Array!{u8}
-        let path = .pipelineCachePath()
-        if File.exists(path)
-        {
-            data = catch File.readAllBytes(path) orelse Array!{u8}{}
-        }
-
-        stageStart = profile?.recordStartupWork("Read Vulkan pipeline cache file", stageStart) orelse 0
-
-        var info = VkPipelineCacheCreateInfo{initialDataSize: data.count, pInitialData: data.buffer}
+    mtd createPipelineCache(data: [..] const u8) fail
+    {
+        let info = VkPipelineCacheCreateInfo{initialDataSize: data.count, pInitialData: data.buffer}
         try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref .pipelineCache), "vkCreatePipelineCache")
-        discard (profile?.recordStartupWork("Create Vulkan pipeline cache", stageStart) orelse 0)
     }
 
     // Returns the file of the pipeline cache, named after the device.
@@ -959,7 +979,7 @@ internal impl VulkanDevice
         }
 
         data.resize(size)
-        discard catch File.writeAllBytes(.pipelineCachePath(), data.toSlice())
+        catch Cook.writeReplacing(.pipelineCachePath(), data.toSlice())
     }
 
     // Fills the features the device reports.

@@ -2,6 +2,21 @@
 
 using Core, Core.Math
 
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    let before   = renderer.resetViewPasses()
+    before.paneKeys.add(10)
+    before.blendKeys.add(20)
+    let panes = before.paneKeys.buffer
+    let blend = before.blendKeys.buffer
+
+    let after = renderer.resetViewPasses()
+    Swag.require(after.paneKeys.isEmpty() and after.paneKeys.buffer == panes)
+    Swag.require(after.blendKeys.isEmpty() and after.blendKeys.buffer == blend)
+}
+
 // What one recorded draw binds and pushes.
 struct RecordedDraw
 {

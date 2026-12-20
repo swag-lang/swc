@@ -199,7 +199,38 @@ internal struct ViewPreparation
 // them so that the jobs that record the passes may run after the declarations return.
 internal struct ViewPasses
 {
-    recorders:            Array!{IRenderPass}
+    using storage: ViewPassStorage
+    using state:   ViewPassState
+}
+
+// Arrays grow with the number of passes. Their capacity can be reused by the next view.
+internal struct ViewPassStorage
+{
+    recorders:     Array!{IRenderPass}
+    paneKeys:      Array!{u64}
+    blendKeys:     Array!{u64}
+    shadowPasses:  Array!{ShadowPass}
+    shadowRows:    Array!{ShadowRowPass}
+    filterPasses:  Array!{ShadowFilterPass}
+    filterTargets: Array!{GraphResource}
+}
+
+internal impl ViewPassStorage
+{
+    mtd clear()
+    {
+        .recorders.clear()
+        .paneKeys.clear()
+        .blendKeys.clear()
+        .shadowPasses.clear()
+        .shadowRows.clear()
+        .filterPasses.clear()
+        .filterTargets.clear()
+    }
+}
+
+internal struct ViewPassState
+{
     pickingPass:          PickingPass
     palettePass:          JointPalettePass
     clusterPass:          LightClusterPass
@@ -225,8 +256,6 @@ internal struct ViewPasses
     rearDepthPass:        TransmissionDepthPass
     alphaClearPasses:     [6] AlphaClearPass
     alphaResolvePasses:   [6] AlphaResolvePass
-    paneKeys:             Array!{u64}
-    blendKeys:            Array!{u64}
     blendOcclusion:       TransparentVisibilityPass
     blendOcclusionFilter: ScreenDispatch
     glassReflections:     GlassReflectionPass
@@ -243,11 +272,7 @@ internal struct ViewPasses
     virtualLoad:          VirtualPagePass     // Starts the moving slots from the static depths of their pages.
     virtualReadback:      VirtualPagePass
     virtualFilterCopies:  [2] VirtualPagePass
-    shadowPasses:         Array!{ShadowPass}
-    shadowRows:           Array!{ShadowRowPass}
     movingPages:          ShadowPagesPass     // The moving casters of every page slot of the virtual shadow maps.
-    filterPasses:         Array!{ShadowFilterPass}
-    filterTargets:        Array!{GraphResource}
 }
 
 // The jobs that upload what the passes of a view read besides its draws.

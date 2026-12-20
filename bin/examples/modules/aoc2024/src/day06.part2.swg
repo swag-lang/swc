@@ -94,8 +94,7 @@ internal var w, h: s32
 
 func day6B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "6.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day06.txt"))
 
     var arr0:   Array!{u8}
     var sx, sy: s32

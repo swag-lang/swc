@@ -41,10 +41,9 @@ using Core
 
 func day8B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "8.txt")
-    let lines    = expect File.readAllLines(dataPath)
-    let h        = lines.count
-    let w        = lines[0].length
+    let lines = expect File.readAllLines(puzzleInputPath("day08.txt"))
+    let h     = lines.count
+    let w     = lines[0].length
 
     var antennas:  Array!{{ f: u8, x, y: s64 }}
     var antinodes: HashSet!{{ x, y: u32 }}

@@ -36,8 +36,7 @@ func day9BA()
         x += 1
     Swag.print(x)*/
 
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "9.txt")
-    let line     = expect File.readAllText(dataPath)
+    let line = expect File.readAllText(puzzleInputPath("day09.txt"))
 
     var map: Array!{{ what, num: s64 }}
 
@@ -121,8 +120,7 @@ func day9BB()
 
     // Time.Stopwatch.scopeMeasure()
 
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "9.txt")
-    var line     = expect File.readAllText(dataPath)
+    var line = expect File.readAllText(puzzleInputPath("day09.txt"))
 
     var filesBySize: [10] Array!{s32}
     var moved:       HashTable!{s32, u8}

@@ -22,8 +22,7 @@ using Core
 
 func day3A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "3.txt")
-    let line     = expect File.readAllText(dataPath)
+    let line = expect File.readAllText(puzzleInputPath("day03.txt"))
 
     var r     = expect Parser.RegExp.create(#raw "mul\(\d+,\d+\)")
     let d     = r.grepAll(line)

@@ -93,8 +93,7 @@ using Core
 
 func day6A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "6.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day06.txt"))
 
     var arr:    Array!{u8}
     var sx, sy: s32

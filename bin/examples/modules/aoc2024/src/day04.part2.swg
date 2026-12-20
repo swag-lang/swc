@@ -30,8 +30,7 @@ using Core
 
 func day4B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "4.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day04.txt"))
 
     func test(a, b, c, d, e: rune)->bool
     {

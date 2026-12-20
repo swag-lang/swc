@@ -4106,6 +4106,14 @@ private impl RenderCpu
     internal func sampleBilinearTexels4(source: *const Image, texelX, texelY: Math.Simd.F32x4)->Math.Simd.U8x16 =>
         samplePackedBilinearTexels4!{PixelFormat.BGRA8}(source, texelX, texelY)
 
+    // Interpolate local coordinates in the same order as the packed texture sampler.
+    #[Swag.Inline]
+    func texturePoint(p0, p1, p2: Vector2, w0, w1, w2: f32)->Vector2
+    {
+        return {Math.mulAdd(w2, p2.x, Math.mulAdd(w1, p1.x, w0 * p0.x)),
+                Math.mulAdd(w2, p2.y, Math.mulAdd(w1, p1.y, w0 * p0.y))}
+    }
+
     func drawTextureSpan!{Format: PixelFormat, Stenciled: bool, Advanced: bool, Geometry: LinearTextureGeometry, PointSample: bool}(batch: *RasterBatch, source: *const Image, triangle: *const TriangleSpan, paintRect: Vector4, matte: maybe [*] u8, blend: BlendingMode, coverageWeights: [3] f32 = [1_f32, 1, 1], covWidth = 1.0_f32)
     {
         let paintWidth  = Math.max(paintRect.z - paintRect.x, 0.000001)
@@ -4480,11 +4488,11 @@ private impl RenderCpu
                                     let bary0  = Math.mulAdd(-dy[0], center - origin[0].x, c0) * invArea
                                     let bary1  = Math.mulAdd(-dy[1], center - origin[1].x, c1) * invArea
                                     let bary2  = Math.mulAdd(-dy[2], center - origin[2].x, c2) * invArea
-                                    let local  = p0 * bary0 + p1 * bary1 + p2 * bary2
+                                    let local  = texturePoint(p0, p1, p2, bary0, bary1, bary2)
                                     let localU = (local.x - paintRect.x) / paintWidth
                                     let localV = 1.0 - (local.y - paintRect.y) / paintHeight
-                                    fxs[lane] = Math.saturate(localU) * source.width - 0.5
-                                    fys[lane] = (1.0 - Math.saturate(localV)) * source.height - 0.5
+                                    fxs[lane] = Math.mulAdd(Math.saturate(localU), cast(f32, source.width), -0.5)
+                                    fys[lane] = Math.mulAdd(1.0 - Math.saturate(localV), cast(f32, source.height), -0.5)
                                 }
 
                                 texelU = Math.Simd.load(fxs.buffer)
@@ -4650,7 +4658,7 @@ private impl RenderCpu
 
                 // Keep the general sampler's barycentric and normalized coordinates, including
                 // their rounding. The only difference is resolving paint and format once.
-                let pos = p0 * w0 + p1 * w1 + p2 * w2
+                let pos = texturePoint(p0, p1, p2, w0, w1, w2)
                 let u   = (pos.x - paintRect.x) / paintWidth
                 let v   = 1.0 - (pos.y - paintRect.y) / paintHeight
                 #static if PointSample
@@ -4662,8 +4670,8 @@ private impl RenderCpu
                 }
                 else
                 {
-                    let fx  = Math.saturate(u) * source.width - 0.5
-                    let fy  = (1.0 - Math.saturate(v)) * source.height - 0.5
+                    let fx  = Math.mulAdd(Math.saturate(u), cast(f32, source.width), -0.5)
+                    let fy  = Math.mulAdd(1.0 - Math.saturate(v), cast(f32, source.height), -0.5)
                     let ix  = Math.floor(fx)
                     let iy  = Math.floor(fy)
                     let col = cast(s32, ix)

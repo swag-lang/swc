@@ -319,7 +319,7 @@ public impl LinePath
             ma += Math.ConstF32.TwoPi
         }
 
-        let newEndPoint = Vector2{centerX + (Math.sin(ma) * radiusX), centerY + (-Math.cos(ma) * radiusY)}
+        let newEndPoint = arcPoint({centerX, centerY}, {radiusX, radiusY}, ma)
         if newEndPoint.isEqualEpsilon(.endPoint)
         {
             return
@@ -867,7 +867,14 @@ impl LinePath
     }
 
     // Returns the point of an arc at `angle`, as [[Pixel.LinePath.arcTo]] parameterizes it.
-    private func arcPoint(center, radii: Vector2, angle: f32)->Vector2 => Vector2{center.x + Math.sin(angle) * radii.x, center.y - Math.cos(angle) * radii.y}
+    private func arcPoint(center, radii: Vector2, angle: f32)->Vector2
+    {
+        // Use the same rounded arc points when flattening and joining the contour.
+        let radians = cast(f64, angle)
+        let sine    = cast(f32, Math.sin(radians))
+        let cosine  = cast(f32, Math.cos(radians))
+        return {Math.mulAdd(sine, radii.x, center.x), Math.mulAdd(-cosine, radii.y, center.y)}
+    }
 
     // Returns the direction an arc travels at `angle`, per radian.
     private func arcTangent(radii: Vector2, angle: f32)->Vector2 => Vector2{Math.cos(angle) * radii.x, Math.sin(angle) * radii.y}
@@ -1192,8 +1199,7 @@ impl LinePath
         if numSegments <= 1
         {
             // Arc is small enough, just draw direct line to end
-            let endPos = Vector2{x: pos.x + (Math.sin(p1.y) * p2.x), y: pos.y - (Math.cos(p1.y) * p2.y)}
-            .flattenLine(endPos)
+            .flattenLine(arcPoint(pos, p2, p1.y))
             return
         }
 
@@ -1202,9 +1208,8 @@ impl LinePath
         // Generate all points in one pass
         for i in 1 to numSegments
         {
-            let angle = p1.x + (angleStep * i)
-            let point = Vector2{x: pos.x + (Math.sin(angle) * p2.x), y: pos.y - (Math.cos(angle) * p2.y)}
-            .flattenLine(point)
+            let angle = Math.mulAdd(angleStep, cast(f32, i), p1.x)
+            .flattenLine(arcPoint(pos, p2, angle))
         }
     }
 

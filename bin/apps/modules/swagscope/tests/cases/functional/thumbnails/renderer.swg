@@ -53,7 +53,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let video = expect renderThumbnail(ref registry, scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
     Swag.require(video.isValid())
 
-    let comic = expect renderThumbnail(ref registry, scopeTestFixturePath("cbz/comic.cbz"))
+    let comic = expect renderThumbnail(ref registry, scopeTestFixturePath("cbz/sample.cbz"))
     Swag.require(comic.isValid())
     let archive = expect renderThumbnail(ref registry, scopeTestFixturePath("7z/field-kit.7z"))
     Swag.require(archive.isValid())

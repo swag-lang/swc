@@ -203,12 +203,12 @@ the artwork are original test data.
 - `jpg/xmp.jpg` SHA-256: `0b72acb1138f9afcfdf3065a2c36463f715ba2076364a189672fdc4789ef97b1`
 - `webp/xmp.webp` SHA-256: `edc7e3c0772f31f1a9dea7d1dc0df6330b2bbadb76b5f52314dcb998778d0f0a`
 
-`cbz/sample.cbz` and `cbz/comic.cbz` are deterministic copies of a generated two-page mini-comic.
+`cbz/sample.cbz` is a deterministic archive containing a generated two-page mini-comic.
 The fictional pages are original Pillow drawings of a river field survey; `notes.txt` is included
 to exercise non-image member filtering. Archive member names (`2.png`, `10.png`) test natural page
-order.
+order. The format tests also classify a temporary copy named `comic.cbz`.
 
-- SHA-256 for both archives: `9ea2e60093e80839a0a18265283c62a2b0973edf54c52aaa331181861ae81bc0`
+- SHA-256: `9ea2e60093e80839a0a18265283c62a2b0973edf54c52aaa331181861ae81bc0`
 
 `html/field-guide.html` and `csv/field-observations.csv` are paired fictional examples for
 the HTML and table readers. The HTML page has a linked contents list, three report sections,

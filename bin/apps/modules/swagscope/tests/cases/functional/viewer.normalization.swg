@@ -96,7 +96,7 @@ using Core, Gui, Viewers
 // Packaged reading surfaces share one footer and the same page controls as PDF and images.
 #test
 {
-    for fileName in ["cbz/comic.cbz", "epub/sample.epub"]
+    for fileName in ["cbz/sample.cbz", "epub/sample.epub"]
     {
         var host: Testing.HeadlessHost
         let window = framedViewerWindow(ref host, scopeTestFixturePath(fileName), true)
@@ -136,7 +136,7 @@ using Core, Gui, Viewers
 // A sheet number counts only the sheets the reader can currently visit.
 #test
 {
-    for file in ["pptx/geometry.pptx", "odp/sample.odp", "xlsx/navigation.xlsx", "ods/sample.ods", "epub/sample.epub", "cbz/comic.cbz", "tiff/imageset-pages-raw.tiff"]
+    for file in ["pptx/geometry.pptx", "odp/sample.odp", "xlsx/navigation.xlsx", "ods/sample.ods", "epub/sample.epub", "cbz/sample.cbz", "tiff/imageset-pages-raw.tiff"]
     {
         var host:  Testing.HeadlessHost
         let window = framedViewerWindow(ref host, scopeTestFixturePath(file), false)

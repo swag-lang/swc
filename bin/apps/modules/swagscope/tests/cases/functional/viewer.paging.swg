@@ -92,7 +92,7 @@ func stagePoint(stage: *Wnd, x: f32)->Math.Point
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let comic  = assume cast(*Comic.Panel, window.currentView)
     Swag.require(comic.pageLabel.text() == "p. 1 / 2" and comic.pageLabel.parent == window.currentInfo)
     Swag.require(comic.pageBounds().width > 0)

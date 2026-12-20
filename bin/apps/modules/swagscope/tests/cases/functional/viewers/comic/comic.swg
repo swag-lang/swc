@@ -29,7 +29,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view    = assume cast(*Comic.Panel, window.currentView)
     let session = ref window.instances[window.activeChoiceIndex]
     let read    = unwrap session.readLoadingProgress
@@ -82,7 +82,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // Comic pages follow natural filename order and leave non-image archive members out of navigation.
 #test
 {
-    let fileName = scopeTestFixturePath("cbz/comic.cbz")
+    let fileName = scopeTestFixturePath("cbz/sample.cbz")
     let book     = expect Comic.Book.load(fileName)
     Swag.require(book.pages.count == 2)
     Swag.require(book.archive.entries[book.pages[0]].path == "2.png")
@@ -96,7 +96,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.book.pages.count == 2 and view.activePage == 0)
     Swag.require(not view.status.isVisible())
@@ -117,7 +117,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.goToTypedPage("0") == false)
     Swag.require(view.goToTypedPage("3") == false)
@@ -137,7 +137,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
 
     view.rightToLeft = true
@@ -204,7 +204,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     window.lens.open(":2")
     host.finishAnimations()
@@ -228,7 +228,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/comic.cbz"), false)
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
     Swag.require(view.activePage == 0)
 

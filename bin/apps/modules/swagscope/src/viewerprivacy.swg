@@ -127,6 +127,16 @@ impl ViewerPrivacy
         return {}
     }
 
+    // A closing view can pass on known provenance without resolving an offline path again.
+    mtd shareKnownPolicy(path: string, target: *ViewerPrivacy)
+    {
+        for ref source in .sources where Path.equals(source.path, path)
+        {
+            target.track(path, source.policy)
+            return
+        }
+    }
+
     mtd inherit(path, origin: string)
     {
         var inherited = .policy(origin)

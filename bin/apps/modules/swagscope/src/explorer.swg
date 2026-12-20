@@ -1192,11 +1192,10 @@ impl Explorer
         .updateFolderSpinner(Time.monotonicMicroseconds())
         .window.registerKeyShortcut(.None, .F5, visible ? ViewerCommands.Refresh : ViewerCommands.Reload)
         .updateWatchTimer()
-        .showMediaInfo()
         .window.updateSearchAvailability()
         if visible
         {
-            .refreshFoot()
+            .showMediaInfo()
             .requestPreview()
         }
     }
@@ -3209,6 +3208,37 @@ impl Explorer
         .pendingOpen = Swag.U64.Max
     }
 
+    mtd cancelForRetirement()
+    {
+        .load.task.cancel()
+        .details.task.cancel()
+        .verification.task.cancel()
+        .cacheClear.task.cancel()
+        for preview in .previews
+        {
+            preview.task.cancel()
+        }
+    }
+
+    mtd hasPendingWork()->bool
+    {
+        if (.load.started and not .load.isDone()) or
+           (.details.started and not .details.isDone()) or
+           (.extraction.started and not .extraction.isDone()) or
+           (.verification.started and not .verification.isDone()) or
+           (.cacheClear.started and not .cacheClear.isDone())
+        {
+            return true
+        }
+
+        for preview in .previews where preview.started and not preview.isDone()
+        {
+            return true
+        }
+
+        return false
+    }
+
     mtd displayPath(path: string)->string
     {
         for file in .temporaryFiles where file.file == path
@@ -4095,20 +4125,11 @@ impl IWnd for Explorer
     {
         .address.destroy()
 
-        // A listing or an extraction still running would report its end to a window and an
-        // application that are going away: both are waited for here, the listing told to stop.
-        .load.task.cancel()
-        .details.task.cancel()
+        .cancelForRetirement()
         .load.wait()
         .details.wait()
         .extraction.wait()
-        .verification.task.cancel()
         .verification.wait()
-
-        for preview in .previews
-        {
-            preview.task.cancel()
-        }
 
         for preview in .previews
         {
@@ -4117,7 +4138,6 @@ impl IWnd for Explorer
             Memory.delete(preview)
         }
 
-        .cacheClear.task.cancel()
         .cacheClear.wait()
         .clearTextures()
         for file in .temporaryFiles

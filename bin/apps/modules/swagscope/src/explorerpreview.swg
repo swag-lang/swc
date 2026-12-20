@@ -324,6 +324,8 @@ struct ExplorerPreview
     index:           u64
     generation:      u64
     opening:         bool
+    recentFile:      bool     // Home already knows this path is a file.
+    cachedOnly:      bool     // Reads the last local preview without opening the source.
     online:          bool     // Resolves final artwork before an eligible film is published.
     needsOnline:     bool
     durationHint:    u64      // Metadata-only movie classification, before any frame is decoded.
@@ -358,6 +360,7 @@ impl ExplorerPreview
             // across the workspace, leaving the ordinary thumbnail pool available.
             var plugin: u64
             if not .opening and
+               not .cachedOnly and
                not .folderMosaic and
                window.index.namePlugin(.path, ref plugin) and
                window.index.plugins[plugin].key == "model"
@@ -416,6 +419,17 @@ impl ExplorerPreview
             return
         }
 
+        if .cachedOnly
+        {
+            .image = ThumbnailCache.readRecentFile(.path)
+            return
+        }
+
+        if .recentFile and not recentPreviewSourceExists(.path)
+        {
+            return
+        }
+
         // Old entries are swept once a session, after a preview is published rather than before.
         defer
         {
@@ -432,7 +446,10 @@ impl ExplorerPreview
         }
 
         // A visible folder can discover its album before the listing details arrive.
-        if .archivePath.isEmpty() and .mediaFile.isEmpty() and Directory.exists(.path)
+        if not .recentFile and
+           .archivePath.isEmpty() and
+           .mediaFile.isEmpty() and
+           Directory.exists(.path)
         {
             let inside = try Directory.enumerate(.path, {})
             .mediaFile = folderAlbumTrack(inside.toSlice())
@@ -447,6 +464,7 @@ impl ExplorerPreview
             }
         }
 
+        let directFile   = .archivePath.isEmpty() and .mediaFile.isEmpty()
         let source       = .archivePath.isEmpty() ? .path.toString() : .archivePath.toString()
         let media        = .mediaFile.isEmpty() ? .path.toString() : .mediaFile.toString()
         var member       = String.from(.archivePath.isEmpty() ? "" : .path.toString())
@@ -468,6 +486,11 @@ impl ExplorerPreview
             {
                 .image = {}
                 return
+            }
+
+            if directFile and .image.isValid()
+            {
+                catch ThumbnailCache.rememberFile(source, cache)
             }
 
             if .image.isValid() and (.online and onlinePreviewStamped(ref .image))
@@ -596,7 +619,7 @@ impl ExplorerPreview
                 let current = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
                 if .image.isValid() and not Swag.isCancelled() and cache == current
                 {
-                    catch ThumbnailCache.write(cache, ref .image, source, .privacy)
+                    .savePreview(source, cache, directFile)
                 }
                 else if not .image.isValid() and
                         not .needsOnline and
@@ -740,7 +763,19 @@ impl ExplorerPreview
             let current = catch ThumbnailCache.key(source, member, settings: identity, privacy: .privacy) orelse {}
             if not .needsOnline and not providerFailed and not Swag.isCancelled() and cache == current
             {
-                catch ThumbnailCache.write(cache, ref .image, source, .privacy)
+                .savePreview(source, cache, directFile)
+            }
+        }
+    }
+
+    private mtd savePreview(source, cache: string, directFile: bool)
+    {
+        catch
+        {
+            try ThumbnailCache.write(cache, ref .image, source, .privacy)
+            if directFile and File.exists(cache)
+            {
+                try ThumbnailCache.rememberFile(source, cache)
             }
         }
     }
@@ -791,4 +826,24 @@ impl ExplorerPreview
             catch File.delete(.temporary)
         }
     }
+}
+
+// The logical-drive list can rule out a missing drive letter without opening a path on it.
+private func recentPreviewSourceExists(path: string)->bool
+{
+    #static if #os == Swag.TargetOs.Windows
+    {
+        if Path.rootLength(path) == 3 and path[1] == ':'
+        {
+            let drives = catch Directory.drives() { return File.exists(path) }
+            for drive in drives where Path.equals(drive.toString()[until 2], path[until 2])
+            {
+                return File.exists(path)
+            }
+
+            return false
+        }
+    }
+
+    return File.exists(path)
 }

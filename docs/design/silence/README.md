@@ -866,13 +866,14 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   together. The places stand in a column of 260 beside the reading, or under it when the page is
   narrower than 720, as one list in sections: **Pinned** (a filled star, unpinned by the star that replaces
   the detail under the hand), **Folders** (the system's desktop, documents, downloads, pictures,
-  videos and music), **Drives** (a line case glyph, and the room left in faint mono) and **Recent
-  Folders** (the folders explored lately, at most six). A row is a glyph, the name, and faint mono
-  at its end — the folder it lives in, or the room left; the row under the hand is raised. A place
-  that does not answer stays listed, faded and marked unavailable, and reports its failure only
-  when opened. A folder appears once on the page, in its first section. The page scrolls when it is
-  taller than the window, with a thin thumb at its edge. **Places**, at the end of the Explorer's
-  address menu and in the lens, shows this page. Older entries are in the lens under `/`.
+  videos and music), **Drives** (a line case glyph) and **Recent Folders** (the folders explored
+  lately, at most six). Pinned and recent folders show their parent in faint mono. The row under
+  the hand is raised. An unavailable drive or pinned folder stays listed with the critical glyph.
+  Places appear before their availability checks finish. Tab reaches the recent tiles, actions
+  and places, and scrolls the focused item into view. A long tile name scrolls on hover. A folder
+  appears once on the page, in its first section. The page scrolls when taller than the window,
+  with a thin thumb at its edge. **Places**, at the end of the Explorer's address menu and in the
+  lens, shows this page. Older entries are in the lens under `/`.
 
 ![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
 

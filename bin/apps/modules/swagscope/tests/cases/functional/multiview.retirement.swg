@@ -1,6 +1,6 @@
 #global private
 
-using Gui
+using Core, Gui
 
 // A closed tab still needs its lens while the viewer finishes retiring.
 #test
@@ -31,4 +31,52 @@ using Gui
     Swag.require(workspace.retiring.isEmpty())
     Swag.require(document.isPendingDestroy and lens.isPendingDestroy)
     host.pump()
+}
+
+// The retired document can still own an offline path probe when the workspace shows the home.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var entered, gate: Sync.Event
+    entered.init(manual: true)
+    gate.init(manual: true)
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    defer gate.signal()
+
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
+    openViews(ref host, workspace)
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"), newTab: true)
+    openViews(ref host, workspace)
+    workspace.closeScene(0)
+    let document = workspace.activeDocument()
+    Swag.require(document != workspace.primary)
+    let home = document.home
+    completeHomeFolders(ref host, home)
+    if not home.folders.executor.isStarted()
+    {
+        home.folders.executor.start()
+    }
+
+    let blockProbe = func|running = ref entered, release = ref gate|()
+    {
+        running.signal()
+        release.wait()
+    }
+    home.folders.submit(blockProbe, executor: ref home.folders.executor)
+    entered.wait()
+    Swag.require(document.runCommand(TabCommands.Close))
+    Swag.require(workspace.activeDocument() == workspace.primary and workspace.primary.home.isVisible())
+    host.fireTimer(workspace.retireTimer)
+    Swag.require(workspace.isRetiring(document) and not document.isPendingDestroy)
+
+    gate.signal()
+    home.folders.task.wait()
+    host.fireTimer(workspace.retireTimer)
+    Swag.require(workspace.retiring.isEmpty())
 }

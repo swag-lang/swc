@@ -758,7 +758,15 @@ impl ViewerWorkspace
             }
 
             .captureView(view)
-            .primary.privacy.track(view.path, document.privacy.policy(view.path))
+            if capturePreview
+            {
+                .primary.privacy.track(view.path, document.privacy.policy(view.path))
+            }
+            else
+            {
+                document.privacy.shareKnownPolicy(view.path, ref .primary.privacy)
+            }
+
             view.document = null
             .retireDocument(document)
         }
@@ -1130,6 +1138,14 @@ impl ViewerWorkspace
         }
 
         document.closeInformation()
+        if document != .primary
+        {
+            document.home.cancelForRetirement()
+            document.explorer?.cancelForRetirement()
+            document.privacy.scan.task.cancel()
+            document.historyCleanup.task.cancel()
+        }
+
         document.closeFile()
         document.stopTimer(ref document.startupTimer)
 
@@ -1675,6 +1691,16 @@ impl IWnd for ViewerWorkspace
 
             if document != .primary
             {
+                // The closed view can own filesystem calls still running on a worker.
+                if document.home.hasPendingWork() or
+                   document.information.hasPendingWork() or
+                   (document.explorer?.hasPendingWork() orelse false) or
+                   (document.privacy.scan.started and not document.privacy.scan.isDone()) or
+                   (document.historyCleanup.started and not document.historyCleanup.isDone())
+                {
+                    continue
+                }
+
                 // Closing the file can still refresh the lens until the viewer has retired.
                 document.lens.destroy()
                 document.destroy()

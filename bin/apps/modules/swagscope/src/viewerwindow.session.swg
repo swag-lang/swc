@@ -224,7 +224,7 @@ impl ViewerWindow
         // while the file is checked, so a missing file can prompt without revealing it mid-open.
         if not offerForgetMissing
         {
-            .home.hide()
+            .home.hide(keepActivities: true)
         }
 
         if .explorer
@@ -427,7 +427,7 @@ impl ViewerWindow
 
             if not .thumbnailMode and (classified.isDirectory or archive and not .pendingFileStep)
             {
-                .home.hide()
+                .home.hide(keepActivities: true)
                 if archive and .pendingRemember
                 {
                     .rememberRecent(classified.absoluteFileName)
@@ -567,9 +567,9 @@ impl ViewerWindow
         .stopLoadingIndicator()
 
         .home.setMessage(message == appStrings().ui_DropTitle ? "" : message)
-        if .explorerActive
+        if .explorerActive or .home.retiring
         {
-            .home.hide()
+            .home.hide(keepActivities: true)
         }
         else
         {
@@ -1428,7 +1428,7 @@ impl ViewerWindow
     // A classified request can still be superseded while its viewer prepares its first frame.
     private mtd openClassifiedFile(classified: #move ViewerClassifiedFile)
     {
-        .home.hide()
+        .home.hide(keepActivities: true)
         .openingRequest = .fileRequest
         .choices        = #move classified.choices
         .openingFile    = #move classified

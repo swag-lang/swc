@@ -294,7 +294,7 @@ impl ViewerWindow
                          inMenu: false)
             .addCommand(func()->string => appStrings().lens_View, ViewerCommands.FullScreen, func()->string => appStrings().search_FullScreen)
             .addCommands(func()->string => appStrings().lens_View, [ViewerCommands.Information, ViewerCommands.Outline, ViewerCommands.SidePanel])
-            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.GeneralOptions, menuFamily: func()->string => Gui.strings().lens_Application)
+            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.GeneralOptions, menuFamily: func()->string => Gui.strings().lens_Application, menuSection: 1)
             .addCommands(func()->string => appStrings().lens_Playback,
                          [ViewerCommands.PlayOnce, ViewerCommands.PlayRepeat, ViewerCommands.PlayFolder, ViewerCommands.PlayShuffle])
 
@@ -308,11 +308,10 @@ impl ViewerWindow
             .addMenuFamily(func()->string => Gui.strings().lens_Application)
         }
 
-        // The appearance owner answers Theme, Language and About in the lens; the command menu
-        // offers Theme and Language as submenus, then About.
+        // Options, Theme and Language are together. About and Quit follow in the last section.
         .appearanceButton.addToLens(.lens)
         .lens.addCommand(func()->string => Gui.strings().lens_Application, ViewerCommands.About, menuSection: 2, inLens: false)
-        .lens.addCommand(func()->string => Gui.strings().lens_Application, ViewerCommands.Quit, menuSection: 3)
+        .lens.addCommand(func()->string => Gui.strings().lens_Application, ViewerCommands.Quit, menuSection: 2)
         if .workspace
         {
             .addSceneCommands()

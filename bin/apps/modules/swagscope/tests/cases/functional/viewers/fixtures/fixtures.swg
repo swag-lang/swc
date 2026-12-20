@@ -119,7 +119,7 @@ private struct Fixture
         Fixture{"dds/imageset-array.dds", "image"},
         Fixture{"exr/imageset-parts.exr", "image"},
         Fixture{"gif/imageset-animation.gif", "image"},
-        Fixture{"ico/sample.ico", "image"},
+        Fixture{"ico/imageset-icons.ico", "image"},
         Fixture{"jpg/sample.jpg", "image"},
         Fixture{"jpeg/sample.jpeg", "image"},
         Fixture{"jpe/alias.jpe", "image"},
@@ -135,8 +135,8 @@ private struct Fixture
         Fixture{"viewer.icb", "image", "tga/sample.tga"},
         Fixture{"viewer.vda", "image", "tga/sample.tga"},
         Fixture{"viewer.vst", "image", "tga/sample.tga"},
-        Fixture{"tif/sample.tif", "image"},
-        Fixture{"tiff/sample.tiff", "image"},
+        Fixture{"sample.tif", "image", "tiff/imageset-pages-raw.tiff"},
+        Fixture{"tiff/imageset-pages-raw.tiff", "image"},
         Fixture{"webp/imageset-animation.webp", "image"},
         Fixture{"webp/synthetic-review.webp", "image"},
         Fixture{"webp/icc-profile.webp", "image"},
@@ -333,10 +333,10 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 // Pixel variants are actual decodable images, including hand-authored QOI and renamed aliases.
 #test
 {
-    const Cases: [26] string = [
+    const Cases: [25] string = [
         "bmp/sample.bmp", "dds/imageset-array.dds", "exr/imageset-parts.exr", "gif/imageset-animation.gif",
-        "ico/sample.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
-        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tif/sample.tif", "tiff/sample.tiff",
+        "ico/imageset-icons.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
+        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tiff/imageset-pages-raw.tiff",
         "webp/imageset-animation.webp", "jpg/cmyk.jpg", "jpg/progressive.jpg", "apng/imageset-animation.apng",
         "cur/sample.cur", "webp/icc-profile.webp", "jpg/icc-profile.jpg",
         "webp/icc-profile-mluc.webp", "webp/xmp.webp", "jpg/xmp.jpg"]
@@ -350,6 +350,11 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 
         Swag.require(image.isValid(), name)
     }
+
+    let tif = isolatedScopeFixture("tiff/imageset-pages-raw.tiff", asName: "sample.tif")
+    defer discardIsolatedScopeFixture(tif)
+    let tifImage = expect Image.load(tif)
+    Swag.require(tifImage.isValid())
 
     let qoi = expect Image.load(scopeTestFixturePath("qoi/sample.qoi"))
     Swag.require(qoi.width == 2 and qoi.height == 2)

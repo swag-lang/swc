@@ -128,7 +128,8 @@ to every writable shared tier. Each write goes to a temporary file of the same d
 over the final name, so no reader sees a file partly written, and two machines or threads that
 publish the same key write the same bytes: whichever rename comes last wins, harmlessly. Local
 tiers are bounded by [[Prism.Cook.CacheOptions.localBudget]], evicting the least recently used
-results; shared tiers are never evicted, which is a decision for whoever administers them.
+results. The renderer's texture and mesh streaming lookups record every hit in memory and refresh
+its timestamp on disk when it is at least ten minutes old. Shared tiers are never evicted.
 
 Cooking is asynchronous through a [[Prism.Streaming.Loader]]: [[Prism.Cook.Cache.requestLookup]]
 computes the key of a recipe and finds its result on loader workers, hashing on those workers the
@@ -178,6 +179,7 @@ struct CacheTier
     access: TierAccess
     shared: bool
     used:   u64     // Bytes of the results of a local tier, as last counted.
+    recentHits: HashTable!{String, Time.DateTime}     // Exact lookup order in this cache, under Cache.mutex.
 
     // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
     executor:     Executor
@@ -332,11 +334,11 @@ impl Cache
     mtd lookup(cooker: Cooker, key: Key)->Lookup
         => .lookup(cooker, key, null)
 
-    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases)->Lookup
+    internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false)->Lookup
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
-        let found  = .find(name, cooker.producer(), key.value64(), profile)
+        let found  = .find(name, cooker.producer(), key.value64(), profile, coalesceTouch)
         if found.tier != Lookup.NoTier
         {
             result.path = #move found.path
@@ -371,6 +373,12 @@ impl Cache
         for tier in .tiers where not tier.shared and tier.access != .Read
         {
             catch File.delete(Path.combine(tier.path, name))
+            {
+                continue
+            }
+
+            Sync.scopedLock(ref .mutex)
+            tier.recentHits.remove(name)
         }
 
         .mutex.lock()
@@ -487,9 +495,9 @@ impl Cache
     // looks it up, a shared tier within its timeout. The recipe must have no named dependencies.
     // `source` and the cache must outlive the request.
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
-        => .requestLookup(loader, source, recipe, priority, "", .Unspecified)
+        => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true)->Streaming.Request
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache = me
@@ -563,9 +571,9 @@ impl Cache
                                        profileType: assetType}))
         }
 
-        let find = func|cache|(context: *Streaming.DecodeContext) fail
+        let find = func|cache, coalesceTouch|(context: *Streaming.DecodeContext) fail
         {
-            try cache.decodeLookup(context)
+            try cache.decodeLookup(context, coalesceTouch)
         }
 
         let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
@@ -609,7 +617,7 @@ internal impl Cache
     }
 
     // Computes the key a lookup request describes and looks it up.
-    mtd decodeLookup(context: *Streaming.DecodeContext) fail
+    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch: bool) fail
     {
         let start   = context.profile.now()
         var reader  = ByteReader{bytes: context.parameters}
@@ -646,14 +654,14 @@ internal impl Cache
 
         let key = recipe.sourceKey(digests.toSlice(), [])
         context.profile.finish("Build cooked cache key", start)
-        let found = .lookup(recipe.cooker, key, ref context.profile)
+        let found = .lookup(recipe.cooker, key, ref context.profile, coalesceTouch)
         context.output = found.encode()
     }
 
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
-    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null)->{tier: u32, path: String}
+    mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false)->{tier: u32, path: String}
     {
         var result: #returntype
         result.tier = Lookup.NoTier
@@ -664,14 +672,19 @@ internal impl Cache
             if not tier.shared
             {
                 let probing = profile?.now() orelse 0
-                let exists  = File.exists(path)
+                let info    = catch File.info(path)
+                {
+                    profile?.finish("Find cached pack file", probing)
+                    continue
+                }
+
                 profile?.finish("Find cached pack file", probing)
-                if not exists
+                if info.isDirectory()
                 {
                     continue
                 }
 
-                if producer and not .acceptsLocal(path, producer, key, profile)
+                if producer and not .matchesLocalPack(path, producer, key, info.size, profile)
                 {
                     .mutex.lock()
                     .counters.damaged += 1
@@ -679,10 +692,13 @@ internal impl Cache
                     continue
                 }
 
-                // The write time orders eviction: a result found is recently used.
-                let touching = profile?.now() orelse 0
-                catch File.touch(path)
-                profile?.finish("Touch cooked pack", touching)
+                if not coalesceTouch or not .options.localBudget or tier.access == .Read or .markLocalHit(tier, name, info.lastWriteTime, profile)
+                {
+                    let touching = profile?.now() orelse 0
+                    catch File.touch(path)
+                    profile?.finish("Touch cooked pack", touching)
+                }
+
                 result.tier = cast(u32, index)
                 result.path = path
                 return result
@@ -745,20 +761,51 @@ internal impl Cache
 
     // Returns whether the local pack `path` has a valid index of `producer` and `key`, and the
     // size its index gives.
-    func acceptsLocal(path: string, producer, key: u64, profile: maybe *StreamingPhases = null)->bool
+    func acceptsLocal(path: string, producer, key: u64)->bool
     {
-        let reading = profile?.now() orelse 0
         let index = catch Streaming.Pack.Index.load(path) orelse Streaming.Pack.Index{}
-        profile?.finish("Read cooked pack index", reading)
         if index.producer != producer or index.key != key
         {
             return false
         }
 
-        let checking = profile?.now() orelse 0
         let info = catch File.info(path) orelse File.FileInfo{}
-        profile?.finish("Check cooked pack size", checking)
         return info.size == index.fileSize()
+    }
+
+    // Checks a pack against the file length and its expected producer and key.
+    func matchesLocalPack(path: string, producer, key, length: u64, profile: maybe *StreamingPhases)->bool
+    {
+        let reading = profile?.now() orelse 0
+        let index = catch Streaming.Pack.Index.load(path)
+        {
+            profile?.finish("Read cooked pack index", reading)
+            return false
+        }
+
+        profile?.finish("Read cooked pack index", reading)
+        return index.producer == producer and index.key == key and index.fileSize() == length
+    }
+
+    // Records every hit for this tier's eviction order. Persisting recency in coarse intervals
+    // keeps warm cache hits from opening every pack a second time just to write its timestamp.
+    mtd markLocalHit(tier: *CacheTier, name: string, modified: Time.DateTime, profile: maybe *StreamingPhases)->bool
+    {
+        let now   = Time.DateTime.utcNow()
+        let start = profile?.now() orelse 0
+        scope
+        {
+            let key = String.from(name)
+            Sync.scopedLock(ref .mutex)
+            let hit = tier.recentHits.findOrAdd(key)
+            if now > hit.value
+            {
+                hit.value = now
+            }
+        }
+
+        profile?.finish("Record cooked cache hit", start)
+        return not modified.isValid() or Time.Timestamp.fromDateTime(now).ticks >= Time.Timestamp.fromDateTime(modified).ticks + 10 * Time.TicksPerMinute
     }
 
     // Writes the file `name` to every writable tier.
@@ -838,6 +885,19 @@ internal impl Cache
 
         if .options.localBudget and used > .options.localBudget
         {
+            scope
+            {
+                Sync.scopedLock(ref .mutex)
+                for ref file in kept
+                {
+                    let name = String.from(Path.fileName(file.fullName) orelse "")
+                    if let hit = tier.recentHits.tryFind(name) where hit.value > file.lastWriteTime
+                    {
+                        file.lastWriteTime = hit.value
+                    }
+                }
+            }
+
             kept.sort(func(a, b: File.FileInfo)->s32 => a.lastWriteTime <=> b.lastWriteTime)
             let target = .options.localBudget / 10 * 9
             for file in kept
@@ -856,6 +916,7 @@ internal impl Cache
                 .mutex.lock()
                 .counters.evicted      += 1
                 .counters.evictedBytes += file.size
+                tier.recentHits.remove(Path.fileName(file.fullName) orelse "")
                 .mutex.unlock()
             }
         }

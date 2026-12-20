@@ -186,8 +186,12 @@ func bakerKey(seed: u64)->Cook.Key
         pause()
     }
 
-    // The first is used again: the second is now the least recently used.
-    Swag.require(cache.lookup(Baker, keys[0]).tier == 0)
+    // The first is used again without writing its recent timestamp. The second is now the least recently used.
+    let firstPath = Path.combine(localPath, Cook.Cache.fileName(Baker, keys[0]))
+    let before = expect File.info(firstPath)
+    Swag.require(cache.lookup(Baker, keys[0], null, coalesceTouch: true).tier == 0)
+    let after = expect File.info(firstPath)
+    Swag.require(before.lastWriteTime == after.lastWriteTime)
     pause()
     cache.publish(Baker, keys[3], packs[3].toSlice())
     let entries = expect cache.entries(0)

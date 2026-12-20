@@ -34,8 +34,10 @@ tab for capture counts and paths.
 - Streaming plans, read dispatch, file reads and decodes appear on the threads that performed
   them. These operations can span frames. Reads, decodes and cache lookups show the asset name
   and type when the loader knows them. Read byte counts appear in the event details.
-- **Look up cooked asset** separates making the key, finding the local pack, reading its index,
-  checking the file length and updating cache recency. A lookup can include a shared-tier read.
+- **Look up cooked asset** separates making the key, reading the local file metadata and pack
+  index, and recording recency for eviction. A lookup can include a shared-tier read. With a
+  bounded local cache, a streaming hit refreshes the disk timestamp when it is at least ten
+  minutes old.
 - Cooked textures read directly from a shared cache are checked during the read.
   **Verify cooked texture** breaks down time waiting for loader locks, checking chunks,
   publishing results, scheduling work and submitting reads. **Check texture chunks** reports

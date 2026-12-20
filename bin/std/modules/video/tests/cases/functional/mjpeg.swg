@@ -11,7 +11,7 @@ const FirstPictureBytes = 2127_u64
 
 func readReference()->Array!{u8} fail
 {
-    return try File.readAllBytes(Path.combine(testSourceRoot(#curlocation), "goldens", "synthetic-concatenated.rgb"))
+    return try File.readAllBytes(videoGoldenPath("synthetic-concatenated.rgb"))
 }
 
 func checkPicture(picture: *const Image, expected: [..] const u8, index: u64)

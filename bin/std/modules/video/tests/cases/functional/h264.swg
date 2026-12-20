@@ -324,7 +324,7 @@ func assertReference422(name: string, workers: u32)
     Swag.require(reader.width() == 50 and reader.height() == 35 and reader.frameCount() == 8)
     let rate = reader.frameRate()
     Swag.require(rate.numerator() == 25 * rate.denominator())
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Format.toString("%.yuv", name).toString())
+    let referencePath = videoGoldenPath(Format.toString("%.yuv", name))
     let bytes         = expect File.readAllBytes(referencePath.toString())
     const LumaSize   = 50_u64 * 35
     const ChromaSize = 25_u64 * 35
@@ -433,7 +433,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     let rate = reader.frameRate()
     Swag.require(rate.numerator() == 25 * rate.denominator() and reader.hasPlanarFrames())
 
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", "ffmpeg-h264-avc3.yuv")
+    let referencePath = videoGoldenPath("ffmpeg-h264-avc3.yuv")
     let reference     = expect File.readAllBytes(referencePath.toString())
     const LumaSize   = 64_u64 * 48
     const ChromaSize = 32_u64 * 24
@@ -574,7 +574,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     for name in ["h264-c420-chroma-qp-offsets", "h264-c444-chroma-qp-offsets"]
     {
         var reader   = expect Reader.open(videoFixturePath(Format.toString("%.h264", name).toString()))
-        let golden   = Path.combine(testSourceRoot(#curlocation), "goldens", Format.toString("%.yuv", name).toString())
+        let golden   = videoGoldenPath(Format.toString("%.yuv", name))
         let expected = expect File.readAllBytes(golden.toString())
         Swag.require(reader.width() == 32 and reader.height() == 32 and reader.frameCount() == 2)
 
@@ -601,7 +601,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
 #test
 {
     var reader   = expect Reader.open(videoFixturePath("h264-pcm-deblock-qp.h264"))
-    let golden   = Path.combine(testSourceRoot(#curlocation), "goldens", "h264-pcm-deblock-qp.yuv")
+    let golden   = videoGoldenPath("h264-pcm-deblock-qp.yuv")
     let expected = expect File.readAllBytes(golden.toString())
     var picture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref picture, 0)

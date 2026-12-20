@@ -11,7 +11,7 @@ const MonoBytes  = MonoLuma + 2 * MonoChroma
 func checkMonochrome(input, reference: string, studioRange: bool)
 {
     var reader        = expect Reader.open(videoFixturePath(input))
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", reference)
+    let referencePath = videoGoldenPath(reference)
     let expected      = expect File.readAllBytes(referencePath.toString())
     Swag.require(reader.width() == MonoWidth and reader.height() == MonoHeight)
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == 8)

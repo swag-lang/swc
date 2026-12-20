@@ -32,10 +32,10 @@ func videoFixturePath(name: string)->String
 {
     let extension = Path.extension(name) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot   = Path.combine(testSourceRoot(#curlocation), "fixtures")
-    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
-    return Path.combine(extensionRoot, name)
+    return Path.combine(testSourceRoot(), "fixtures", String.toLower(extension[1 to]), name)
 }
+
+func videoGoldenPath(name: string)->String => Path.combine(testSourceRoot(), "goldens", name)
 
 // Returns a unique path in the temporary directory, for a stream a test writes itself.
 //
@@ -236,21 +236,8 @@ func videoAssertReferenceStream(name: string, width, height: s32, frameCount: u6
     Swag.require(reader.frameCount() == frameCount)
 }
 
-// Returns the module's test root for test cases stored under cases/<type>.
-
-func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
+private func testSourceRoot()->String
 {
-    var directory = Path.directoryName(loc.fileName)
-    while directory != null
-    {
-        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers"
-        {
-            return unwrap Path.directoryName(directory)
-        }
-
-        directory = Path.directoryName(directory)
-    }
-
-    Swag.require(false, "test source is outside cases or helpers")
-    return ""
+    let helpersDir = Path.directoryName(#curlocation.fileName)
+    return unwrap Path.directoryName(helpersDir)
 }

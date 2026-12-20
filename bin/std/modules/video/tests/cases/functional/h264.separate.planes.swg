@@ -18,7 +18,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     Swag.setWorkerCount(4)
 
     var reader        = expect Reader.open(videoFixturePath(SeparateInput))
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", SeparateGolden)
+    let referencePath = videoGoldenPath(SeparateGolden)
     let expected      = expect File.readAllBytes(referencePath.toString())
     Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == SeparateCount)
@@ -81,7 +81,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     const Count  = 4_u64
 
     var reader        = expect Reader.open(videoFixturePath(Input))
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let referencePath = videoGoldenPath(Golden)
     let expected      = expect File.readAllBytes(referencePath.toString())
     Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)
@@ -146,7 +146,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     const Count  = 4_u64
 
     var reader        = expect Reader.open(videoFixturePath(Input))
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let referencePath = videoGoldenPath(Golden)
     let expected      = expect File.readAllBytes(referencePath.toString())
     Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)
@@ -172,7 +172,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     const Count  = 4_u64
 
     var reader        = expect Reader.open(videoFixturePath(Input))
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let referencePath = videoGoldenPath(Golden)
     let expected      = expect File.readAllBytes(referencePath.toString())
     Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)
@@ -236,7 +236,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     const Count  = 4_u64
 
     var reader        = expect Reader.open(videoFixturePath(Input))
-    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let referencePath = videoGoldenPath(Golden)
     let expected      = expect File.readAllBytes(referencePath.toString())
     Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
     Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)

@@ -30,7 +30,7 @@ func realVideoCompare(name: string)
 {
     let path      = videoFixturePath(Format.toString("%.mkv", name))
     let golden    = name == "rv40-legacy-clock" ? "rv40-ipb" : name
-    let reference = expect File.readAllBytes(Path.combine(testSourceRoot(#curlocation), Format.toString("goldens/%.yuv", golden)))
+    let reference = expect File.readAllBytes(videoGoldenPath(Format.toString("%.yuv", golden)))
     let count     = reference.count / (96 * 64 * 3 / 2)
     var reader    = expect Reader.open(path, pictureOnly: true)
     for index in count
@@ -67,7 +67,7 @@ func realVideoCompare(name: string)
 // Crossing the wrapping codec clock must preserve display order and the final reference.
 #test
 {
-    let reference = expect File.readAllBytes(Path.combine(testSourceRoot(#curlocation), "goldens/rv40-slices.yuv"))
+    let reference = expect File.readAllBytes(videoGoldenPath("rv40-slices.yuv"))
     var reader    = expect Reader.open(videoFixturePath("rv40-cluster-wrap.mkv"), pictureOnly: true)
     realVideoCompareFrame(ref reader, reference.toSlice(), 0)
     Swag.require(reader.frameCount() == 0)

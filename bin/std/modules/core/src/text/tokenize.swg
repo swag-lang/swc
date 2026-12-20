@@ -41,32 +41,25 @@ func eatSpaces(str: string)->string
 // The lines are views that borrow the bytes of `src`, which must outlive them.
 func splitLines(src: string)->Array!{string}
 {
+    const LineBreaks: [2] u8 = ['\r', '\n']
     var result: #returntype
     let byteCount = src.count
-    if not byteCount
+    var startByte = 0_u64
+    while startByte < byteCount
     {
-        return result
-    }
-
-    var lineStart     = src.buffer
-    var consumedBytes = 0_u64
-    var lineEnd       = lineStart
-    while consumedBytes < byteCount
-    {
-        while consumedBytes < byteCount and deref lineEnd != '\r' and deref lineEnd != '\n'
+        let endByte = Utf8.indexOfAny(src, LineBreaks, startByte)
+        if endByte == Swag.U64.Max
         {
-            lineEnd       += 1
-            consumedBytes += 1
+            result.add(src[startByte to])
+            break
         }
 
-        result.add(Swag.makeString(lineStart, cast(u64, (lineEnd - lineStart))))
-        if consumedBytes < byteCount - 1 and deref lineEnd == '\r' and lineEnd[1] == '\n'
+        result.add(src[startByte until endByte])
+        startByte = endByte + 1
+        if startByte < byteCount and src[endByte] == '\r' and src[startByte] == '\n'
         {
-            lineEnd, consumedBytes += 1
+            startByte += 1
         }
-
-        lineEnd, consumedBytes += 1
-        lineStart = lineEnd
     }
 
     return result

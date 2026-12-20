@@ -36,6 +36,12 @@ func assertStringArray(values: Array!{string}, expected: [..] const string)->boo
     let lines = Tokenize.splitLines("alpha\r\nbeta\ngamma\rdelta")
     let expected: [4] string = ["alpha", "beta", "gamma", "delta"]
     Swag.require(assertStringArray(lines, expected))
+
+    // CRLF crosses the first 16-byte vector and must still count as one line break.
+    let withBlanks = Tokenize.splitLines("0123456789abcde\r\n\r\nbeta\n")
+    Swag.require(assertStringArray(withBlanks, ["0123456789abcde", "", "beta"]))
+    Swag.require(assertStringArray(Tokenize.splitLines("\r\nalpha\r\r\n"), ["", "alpha", ""]))
+    Swag.require(Tokenize.splitLines("").isEmpty())
 }
 
 #test

@@ -170,7 +170,7 @@ func pageSubtitle(page: s32)->string
     {
     case 0: return "Every ThemeColors value of the active palette, over the grounds it is drawn on. Alpha shows against the checkerboard."
     case 1: return "The same value in Encre and in Papier, with the sheet-written example beside them."
-    case 2: return "Every ThemeMetrics value of the active theme, in logical pixels."
+    case 2: return "Dimensions, spacing and timing values from the active theme."
     case 3: return "Live widgets in every state the palette answers for. Hover and press them to read the hot and pressed colors."
     }
 

@@ -228,7 +228,7 @@ impl SheetView
                 .name = name
                 if field.pointedType() == #typeof(f32)
                 {
-                    .text = Format.toString("%", deref cast(*const f32, raw))
+                    .text = Format.toString("%{g6}", deref cast(*const f32, raw))
                 }
                 else if field.pointedType() == #typeof(u32)
                 {
@@ -237,7 +237,7 @@ impl SheetView
                 else
                 {
                     let vec = deref cast(*const Math.Vector4, raw)
-                    .text = Format.toString("% % % %", vec.x, vec.y, vec.z, vec.w)
+                    .text = Format.toString("%{g6} %{g6} %{g6} %{g6}", vec.x, vec.y, vec.z, vec.w)
                 }
             }
 

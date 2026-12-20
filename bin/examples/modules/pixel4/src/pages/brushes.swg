@@ -8,12 +8,9 @@ func drawBrushCellBackground(painter: *Pixel.Painter, rect: Math.Rectangle)
 
 func drawBrushCellLabel(painter: *Pixel.Painter, rect: Math.Rectangle, title, subtitle: string)
 {
-    painter.drawString(rect.x + 18, rect.bottom() - 48, title, g_LabelFont, Argb.DarkSlateBlue)
-    drawWrappedText(painter,
-                    Math.Rectangle{rect.x + 18, rect.bottom() - 28, rect.width - 36, 24},
-                    subtitle,
-                    g_HelpFont,
-                    Argb.DimGray)
+    let caption = Math.Rectangle{rect.x + 18, rect.bottom() - 4 - PreviewCaptionHeight, rect.width - 36, PreviewCaptionHeight}
+    painter.drawString(caption.x, caption.y - 20, title, g_LabelFont, Argb.DarkSlateBlue)
+    drawWrappedText(painter, caption, subtitle, g_HelpFont, Argb.DimGray)
 }
 
 func drawFilledBrushCells(painter: *Pixel.Painter, rect: Math.Rectangle)

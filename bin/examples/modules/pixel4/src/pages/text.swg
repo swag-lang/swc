@@ -160,7 +160,7 @@ func drawOutlineTextCard(painter: *Pixel.Painter, rect: Math.Rectangle)
                          rect,
                          "Vector outlines",
                          "Typeface outlines become paths, so fills, strokes, clipping and textured pens all still apply.")
-    let preview     = insetRect(body, 20, 14, 20, 40)
+    let preview     = insetRect(body, 20, 14, 20, PreviewCaptionGap + PreviewCaptionHeight)
     let outlineSize = Painter.measureString("PIXEL", g_OutlineFont)
     let outlineX    = preview.horzCenter() - outlineSize.width * 0.5
     let outlineTop  = preview.y + (preview.height - outlineSize.height) * 0.5
@@ -188,11 +188,7 @@ func drawOutlineTextCard(painter: *Pixel.Painter, rect: Math.Rectangle)
 
     painter.popTransform()
     painter.popClippingRect()
-    drawWrappedText(painter,
-                    Math.Rectangle{body.x + 18, body.bottom() - 32, body.width - 36, 22},
-                    "TypeFace.buildStringOutline + gradient fill + textured outline",
-                    g_HelpFont,
-                    Argb.DimGray)
+    drawPreviewCaption(painter, preview, "TypeFace.buildStringOutline + gradient fill + textured outline")
 }
 
 func drawTextPage(painter: *Pixel.Painter)

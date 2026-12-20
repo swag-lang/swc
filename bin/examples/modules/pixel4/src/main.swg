@@ -7,6 +7,8 @@ const W        = 980
 const H        = 732
 const MaxPages = 13
 const PanelHeaderHeight = 76.0
+const PreviewCaptionGap = 8.0
+const PreviewCaptionHeight = 36.0
 
 var g_Window:      Env.Window
 var g_Renderer:    Pixel.RenderOgl
@@ -200,6 +202,12 @@ func drawWrappedText(painter: *Pixel.Painter,
     format.lineGap      = 0
     format.flags        = .WordWrap | .Clip
     painter.drawRichString(rect, ref richText, format)
+}
+
+func drawPreviewCaption(painter: *Pixel.Painter, preview: Math.Rectangle, text: string)
+{
+    let caption = Math.Rectangle{preview.x, preview.bottom() + PreviewCaptionGap, preview.width, PreviewCaptionHeight}
+    drawWrappedText(painter, caption, text, g_HelpFont, Argb.DimGray)
 }
 
 func drawClosedOutline(painter: *Pixel.Painter, points: [..] Math.Vector2, pen: Pen)

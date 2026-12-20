@@ -60,7 +60,7 @@ impl ModelView
         let reset = Commands.Binding{spec: {name: ModelCommands.Reset, title: strings.cmd_ResetModelOptions,
                                             description: "Restore the default model and renderer options."},
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
-        try catalog.join(.commandTarget, label, [reset, .selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
+        try catalog.join(.commandTarget, label, [reset, .selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
                                                  skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
     }
 

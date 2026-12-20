@@ -5,10 +5,19 @@ profiling. Press **F9** again or click the
 cross on the bottom-right HUD line to stop. The line shows the number of frames completed so
 far. The lens offers the same action as **Start Profiling** or **Stop Profiling**.
 
-Click **timeline.json** in the confirmation toast to select the file in the file manager.
-You can find it again through **Show Last Perfetto Trace** in the lens. Open the file in
-[Perfetto](https://ui.perfetto.dev/) using **Open trace file** or drag it into the timeline.
-**Open Last Profile Report** opens `summary.json` in a Scope tab for capture counts and paths.
+Click the timeline file in the confirmation toast, or choose **Open Last Performance Trace**
+in the lens, to open a timeline tab in Swag Scope. Scroll over the timeline to zoom around the
+pointer, drag to move through time, and select an event to inspect its timing. The overview moves
+the current time window through the capture.
+
+Swag Scope recognizes Chrome Trace Event JSON by content, including gzip-compressed
+`timeline.json.gz`. It can also read native `.perfetto-trace` and `.pftrace` files through
+the [Perfetto Trace Processor](https://perfetto.dev/docs/analysis/trace-processor).
+Put `trace_processor_shell` on PATH or set `SWAG_PRISM_TRACE_PROCESSOR` to its executable path.
+
+Use **Show Last Perfetto Trace** to reveal the timeline in the file manager if you need to open it
+in [Perfetto](https://ui.perfetto.dev/). **Open Last Profile Report** opens `summary.json` in a Scope
+tab for capture counts and paths.
 
 ## Read the timeline
 

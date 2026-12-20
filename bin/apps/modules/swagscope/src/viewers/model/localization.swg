@@ -42,6 +42,8 @@ struct Texts
     cmd_StopProfiling:             string = "Stop Profiling"
     cmd_OpenProfileReport:         string = "Open Last Profile Report"
     ui_OpenProfileReportHelp:      string = "Open the latest profile report for this view in a new tab."
+    cmd_OpenProfileTimeline:       string = "Open Last Performance Trace"
+    ui_OpenProfileTimelineHelp:    string = "Open the saved timeline in Swag Scope."
     cmd_RevealProfileTimeline:     string = "Show Last Perfetto Trace"
     ui_RevealProfileTimelineHelp:  string = "Select the saved trace in the file manager so it can be opened in Perfetto."
     ui_ProfileSaved:               string = "Profile saved"

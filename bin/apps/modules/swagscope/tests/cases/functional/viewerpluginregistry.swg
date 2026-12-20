@@ -37,7 +37,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     expect File.writeAllBytes(binaryFile, [0x89_u8, 0x50_u8, 0x4E_u8, 0x47_u8, 0_u8, 0xFF_u8])
 
     let registry = createViewerPluginRegistry()
-    Swag.require(registry.plugins.count == 27)
+    Swag.require(registry.plugins.count == 28)
     for plugin in registry.plugins
     {
         Swag.require(plugin.apiVersion == Viewer.ApiVersion and
@@ -339,6 +339,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 #test
 {
     var registry = createViewerPluginRegistry()
+    let builtInCount = registry.plugins.count
     expect registry.register(testPlugin())
     let choices = registry.choices("sample.plug")
     Swag.require(choices[0].key == "custom")
@@ -366,7 +367,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     var selectorErrorOutcome: Swag.Error
     discard catch registry.register(#move emptySelector) into selectorErrorOutcome
     let selectorError = selectorErrorOutcome.value()
-    Swag.require(selectorError != null and registry.plugins.count == 28)
+    Swag.require(selectorError != null and registry.plugins.count == builtInCount + 1)
 }
 
 // Folder navigation groups files by explicitly registered plugins, with extension equality only

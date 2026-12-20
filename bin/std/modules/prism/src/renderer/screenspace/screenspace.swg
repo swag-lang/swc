@@ -478,6 +478,7 @@ impl ScreenSpaceLighting
     private const ReflectionTemporal = "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n"
     private const DiffuseTemporal    = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
     private const GatherTemporal     = "#define SURFACE_GATHER\n#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
+    private const WorldGatherUpdate  = "#define WORLD_GATHER_UPDATE\n"
     private const DiffuseResolve     = "#define INDIRECT_DIFFUSE\n"
     private const DiffuseTrace       = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
 
@@ -665,6 +666,7 @@ impl ScreenSpaceLighting
             gather(device, "gatherrefresh.comp", cast(string, gatherSource(false, false, true)))
             gather(device, "finalgather.comp", cast(string, gatherSource(false)))
             prepare(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
+            prepare(device, "worldgather.comp", cast(string, worldGatherBody()), WorldGatherUpdate)
             prepare(device, "temporal.comp", cast(string, TemporalSource), GatherTemporal)
         }
     }
@@ -674,6 +676,15 @@ impl ScreenSpaceLighting
     {
         var result = String.from(cast(string, GatherProbeSource))
         result += cast(string, GatherFilterSource)
+        return result
+    }
+
+    // Returns the body of the pass that publishes the gathered light into the world cache.
+    private func worldGatherBody()->String
+    {
+        var result = String.from(cast(string, GatherProbeSource))
+        result += cast(string, #include("shaders/worldgather.comp"))
+        result += cast(string, #include("shaders/worldgather.glsl"))
         return result
     }
 
@@ -750,10 +761,7 @@ impl ScreenSpaceLighting
 
                 if not .worldGatherPipeline.id
                 {
-                    var source = String.from(cast(string, GatherProbeSource))
-                    source += cast(string, #include("shaders/worldgather.comp"))
-                    source += cast(string, #include("shaders/worldgather.glsl"))
-                    .worldGatherPipeline = try compute(device, "worldgather.comp", cast(string, source), "#define WORLD_GATHER_UPDATE\n")
+                    .worldGatherPipeline = try compute(device, "worldgather.comp", cast(string, worldGatherBody()), WorldGatherUpdate)
                 }
 
                 if not .worldGatherCache.isValid()

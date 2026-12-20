@@ -268,6 +268,11 @@ impl Renderer
                 let rayQueries = .probeRayQueries and .rayStructures.isBuilt()
                 .prepareHardwareProbes = rayQueries and (.meshStreaming or not vulkan.accelerationReady())
                 GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries and not .prepareHardwareProbes)
+                if rayQueries and not .prepareHardwareProbes
+                {
+                    // A frame can still need the software trace before the hardware pipeline is ready.
+                    GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, false)
+                }
             }
         }
 

@@ -1230,41 +1230,41 @@ They contain original test content and are covered by this repository's licence.
 
 The following entries map Scope names and original standard-module names to the same bytes.
 Each suite keeps its own copy under `tests/fixtures`. Temporary filename aliases reuse
-those local bytes.
-The mapping and hash identify each payload. Source provenance and licences
+those local bytes. The middle column gives the standard module and the file's path within its
+`tests/fixtures` directory. The hash identifies the shared payload. Source provenance and licences
 are recorded in `bin/std/modules/audio/tests/README.md`,
 `bin/std/modules/video/tests/README.md`, and
 `bin/std/modules/gui/tests/README.md`. Audio/video sources are generated examples
 under this repository's licence; PDFBox files retain Apache License 2.0 terms, and the LLVM manual
 retains the LLVM project licence.
 
-| Swag Scope fixture | Original standard-module fixture name | SHA-256 |
+| Swag Scope fixture | Standard-module fixture path | SHA-256 |
 | --- | --- | --- |
-| `aac/sample.aac` | `audio/aac-lc-stereo-44100.aac` | `e002c74b334f68808367d2a0881afa9928efed09f1433a6ead214e452d117b8f` |
-| `ac3/sample.ac3` | `audio/ac3-5.1-48000.ac3` | `62398152fe980bbcb9dc149e4ad31aaceb13dd7bc0462c1ce3eeb48a8d54b685` |
-| `avi/sample.avi` | `video/ffmpeg-mjpeg-422.avi` | `716ed68c91694a3d47ef3e754489065a983ea0d4e71039ae2b3a435e92c6e030` |
-| `pdf/ccitt.pdf` | `gui/synthetic-ccitt-cmyk.pdf` | `ce9ba7c58239a3673f1fc5743de795d84ad8e407e15d0af9d4be6d08e7922fb4` |
-| `dts/sample.dts` | `audio/dts-5.1-48000.dts` | `6de5bc7205bd12bb36948215f8bc61cc8230a183670e5389b6b532bb1a04754e` |
-| `eac3/sample.eac3`, `viewer.ec3` | `audio/eac3-stereo-48000.eac3` | `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c` |
-| `flac/sample.flac` | `audio/flac-stereo-44100.flac` | `079c942489f90df0093df3f80eae4dafdd796a536a21b1d50169d615c1c49f53` |
-| `viewer.h264.mp4` | `video/mp4/ffmpeg-h264-baseline.mp4` | `bd42f819cf870879a1e7152adb804feb0329969d094ef756a57ea9651081b6e2` |
-| `mp4/hevc.mp4` | `video/ffmpeg-hevc-main.mp4` | `4176a643fec7f415cba4a0d73129efba39f88a9e96929cccc05cfe1ae7b6fae5` |
-| `opus/hybrid.opus` | `audio/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
-| `pdf/jpeg.pdf` | `gui/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
-| `viewer.m4v`, `viewer.mov`, `mp4/sample.mp4` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
-| `viewer.mkv` | `video/mkv/ffmpeg-h264-two-aac.mkv` | `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d` |
-| `mp3/sample.mp3` | `audio/mp3-mono-16000.mp3` | `a834631631d8e8cbeb9a548fe33651ac52f0f5b0febb96c3463fecf13a6510bf` |
-| `pdf/object-stream.pdf` | `gui/pdfbox-object-stream.pdf` | `7fdc2c96c17d94cd12ee8372d1693c194cfb7f8e9aead0eed761c2e646234624` |
-| `viewer.oga`, `ogg/sample.ogg` | `audio/vorbis-stereo-44100.ogg` | `a2c28fe27f60c5e899d269f6ff9641cb05f8d7b4e92c8f0201abd29463f9a63f` |
-| `pdf/openmp-reference.pdf` | `gui/llvm-openmp-reference.pdf` | `bf61427504a7cc96c532c220c9f5ecc58e7c05374617e4e3de21ce987ba2b8e6` |
-| `opus/sample.opus` | `audio/opus-mono-silk.opus` | `1da049c423881c70df30ef93c5388429f951663d74640ec690f7b05fdbebd723` |
-| `pdf/sample.pdf` | `gui/pdfbox-classic-flate.pdf` | `a31f3b5fc79e6ae2703f9d2817af088f29aef4937e370b173512d820a9972c35` |
-| `avi/raw.avi` | `video/ffmpeg-rawvideo-bgr24.avi` | `5d3cf82e69abd3ec2300ed944921370b1ccc63aba589003e37b10d9ffc3ec374` |
-| `pdf/rotation.pdf` | `gui/pdfbox-rotation.pdf` | `5087c2afe763d145537d652bb3bc6c321ace3a267b2679ae2c178add3ba7f1d9` |
-| `viewer.rv40.mkv` | `video/mkv/rv40-legacy-clock.mkv` | `3f0ae80c6a2a54412c938a7105ffc1c6a5df2eb580f90454d7ec85d43f31f01a` |
-| `eac3/surround.eac3` | `audio/eac3-5.1-48000.eac3` | `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d` |
-| `flac/surround.flac` | `audio/flac-5.1-48000.flac` | `c6bf538b517d18795cccd5317f44f1c0b996da783ce12f9ee93cde122a98d3a2` |
-| `y4m/sample.y4m` | `video/ffmpeg-mono.y4m` | `beac95965686410a4198b6c1c3731e31a01c7db41e52e968c7237696b7b526de` |
+| `aac/sample.aac` | `audio/aac/aac-lc-stereo-44100.aac` | `e002c74b334f68808367d2a0881afa9928efed09f1433a6ead214e452d117b8f` |
+| `ac3/sample.ac3` | `audio/ac3/ac3-5.1-48000.ac3` | `62398152fe980bbcb9dc149e4ad31aaceb13dd7bc0462c1ce3eeb48a8d54b685` |
+| `avi/sample.avi` | `video/avi/ffmpeg-mjpeg-422.avi` | `716ed68c91694a3d47ef3e754489065a983ea0d4e71039ae2b3a435e92c6e030` |
+| `pdf/ccitt.pdf` | `gui/pdf/synthetic-ccitt-cmyk.pdf` | `ce9ba7c58239a3673f1fc5743de795d84ad8e407e15d0af9d4be6d08e7922fb4` |
+| `dts/sample.dts` | `audio/dts/dts-5.1-48000.dts` | `6de5bc7205bd12bb36948215f8bc61cc8230a183670e5389b6b532bb1a04754e` |
+| `eac3/sample.eac3`, `viewer.ec3` | `audio/eac3/eac3-stereo-48000.eac3` | `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c` |
+| `flac/sample.flac` | `audio/flac/flac-stereo-44100.flac` | `079c942489f90df0093df3f80eae4dafdd796a536a21b1d50169d615c1c49f53` |
+| `mp4/ffmpeg-h264-baseline.mp4`, `viewer.h264.mp4` | `video/mp4/ffmpeg-h264-baseline.mp4` | `bd42f819cf870879a1e7152adb804feb0329969d094ef756a57ea9651081b6e2` |
+| `mp4/hevc.mp4` | `video/mp4/ffmpeg-hevc-main.mp4` | `4176a643fec7f415cba4a0d73129efba39f88a9e96929cccc05cfe1ae7b6fae5` |
+| `opus/hybrid.opus` | `audio/opus/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
+| `pdf/jpeg.pdf` | `gui/pdf/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
+| `mp4/glint-aac-mjpeg.mp4`, `mp4/sample.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
+| `mkv/ffmpeg-h264-two-aac.mkv`, `viewer.mkv` | `video/mkv/ffmpeg-h264-two-aac.mkv` | `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d` |
+| `mp3/sample.mp3` | `audio/mp3/mp3-mono-16000.mp3` | `a834631631d8e8cbeb9a548fe33651ac52f0f5b0febb96c3463fecf13a6510bf` |
+| `pdf/object-stream.pdf` | `gui/pdf/pdfbox-object-stream.pdf` | `7fdc2c96c17d94cd12ee8372d1693c194cfb7f8e9aead0eed761c2e646234624` |
+| `ogg/sample.ogg`, `viewer.oga` | `audio/ogg/vorbis-stereo-44100.ogg` | `a2c28fe27f60c5e899d269f6ff9641cb05f8d7b4e92c8f0201abd29463f9a63f` |
+| `pdf/openmp-reference.pdf` | `gui/pdf/llvm-openmp-reference.pdf` | `bf61427504a7cc96c532c220c9f5ecc58e7c05374617e4e3de21ce987ba2b8e6` |
+| `opus/sample.opus` | `audio/opus/opus-mono-silk.opus` | `1da049c423881c70df30ef93c5388429f951663d74640ec690f7b05fdbebd723` |
+| `pdf/sample.pdf` | `gui/pdf/pdfbox-classic-flate.pdf` | `a31f3b5fc79e6ae2703f9d2817af088f29aef4937e370b173512d820a9972c35` |
+| `avi/raw.avi` | `video/avi/ffmpeg-rawvideo-bgr24.avi` | `5d3cf82e69abd3ec2300ed944921370b1ccc63aba589003e37b10d9ffc3ec374` |
+| `pdf/rotation.pdf` | `gui/pdf/pdfbox-rotation.pdf` | `5087c2afe763d145537d652bb3bc6c321ace3a267b2679ae2c178add3ba7f1d9` |
+| `mkv/rv40-legacy-clock.mkv`, `viewer.rv40.mkv` | `video/mkv/rv40-legacy-clock.mkv` | `3f0ae80c6a2a54412c938a7105ffc1c6a5df2eb580f90454d7ec85d43f31f01a` |
+| `eac3/surround.eac3` | `audio/eac3/eac3-5.1-48000.eac3` | `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d` |
+| `flac/surround.flac` | `audio/flac/flac-5.1-48000.flac` | `c6bf538b517d18795cccd5317f44f1c0b996da783ce12f9ee93cde122a98d3a2` |
+| `y4m/sample.y4m` | `video/y4m/ffmpeg-mono.y4m` | `beac95965686410a4198b6c1c3731e31a01c7db41e52e968c7237696b7b526de` |
 
 Other explicitly licensed public documents and font/comic assets are listed individually above; all
 other `viewer.*` files in the matrix are generated or repository-authored probes.

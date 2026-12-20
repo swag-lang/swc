@@ -141,10 +141,11 @@ impl Rectangle
     // Moves the rectangle by `offsetXY` along both axes, keeping its size.
     mtd offset(offsetXY: f32)
     {
-        .x, .y += offsetXY
+        .offset(offsetXY, offsetXY)
     }
 
     // Moves the rectangle by `offsetX` horizontally and `offsetY` vertically, keeping its size.
+    #[Swag.Inline]
     mtd offset(offsetX, offsetY: f32)
     {
         .x += offsetX
@@ -154,8 +155,7 @@ impl Rectangle
     // Moves the rectangle by the components of `offset`, keeping its size.
     mtd offset(offset: Math.Point)
     {
-        .x += offset.x
-        .y += offset.y
+        .offset(offset.x, offset.y)
     }
 
     // Shrinks the rectangle by a separate padding on each side.
@@ -173,10 +173,11 @@ impl Rectangle
     // Multiplies the width and the height by `value`, keeping the top-left corner in place.
     mtd scale(value: f32)
     {
-        .width, .height *= value
+        .scale(value, value)
     }
 
     // Multiplies the width by `x` and the height by `y`, keeping the top-left corner in place.
+    #[Swag.Inline]
     mtd scale(x, y: f32)
     {
         .width  *= x
@@ -197,15 +198,13 @@ impl Rectangle
     // A negative `value` shrinks it.
     mtd inflate(value: f32)
     {
-        .x      -= value
-        .y      -= value
-        .width  += value * 2
-        .height += value * 2
+        .inflate(value, value)
     }
 
     // Grows the rectangle by `x` on the left and right sides and by `y` on the top and bottom sides.
     //
     // The center stays in place, and negative amounts shrink the rectangle.
+    #[Swag.Inline]
     mtd inflate(x, y: f32)
     {
         .x      -= x
@@ -270,7 +269,7 @@ impl Rectangle
     // The left and top edges are inside and the right and bottom edges are outside, so
     // rectangles that tile a surface never both contain a point on their shared edge. An empty
     // rectangle contains no point.
-    mtd const contains(x, y: f32)->bool => (x >= .x and x < .x + .width) and (y >= .y and y < .y + .height)
+    mtd const contains(x, y: f32)->bool => (x >= .x and x < .right()) and (y >= .y and y < .bottom())
 
     // Returns whether `pt` lies inside the rectangle, with the edge rules of the coordinate form.
     mtd const contains(pt: Point)->bool => .contains(pt.x, pt.y)
@@ -300,9 +299,9 @@ impl Rectangle
     func intersect(a, b: Rectangle)->Rectangle
     {
         let left   = max(a.x, b.x)
-        let right  = min(a.x + a.width, b.x + b.width)
+        let right  = min(a.right(), b.right())
         let top    = max(a.y, b.y)
-        let bottom = min(a.y + a.height, b.y + b.height)
+        let bottom = min(a.bottom(), b.bottom())
         if right > left and bottom > top
         {
             return Rectangle{left, top, right - left, bottom - top}

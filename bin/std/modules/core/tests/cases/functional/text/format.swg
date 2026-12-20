@@ -223,6 +223,7 @@ struct ShortestFloatCase
     Swag.require(StrConv.toDisplaySize(1024_u64 * 1024) == "1 MB")
     Swag.require(StrConv.toDisplaySize(1024_u64 * 1024 * 1024) == "1 GB")
     Swag.require(StrConv.toDisplaySize(1024_u64 * 1024 * 1024 * 1024) == "1 TB")
+    Swag.require(StrConv.toDisplaySize(Swag.U64.Max) == "16777215 TB")
 }
 
 // A size speaks the language of the interface that shows it.
@@ -241,8 +242,10 @@ struct ShortestFloatCase
     Swag.require(StrConv.toDisplayBitrate(0) == "0 bps")
     Swag.require(StrConv.toDisplayBitrate(999) == "999 bps")
     Swag.require(StrConv.toDisplayBitrate(1000) == "1 Kbps")
+    Swag.require(StrConv.toDisplayBitrate(999_999) == "999 Kbps")
     Swag.require(StrConv.toDisplayBitrate(1_234_567) == "1 Mbps")
     Swag.require(StrConv.toDisplayBitrate(1_000_000_000) == "1 Gbps")
+    Swag.require(StrConv.toDisplayBitrate(Swag.U64.Max) == "18446744073 Gbps")
 }
 
 #test

@@ -17,6 +17,23 @@ struct DisplaySizeUnits
     }
 }
 
+private func formatScaledValue(value, unitBase: u64, units: [..] const string)->String
+{
+    var scaled    = value
+    let lastIndex = units.count - 1
+    for unit in units[until lastIndex]
+    {
+        if scaled < unitBase
+        {
+            return Format.toString("% %", scaled, unit)
+        }
+
+        scaled /= unitBase
+    }
+
+    return Format.toString("% %", scaled, units[lastIndex])
+}
+
 // Returns the size `value`, in bytes, as a whole number of the largest 1024-based unit it reaches.
 //
 // The units are spelled by `units`: `bytes` (`byte` for one), `KB`, `MB`, `GB` and `TB` by
@@ -24,56 +41,18 @@ struct DisplaySizeUnits
 // a size with fractional digits.
 func toDisplaySize(value: u64, units: DisplaySizeUnits = {})->String
 {
-    var size = value
-    if size == 1
+    if value == 1
     {
         return Format.toString("1 %", units.byte)
     }
 
-    if size < 1024
-    {
-        return Format.toString("% %", size, units.bytes)
-    }
-
-    for unit in [units.kilo, units.mega, units.giga]
-    {
-        size /= 1024
-        if size < 1024
-        {
-            return Format.toString("% %", size, unit)
-        }
-    }
-
-    size /= 1024
-    return Format.toString("% %", size, units.tera)
+    return formatScaledValue(value, 1024, [units.bytes, units.kilo, units.mega, units.giga, units.tera])
 }
 
 // Returns the bit rate `value`, in bits per second, as a whole number of the largest 1000-based unit it reaches.
 //
 // The units are spelled `bps`, `Kbps`, `Mbps` and `Gbps`, and the division truncates.
-func toDisplayBitrate(value: u64)->String
-{
-    var rate = value
-    if rate < 1000
-    {
-        return Format.toString("% bps", rate)
-    }
-
-    rate /= 1000
-    if rate < 1000
-    {
-        return Format.toString("% Kbps", rate)
-    }
-
-    rate /= 1000
-    if rate < 1000
-    {
-        return Format.toString("% Mbps", rate)
-    }
-
-    rate /= 1000
-    return Format.toString("% Gbps", rate)
-}
+func toDisplayBitrate(value: u64)->String => formatScaledValue(value, 1000, ["bps", "Kbps", "Mbps", "Gbps"])
 
 // Returns the duration `ms`, in milliseconds, as days, hours, minutes and seconds, such as `"1d 2h 3m 4s"`.
 //

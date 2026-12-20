@@ -22,6 +22,7 @@ struct Panel
     fileVersion:    File.Version
     analysis:      maybe *RangeAnalysisPane
     occurrences:   maybe *OccurrencePane
+    frameAnalysis: maybe *FrameAnalysisPane
     occurrenceFilters: OccurrenceFilters
     searchMeasurement: TraceInterval
 }
@@ -47,7 +48,12 @@ impl Panel
             {
                 if evt is ResizeEvent
                 {
-                    result.analysis?.arrange(result.body!.clientRect().height)
+                    if let body = result.body
+                    {
+                        let height = body.clientRect().height
+                        result.analysis?.arrange(height)
+                        result.frameAnalysis?.arrange(height)
+                    }
                 }
 
                 return false
@@ -69,6 +75,7 @@ impl Panel
     {
         let body = unwrap .body
         let timeline = unwrap .timeline
+        .hideFrameAnalysis()
         if let pane = .occurrences where pane.isLocallyVisible()
         {
             .hideOccurrences()
@@ -89,13 +96,57 @@ impl Panel
         pane.list.setFocus()
     }
 
-    private mtd arrangeOccurrences()
+    private mtd arrangeBottomViews()
     {
+        if not .occurrences
+        {
+            return
+        }
+
+        let navigationHeight = .navigation!.position.height
+        let overviewHeight = .overview and .overview.isLocallyVisible() ? .overview.position.height : 0
+        let height = Math.max(0, .clientRect().height - navigationHeight - overviewHeight)
+        .occurrences?.arrange(height)
+    }
+
+    mtd toggleFrameAnalysis()
+    {
+        if let pane = .frameAnalysis where pane.isLocallyVisible()
+        {
+            .hideFrameAnalysis()
+            .applyLayout()
+            .timeline!.setFocus()
+            return
+        }
+
         if let pane = .occurrences where pane.isLocallyVisible()
         {
-            let navigationHeight = .navigation!.position.height
-            let overviewHeight = .overview and .overview.isLocallyVisible() ? .overview.position.height : 0
-            pane.arrange(Math.max(0, .clientRect().height - navigationHeight - overviewHeight))
+            .hideOccurrences()
+        }
+
+        if let pane = .analysis where pane.isLocallyVisible()
+        {
+            .closeAnalysis()
+        }
+
+        let body = unwrap .body
+        if not .frameAnalysis
+        {
+            .frameAnalysis = FrameAnalysisPane.create(body, unwrap .timeline)
+        }
+
+        .frameAnalysis.show(true)
+        .overview!.frameButton!.setChecked(true)
+        .frameAnalysis.arrange(body.clientRect().height)
+        body.applyLayout()
+    }
+
+    private mtd hideFrameAnalysis()
+    {
+        if let pane = .frameAnalysis where pane.isLocallyVisible()
+        {
+            pane.hide()
+            .overview!.frameButton!.setChecked(false)
         }
     }
 
@@ -113,6 +164,7 @@ impl Panel
             .closeAnalysis()
         }
 
+        .hideFrameAnalysis()
         if not .occurrences
         {
             .occurrences = OccurrencePane.create(me, me)
@@ -121,7 +173,7 @@ impl Panel
         let pane = .occurrences
         pane.show(true)
         .navigation!.occurrences.setChecked(true)
-        .arrangeOccurrences()
+        .arrangeBottomViews()
         pane.updateScope()
         .applyLayout()
         .services.searchChanged(me)
@@ -159,7 +211,7 @@ impl Panel
         let duration = timeText(timeline.document.duration)
         let tracks   = timeline.document.tracks.count
         let events   = timeline.document.count
-        let frames   = timeline.document.frames.count
+        let frames   = timeline.document.frameStats.samples.count
         let summary  = frames ? Format.toString(texts().ui_TotalFrames, duration, tracks, frames, events) :
                                Format.toString(texts().ui_Total, duration, tracks, events)
         .services.showDetails(me, summary)
@@ -187,6 +239,7 @@ impl Panel
         }
 
         .overview?.invalidate()
+        .frameAnalysis?.chart.invalidate()
         inspector.refresh()
     }
 
@@ -379,7 +432,7 @@ private impl IWnd for Panel
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         .sizeInspector()
-        .arrangeOccurrences()
+        .arrangeBottomViews()
     }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
@@ -387,6 +440,7 @@ private impl IWnd for Panel
         if evt.kind == .LanguageChanged
         {
             .occurrences?.translate()
+            .frameAnalysis?.translate()
             .translateTrackFinder()
             if let timeline = .timeline
             {

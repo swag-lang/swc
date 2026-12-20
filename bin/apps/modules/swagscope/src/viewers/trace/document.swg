@@ -21,17 +21,13 @@ struct Event
     child:      u32 = NoIndex
     sibling:    u32 = NoIndex
     argsOffset, argsSize: u32
-    wait:       bool
+    clockIndex: u32 = NoIndex
+    wait, isFrame, gpuWork, submissionEnd: bool
 }
 
 struct EventArgument
 {
     name, value: String
-}
-
-struct FrameBounds
-{
-    start, end: f64
 }
 
 struct Location
@@ -59,7 +55,7 @@ struct Track
     label, group, id: String
     sourceKey:        u64
     process:          u32
-    isFrame:          bool
+    isFrame, hasFrames: bool
     role:             TrackRole = .Thread
     palette:          u32
     events:           Array!{Event}
@@ -72,8 +68,8 @@ struct Document
     names:      Array!{String}
     tracks:     Array!{Track}
     nameColors: Array!{u32}
-    frames:     HashTable!{s64, Location}
-    gpuBounds:  HashTable!{s64, FrameBounds}
+    frameClocks: Array!{FrameClock}
+    frameStats: FrameStatsIndex
     arguments:  Array!{u8}
     overview:   [OverviewBins] f32
     count:      u64
@@ -282,10 +278,19 @@ impl Document
         var last  = Swag.F64.NegInf
         for ref track in .tracks
         {
+            var frameCount: u64
             for ref event in track.events
             {
                 first = Math.min(first, event.start)
                 last  = Math.max(last, event.end)
+                frameCount += event.isFrame ? 1 : 0
+            }
+
+            track.hasFrames = frameCount != 0
+            track.isFrame   = track.hasFrames and frameCount == track.events.count
+            if track.isFrame
+            {
+                track.role = .Frame
             }
         }
 
@@ -362,7 +367,7 @@ impl Document
         let scale           = cast(f64, OverviewBins) / .duration
         var previousProcess = NoIndex
         var palette         = 3_u32
-        for ref track, trackIndex in .tracks
+        for ref track in .tracks
         {
             try checkCancelled()
             track.index(first)
@@ -389,7 +394,7 @@ impl Document
             default:       track.palette = palette
             }
 
-            for ref event, index in track.events
+            for ref event in track.events
             {
                 let startBin = Math.min(OverviewBins - 1, cast(u32, event.start * scale))
                 let endBin   = Math.min(OverviewBins - 1, cast(u32, event.end * scale))
@@ -398,25 +403,10 @@ impl Document
                     difference[startBin]   += 1
                     difference[endBin + 1] -= 1
                 }
-
-                if event.frame >= 0 and track.isFrame and not .frames.tryFind(event.frame)
-                {
-                    .frames.add(event.frame, {cast(u32, trackIndex), cast(u32, index)})
-                }
-                else if event.frame >= 0 and track.role == .Queue
-                {
-                    if let bounds = .gpuBounds.tryFind(event.frame)
-                    {
-                        bounds.value.start = Math.min(bounds.value.start, event.start)
-                        bounds.value.end   = Math.max(bounds.value.end, event.end)
-                    }
-                    else
-                    {
-                        .gpuBounds.add(event.frame, {event.start, event.end})
-                    }
-                }
             }
         }
+
+        try .indexFrameStats()
 
         var active: s32
         var peak:   f32

@@ -94,3 +94,23 @@ func frameGoldenTrace(window: *ViewerWindow)
     sendSelection(view, focus, true)
     timeline.setRange(timeline.document.event(focus).start - 13_000, 44_000)
 }
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/analysis/frames.json"), true, width: 1220, height: 810)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+    expect host.app.setLanguage("fr")
+    defer expect host.app.setLanguage(ReferenceLanguage)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    expect view.runCommand(TraceCommands.ToggleFrameAnalysis, [])
+    expect view.runCommand(TraceCommands.SetFrameBudget, ["--budget-ms=13"])
+    let sample = unwrap timeline.document.timing(11)
+    sendSelection(view, sample.location, true)
+    var image = host.renderSettled(window)
+    Pixel.Testing.assertImageGolden(ref image, "trace.frame-analysis.papier")
+}

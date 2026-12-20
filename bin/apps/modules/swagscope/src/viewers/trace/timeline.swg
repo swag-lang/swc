@@ -140,12 +140,12 @@ impl Timeline
         let event = .document.event(.selection)
         var start = event.start
         var end   = event.end
-        if .document.tracks[.selection.track].isFrame and event.frame >= 0
+        if event.isFrame
         {
-            if let gpu = .document.gpuBounds.tryFind(event.frame)
+            if let timing = .document.timingAt(.selection) where timing.gpuCount != 0
             {
-                start = Math.min(start, gpu.value.start)
-                end   = Math.max(end, gpu.value.end)
+                start = Math.min(start, timing.gpuStartUs)
+                end   = Math.max(end, timing.gpuEndUs)
             }
         }
 
@@ -945,10 +945,10 @@ impl Timeline
                 }
             }
 
-            if let frame = .document.frames.tryFind(selected.frame)
+            if let frame = .document.timing(selected.frame)
             {
-                linked = frame.value
-                if .document.tracks[.selection.track].isFrame
+                linked = frame.location
+                if selected.isFrame
                 {
                     selectedFrame = selected.frame
                 }
@@ -1076,7 +1076,7 @@ impl Timeline
             let related = (row.track == linked.track and index == linked.event) or
                           (selectedFrame >= 0 and
                            track.role == .Queue and
-                           event.frame == selectedFrame)
+                           event.gpuWork and event.frame == selectedFrame)
             if not selected and related
             {
                 if box.width >= 2 * radius

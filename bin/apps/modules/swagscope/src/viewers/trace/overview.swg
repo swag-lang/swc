@@ -22,6 +22,7 @@ struct Overview
         labelFont, monoFont: *Font
     }
 
+    frameButton: maybe *IconButton
     drag:     OverviewDrag
     anchor:   f64
 }
@@ -39,7 +40,33 @@ impl Overview
             .refreshFonts()
         }
 
+        if timeline.document.frameStats.samples.count
+        {
+            with let button = Viewer.createReadingButton(result, .Histogram, .Toggle)
+            {
+                .dockStyle = .None
+                .toolTip = texts().cmd_ToggleFrameAnalysis
+                .sigPressed += func|result|(_) { result.sendCommandEvent(TraceCommands.ToggleFrameAnalysis) }
+            }
+
+            result.frameButton = button
+            result.arrangeFrameButton()
+        }
+
         return result
+    }
+
+    private mtd arrangeFrameButton()
+    {
+        if let button = .frameButton
+        {
+            let size  = .themeMetrics()
+            let graph = .graph()
+            let width = size.control_InspectorHeight
+            let x = graph.x + Painter.measureString(texts().ui_Overview, .labelFont).width + size.action_Gap
+            button.setPosition(x, Math.max(0, (graph.y - width) * 0.5), width, width)
+            button.toolTip = texts().cmd_ToggleFrameAnalysis
+        }
     }
 
     private mtd refreshFonts()
@@ -194,6 +221,8 @@ impl Overview
 
 private impl IWnd for Overview
 {
+    mtd impl onResizeEvent(_: *ResizeEvent) => .arrangeFrameButton()
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .ThemeChanged
@@ -201,6 +230,7 @@ private impl IWnd for Overview
             .refreshFonts()
         }
 
+        .arrangeFrameButton()
         .invalidate()
         evt.accepted = false
     }

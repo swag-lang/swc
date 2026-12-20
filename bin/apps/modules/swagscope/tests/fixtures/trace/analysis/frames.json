@@ -1,0 +1,23 @@
+{
+  "displayTimeUnit": "ms",
+  "traceEvents": [
+    {"ph":"M","name":"process_name","pid":3,"tid":0,"args":{"name":"Frame cadence"}},
+    {"ph":"M","name":"thread_name","pid":3,"tid":0,"args":{"name":"Frames"}},
+    {"ph":"M","name":"thread_name","pid":1,"tid":1,"args":{"name":"Prism Device"}},
+    {"ph":"M","name":"thread_name","pid":2,"tid":1,"args":{"name":"Graphics"}},
+    {"ph":"M","name":"thread_name","pid":2,"tid":2,"args":{"name":"Compute"}},
+    {"ph":"X","pid":3,"tid":0,"cat":"frame","name":"Frame 10","ts":0,"dur":6000,"args":{"frame_index":10,"gpu_calibrated":false,"gpu_clock_deviation_ns":0,"dropped_jobs":0}},
+    {"ph":"X","pid":3,"tid":0,"cat":"frame","name":"Frame 11","ts":10000,"dur":9000,"args":{"frame_index":11,"gpu_calibrated":true,"gpu_clock_deviation_ns":450,"dropped_jobs":0}},
+    {"ph":"X","pid":3,"tid":0,"cat":"frame","name":"Frame 12","ts":40000,"dur":7000,"args":{"frame_index":12,"gpu_calibrated":false,"gpu_clock_deviation_ns":0,"dropped_jobs":0}},
+    {"ph":"X","pid":3,"tid":0,"cat":"frame","name":"Frame 13","ts":55000,"dur":6000,"args":{"frame_index":13,"gpu_calibrated":true,"gpu_clock_deviation_ns":0,"dropped_jobs":0}},
+    {"ph":"X","pid":3,"tid":0,"cat":"frame","name":"Frame 15","ts":68000,"dur":3000,"args":{"frame_index":15}},
+    {"ph":"X","pid":3,"tid":0,"cat":"frame","name":"Frame 16","ts":80000,"dur":4000,"args":{"frame_index":16}},
+    {"ph":"X","pid":1,"tid":1,"cat":"wait","name":"Wait for streaming","ts":9000,"dur":3000},
+    {"ph":"X","pid":1,"tid":1,"cat":"wait","name":"Wait for a GPU frame slot","ts":13000,"dur":3000,"args":{"frame_index":11}},
+    {"ph":"X","pid":2,"tid":1,"cat":"gpu","name":"Depth","ts":19000,"dur":5000,"args":{"frame_index":11}},
+    {"ph":"X","pid":2,"tid":2,"cat":"gpu","name":"Lighting","ts":21000,"dur":5000,"args":{"frame_index":11}},
+    {"ph":"X","pid":2,"tid":2,"cat":"gpu","name":"Resolve","ts":28000,"dur":1000,"args":{"frame_index":11}},
+    {"ph":"X","pid":2,"tid":1,"cat":"gpu","name":"Present","ts":47000,"dur":3000,"args":{"frame_index":12}},
+    {"ph":"X","pid":2,"tid":1,"cat":"gpu","name":"Postprocess","ts":72000,"dur":1000,"args":{"frame_index":15}}
+  ]
+}

@@ -14,10 +14,9 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(trace.count == 5 and trace.duration == 19_900)
     Swag.require(trace.tracks.count == 3)
     Swag.require(trace.tracks[0].role == .Frame and trace.tracks[1].role == .Queue)
-    let frame = unwrap trace.frames.tryFind(42)
-    Swag.require(trace.eventName(frame.value) == "Frame 42")
-    let gpu = unwrap trace.gpuBounds.tryFind(42)
-    Swag.require(gpu.value.start == 16_100 and gpu.value.end == 19_800)
+    let frame = unwrap trace.timing(42)
+    Swag.require(trace.eventName(frame.location) == "Frame 42")
+    Swag.require(frame.gpuStartUs == 16_100 and frame.gpuEndUs == 19_800)
     let args = expect trace.eventArguments({1, 0})
     Swag.require(args.count == 3 and args[1].name == "asset" and args[1].value == "café \"tile\"")
     Swag.require(args[2].name == "layers" and args[2].value == "[1,2]")
@@ -138,7 +137,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 // The native decoder is exercised when the external Trace Processor is configured for this run.
 #test
 {
-    if Env.variable(PerfettoExecutableVariable).isEmpty()
+    if configuredTraceProcessor().isEmpty()
     {
         return
     }
@@ -444,8 +443,10 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     Swag.require(isTraceJson(json.toSlice()))
     let trace = expect loadChrome(json.toSlice())
     Swag.require(trace.count == 2 and trace.duration == 2400)
-    let frame = unwrap trace.frames.tryFind(7)
-    Swag.require(trace.eventName(frame.value) == "frame 7")
+    let parsedFrame = unwrap trace.timing(7)
+    Swag.require(trace.eventName(parsedFrame.location) == "frame 7")
+    Swag.require(parsedFrame.durationUs == 1500 and parsedFrame.submissionEnd and parsedFrame.periodUs == 0 and parsedFrame.gpuBusyUs == 500)
+    Swag.require(parsedFrame.clock.kind == .Calibrated and parsedFrame.clock.deviationNs == 50)
 }
 
 #test
@@ -703,4 +704,122 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
 
     Swag.require(false, label)
     return NoIndex
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("trace/analysis/frames.json"), false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    let stats = ref timeline.document.frameStats
+    Swag.require(stats.samples.count == 6 and stats.periodCount == 4)
+    let slow = unwrap timeline.document.timing(11)
+    Swag.require(slow.periodUs == 30_000 and slow.durationUs == 9_000 and slow.submissionEnd)
+    Swag.require(slow.gpuCount == 3 and slow.gpuEndUs - slow.gpuStartUs == 10_000 and slow.gpuBusyUs == 8_000)
+    Swag.require(slow.waitCount == 1 and slow.clock.kind == .Calibrated and slow.clock.deviationNs == 450)
+    Swag.require(timeline.document.timing(10)!.gpuCount == 0)
+    Swag.require(timeline.document.timing(12)!.clock.kind == .Estimated)
+    Swag.require(timeline.document.timing(15)!.clock.kind == .Unknown)
+    Swag.require(timeline.document.timing(13)!.periodUs == 0 and timeline.document.timing(16)!.periodUs == 0)
+
+    let overview = unwrap view.overview
+    host.click(overview.frameButton!.surfaceRect().center())
+    let pane = unwrap view.frameAnalysis
+    Swag.require(pane.isLocallyVisible() and pane.list.lineCount() == 6)
+    let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getFrameAnalysis"}""")
+    let report = expect Mcp.decode!{FrameAnalysisReport}(response, ["median", "p95", "worst", "frames"])
+    defer Memory.delete(report)
+    Swag.require(report.overBudgetCount == 1 and report.periodCount == 4)
+    Swag.require(report.median.periodUs == 12_000 and report.p95.frameIndex == 11 and report.worst.frameIndex == 11)
+    Swag.require(report.frames[0].frameIndex == 11 and report.frames[0].gpuExtentUs == 10_000 and report.frames[5].periodUs == 0)
+
+    let chart = pane.chart.graph()
+    let x = chart.x + chart.width * cast(f32, slow.startUs / timeline.document.duration)
+    host.click(pane.chart.localToSurface(Math.Point{x, chart.vertCenter()}))
+    Swag.require(timeline.document.contains(timeline.selection) and timeline.document.event(timeline.selection).frame == 11)
+    Swag.require(timeline.start <= 10_000 and timeline.start + timeline.span >= 29_000)
+    let inspector = unwrap view.inspector
+    var waits, passes: u32
+    for ref row in inspector.rows where timeline.document.contains(row.target)
+    {
+        let event = timeline.document.event(row.target)
+        if event.wait
+        {
+            waits += 1
+        }
+        else if timeline.document.tracks[row.target.track].role == .Queue
+        {
+            passes += 1
+        }
+    }
+
+    Swag.require(waits == 2 and passes == 3)
+
+    pane.budget.setText("12")
+    pane.budget.setFocus()
+    host.keyPress(.Return)
+    pane.overBudget.toggle()
+    Swag.require(pane.options.budgetMs == 12 and pane.options.overBudget and pane.list.lineCount() == 2)
+    var invalid: Swag.Error
+    catch view.runCommand(TraceCommands.SetFrameBudget, ["--budget-ms=0"]) into invalid
+    Swag.require(invalid.value() is Core.Errors.BadParameterError and pane.options.budgetMs == 12)
+    expect view.runCommand(TraceCommands.Clear, [])
+    pane.list.setFocusedIndex(0)
+    pane.list.listView.setFocus()
+    host.keyPress(.Return)
+    Swag.require(timeline.document.contains(timeline.selection) and timeline.document.event(timeline.selection).frame == 11)
+}
+
+#test
+{
+    const Capture = #raw """
+        [
+            {"ph":"i","pid":7,"tid":3,"ts":0,"s":"t","cat":"ui, frame","name":"Present A"},
+            {"ph":"X","pid":7,"tid":3,"ts":7000,"dur":200,"cat":"ui","name":"Input"},
+            {"ph":"X","pid":7,"tid":3,"ts":6000,"dur":4000,"cat":"frame","name":"Frame B"},
+            {"ph":"X","pid":7,"tid":3,"ts":19000,"dur":1000,"cat":"frame","name":"Frame C"},
+            {"ph":"X","pid":8,"tid":5,"ts":3000,"dur":3000,"cat":"frame","name":"Worker frame A","args":{"frame_index":1}},
+            {"ph":"X","pid":9,"tid":5,"ts":3000,"dur":2000,"cat":"frame","name":"Other frame A","args":{"frame_index":1}},
+            {"ph":"X","pid":8,"tid":5,"ts":16000,"dur":1000,"cat":"frame","name":"Worker frame B","args":{"frame_index":2}},
+            {"ph":"X","pid":10,"tid":8,"ts":6000,"dur":400,"cat":"gpu","name":"Unassigned draw","args":{"frame_index":1}}
+        ]
+        """
+    let path = Testing.tempFilePath("scope-standalone-trace-", ".json")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, Capture)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    defer host.shutdown()
+    completeQueuedViewerFile(ref host, window)
+
+    let view = assume cast(*Panel, window.currentView)
+    let timeline = unwrap view.timeline
+    let stats = ref timeline.document.frameStats
+    Swag.require(stats.samples.count == 6 and stats.periodCount == 3)
+    Swag.require(not timeline.document.timing(1))
+    var found = false
+    for ref sample in stats.samples where timeline.document.eventName(sample.location) == "Frame B"
+    {
+        found = true
+        Swag.require(sample.frameIndex == -1 and sample.durationUs == 4000 and sample.periodUs == 13_000)
+        Swag.require(not sample.submissionEnd and sample.gpuCount == 0)
+        let lane = ref timeline.document.tracks[sample.location.track]
+        Swag.require(lane.hasFrames and not lane.isFrame and lane.events[sample.location.event + 1].row > 0)
+    }
+
+    Swag.require(found)
+    expect view.runCommand(TraceCommands.ToggleFrameAnalysis, [])
+    let result = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getFrameAnalysis"}""")
+    let report = expect Mcp.decode!{FrameAnalysisReport}(result, ["frames", "periodCount"])
+    defer Memory.delete(report)
+    Swag.require(report.frames.count == 6 and report.periodCount == 3)
+    for ref row in report.frames
+    {
+        Swag.require(not row.submissionEnd and not row.measuredGpu)
+    }
 }

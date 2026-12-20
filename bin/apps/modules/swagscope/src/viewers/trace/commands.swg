@@ -33,6 +33,9 @@ namespace TraceCommands
     const SelectTrack       = "scope.trace.selectTrack"
     const PreviousTrack     = "scope.trace.previousTrack"
     const NextTrack         = "scope.trace.nextTrack"
+    const ToggleFrameAnalysis = "scope.trace.toggleFrameAnalysis"
+    const SetFrameBudget      = "scope.trace.setFrameBudget"
+    const InspectFrameAnalysis = "scope.trace.getFrameAnalysis"
     const InspectTrackLayout = "scope.trace.getTrackLayout"
     const HideTracks        = "scope.trace.hideTracks"
     const ShowTracks        = "scope.trace.showAllTracks"
@@ -60,7 +63,8 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.OccurrenceFilters, TraceCommands.PreviousSlice, TraceCommands.NextSlice,
                             TraceCommands.PinTracks, TraceCommands.UnpinTracks, TraceCommands.FindTracks,
                             TraceCommands.SetGroupCollapsed, TraceCommands.FilterTracks, TraceCommands.SelectTrack,
-                            TraceCommands.PreviousTrack, TraceCommands.NextTrack, TraceCommands.InspectTrackLayout]
+                            TraceCommands.PreviousTrack, TraceCommands.NextTrack, TraceCommands.InspectTrackLayout,
+                            TraceCommands.ToggleFrameAnalysis, TraceCommands.SetFrameBudget, TraceCommands.InspectFrameAnalysis]
 
 private struct GroupCollapseRequest
 {
@@ -140,6 +144,9 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.SelectTrack:        return {words.cmd_SelectTrack, words.desc_SelectTrack, .GoTo}
     case TraceCommands.PreviousTrack:      return {words.cmd_PreviousTrack, words.desc_PreviousTrack, .ChevronUp}
     case TraceCommands.NextTrack:          return {words.cmd_NextTrack, words.desc_NextTrack, .ChevronDown}
+    case TraceCommands.ToggleFrameAnalysis:  return {words.cmd_ToggleFrameAnalysis, words.desc_ToggleFrameAnalysis, .Histogram}
+    case TraceCommands.SetFrameBudget:       return {words.cmd_SetFrameBudget, words.desc_SetFrameBudget, .Options}
+    case TraceCommands.InspectFrameAnalysis: return {words.cmd_InspectFrameAnalysis, words.desc_InspectFrameAnalysis, .Information}
     case TraceCommands.InspectTrackLayout: return {words.cmd_InspectTrackLayout, words.desc_InspectTrackLayout, .Information}
     case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
     case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
@@ -181,7 +188,9 @@ impl Panel
                                    id != TraceCommands.SetGroupCollapsed and
                                    id != TraceCommands.FilterTracks and
                                    id != TraceCommands.SelectTrack and
-                                   id != TraceCommands.InspectTrackLayout
+                                   id != TraceCommands.InspectTrackLayout and
+                                   id != TraceCommands.SetFrameBudget and
+                                   id != TraceCommands.InspectFrameAnalysis
         {
             let info     = commandInfo(id)
             let disabled = .commandDisabled(id)
@@ -192,7 +201,7 @@ impl Panel
         entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
         for id in [TraceCommands.Range, TraceCommands.Measure, TraceCommands.SortAnalysis,
                    TraceCommands.SortOccurrences, TraceCommands.OccurrenceFilters, TraceCommands.SetGroupCollapsed,
-                   TraceCommands.FilterTracks, TraceCommands.SelectTrack]
+                   TraceCommands.FilterTracks, TraceCommands.SelectTrack, TraceCommands.SetFrameBudget]
         {
             let info = commandInfo(id)
             entries.addArgumentCommand(id,
@@ -245,6 +254,13 @@ impl Panel
                                         id == TraceCommands.FilterTracks ? TrackFilterRequest : TrackSelectionRequest
             }
 
+            else if id == TraceCommands.SetFrameBudget
+            {
+                spec.argumentHelp     = texts().args_SetFrameBudget
+                spec.argumentRequired = true
+                spec.argumentType     = FrameAnalysisOptions
+            }
+
             bindings[index] = {
                 spec: spec,
                 disabled: .commandDisabled(id),
@@ -289,6 +305,16 @@ impl Panel
             return not .occurrences or not .occurrences.isLocallyVisible()
         }
 
+        if id == TraceCommands.ToggleFrameAnalysis
+        {
+            return not timeline.document.frameStats.samples.count
+        }
+
+        if id == TraceCommands.SetFrameBudget or id == TraceCommands.InspectFrameAnalysis
+        {
+            return not .frameAnalysis or not .frameAnalysis.isLocallyVisible()
+        }
+
         if id == TraceCommands.PreviousSlice or id == TraceCommands.NextSlice
         {
             return not timeline.document.contains(adjacentSlice(timeline, id == TraceCommands.PreviousSlice))
@@ -324,7 +350,8 @@ impl Panel
            id != TraceCommands.SortOccurrences and
            id != TraceCommands.SetGroupCollapsed and
            id != TraceCommands.FilterTracks and
-           id != TraceCommands.SelectTrack
+           id != TraceCommands.SelectTrack and
+           id != TraceCommands.SetFrameBudget
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -394,6 +421,27 @@ impl Panel
             if receive
             {
                 try receive(view.readTrackLayout())
+            }
+
+        case TraceCommands.ToggleFrameAnalysis:
+            .toggleFrameAnalysis()
+
+        case TraceCommands.SetFrameBudget:
+            let pane = unwrap .frameAnalysis
+            var request = pane.options
+            discard try CommandLine.parse(ref request, arguments)
+            if request.budgetMs <= 0 or not Math.isFinite(request.budgetMs * 1000)
+            {
+                fail BadParameterError{texts().err_FrameBudget}
+            }
+
+            pane.options = request
+            pane.refresh()
+
+        case TraceCommands.InspectFrameAnalysis:
+            if receive
+            {
+                try receive(.frameAnalysis!.report())
             }
 
         case TraceCommands.Analyze:
@@ -522,6 +570,7 @@ private func traceArgumentHelp(id: string)->string
     case TraceCommands.SetGroupCollapsed: return texts().args_SetGroupCollapsed
     case TraceCommands.FilterTracks:       return texts().args_FilterTracks
     case TraceCommands.SelectTrack:        return texts().args_SelectTrack
+    case TraceCommands.SetFrameBudget:     return texts().args_SetFrameBudget
     default: return texts().args_Range
     }
 }

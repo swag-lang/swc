@@ -143,3 +143,39 @@ args_SetGroupCollapsed --group <indice du groupe à partir de zéro> --collapsed
 args_FilterTracks --query <partie du nom, processus ou identifiant, vide pour effacer>
 args_SelectTrack --track <indice d’une piste visible à partir de zéro dans la trace>
 err_SetGroupCollapsed Indiquez un groupe possédant un en-tête et son état de repli.
+ui_OverBudget Dépassements seuls
+ui_BudgetUnit Budget (ms)
+ui_FrameBudget Saisissez un budget par image en millisecondes et validez avec Entrée.
+ui_BudgetCount % périodes sur % hors budget
+ui_FrameNumber Image
+ui_FrameStart Début
+ui_FramePeriod Période d’image
+ui_FramePeriodColumn Période
+ui_CpuSubmission Début → soumission CPU
+ui_FrameDurationColumn Durée
+ui_GpuBusy Activité GPU
+ui_GpuExtent Étendue GPU
+ui_GpuClock Horloge GPU
+ui_GpuEstimated Estimée
+ui_GpuEstimatedFromSubmission Estimée à la soumission CPU
+ui_GpuCalibrated Calibrée
+ui_GpuCalibratedDeviation Calibrée à ±%
+ui_FrameWaits Attentes associées
+ui_FrameGpuPasses Passes par file GPU
+ui_TimingUnavailable —
+ui_MedianPeriod Médiane %
+ui_P95Period P95 %
+ui_WorstPeriod Max %
+ui_FrameChartHelp Chaque barre indique la période la plus longue de son intervalle. Cliquez sur une barre pour retrouver l’image.
+cmd_ToggleFrameAnalysis Basculer l’analyse des images
+desc_ToggleFrameAnalysis Affiche ou ferme le graphique des périodes et le classement des images.
+cmd_SetFrameBudget Régler le budget par image
+desc_SetFrameBudget Fixe un seuil en millisecondes et permet de limiter la liste aux images qui le dépassent.
+cmd_InspectFrameAnalysis Lire l’analyse des images
+desc_InspectFrameAnalysis Donne les périodes, les durées des images, les temps GPU disponibles et le bilan des dépassements.
+args_SetFrameBudget [--budget-ms <millisecondes positives>] [--over-budget=true/false]
+err_FrameBudget Le budget d’une image doit être un nombre positif de millisecondes.
+ui_GpuClockUnknown Inconnue
+ui_GpuUnmeasured Non mesurée
+ui_FrameOverlappingWaits Attentes dans la plage de l’image
+ui_SubmissionOverlappingWaits Attentes dans la plage CPU

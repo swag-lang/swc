@@ -1,8 +1,11 @@
 # Swag Scope Performance Trace Viewer Backlog
 
-This domain owns offline inspection of existing performance captures, including Prism's
-Chrome Trace Event JSON and Perfetto traces. The [Prism capture guide](../tools/std/prism/profile.md)
-owns recording. Shared viewer lifecycle, resource policy, and standalone delivery are covered by
+This domain owns general-purpose, offline performance trace inspection. Scope reads Chrome
+Trace Event JSON from any producer and imports native Perfetto traces through Trace Processor.
+Timeline navigation, search, measurement, and analysis work from recorded trace data. Capture
+metadata can add more precise readings when a producer supplies it. The
+[Prism capture guide](../tools/std/prism/profile.md) documents one producer. Shared viewer
+lifecycle, resource policy, and standalone delivery are covered by
 [app.scope.viewers.md](app.scope.viewers.md).
 
 ## Reference workflows
@@ -12,20 +15,6 @@ owns recording. Shared viewer lifecycle, resource policy, and standalone deliver
 | Perfetto | Which work occurred on these tracks in this interval, and what woke or blocked this thread? Its UI combines editable area selections, track finding and pinning, and event navigation. Its trace model exposes counters, scheduling, and flow links. [Perfetto UI](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/visualization/perfetto-ui.md#area-selections) · [PerfettoSQL trace concepts](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/docs/analysis/perfetto-sql-getting-started.md#core-concepts) |
 | Tracy | Which frames or zones account for an outlier, and did a change improve their distribution? Tracy ties inclusive and self-time statistics, per-zone histograms, frame statistics, and comparisons between captures to timeline inspection. [Zone statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4473-L4492) · [Compare traces](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744) |
 | Superluminal | Which code path accounts for the time, and was the thread running or waiting? Published examples use the per-thread timeline alongside a sampled call tree and function-time distribution to investigate hot code and stalls. [NVIDIA Kit profiling example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows) · [Godot rendering investigation](https://github.com/godotengine/godot-website/blob/e45512022ec27e41745fca69e4bc3b8250ac842f/collections/_article/rendering-cpu-optimizations.md) |
-
-### app.scope.trace.004 — Diagnose slow Prism frames
-
-- Evidence: the viewer links frame indices to GPU passes and frames the selected CPU and GPU
-  extent. The capture guide defines the CPU submission boundary and the approximation used for
-  uncalibrated GPU timestamps. Tracy provides frame distributions and scope-limited statistics.
-  [Prism frame semantics](../tools/std/prism/profile.md#read-the-timeline)
-  · [Tracy frame statistics](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4956-L4962)
-- Next: derive a frame-time series for an instrumented Prism capture. Rank frames by period and
-  filter those exceeding a supplied budget. Link median, p95, and worst-frame summaries back to
-  the trace, with CPU submission, waits, and GPU queue intervals in the selected-frame view.
-- Done when: the known slow frame in a fixture is reachable from the chart and the ranked list.
-  CPU submission span, frame period, GPU extent, and GPU busy time have defined units and labels.
-  Overlapping queues and approximate or unavailable GPU timing are covered by the fixture.
 
 ### app.scope.trace.005 — Plot recorded counters as time series
 
@@ -82,7 +71,7 @@ owns recording. Shared viewer lifecycle, resource policy, and standalone deliver
   on a native fixture with a runnable delay, a blocked wait, and an identified waker.
 - Done when: selecting a thread interval gives the recorded state and available wait and wakeup
   details, and jumps between the thread and the relevant CPU interval. Missing scheduler data
-  remains distinguishable from measured idle time and from instrumented Prism waits.
+  remains distinguishable from measured idle time and from explicit instrumented waits.
 - Related: app.scope.trace.007
 
 ### app.scope.trace.009 — Inspect sampled CPU call stacks
@@ -107,8 +96,8 @@ owns recording. Shared viewer lifecycle, resource policy, and standalone deliver
   by this fixture.
   [Scale fixture](../bin/apps/modules/swagscope/tests/cases/functional/viewers/trace/tracescale.swg)
   · [Scope loader](../bin/apps/modules/swagscope/src/viewers/trace/viewer.swg)
-- Next: build a licensed corpus with a real Prism run, compressed JSON, and a representative
-  native Perfetto trace. Measure cold first usable timeline, peak resident memory, p95 pan/zoom
+- Next: build a licensed corpus with captures from multiple producers, including compressed
+  Chrome Trace Event JSON and a representative native Perfetto trace. Measure cold first usable timeline, peak resident memory, p95 pan/zoom
   latency, search, and cancellation. Compare Scope and Perfetto on shared inputs under recorded
   versions and machine settings, then choose the first indexing or paint bottleneck from data.
 - Done when: a reproducible procedure and explicit budgets cover opening, navigation, and
@@ -123,10 +112,9 @@ owns recording. Shared viewer lifecycle, resource policy, and standalone deliver
   compares CPU/GPU zone distributions and frame statistics across a baseline and a later
   capture. [Tracy comparison workflow](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744)
 - Next: offer a baseline and a candidate using the existing document scene. Start with matched
-  ranges of two Prism runs and a shared frame/event identity rule backed by recorded names and
-  roles. Derive comparable counts, median and p95 durations, and deltas from the same aggregation
+  ranges of two captures and a shared frame/event identity rule backed by recorded names
+  and roles. Derive comparable counts, median and p95 durations, and deltas from the same aggregation
   code as the single-capture view.
 - Done when: a changed CPU zone or GPU pass is identifiable in a known pair and each statistic
   links back into both source traces. The comparison shows both interval bounds, sample counts,
   and unmatched events so run-to-run variance and workload differences remain visible.
-- Related: app.scope.trace.004

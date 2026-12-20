@@ -17,7 +17,8 @@ from the JSON event, including asset type, name, and bytes read when Prism provi
 Swag Scope recognizes Chrome Trace Event JSON by content, including gzip-compressed
 `timeline.json.gz`. It can also read native `.perfetto-trace` and `.pftrace` files through
 the [Perfetto Trace Processor](https://perfetto.dev/docs/analysis/trace-processor).
-Put `trace_processor_shell` on PATH or set `SWAG_PRISM_TRACE_PROCESSOR` to its executable path.
+Put `trace_processor_shell` on PATH or set `SWAG_SCOPE_TRACE_PROCESSOR` to its executable path.
+Existing `SWAG_PRISM_TRACE_PROCESSOR` settings still work as a fallback.
 
 Use **Show Last Perfetto Trace** to reveal the timeline in the file manager if you need to open it
 in [Perfetto](https://ui.perfetto.dev/). **Open Last Profile Report** opens `summary.json` in a Scope
@@ -72,6 +73,21 @@ tab for capture counts and paths.
   than 0.5 ms are omitted. A blank interval has no recorded event on that track.
 - **Prism GPU** has one track per queue. Each box is a named GPU pass. For an uncalibrated GPU
   pass, the CPU submission timestamp is used as the origin.
+
+In Swag Scope, the histogram button beside **Overview** opens frame analysis for traces
+with frame markers. The chart and
+ranked table open the corresponding frame in the timeline. Set a budget in milliseconds to
+show only overruns. Each chart bar represents the longest period in its time bucket. The
+median and p95 use nearest rank so each summary can open a recorded frame.
+
+- **Frame period** runs between successive frame starts on the same track. For Prism frames,
+  the recorded `frame_index` identifies gaps in the sequence. A gap or the last recorded frame
+  has no measured period.
+- **Prism frame spans** run from the frame start to CPU submission. The frame inspector lists waits
+  linked by `frame_index` and the portion of unlinked waits that overlaps submission.
+- **GPU extent** runs from the first recorded pass start to the last pass end. **GPU busy
+  time** counts the union of pass intervals across the queues. The inspector identifies
+  calibrated and estimated GPU clock origins and marks frames without GPU passes as unmeasured.
 
 Captures are stored under `Swag/Prism/Profiles` in the user's application data directory. This is
 `%APPDATA%` on Windows and `${XDG_DATA_HOME:-~/.local/share}` on Linux. Each capture has its own

@@ -118,6 +118,13 @@ impl Inspector
 
         .rows.add({label: String.from(texts().ui_Start), value: timeText(event.start)})
         .rows.add({label: String.from(texts().ui_End), value: timeText(event.end)})
+        if event.isFrame
+        {
+            if let timing = .timeline.document.timingAt(location)
+            {
+                .appendFrameReadings(timing)
+            }
+        }
         if Math.isFinite(event.value)
         {
             .rows.add({label: String.from(texts().ui_Value), value: Format.toString("%", event.value)})
@@ -128,12 +135,12 @@ impl Inspector
             .rows.add({label: String.from(texts().ui_Self), value: timeText(track.selfTime(location.event))})
         }
 
-        if event.frame >= 0 and not track.isFrame
+        if event.frame >= 0 and not event.isFrame
         {
             var frame = InspectorRow{label: String.from(texts().ui_Frame), value: Format.toString("%", event.frame)}
-            if let link = .timeline.document.frames.tryFind(event.frame)
+            if let link = .timeline.document.timing(event.frame)
             {
-                frame.target = link.value
+                frame.target = link.location
                 frame.value  = .timeline.document.eventName(frame.target)
             }
 
@@ -178,6 +185,104 @@ impl Inspector
         }
 
         .invalidate()
+    }
+
+    private mtd appendFrameReadings(timing: *const FrameTiming)
+    {
+        let words = texts()
+        let document = ref .timeline.document
+        let stats = ref document.frameStats
+        .rows.add({label: words.ui_FramePeriod, value: timing.periodUs > 0 ? timeText(timing.periodUs) : String.from(words.ui_TimingUnavailable)})
+        if timing.gpuCount
+        {
+            .rows.add({label: words.ui_GpuExtent, value: timeText(timing.gpuEndUs - timing.gpuStartUs)})
+            .rows.add({label: words.ui_GpuBusy, value: timeText(timing.gpuBusyUs)})
+            let mode = timing.clock.kind
+            var calibration = String.from(words.ui_GpuClockUnknown)
+            if mode == .Estimated
+            {
+                calibration = timing.submissionEnd ? words.ui_GpuEstimatedFromSubmission : words.ui_GpuEstimated
+            }
+            else if mode == .Calibrated
+            {
+                calibration = timing.clock.hasDeviation ?
+                              Format.toString(words.ui_GpuCalibratedDeviation, timeText(cast(f64, timing.clock.deviationNs) / 1000.0)) :
+                              String.from(words.ui_GpuCalibrated)
+            }
+            .rows.add({label: words.ui_GpuClock, value: calibration})
+        }
+        else
+        {
+            .rows.add({label: words.ui_GpuBusy, value: String.from(words.ui_GpuUnmeasured)})
+        }
+
+        if timing.waitCount
+        {
+            .rows.add({label: words.ui_FrameWaits, heading: true})
+            for ref link in stats.waits[timing.waitFirst until timing.waitFirst + timing.waitCount]
+            {
+                let event = document.event(link.location)
+                .rows.add({label: document.eventName(link.location), value: timeText(event.end - event.start), target: link.location})
+            }
+        }
+
+        var heading = false
+        let spanEndUs = timing.startUs + timing.durationUs
+        for index in stats.firstWaitAfter(timing.startUs) until stats.unlinkedWaits.count
+        {
+            let wait = ref stats.unlinkedWaits[index]
+            if wait.startUs >= spanEndUs
+            {
+                break
+            }
+
+            let overlap = Math.min(wait.endUs, spanEndUs) - Math.max(wait.startUs, timing.startUs)
+            if overlap <= 0
+            {
+                continue
+            }
+
+            if not heading
+            {
+                .rows.add({label: timing.submissionEnd ? words.ui_SubmissionOverlappingWaits : words.ui_FrameOverlappingWaits, heading: true})
+                heading = true
+            }
+
+            .rows.add({label: document.eventName(wait.location), value: timeText(overlap), target: wait.location})
+        }
+
+        if timing.gpuCount
+        {
+            .rows.add({label: words.ui_FrameGpuPasses, heading: true})
+            for ref link in stats.gpu[timing.gpuFirst until timing.gpuFirst + timing.gpuCount]
+            {
+                let event = document.event(link.location)
+                let track = ref document.tracks[link.location.track]
+                let label = Format.toString("% · %", track.label, document.eventName(link.location))
+                let interval = gpuIntervalText(event.start, event.end)
+                .rows.add({label: label, value: interval, target: link.location})
+            }
+        }
+    }
+
+    private func gpuIntervalText(start, end: f64)->String
+    {
+        if end >= 1_000_000
+        {
+            return Format.toString("%{f3}–%{f3} s", start / 1_000_000.0, end / 1_000_000.0)
+        }
+
+        if end >= 1_000
+        {
+            return Format.toString("%{f2}–%{f2} ms", start / 1_000.0, end / 1_000.0)
+        }
+
+        if end >= 1
+        {
+            return Format.toString("%{f1}–%{f1} µs", start, end)
+        }
+
+        return Format.toString("%{f0}–%{f0} ns", start * 1000, end * 1000)
     }
 
     private func argumentLabel(name: string)->string
@@ -272,7 +377,8 @@ impl Inspector
 
         let durationY = y + 3 * row
         painter.drawString(left, durationY, timeText(event.end - event.start), .durationFont, colors.text)
-        painter.drawString(left, durationY + .durationFont.height + size.action_Gap, texts().ui_Duration, .labelFont, colors.softText)
+        let durationLabel = event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
+        painter.drawString(left, durationY + .durationFont.height + size.action_Gap, durationLabel, .labelFont, colors.softText)
         painter.fillRect({left, .rowsTop() - size.action_Gap, width, 1}, colors.line)
     }
 
@@ -384,7 +490,7 @@ private impl IWnd for InspectorReadings
             {
                 view.hover = row
                 .toolTip.clear()
-                if row != NoIndex and view.rows[row].target.track == NoIndex
+                if row != NoIndex
                 {
                     .toolTip = view.rows[row].value
                 }

@@ -165,14 +165,14 @@ impl ChromeTrace
         try reader.endSection()
     }
 
-    private mtd track(reader: *Serialization.Read.Json, category: string)->u32 fail
+    private mtd track(reader: *Serialization.Read.Json)->u32 fail
     {
         let pid     = try readId(reader, "pid")
         let tid     = try readId(reader, "tid")
         let process = .builder.intern(pid)
         let thread  = .builder.intern(tid)
         let key     = (cast(u64, process) << 32) | cast(u64, thread)
-        return .builder.track(key, process, category == "frame" ? "" : tid.toString())
+        return .builder.track(key, process, tid)
     }
 
     private mtd readMetadata(reader: *Serialization.Read.Json) fail
@@ -183,7 +183,7 @@ impl ChromeTrace
             return
         }
 
-        let track = kind == "thread_name" ? try .track(reader, "") : NoIndex
+        let track = kind == "thread_name" ? try .track(reader) : NoIndex
         let pid   = try readId(reader, "pid")
         let args  = (try reader.objectPropertySource("args")) orelse ""
         if not args.count or args[0] != '{'
@@ -217,8 +217,20 @@ impl ChromeTrace
 
         let name     = try readText(reader, "name")
         let category = try readText(reader, "cat")
-        let track    = try .track(reader, category)
-        var event    = Event{start: start, end: start, name: .builder.intern(name), wait: category == "wait"}
+        let track    = try .track(reader)
+        var event    = Event{start: start, end: start, name: .builder.intern(name)}
+        var cpu, opening: bool
+        for tag in Tokenize.split(category.toString(), ','_u8)
+        {
+            switch Latin1.trim(tag)
+            {
+            case "frame":   event.isFrame = phase == "X" or phase == "B" or phase == "b" or phase == "i" or phase == "I" or phase == "R"
+            case "gpu":     event.gpuWork = true
+            case "wait":    event.wait = true
+            case "cpu":     cpu     = true
+            case "opening": opening = true
+            }
+        }
         let args     = (try reader.objectPropertySource("args")) orelse ""
         if args.count and args[0] == '{'
         {
@@ -233,6 +245,26 @@ impl ChromeTrace
             discard try reader.beginElement({name: "args"})
             try reader.beginSection(.Unordered)
             event.frame = catch readNumber(reader, "frame_index", -1_s64) orelse -1_s64
+            if event.isFrame
+            {
+                let mode = (try reader.objectPropertySource("gpu_calibrated")) orelse ""
+                if mode == "true" or mode == "false"
+                {
+                    let deviation = catch readNumber(reader, "gpu_clock_deviation_ns", Swag.U64.Max) orelse Swag.U64.Max
+                    let hasDeviation = deviation != Swag.U64.Max
+                    // This recorded metadata combination describes the Prism submission span.
+                    event.submissionEnd = event.frame >= 0 and hasDeviation and (try reader.objectPropertySource("dropped_jobs")) != null
+                    event.clockIndex = cast(u32, .builder.document.frameClocks.count)
+                    let kind = mode == "true" ? FrameGpuClock.Calibrated : FrameGpuClock.Estimated
+                    .builder.document.frameClocks.add({kind, hasDeviation ? deviation : 0, hasDeviation})
+                }
+            }
+
+            if cpu and not event.wait
+            {
+                event.wait = catch readNumber(reader, "waits", false) orelse false
+            }
+
             if phase == "C"
             {
                 event.value = catch readNumber(reader, "value", Swag.F64.NaN) orelse Swag.F64.NaN
@@ -245,16 +277,11 @@ impl ChromeTrace
             try reader.endSection()
         }
 
-        if category == "frame"
-        {
-            .builder.document.tracks[track].isFrame = true
-            .builder.document.tracks[track].role = .Frame
-        }
-        else if category == "gpu"
+        if event.gpuWork and not event.isFrame
         {
             .builder.document.tracks[track].role = .Queue
         }
-        else if category == "opening"
+        else if opening
         {
             .builder.document.tracks[track].role = .Opening
         }

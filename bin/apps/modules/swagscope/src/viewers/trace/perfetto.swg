@@ -3,7 +3,14 @@
 
 using Core, Core.Errors
 
-const PerfettoExecutableVariable = "SWAG_PRISM_TRACE_PROCESSOR"
+const PerfettoExecutableVariable = "SWAG_SCOPE_TRACE_PROCESSOR"
+private const LegacyPerfettoExecutableVariable = "SWAG_PRISM_TRACE_PROCESSOR"
+
+func configuredTraceProcessor()->String
+{
+    let configured = Env.variable(PerfettoExecutableVariable)
+    return configured.isEmpty() ? Env.variable(LegacyPerfettoExecutableVariable) : configured
+}
 
 private const Query = """
     SELECT lane, hex(group_name), hex(track_name), start_ns, end_ns, hex(event_name), sample
@@ -164,7 +171,7 @@ private func nanosBetween(first, last: s64)->f64
 
 private func processorPath()->String
 {
-    let configured = Env.variable(PerfettoExecutableVariable)
+    let configured = configuredTraceProcessor()
     if not configured.isEmpty()
     {
         if Path.isValidPathName(configured) and Path.isRooted(configured)

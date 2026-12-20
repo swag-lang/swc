@@ -10,7 +10,7 @@ using Core, Pixel
     host.setup(960, 680)
 
     // Golden inputs own their fallback faces; installed CJK and emoji fonts differ by OS.
-    let cjk   = expect TypeFace.load(guiFixturePath("html-cjk.otf"))
+    let cjk   = expect TypeFace.load(guiTestFixturePath("html-cjk.otf"))
     let emoji = expect TypeFace.load(guiTestFixturePath("font-fixture-emoji.ttf"))
     host.app.renderer.fontCache().setFallbackTypeFaces([cjk, emoji], false)
 
@@ -56,7 +56,7 @@ using Core, Pixel
     host.app.notifyThemeChanged()
     host.notify(.ThemeChanged)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("std.pixel.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("std.pixel.html"))
     view.resize(1660, 1324)
     view.applyLayout()
     view.rebuild()
@@ -104,7 +104,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(960, 680)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.tables.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.tables.html"))
     view.resize(960, 680)
     view.applyLayout()
     view.rebuild()
@@ -129,7 +129,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(960, 540)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.flex-grid.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.flex-grid.html"))
     view.resize(960, 540)
     view.applyLayout()
     view.rebuild()

@@ -114,7 +114,7 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(960, 680)
 
-    let path = guiFixturePath("html.rustdoc-large.html")
+    let path = guiTestFixturePath("html.rustdoc-large.html")
     let view = HtmlView.createFile(ref host.root, path)
     view.resize(960, 680)
     view.applyLayout()

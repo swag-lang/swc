@@ -112,9 +112,7 @@ func guiTestFixturePath(name: string)->String
 {
     let extension = Path.extension(name) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot   = Path.combine(testSourceRoot(#curlocation), "fixtures")
-    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
-    return Path.combine(extensionRoot, name)
+    return Path.combine(testSourceRoot(#curlocation), "fixtures", String.toLower(extension[1 to]), name)
 }
 
 // Returns the module's test root for test cases stored under cases/<type>.

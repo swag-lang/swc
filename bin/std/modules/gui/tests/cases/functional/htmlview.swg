@@ -1754,7 +1754,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 
     for name in Names
     {
-        let source   = expect File.readAllText(guiFixturePath(name))
+        let source   = expect File.readAllText(guiTestFixturePath(name))
         let document = parseDocument(source.toString())
         Swag.require(document.nodes.count > 4)
         Swag.require(findTag(ref document, .Body) != HtmlNoNode)
@@ -1767,7 +1767,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(480, 360)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.flex-column.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.flex-column.html"))
     view.resize(480, 360)
     view.applyLayout()
     view.rebuild()
@@ -1786,7 +1786,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(960, 540)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.flex-grid.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.flex-grid.html"))
     view.resize(960, 540)
     view.applyLayout()
     view.rebuild()
@@ -1808,7 +1808,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.frames.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.frames.html"))
     view.resize(720, 360)
     view.applyLayout()
     view.rebuild()
@@ -1841,7 +1841,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.frames.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.frames.html"))
     view.resize(720, 360)
     view.applyLayout()
     view.rebuild()
@@ -1862,7 +1862,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(720, 360)
 
-    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.frames.html"))
+    let view = HtmlView.createFile(ref host.root, guiTestFixturePath("html.frames.html"))
     view.resize(720, 360)
     view.applyLayout()
     view.rebuild()
@@ -1888,7 +1888,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     var host: Testing.HeadlessHost
     host.setup(960, 540)
 
-    let path = guiFixturePath("std.pixel.html")
+    let path = guiTestFixturePath("std.pixel.html")
     Swag.require((expect File.info(path)).size > 1024 * 1024)
     let view = HtmlView.createFile(ref host.root, path)
     view.resize(960, 540)

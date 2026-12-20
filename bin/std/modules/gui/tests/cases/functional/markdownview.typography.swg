@@ -29,7 +29,7 @@ using Core, Pixel
     host.setup(640, 240)
 
     // The fallback metrics test owns its coverage instead of relying on installed fonts.
-    let cjk = expect TypeFace.load(guiFixturePath("html-cjk.otf"))
+    let cjk = expect TypeFace.load(guiTestFixturePath("html-cjk.otf"))
     host.app.renderer.fontCache().setFallbackTypeFaces([host.theme.res.defaultTypeFaceR, cjk], false)
     let view  = Markdown.View.createText(ref host.root, "A\u2192\u65E5\u672C\u8A9E")
     var style = Markdown.Style.theme()

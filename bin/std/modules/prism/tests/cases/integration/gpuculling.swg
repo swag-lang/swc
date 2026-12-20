@@ -228,7 +228,7 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
         // Through the visibility buffer, the buckets are drawn into it and resolved there.
         if visibility
         {
-            Swag.require(livePasses(ref gpuRenderer, "visibility") == 1)
+            discard requireVisibilityPath(ref gpuRenderer, screenSpace, true)
             Swag.require(livePasses(ref gpuRenderer, "depth prepass") == 0)
             for bucket in gpuRenderer.gpuCulling.buckets
             {

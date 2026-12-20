@@ -305,9 +305,14 @@ func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
         Swag.require(occluding.gpuCulling.occludes, label)
         Swag.require(occluding.recordedDraws.keys.count > 0, label)
         Swag.require(livePasses(ref occluding, "depth prepass") == 0, label)
-        Swag.require(livePasses(ref occluding, "visibility") == 1, label)
+        let combined = requireVisibilityPath(ref occluding, screenSpace, true)
         Swag.require(livePasses(ref occluding, "visibility, second phase") == (screenSpace ? 0 : 1), label)
-        Swag.require(livePasses(ref occluding, "visibility merge") == (software ? 1 : 0), label)
+        Swag.require(livePasses(ref occluding, "visibility merge") == (software and not combined ? 1 : 0), label)
+        if combined
+        {
+            Swag.require(livePasses(ref occluding, "g-buffer, second phase") == 1, label)
+        }
+
         Swag.require(livePasses(ref occluding, "visibility raster, second phase") == (software and not screenSpace ? 1 : 0), label)
         Swag.require(livePasses(ref frustum, "instance culling") == 1, label)
 

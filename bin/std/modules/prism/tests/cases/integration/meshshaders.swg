@@ -479,7 +479,7 @@ func pathFrames(device: *VulkanDevice, renderer: *Renderer, world: *const Render
 // resolves.
 func requireMeshPath(renderer: *const Renderer, path: MeshPath, gpuCut, meshed: bool)
 {
-    Swag.require(livePasses(renderer, "visibility") == (path.visibility ? 1 : 0), "the frame does not take the visibility buffer as asked")
+    discard requireVisibilityPath(renderer, path.screenSpace, path.visibility)
     Swag.require(livePasses(renderer, "g-buffer") == (path.screenSpace ? 1 : 0), "the frame does not take the screen-space path as asked")
     var visibility, gbuffer, resolved = 0_u64
     if gpuCut

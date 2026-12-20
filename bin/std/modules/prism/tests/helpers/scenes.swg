@@ -123,6 +123,21 @@ func livePasses(renderer: *const Renderer, name: string)->u32
     return result
 }
 
+// Checks where the frame writes visibility IDs and reports whether they share the G-buffer.
+func requireVisibilityPath(renderer: *const Renderer, screenSpace, visibility: bool)->bool
+{
+    let combined = visibility and screenSpace and renderer.device.features().maxColorImages >= 4
+    Swag.require(renderer.visibilityFrame == visibility)
+    Swag.require(renderer.visibilityInGBuffer == combined)
+    Swag.require(livePasses(renderer, "visibility") == (visibility and not combined ? 1 : 0))
+    if combined
+    {
+        Swag.require(livePasses(renderer, "g-buffer") == 1)
+    }
+
+    return combined
+}
+
 // Returns a scene of one unit cube.
 func screenCube()->Scene
 {

@@ -4,6 +4,7 @@ const W          = 1320
 const H          = 900
 const TestFrames = 4
 const Margin     = 28.0
+const CardBackground = Argb.White
 
 struct FormulaExample
 {
@@ -30,6 +31,12 @@ struct SceneLayout
     rect:  Math.Rectangle
 }
 
+struct FormulaPreview
+{
+    expression: MathExpression
+    titleColor: Color
+}
+
 var g_Window:      Env.Window
 var g_Renderer:    Pixel.RenderOgl
 late var g_Render: Pixel.IRenderer
@@ -41,7 +48,7 @@ late var g_SubtitleFont: *Pixel.Font
 late var g_LabelFont:    *Pixel.Font
 late var g_SourceFont:   *Pixel.Font
 late var g_MathFont:     *Pixel.Font
-var g_Formulas:          [Examples.count] MathExpression
+var g_Formulas:          [Examples.count] FormulaPreview
 
 func initContent() fail
 {
@@ -55,7 +62,8 @@ func initContent() fail
 
     for example, index in Examples
     {
-        g_Formulas[index] = try MathExpression.parse(example.source)
+        let titleColor = Color.fromArgb(example.accent).ensuredContrast(Color.fromArgb(CardBackground))
+        g_Formulas[index] = {try MathExpression.parse(example.source), titleColor}
     }
 }
 
@@ -80,16 +88,17 @@ func computeSceneLayout(width, height: s32)->SceneLayout
 func drawCard(painter: *Pixel.Painter, rect: Math.Rectangle, index: u64)
 {
     let example = Examples[index]
+    let formula = ref g_Formulas[index]
     let accent  = Color.fromArgb(example.accent)
-    painter.fillRoundRect(rect, 12, 12, Argb.White)
+    painter.fillRoundRect(rect, 12, 12, CardBackground)
     painter.drawRoundRect(rect, 12, 12, Color.fromArgb(38, Argb.SlateGray), 1)
     painter.fillRoundRect(Math.Rectangle{rect.x, rect.y, 6, rect.height}, 3, 3, accent)
 
-    painter.drawString(rect.x + 22, rect.y + 16, example.title, g_LabelFont, accent)
+    painter.drawString(rect.x + 22, rect.y + 16, example.title, g_LabelFont, formula.titleColor)
     painter.drawString(rect.x + 22, rect.bottom() - 31, example.source, g_SourceFont, Argb.DimGray)
 
     let formulaArea = Math.Rectangle{rect.x + 22, rect.y + 48, rect.width - 44, rect.height - 91}
-    let metrics     = g_Formulas[index].measure(g_MathFont)
+    let metrics     = formula.expression.measure(g_MathFont)
     var zoom        = 1.0_f32
     if metrics.width > formulaArea.width
     {
@@ -99,7 +108,7 @@ func drawCard(painter: *Pixel.Painter, rect: Math.Rectangle, index: u64)
     painter.pushTransform()
     painter.translateTransform(formulaArea.horzCenter(), formulaArea.vertCenter())
     painter.scaleTransform(zoom)
-    painter.drawMathCenter(0, 0, ref g_Formulas[index], g_MathFont, Argb.MidnightBlue)
+    painter.drawMathCenter(0, 0, ref formula.expression, g_MathFont, Argb.MidnightBlue)
     painter.popTransform()
 }
 

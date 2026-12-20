@@ -437,13 +437,15 @@ backends are the supported architecture. Refresh measurements before using them 
 
 ### compiler.build.125 — Link Swag Scope and C++ archives inside swc
 
-- Evidence: Scope's Shaderc launcher selects the host C++ linker. GNU ld exhausted a 6.6 GiB
-  WSL guest during a Release build and reached 5.86 GiB resident memory in a subsequent test
-  link. The bundled archive exposes missing built-in linker contracts around MSVC relocations
-  and TLS, ELF TLS, and C++ runtime initialization and finalization.
-- Next: verify native C++ startup, thread isolation, unwinding, and shutdown using small archive
-  consumers. Exercise shader compilation and model rendering with the integrated linker on both
-  hosts.
+- Evidence: the former external link reached 5.86 GiB resident memory for a Release Scope test
+  executable and exhausted a 6.6 GiB WSL guest on an earlier build.
+- Progress: swc links the Windows and Linux executables and their test binaries with the bundled
+  Shaderc archive. Archive probes cover C++ startup, TLS, unwinding, and shutdown. Scope rendered
+  3D models in the Windows viewer review. With four workers on WSL, the compiler's resident set
+  rose from 2.79 to 3.66 GiB during the 4.05 s application link and from 3.09 to 4.25 GiB during
+  the 6.22 s test link. These measurements sample the compiler process during the linker entry
+  point at revision `06caa5e241`.
+- Next: finish the Linux model render check. The test binary reaches first-frame preparation and
+  times out while Shaderc is still compiling shaders.
 - Done when: both Release Scope executables and their native tests link inside swc. Scope retains
-  its standalone packaging. Measure link time and peak compiler memory for production and test
-  builds with the integrated path.
+  its standalone packaging, and the model viewer is verified on both hosts.

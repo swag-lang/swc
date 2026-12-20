@@ -428,12 +428,9 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     let source          = expect File.readAllBytes(sourcePath)
     let reference       = expect SoundFile.load(sourcePath)
     let last            = expect reference.packet(reference.packetCount() - 1)
-    let directory       = Env.getSpecialDirectory(.Temp)
-    let shortHeaderPath = Path.combine(directory.toString(),
-                                       Format.toString("audio-aac-short-tail-%.aac", Guid64.random()).toString())
-    let shortFramePath = Path.combine(directory.toString(),
-                                      Format.toString("audio-aac-short-frame-%.aac", Guid64.random()).toString())
+    let shortHeaderPath = audioTempPath("aac-short-tail", "aac")
     defer discard catch File.delete(shortHeaderPath)
+    let shortFramePath = audioTempPath("aac-short-frame", "aac")
     defer discard catch File.delete(shortFramePath)
 
     var shortHeader = source
@@ -456,8 +453,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 {
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     bytes[6] = (bytes[6] & 0xFC) | 1
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-aac-multiblock-%.aac", Guid128.random()))
+    let temporary = audioTempPath("aac-multiblock", "aac")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -472,8 +468,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     bytes[2] = bytes[2] | 1
     bytes[3] = (bytes[3] & 0x3F) | 0xC0
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-aac-channel-config-%.aac", Guid128.random()))
+    let temporary = audioTempPath("aac-channel-config", "aac")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
@@ -487,8 +482,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 {
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
     bytes[2] = (bytes[2] & 0xC3) | 0x30
-    let temporary = Path.combine(Env.getSpecialDirectory(.Temp),
-                                 Format.toString("audio-aac-rate-index-%.aac", Guid128.random()))
+    let temporary = audioTempPath("aac-rate-index", "aac")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 

@@ -76,8 +76,7 @@ func encodeRateLimited(samples: [..] const s16, chunk: u64)->RateOutput fail
     let chopped = expect encodeRateLimited(input, 79)
     Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-rate-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-rate", "aac")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path.toString(), whole.encoded.toSlice())
     var config = expect Aac.StreamEncoder.createRateLimited(48_000, 2, 96_000)

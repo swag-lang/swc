@@ -70,8 +70,7 @@ func encodeStereoChunks(samples: [..] const s16, chunkFrames: u64)->Array!{u8} f
 // A single nonzero frame after a complete block remains in the audible, left-only tail.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-last-sample-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-last-sample", "aac")
     defer discard catch File.delete(path)
     var source: [1_025 * 2] s16
     source[1_024 * 2] = 20_000

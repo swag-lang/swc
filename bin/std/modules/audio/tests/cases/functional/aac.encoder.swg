@@ -5,8 +5,7 @@ using Swag, Core, Core.Errors
 // Voice-band PCM becomes standard AAC-LC access units readable by the module's decoder.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-software-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-software", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.Encoder.create(48_000, 1)
     Swag.require(encoder.upperFrequencyHz() == 24_000)
@@ -60,8 +59,7 @@ using Swag, Core, Core.Errors
 // Independent stereo channels preserve separate voice-band tones at 44.1 kHz.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-software-stereo-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-software-stereo", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.Encoder.create(44_100, 2)
     Swag.require(encoder.upperFrequencyHz() == 22_050)
@@ -122,8 +120,7 @@ using Swag, Core, Core.Errors
 {
     for frequency in [8_000.0_f64, 12_000.0, 16_000.0]
     {
-        let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                Format.toString("aac-software-high-%.aac", Guid128.random()))
+        let path = audioTempPath("aac-software-high", "aac")
         defer discard catch File.delete(path)
         var encoder = expect Aac.Encoder.create(48_000, 1)
         var source:  [8 * 1_024] s16
@@ -176,8 +173,7 @@ using Swag, Core, Core.Errors
 {
     for frequency in [3_500.0_f64, 6_000.0]
     {
-        let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                Format.toString("aac-software-band-%.aac", Guid128.random()))
+        let path = audioTempPath("aac-software-band", "aac")
         defer discard catch File.delete(path)
         var encoder = expect Aac.Encoder.create(48_000, 1, .Voice)
         Swag.require(encoder.upperFrequencyHz() == 4_125)
@@ -230,8 +226,7 @@ using Swag, Core, Core.Errors
 // A harmonic mixture spread across the full spectrum retains its combined waveform.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-software-music-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-software-music", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.Encoder.create(48_000, 2)
     var source:  [8 * 1_024 * 2] s16
@@ -293,8 +288,7 @@ using Swag, Core, Core.Errors
 // An impulse is represented as audio, then two zero packets drain the transform overlap.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-software-impulse-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-software-impulse", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.Encoder.create(48_000, 1)
     var file:    Array!{u8}
@@ -339,8 +333,7 @@ using Swag, Core, Core.Errors
 // Dense stereo spectra exercise every scalefactor band, sign bit, and packet-size bound.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-software-dense-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-software-dense", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.Encoder.create(48_000, 2)
     var source: [8 * 1_024 * 2] s16

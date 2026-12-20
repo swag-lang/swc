@@ -79,8 +79,7 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
 // The drained final packet makes the last partial source block audible after AAC priming.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-stream-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-stream", "aac")
     defer discard catch File.delete(path)
     var source: [2_500] s16
     for index in source.count

@@ -9,8 +9,7 @@ using Swag, Core, Core.Errors
     {
         for sampleRate in [44_100_u32, 48_000, 96_000]
         {
-            let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                                    Format.toString("aac-silence-%-%.aac", channels, Guid128.random()))
+            let path = audioTempPath(Format.toString("aac-silence-%", channels), "aac")
             defer discard catch File.delete(path)
 
             let encoder = expect Aac.SilenceEncoder.create(sampleRate, channels)
@@ -59,8 +58,7 @@ using Swag, Core, Core.Errors
 #test
 {
     let encoder = expect Aac.SilenceEncoder.create(44_100, 2)
-    let path    = Path.combine(Env.getSpecialDirectory(.Temp),
-                               Format.toString("aac-silence-after-sound-%.aac", Guid128.random()))
+    let path    = audioTempPath("aac-silence-after-sound", "aac")
     defer discard catch File.delete(path)
 
     let source = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))

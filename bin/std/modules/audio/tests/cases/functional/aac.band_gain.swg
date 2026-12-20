@@ -21,8 +21,7 @@ func decodedToneAmplitude(samples: [..] const s16, channel: u64, frequency: f64)
 // A faint high tone must survive a much louder bass tone in the same stereo channel.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-band-gain-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-band-gain", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.StreamEncoder.create(48_000, 2)
     var source: [48_000 * 2] s16

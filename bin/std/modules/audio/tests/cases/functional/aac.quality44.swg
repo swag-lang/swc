@@ -5,8 +5,7 @@ using Swag, Core
 // A 44.1 kHz stereo music mix and separate impulses remain audible and temporally distinct.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-quality44-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-quality44", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.StreamEncoder.create(44_100, 2)
     var source: [12 * 1_024 * 2] s16

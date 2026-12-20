@@ -77,8 +77,7 @@ func encodeAdaptive(samples: [..] const s16, chunk: u64)->AdaptiveOutput fail
     Swag.require(Slice.equals(whole.encoded.toSlice(), chopped.encoded.toSlice()))
     Swag.require(whole.windows[1] and whole.windows[2] and whole.windows[3])
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-adaptive-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-adaptive", "aac")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path.toString(), whole.encoded.toSlice())
     var config = expect Aac.StreamEncoder.createAdaptive(48_000, 1)

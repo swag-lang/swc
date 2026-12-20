@@ -44,8 +44,7 @@ using Swag, Core
 // Repeated tonal capture packs same-book bands while retaining both decoded channels.
 #test
 {
-    let path = Path.combine(Env.getSpecialDirectory(.Temp),
-                            Format.toString("aac-sections-%.aac", Guid128.random()))
+    let path = audioTempPath("aac-sections", "aac")
     defer discard catch File.delete(path)
     var encoder = expect Aac.Encoder.create(48_000, 2)
     var file:    Array!{u8}

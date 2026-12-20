@@ -192,8 +192,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 #test
 {
     let configSound = expect SoundFile.load(audioGetTestFixturePath("opus-mono-silk.opus").toString())
-    let path        = Path.combine(Env.getSpecialDirectory(.Temp),
-                                   Format.toString("audio-opus-frame-codes-%.bin", Guid64.random()).toString())
+    let path        = audioTempPath("opus-frame-codes", "bin")
     defer discard catch File.delete(path.toString())
 
     var bytes:   Array!{u8}
@@ -230,8 +229,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 {
     let sourcePath = audioGetTestFixturePath("opus-stereo-hybrid.opus")
     let source     = expect SoundFile.load(sourcePath)
-    let path       = Path.combine(Env.getSpecialDirectory(.Temp),
-                                  Format.toString("audio-opus-dtx-transition-%.bin", Guid64.random()).toString())
+    let path       = audioTempPath("opus-dtx-transition", "bin")
     defer discard catch File.delete(path.toString())
 
     let raw           = expect File.readAllBytes(sourcePath)
@@ -336,9 +334,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 // own terms rather than being decoded into noise.
 #test
 {
-    let directory = Env.getSpecialDirectory(.Temp)
-    let path      = Path.combine(directory.toString(),
-                                 Format.toString("audio-opus-%.opus", Guid64.random()).toString())
+    let path = audioTempPath("opus", "opus")
     defer discard catch File.delete(path.toString())
 
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("opus-mono-silk.opus").toString())

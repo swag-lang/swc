@@ -194,8 +194,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 // A file that is not Ogg fails on its own terms rather than being decoded into noise.
 #test
 {
-    let directory = Env.getSpecialDirectory(.Temp)
-    let path      = Path.combine(directory.toString(), Format.toString("audio-ogg-%.ogg", Guid64.random()).toString())
+    let path = audioTempPath("ogg", "ogg")
     defer discard catch File.delete(path.toString())
 
     var bytes: Array!{u8}
@@ -211,8 +210,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 #test
 {
     let template = expect SoundFile.load(audioGetTestFixturePath("vorbis-stereo-44100.ogg").toString())
-    let path     = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
-                                Format.toString("audio-vorbis-header-as-audio-%.ogg", Guid64.random()).toString())
+    let path     = audioTempPath("vorbis-header-as-audio", "ogg")
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), [1_u8])
 

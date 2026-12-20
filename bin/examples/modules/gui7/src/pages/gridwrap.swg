@@ -30,14 +30,7 @@ func createGridWrapPage(parent: *Wnd)
                            "GridLayoutCtrl",
                            "Cells can span columns and rows while the grid recomputes direct child windows.",
                            layout.left)
-    let grid = GridLayoutCtrl.create(left,
-                                     4,
-                                     3,
-                                     Math.Rectangle{
-                                         18,
-                                         92,
-                                         Math.max(layout.left.width - 36, 320.0),
-                                         Math.max(layout.left.height - 112, 180.0)})
+    let grid = GridLayoutCtrl.create(left, 4, 3, Math.Rectangle{18, 84, layout.left.width - 36, layout.left.height - 98})
     grid.backgroundStyle = .Dialog
     grid.flags.add(.EqualColumnWidths)
     grid.flags.add(.EqualRowHeights)
@@ -49,8 +42,8 @@ func createGridWrapPage(parent: *Wnd)
     grid.setCell(timeline, 0, 0, 2, 1)
     let preview = createGridCell(grid, "Preview span 2x2", .Search)
     grid.setCell(preview, 2, 0, 2, 2)
-    let props = createGridCell(grid, "Properties tall", .Options)
-    grid.setCell(props, 0, 1, 1, 2)
+    let tools = createGridCell(grid, "Tools", .Options)
+    grid.setCell(tools, 0, 1, 1, 2)
     let notes = createGridCell(grid, "Notes", .Edit)
     grid.setCell(notes, 1, 1, 1, 1)
     let logs = createGridCell(grid, "Logs span 3", .Download)
@@ -61,10 +54,10 @@ func createGridWrapPage(parent: *Wnd)
                             "WrapLayoutCtrl",
                             "Tiles wrap to the next row as the pane narrows.",
                             layout.right)
-    let wrap = WrapLayoutCtrl.create(right, Math.Rectangle{18, 92, layout.right.width - 36, layout.right.height - 112})
+    let wrap = WrapLayoutCtrl.create(right, Math.Rectangle{18, 84, layout.right.width - 36, layout.right.height - 98})
     wrap.itemWidth  = 128
-    wrap.itemHeight = 38
-    wrap.spacing    = 10
+    wrap.itemHeight = 32
+    wrap.spacing    = 6
     wrap.padding    = 4
     createWrapTile(wrap, "Search", .Search)
     createWrapTile(wrap, "Edit", .Edit)

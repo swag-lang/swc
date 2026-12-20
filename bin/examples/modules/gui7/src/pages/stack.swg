@@ -12,8 +12,8 @@ func createVerticalStack(parent: *Wnd, rect: Math.Rectangle)
                             "Top stack",
                             "Children keep their own height and are stacked with spacing.",
                             rect)
-    let stack = StackLayoutCtrl.create(panel, .Top, Math.Rectangle{18, 92, rect.width - 36, rect.height - 112})
-    stack.spacing = 10
+    let stack = StackLayoutCtrl.create(panel, .Top, Math.Rectangle{18, 84, rect.width - 36, rect.height - 98})
+    stack.spacing = 8
     stack.padding = 4
 
     addStackButton(stack, "Open workspace", .OpenFile)

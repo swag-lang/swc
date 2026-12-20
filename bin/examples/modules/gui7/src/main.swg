@@ -58,18 +58,6 @@ func createPanel(parent: *Wnd, title, subtitle: string, rect: Math.Rectangle)->*
     return view
 }
 
-func createPane(parent: *Wnd, title, text: string)->*FrameWnd
-{
-    let frame = Wnd.create!{FrameWnd}(parent, {})
-    frame.setFrameForm(.Round)
-    frame.setFrameFlags(.None, .Borders)
-
-    let view = frame.createView!{Wnd}()
-    discard createText(view, title, {12, 8, 220, 22})
-    discard createHelpText(view, text, {12, 34, 220, 120})
-    return frame
-}
-
 func refreshLayoutTree(wnd: *Wnd)
 {
     wnd.sendResizeEvent()

@@ -2,12 +2,32 @@ using Core, Gui, Pixel
 
 func createSplitterPane(parent: *Wnd, title, text: string)->*FrameWnd
 {
-    let pane  = createPane(parent, title, text)
-    let view  = pane.view
-    let focus = createChip(view, "Focus", .Search)
-    focus.setPosition({12, 96, 94, 30})
-    let pin = createChip(view, "Pin", .Link)
-    pin.setPosition({112, 96, 82, 30})
+    let pane = Wnd.create!{FrameWnd}(parent, {})
+    pane.setFrameForm(.Round)
+    pane.setFrameFlags(.None, .Borders)
+    let view = pane.createView!{Wnd}()
+
+    with let heading = createText(view, title, {0, 0, 0, 22})
+    {
+        .dockStyle = .Top
+        .margin    = {12, 8, 12, 0}
+    }
+
+    with let help = createHelpText(view, text, {0, 0, 0, 38})
+    {
+        .dockStyle = .Top
+        .margin    = {12, 4, 12, 0}
+    }
+
+    let actions = StackLayoutCtrl.create(view, .Left, {0, 0, 0, 30})
+    actions.dockStyle = .Top
+    actions.margin    = {12, 4, 12, 0}
+    actions.spacing   = 6
+
+    let focus = createChip(actions, "Focus", .Search)
+    focus.setPosition({0, 0, 74, 30})
+    let pin = createChip(actions, "Pin", .Link)
+    pin.setPosition({0, 0, 62, 30})
     return pane
 }
 
@@ -49,7 +69,7 @@ func createSplitterPage(parent: *Wnd)
 
     let console     = createSplitterPane(vertical, "Output", "Bottom pane has a compact min size.")
     let consoleItem = vertical.addPane(console, 150)
-    consoleItem.minimumSize  = 92
+    consoleItem.minimumSize  = 114
     consoleItem.preserveSize = true
 
     rootSplit.sendResizeEvent()

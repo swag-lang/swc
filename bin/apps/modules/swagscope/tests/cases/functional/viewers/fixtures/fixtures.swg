@@ -116,8 +116,8 @@ private struct Fixture
         Fixture{"svg/watershed-map.svg", "image"},
         Fixture{"bmp/sample.bmp", "image"},
         Fixture{"viewer.dib", "image", "bmp/sample.bmp"},
-        Fixture{"dds/sample.dds", "image"},
-        Fixture{"exr/sample.exr", "image"},
+        Fixture{"dds/imageset-array.dds", "image"},
+        Fixture{"exr/imageset-parts.exr", "image"},
         Fixture{"gif/sample.gif", "image"},
         Fixture{"ico/sample.ico", "image"},
         Fixture{"jpg/sample.jpg", "image"},
@@ -127,9 +127,9 @@ private struct Fixture
         Fixture{"viewer.jif", "image", "jpg/sample.jpg"},
         Fixture{"viewer.jfi", "image", "jpg/sample.jpg"},
         Fixture{"viewer.JPS", "image", "jpg/sample.jpg"},
-        Fixture{"ktx2/sample.ktx2", "image"},
+        Fixture{"ktx2/imageset-array.ktx2", "image"},
         Fixture{"png/sample.png", "image"},
-        Fixture{"psd/sample.psd", "image"},
+        Fixture{"psd/imageset-layers-0.psd", "image"},
         Fixture{"qoi/sample.qoi", "image"},
         Fixture{"tga/sample.tga", "image"},
         Fixture{"viewer.icb", "image", "tga/sample.tga"},
@@ -338,9 +338,9 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 #test
 {
     const Cases: [27] string = [
-        "bmp/sample.bmp", "dds/sample.dds", "exr/sample.exr", "gif/sample.gif",
-        "ico/sample.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/sample.ktx2", "png/sample.png",
-        "psd/sample.psd", "qoi/sample.qoi", "tga/sample.tga", "tif/sample.tif", "tiff/sample.tiff",
+        "bmp/sample.bmp", "dds/imageset-array.dds", "exr/imageset-parts.exr", "gif/sample.gif",
+        "ico/sample.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
+        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tif/sample.tif", "tiff/sample.tiff",
         "webp/sample.webp", "jpg/cmyk.jpg", "jpg/progressive.jpg", "apng/animation.apng",
         "apng/sample.apng", "cur/sample.cur", "webp/icc-profile.webp", "jpg/icc-profile.jpg",
         "webp/icc-profile-mluc.webp", "webp/xmp.webp", "jpg/xmp.jpg"]

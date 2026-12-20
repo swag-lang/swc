@@ -42,7 +42,7 @@ using Core, Pixel, Gui
 // and separates archive members.
 #test
 {
-    let source = Path.combine(Env.getSpecialDirectory(.Temp), "thumbnail-source.bin")
+    let source = Testing.tempFilePath("scope-thumbnail-source-", ".bin")
     defer catch File.delete(source)
     discard expect File.writeAllText(source, "one")
     let key = expect ThumbnailCache.key(source)
@@ -171,9 +171,9 @@ using Core, Pixel, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(64, 64)
-    let source = Path.combine(Env.getSpecialDirectory(.Temp), "thumbnail-cached.txt")
-    discard expect File.writeAllText(source, "cached document")
+    let source = Testing.tempFilePath("scope-thumbnail-cached-", ".txt")
     defer catch File.delete(source)
+    discard expect File.writeAllText(source, "cached document")
     let key = expect ThumbnailCache.key(source)
     defer catch File.delete(key)
     var image = Image.create(24, 18, .RGB8)

@@ -18,12 +18,15 @@ struct Version
             Windows
         }
 
-        host:      Host
-        volume:    u64
-        id:        [2] u64
-        sizeBytes: u64
-        modified:  [2] s64
-        changed:   [2] s64
+        host:            Host
+        volume:          u64
+        id:              [2] u64
+        sizeBytes:       u64
+        allocated:       u64
+        allocationKnown: bool
+        linkCount:       u32
+        modified:        [2] s64
+        changed:         [2] s64
     }
 }
 
@@ -31,6 +34,28 @@ impl Version
 {
     // Returns the observed file size in bytes.
     mtd const size()->u64 => .sizeBytes
+
+    // Writes the filesystem allocation in bytes when the host reported it.
+    mtd const allocatedSize(bytes: *u64)->bool
+    {
+        if .allocationKnown
+        {
+            deref bytes = .allocated
+        }
+
+        return .allocationKnown
+    }
+
+    // Returns a key shared by names hard-linked to this object, or an empty string for a single link.
+    mtd const hardLinkKey()->String
+    {
+        if .host == .None or .linkCount < 2
+        {
+            return {}
+        }
+
+        return Format.toString("%/%/%/%", cast(u32, .host), .volume, .id[0], .id[1])
+    }
 
     // Reports whether both observations name the same file object on the same host filesystem.
     mtd const sameFile(other: Version)->bool =>

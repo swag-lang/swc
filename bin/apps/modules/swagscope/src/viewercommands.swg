@@ -144,6 +144,7 @@ impl ViewerWindow
     // its own view, then the other documents of the workspace, each under its file.
     mtd registerViewCommands(catalog: *Commands.Catalog) fail
     {
+        try .registerLocationCommands(catalog)
         try .registerDocumentCommands(catalog)
         if .isExploring()
         {
@@ -189,6 +190,11 @@ impl ViewerWindow
     // name of the file: the lens heads them with it.
     private mtd registerDocumentCommands(catalog: *Commands.Catalog) fail
     {
+        if .isLocationViewer() and .locationView.commandSource
+        {
+            try .locationView.commandSource(catalog, .locationRequest.paths[0])
+        }
+
         if .pendingFile.isEmpty() and .activeChoiceIndex < .instances.count
         {
             let session = ref .instances[.activeChoiceIndex]
@@ -223,6 +229,11 @@ impl ViewerWindow
                 }
 
                 let section = results.addSection(appStrings().lens_Folder)
+                for entry in window.index.locations where not window.explorer!.listing.isArchive
+                {
+                    window.lens.addCommandRows(section, [entry.openCommand.toString()], enabledOnly: true)
+                }
+
                 window.lens.addCommandRows(section,
                                            [ViewerCommands.OpenChosen, SceneCommands.CompareSelection, ViewerCommands.Up, ViewerCommands.Refresh,
                                             ViewerCommands.EditLocation, ViewerCommands.Back, ViewerCommands.Forward],
@@ -249,6 +260,12 @@ impl ViewerWindow
                                            enabledOnly: true)
             })
             .addRestSource(func|window = me|(results) { window.describeViewerChoices(results) })
+            for entry in me.index.locations
+            {
+                .addCommand(func()->string => appStrings().lens_Folder, entry.chooseCommand)
+                .addCommand(func()->string => appStrings().lens_Folder, entry.openCommand, inMenu: false)
+            }
+
             .addRestSource(func|window = me|(results) { window.describeViewerCommands(results) })
             .addSource(.Action, func|window = me|(results) { window.describeViewerChoices(results) })
             .addSource(.Action, func|window = me|(results) { window.describeViewerCommands(results) })
@@ -605,6 +622,14 @@ impl ViewerWindow
     // Answers the lens with the rows of the viewer on screen, under its name.
     private mtd describeViewerCommands(results: *Lens.Results)
     {
+        if .isLocationViewer() and .locationView.lensSource
+        {
+            let plugin  = unwrap .index.locationPlugin(.locationRequest.key)
+            var entries = Viewer.LensEntries.create(results, plugin.plugin.name(), .theme())
+            entries.commandTarget = me
+            .locationView.lensSource(ref entries)
+        }
+
         if let instance = .activeViewerCommands()
         {
             let plugin  = ref .index.plugins[.choices[.activeChoiceIndex].pluginIndex]
@@ -621,6 +646,11 @@ impl ViewerWindow
     mtd resolveViewerCommand(id: WndId)->Viewer.LensEntries
     {
         var entries = Viewer.LensEntries.resolve(id, .theme())
+        if .isLocationViewer() and .locationView.lensSource
+        {
+            .locationView.lensSource(ref entries)
+        }
+
         if let instance = .activeViewerCommands()
         {
             instance.lensSource!(ref entries)
@@ -1057,6 +1087,11 @@ impl ViewerWindow
     // glyph, and whether it applies, is available and is in force now.
     mtd computeCommandState(evt: *CommandStateEvent)->bool
     {
+        if .computeLocationCommand(evt)
+        {
+            return true
+        }
+
         let unavailable = not .acceptsViewCommands() and .needsSelectedCell(evt.id)
         defer
         {
@@ -1160,15 +1195,19 @@ impl ViewerWindow
             icon = .commandGlyph(.ExploreFolder)
 
         case ViewerCommands.ReturnToExplorer:
-            name   = texts.cmd_ReturnToExplorer
-            icon   = .commandGlyph(.ChevronLeft)
-            hidden = not .canReturnToExplorer()
+            name     = texts.cmd_ReturnToExplorer
+            icon     = .commandGlyph(.ChevronLeft)
+            hidden   = not .canReturnToExplorer()
+            evt.help = texts.help_ReturnToExplorer
 
         case ViewerCommands.Close:
             let views = .workspace?.documentCount() orelse 0
             name   = views > 1 or (exploring and views > 0) ? texts.scene_CloseView : texts.ui_CloseFile
             icon   = .commandGlyph(.WndClose)
-            hidden = not hasFile and not exploring and not (.workspace and .workspace.vacancy == me)
+            hidden = not hasFile and
+                     not exploring and
+                     not .isLocationViewer() and
+                     not (.workspace and .workspace.vacancy == me)
 
         case ViewerCommands.Dismiss:
             name     = Gui.strings().dlg_Close
@@ -1180,7 +1219,7 @@ impl ViewerWindow
         case ViewerCommands.Reload:
             name   = texts.cmd_Reload
             icon   = .commandGlyph(.Update)
-            hidden = not hasFile or exploring
+            hidden = (not hasFile and not .isLocationViewer()) or exploring
 
         case ViewerCommands.Print:
             name     = Gui.strings().print_Command
@@ -1850,8 +1889,11 @@ impl ViewerWindow
             .closeFile()
 
         case ViewerCommands.ReturnToExplorer:
-            discard .endPdfPresentation()
-            .closeFile()
+            if not .returnFromLocationViewer()
+            {
+                discard .endPdfPresentation()
+                .closeFile()
+            }
 
         case ViewerCommands.Close:
             discard .endPdfPresentation()
@@ -1891,7 +1933,14 @@ impl ViewerWindow
             }
 
         case ViewerCommands.Reload:
-            .reloadCurrentFile()
+            if .isLocationViewer() and .locationView.refresh
+            {
+                .locationView.refresh()
+            }
+            else
+            {
+                .reloadCurrentFile()
+            }
 
         case ViewerCommands.Print:
             .printCurrentView()
@@ -2322,6 +2371,11 @@ impl ViewerWindow
 {
     mtd runWindowCommand(id: WndId, arguments: [..] const string)->bool
     {
+        if let entry = .index.locationCommand(id)
+        {
+            return .runLocationCommand(entry, id == entry.chooseCommand, arguments)
+        }
+
         if not arguments.count
         {
             return .runCommand(id)

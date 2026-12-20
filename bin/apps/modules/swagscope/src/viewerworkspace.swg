@@ -23,6 +23,7 @@ struct SceneView
     explorerState:   ExplorerFolderState
     explorerHistory: NavigationHistory
     explorerArchive: bool
+    location:        LocationViewRequest
     exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
     offset:          f64
@@ -481,11 +482,23 @@ impl ViewerWorkspace
 
         if not view.explorerState.path.isEmpty()
         {
-            document.openExplorer(view.path, restore: ref view.explorerState, history: ref view.explorerHistory)
+            document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: ref view.explorerHistory)
+            if not view.location.key.isEmpty()
+            {
+                discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
+            }
+
             return
         }
 
-        document.queueFile(view.path, remember, preserveReading: view.readState)
+        if not view.location.key.isEmpty()
+        {
+            discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
+        }
+        else
+        {
+            document.queueFile(view.path, remember, preserveReading: view.readState)
+        }
     }
 
     mtd adoptPrimary(path: string)
@@ -630,8 +643,9 @@ impl ViewerWorkspace
         view.explorerState = {}
         view.explorerHistory.clear()
         view.explorerArchive = false
-        view.offset = 0
-        view.behind = false
+        view.location        = {}
+        view.offset          = 0
+        view.behind          = false
         if scene.links.leader == index
         {
             scene.links.leader = Swag.U64.Max
@@ -788,9 +802,10 @@ impl ViewerWorkspace
 
         view.playMode = document.playMode
         view.exploredFolder.clear()
+        view.location = document.isLocationViewer() ? document.locationRequest : LocationViewRequest{}
 
         // An Explorer can still be visible while a different file is opening in this pane.
-        if document.isExploring() and not document.explorerTransition
+        if (document.isExploring() or document.isLocationViewer() and document.explorerActive) and not document.explorerTransition
         {
             let explorer = unwrap document.explorer
             view.exploredFolder = explorer.recentFolder()

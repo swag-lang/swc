@@ -8,6 +8,9 @@ using Core, Gui
 // spelling, so neither is translated wherever it appears inside one of these sentences.
 struct AppStrings
 {
+    location_PathHint:          string = "Enter one folder or volume path per line."
+    location_AddFolder:         string = "Add Folder…"
+    help_ReturnToExplorer:      string = "Show the folder in Explorer again and restore the previous listing when available."
     tab_New:                    string = "New Tab"
     tab_NewGrid:                string = "New Grid Tab"
     tab_OpenFile:               string = "Open File in New Tab…"

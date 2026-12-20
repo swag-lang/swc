@@ -27,7 +27,11 @@ private func versionFromMetadata(metadata: *const Linux.Structs.statx)->Version 
         fail Swag.SystemError{"file version metadata is unavailable"}
     }
 
+    let allocationKnown = (metadata.stx_mask & Linux.STATX_BLOCKS) != 0 and metadata.stx_blocks <= Swag.U64.Max / 512
     return {sizeBytes: metadata.stx_size,
+            allocated: allocationKnown ? metadata.stx_blocks * 512 : 0,
+            allocationKnown: allocationKnown,
+            linkCount: (metadata.stx_mask & Linux.STATX_NLINK) != 0 ? metadata.stx_nlink : 0,
             host: .Linux,
             volume: Math.make64(metadata.stx_dev_minor, metadata.stx_dev_major),
             id: [metadata.stx_ino, 0],

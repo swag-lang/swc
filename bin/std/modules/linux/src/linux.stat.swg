@@ -3,6 +3,7 @@
 
 const STATX_TYPE            = 0x1_u32
 const STATX_MODE            = 0x2_u32
+const STATX_NLINK           = 0x4_u32
 const STATX_BASIC_STATS     = 0x7FF_u32
 const STATX_BTIME           = 0x800_u32
 const STATX_ATIME           = 0x20_u32
@@ -10,6 +11,7 @@ const STATX_MTIME           = 0x40_u32
 const STATX_CTIME           = 0x80_u32
 const STATX_INO             = 0x100_u32
 const STATX_SIZE            = 0x200_u32
+const STATX_BLOCKS          = 0x400_u32
 const STATX_ATTR_COMPRESSED = 0x4_u64
 const STATX_ATTR_ENCRYPTED  = 0x800_u64
 

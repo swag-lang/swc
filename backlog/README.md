@@ -34,6 +34,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.comic.md](app.scope.comic.md) | Swag Scope comic book viewer |
 | [app.scope.config.md](app.scope.config.md) | Swag Scope configuration viewer |
 | [app.scope.diff.md](app.scope.diff.md) | Swag Scope diff viewer |
+| [app.scope.diskusage.md](app.scope.diskusage.md) | Swag Scope disk usage viewer |
 | [app.scope.docx.md](app.scope.docx.md) | Swag Scope DOCX viewer |
 | [app.scope.epub.md](app.scope.epub.md) | Swag Scope EPUB viewer |
 | [app.scope.font.md](app.scope.font.md) | Swag Scope font viewer |

@@ -81,6 +81,7 @@ impl LensEntries
         state.name             = .resolved.title
         state.icon             = .theme.icon(.resolvedIcon, .theme.metrics.menuPopup_IconSize)
         state.disabled         = .resolved.disabled
+        state.help             = .resolved.about
         state.argumentHelp     = .argumentHelp
         state.argumentRequired = .argumentRequired
         if .resolved.checked or .resolved.checkable
@@ -157,8 +158,9 @@ impl LensEntries
     // cannot be chosen. Returns `null` when the query answers neither the row nor the viewer.
     // A stable `bindId` identifies the GUI command and `defaultKey` records its chord.
     // Set `answered` when the viewer has already resolved the query, as for a typed position.
+    // `help` describes what a named command does.
     #[Swag.Discardable]
-    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false)->maybe *Lens.Entry
+    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false, help: string = "")->maybe *Lens.Entry
     {
         var entry: maybe *Lens.Entry
         if .requestedId.count
@@ -196,6 +198,7 @@ impl LensEntries
 
             .checked              = checked
             .disabled             = disabled
+            .about                = help
             .bindId               = bindId
             .defaultKey.key       = defaultKey.key
             .defaultKey.modifiers = defaultKey.modifiers

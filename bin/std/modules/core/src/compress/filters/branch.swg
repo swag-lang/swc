@@ -23,8 +23,8 @@ public func x86(data: [..] u8)
             continue
         }
 
-        let here   = cast(u32, at)
-        let offset = here - previousPos
+        let here   = cast #wrap (u32, at)
+        let offset = here - #wrap previousPos
         previousPos = here
         if offset > 5
         {
@@ -49,7 +49,7 @@ public func x86(data: [..] u8)
             var dest = 0_u32
             while true
             {
-                dest = source - (here + 5)
+                dest = source - #wrap (here + #wrap 5)
                 if previousMask == 0
                 {
                     break
@@ -65,7 +65,7 @@ public func x86(data: [..] u8)
                 source = dest ^ ((1_u32 << (32 - slot)) - 1)
             }
 
-            data[at + 4] = cast(u8, ~(((dest >> 24) & 1) - 1) & 0xFF)
+            data[at + 4] = cast(u8, ~(((dest >> 24) & 1) - #wrap 1) & 0xFF)
             data[at + 3] = cast(u8, (dest >> 16) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 8) & 0xFF)
             data[at + 1] = cast(u8, dest & 0xFF)
@@ -93,7 +93,7 @@ public func arm(data: [..] u8)
         if data[at + 3] == 0xEB
         {
             let source = (cast(u32, data[at]) | (cast(u32, data[at + 1]) << 8) | (cast(u32, data[at + 2]) << 16)) << 2
-            let dest   = (source - (cast(u32, at) + 8)) >> 2
+            let dest   = (source - #wrap (cast #wrap (u32, at) + #wrap 8)) >> 2
             data[at]     = cast(u8, dest & 0xFF)
             data[at + 1] = cast(u8, (dest >> 8) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 16) & 0xFF)
@@ -115,7 +115,7 @@ public func armThumb(data: [..] u8)
                          (cast(u32, data[at]) << 11) |
                          ((cast(u32, data[at + 3]) & 7) << 8) |
                          cast(u32, data[at + 2])
-            let dest = ((source << 1) - (cast(u32, at) + 4)) >> 1
+            let dest = ((source << 1) - #wrap (cast #wrap (u32, at) + #wrap 4)) >> 1
             data[at + 1] = cast(u8, 0xF0 | ((dest >> 19) & 7))
             data[at]     = cast(u8, (dest >> 11) & 0xFF)
             data[at + 3] = cast(u8, 0xF8 | ((dest >> 8) & 7))
@@ -139,7 +139,7 @@ public func powerPc(data: [..] u8)
                          (cast(u32, data[at + 1]) << 16) |
                          (cast(u32, data[at + 2]) << 8) |
                          (cast(u32, data[at + 3]) & ~3_u32)
-            let dest = source - cast(u32, at)
+            let dest = source - #wrap cast #wrap (u32, at)
             data[at]     = cast(u8, 0x48 | ((dest >> 24) & 3))
             data[at + 1] = cast(u8, (dest >> 16) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 8) & 0xFF)
@@ -163,8 +163,10 @@ public func sparc(data: [..] u8)
                          (cast(u32, data[at + 2]) << 8) |
                          cast(u32, data[at + 3])
             source <<= 2
-            var dest = (source - cast(u32, at)) >> 2
-            dest         = (((0_u32 - ((dest >> 22) & 1)) << 22) & 0x3FFF_FFFF) | (dest & 0x3F_FFFF) | 0x4000_0000
+            var dest = (source - #wrap cast #wrap (u32, at)) >> 2
+            dest = (((0_u32 - #wrap ((dest >> 22) & 1)) << 22) & 0x3FFF_FFFF) |
+                   (dest & 0x3F_FFFF) |
+                   0x4000_0000
             data[at]     = cast(u8, dest >> 24)
             data[at + 1] = cast(u8, (dest >> 16) & 0xFF)
             data[at + 2] = cast(u8, (dest >> 8) & 0xFF)
@@ -185,7 +187,7 @@ public func arm64(data: [..] u8)
                           (cast(u32, data[at + 1]) << 8) |
                           (cast(u32, data[at + 2]) << 16) |
                           (cast(u32, data[at + 3]) << 24)
-        let position = cast(u32, at)
+        let position = cast #wrap (u32, at)
         var changed  = false
         if (instruction >> 26) == 0x25
         {
@@ -198,11 +200,11 @@ public func arm64(data: [..] u8)
             let source = ((instruction >> 29) & 3) | ((instruction >> 3) & 0x1F_FFFC)
             if ((source + 0x20000) & 0x1C0000) == 0
             {
-                let dest = source - (position >> 12)
+                let dest = source - #wrap (position >> 12)
                 instruction &= 0x9000_001F
                 instruction |= (dest & 3) << 29
                 instruction |= (dest & 0x3FFFC) << 3
-                instruction |= (0_u32 - (dest & 0x20000)) & 0xE0_0000
+                instruction |= (0_u32 - #wrap (dest & 0x20000)) & 0xE0_0000
                 changed     = true
             }
         }

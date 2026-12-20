@@ -58,7 +58,7 @@ using Core, Gui, Viewers
 #test
 {
     let fixtures: [..] const string = ["json/sample.json", "csv/sample.csv", "md/comprehensive.md", "html/page.html",
-                                       "xml/sample.xml", "gif/animation.gif", "jpg/icc-profile.jpg", "mid/groove.mid",
+                                       "xml/sample.xml", "gif/imageset-animation.gif", "jpg/icc-profile.jpg", "mid/groove.mid",
                                        "mp3/sample.mp3", "srt/sample.srt", "xlsx/chart-groups.xlsx", "pdf/document-outline.pdf",
                                        "gltf/cube.gltf", "ttf/arabic.ttf", "pptx/area-chart.pptx", "zip/archive.zip",
                                        "hex/sample.hex", "docx/anchored-text-box.docx", "cbz/comic.cbz", "epub/christmas-carol.epub",
@@ -66,8 +66,8 @@ using Core, Gui, Viewers
                                        "glb/avocado.glb", "mp4/ffmpeg-h264-baseline.mp4", "ass/sample.ass", "lrc/sample.lrc",
                                        "dxf/north-basin.dxf", "djvu/survey-bundle.djvu", "dds/imageset-array.dds", "svg/dense-solid.svg",
                                        "odt/christmas-carol.odt", "ods/chart-callouts.ods", "odp/drawing-paint.odp", "psd/imageset-layers-0.psd",
-                                       "rtf/alternate-picture.rtf", "vsdx/north-basin.vsdx", "tar/field-kit.tar", "wav/field-station.wav",
-                                       "ogg/sample.ogg", "tif/sample.tif"]
+                                       "rtf/alternate-picture.rtf", "vsdx/north-basin.vsdx", "tar/field-kit.tar", "wav/sample.wav",
+                                       "ogg/sample.ogg", "tiff/imageset-pages-raw.tiff"]
     var missing: String
     for fixture in fixtures
     {

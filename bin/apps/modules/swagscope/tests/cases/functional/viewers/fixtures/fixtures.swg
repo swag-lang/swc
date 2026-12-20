@@ -24,7 +24,7 @@ private struct Fixture
 // Every canonical format fixture and named variant selects its intended reading surface.
 #test
 {
-    const Cases: [226] Fixture = [
+    const Cases: [222] Fixture = [
         Fixture{"txt/sample.txt", "text"},
         Fixture{"txt/field-notes.txt", "text"},
         Fixture{"cpp/code-example.cpp", "code"},
@@ -118,8 +118,8 @@ private struct Fixture
         Fixture{"viewer.dib", "image", "bmp/sample.bmp"},
         Fixture{"dds/imageset-array.dds", "image"},
         Fixture{"exr/imageset-parts.exr", "image"},
-        Fixture{"gif/sample.gif", "image"},
-        Fixture{"ico/sample.ico", "image"},
+        Fixture{"gif/imageset-animation.gif", "image"},
+        Fixture{"ico/imageset-icons.ico", "image"},
         Fixture{"jpg/sample.jpg", "image"},
         Fixture{"jpeg/sample.jpeg", "image"},
         Fixture{"jpe/alias.jpe", "image"},
@@ -135,9 +135,9 @@ private struct Fixture
         Fixture{"viewer.icb", "image", "tga/sample.tga"},
         Fixture{"viewer.vda", "image", "tga/sample.tga"},
         Fixture{"viewer.vst", "image", "tga/sample.tga"},
-        Fixture{"tif/sample.tif", "image"},
-        Fixture{"tiff/sample.tiff", "image"},
-        Fixture{"webp/sample.webp", "image"},
+        Fixture{"sample.tif", "image", "tiff/imageset-pages-raw.tiff"},
+        Fixture{"tiff/imageset-pages-raw.tiff", "image"},
+        Fixture{"webp/imageset-animation.webp", "image"},
         Fixture{"webp/synthetic-review.webp", "image"},
         Fixture{"webp/icc-profile.webp", "image"},
         Fixture{"jpg/icc-profile.jpg", "image"},
@@ -145,7 +145,6 @@ private struct Fixture
         Fixture{"webp/xmp.webp", "image"},
         Fixture{"jpg/xmp.jpg", "image"},
         Fixture{"wav/sample.wav", "sound"},
-        Fixture{"wav/field-station.wav", "sound"},
         Fixture{"flac/sample.flac", "sound"},
         Fixture{"mp3/sample.mp3", "sound"},
         Fixture{"aac/sample.aac", "sound"},
@@ -168,9 +167,6 @@ private struct Fixture
         Fixture{"y4m/sample.y4m", "video"},
         Fixture{"jpg/cmyk.jpg", "image"},
         Fixture{"jpg/progressive.jpg", "image"},
-        Fixture{"gif/animation.gif", "image"},
-        Fixture{"webp/animation.webp", "image"},
-        Fixture{"apng/animation.apng", "image"},
         Fixture{"flac/surround.flac", "sound"},
         Fixture{"eac3/surround.eac3", "sound"},
         Fixture{"opus/hybrid.opus", "sound"},
@@ -218,7 +214,7 @@ private struct Fixture
         Fixture{"cbz/nested.cbz", "comic"},
         Fixture{"epub/nested.epub", "epub"},
         Fixture{"epub/damaged.epub", "epub"},
-        Fixture{"apng/sample.apng", "image"},
+        Fixture{"apng/imageset-animation.apng", "image"},
         Fixture{"cur/sample.cur", "image"},
         Fixture{"pptx/slides.pptx", "pptx"},
         Fixture{"pptx/damaged.pptx", "pptx"},
@@ -337,12 +333,12 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 // Pixel variants are actual decodable images, including hand-authored QOI and renamed aliases.
 #test
 {
-    const Cases: [27] string = [
-        "bmp/sample.bmp", "dds/imageset-array.dds", "exr/imageset-parts.exr", "gif/sample.gif",
-        "ico/sample.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
-        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tif/sample.tif", "tiff/sample.tiff",
-        "webp/sample.webp", "jpg/cmyk.jpg", "jpg/progressive.jpg", "apng/animation.apng",
-        "apng/sample.apng", "cur/sample.cur", "webp/icc-profile.webp", "jpg/icc-profile.jpg",
+    const Cases: [25] string = [
+        "bmp/sample.bmp", "dds/imageset-array.dds", "exr/imageset-parts.exr", "gif/imageset-animation.gif",
+        "ico/imageset-icons.ico", "jpg/sample.jpg", "jpeg/sample.jpeg", "jpe/alias.jpe", "jfif/alias.jfif", "ktx2/imageset-array.ktx2", "png/sample.png",
+        "psd/imageset-layers-0.psd", "qoi/sample.qoi", "tga/sample.tga", "tiff/imageset-pages-raw.tiff",
+        "webp/imageset-animation.webp", "jpg/cmyk.jpg", "jpg/progressive.jpg", "apng/imageset-animation.apng",
+        "cur/sample.cur", "webp/icc-profile.webp", "jpg/icc-profile.jpg",
         "webp/icc-profile-mluc.webp", "webp/xmp.webp", "jpg/xmp.jpg"]
     for name in Cases
     {
@@ -354,6 +350,11 @@ private func requireStereoSignal(sound: *const SoundFile, encoding: SoundFileEnc
 
         Swag.require(image.isValid(), name)
     }
+
+    let tif = isolatedScopeFixture("tiff/imageset-pages-raw.tiff", asName: "sample.tif")
+    defer discardIsolatedScopeFixture(tif)
+    let tifImage = expect Image.load(tif)
+    Swag.require(tifImage.isValid())
 
     let qoi = expect Image.load(scopeTestFixturePath("qoi/sample.qoi"))
     Swag.require(qoi.width == 2 and qoi.height == 2)

@@ -157,7 +157,7 @@ func checkIconRows(file: string)
 
 #test
 {
-    checkIconRows("gif/animation.gif")
+    checkIconRows("gif/imageset-animation.gif")
 }
 
 #test

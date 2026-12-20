@@ -23,12 +23,22 @@ tab for capture counts and paths.
 
 - **Frames** marks the interval up to CPU submission. Match `frame_index` to follow the same
   frame's GPU work after submission.
-- **Prism CPU** has one track per thread with recorded jobs. Track labels come from the operating
-  system, for example **Prism Device** or **Swag Job**. A thread whose name is unavailable keeps its
-  thread ID. Parallel jobs appear on their own tracks.
+- **Prism CPU** has one track per thread with recorded jobs. Perfetto sorts the tracks by their
+  operating system names, such as **Prism Device** or **Swag Job**. Threads with the same name
+  sort by ID. Threads with no name appear last and display their ID. Parallel jobs appear on
+  their own tracks.
 - Streaming plans, read dispatch, file reads and decodes appear on the threads that performed
-  them. These operations can span frames. Decode and cache lookup boxes show the asset when the
-  loader knows it. Read byte counts appear in the event details.
+  them. These operations can span frames. Decode and cache lookup boxes show the asset name and
+  type when the loader knows them. Read byte counts appear in the event details.
+- Cooked textures read directly from a shared cache are checked during the read.
+  **Verify cooked texture** breaks down time waiting for loader locks, checking chunks,
+  publishing results, scheduling work and submitting reads. **Check texture chunks** reports
+  the elapsed time summed across chunk hashes in `hash_us`. A wait for the dispatch lock is nested
+  inside **Submit streaming reads**. Local texture uploads from contiguous raw chunks finish at
+  read completion.
+- Cooked mesh LODs and cluster pages read from the local cache skip the per-chunk hash.
+  Mesh packs keep their format and range checks, and chunks read directly from a shared
+  cache are verified.
 - **Opening** shows when the host requested the model, when scene import finished, when the
   first frame was presented and when opening streaming stopped needing service. Milestones can
   precede F9, as can the start of a frame that was already in flight.

@@ -431,6 +431,20 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     assertImage(target, 37, 29, .BGRA8)
     Swag.require(target.alphaMode == .Premultiplied)
     Swag.require(Memory.compare(target.pixels.storage(), premultiplied.pixels.storage(), premultiplied.byteCount) == 0)
+
+    for format in [PixelFormat.RGBA16, .RGBAF32]
+    {
+        let input    = source.convertedTo(format)
+        let expected = serialFilteredResize(ref input, 19, 21, .Bilinear)
+        let actual   = input.resized(19, 21, .Bilinear)
+        var reused   = Image.create(19, 21, format)
+        let pixels   = reused.pixels.storage()
+        input.resizedInto(ref reused, 19, 21, .Bilinear)
+        Swag.require(reused.pixels.storage() == pixels)
+        Swag.require(reused.alphaMode == .Straight)
+        requireResizeMatches(ref reused, ref expected)
+        Swag.require(Slice.equals(reused.pixels.toSlice(), actual.pixels.toSlice()))
+    }
 }
 
 // Nonintegral footprints share the centre column and row between adjacent pixels.

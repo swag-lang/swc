@@ -8,6 +8,7 @@ struct MeshPackHeader
     mesh:       u32
     request:    Streaming.Request
     path:       String
+    localCook:  bool
     cook:       MeshCook
     indexCount: u32
     prefixSize: u64
@@ -77,7 +78,7 @@ impl MeshPackHeader
         }
 
         .pack = Memory.new!{Streaming.Pack.Source}()
-        .pack.open(index, .path.toString(), source)
+        .pack.open(index, .path.toString(), source, localCook: .localCook, directLocalRead: false)
     }
 }
 

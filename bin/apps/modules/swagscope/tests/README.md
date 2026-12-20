@@ -19,7 +19,7 @@ the source files' licences.
 
 | Virtual folder | Items and original fixtures |
 | --- | --- |
-| Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/sample.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
+| Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/imageset-animation.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
@@ -243,14 +243,12 @@ Hex reader realistic offsets, groups and values without copying a real capture.
 
 - SHA-256: `ede13694abb3290cceaea0fade61f0eb00c1b1bcbe0daf116171b9aa8a64fe37`
 
-`wav/field-station.wav` is a generated six-second, 22.05 kHz, stereo PCM16 recording with
-varying tonal envelopes, short transients and silences. A RIFF INFO list carries a fictional title,
-generator name, date and comment for metadata and waveform checks. It has no external content and
-is covered by this repository's licence. `wav/sample.wav` is a byte-identical copy with the canonical
-extension, so the normal WAV smoke and content tests use this generated signal as well.
+`wav/sample.wav` is a generated six-second, 22.05 kHz, stereo PCM16 fixture with varying tonal
+envelopes, short transients and silences. A RIFF INFO list carries a fictional title, generator name,
+date and comment for metadata and waveform checks. The generated signal is covered by this
+repository's licence.
 
-- SHA-256: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
-- Same SHA-256 for `wav/sample.wav`: `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
+- SHA-256 `dfe8f874d71272ca136d869641fd7ec38c637d15b156ceb852a76215d703acd0`
 
 `m4a/sine-aac.m4a` is a generated 0.6-second 44.1 kHz stereo 440 Hz sine, AAC-LC at 64 kb/s in an
 audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is covered by this
@@ -1005,15 +1003,16 @@ with Pillow 12.3.0. The source is procedural
 geometry only; it reads no external images, profiles, fonts, or random data. The APNG, GIF, and
 WebP each contain three visibly distinct 320×240 watershed frames, durations 40/120/80 ms and a
 finite loop count of 1. TIFF pages have different dimensions (320×220, 240×360, 400×260), and the
-ICO has 16, 32 and 48 pixel variants. All files are covered by this repository's licence.
+ICO has 16, 32 and 48 pixel variants. The format tests generate the `.tif` alias from the TIFF
+fixture. All files are covered by this repository's licence.
 
 | Generated file(s) | Format properties | SHA-256 |
 | --- | --- | --- |
-| `apng/imageset-animation.apng`, `apng/animation.apng`, `apng/sample.apng` | 3-frame APNG, finite loop | `763cea335c91a67fa3e5cc8480d91faa93ca6bdbe1aeb76f75907c98ca1ff24b` |
-| `gif/imageset-animation.gif`, `gif/animation.gif`, `gif/sample.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
-| `webp/imageset-animation.webp`, `webp/animation.webp`, `webp/sample.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
-| `ico/imageset-icons.ico`, `ico/sample.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
-| `tiff/imageset-pages-raw.tiff`, `tif/sample.tif`, `tiff/sample.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
+| `apng/imageset-animation.apng` | 3-frame APNG, finite loop | `763cea335c91a67fa3e5cc8480d91faa93ca6bdbe1aeb76f75907c98ca1ff24b` |
+| `gif/imageset-animation.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
+| `webp/imageset-animation.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
+| `ico/imageset-icons.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
+| `tiff/imageset-pages-raw.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
 
 Audio and video `viewer.*` files likewise copy the corresponding fixtures in the standard Audio
 and Video test corpora; their source names and format variants are listed in `README.md` here.

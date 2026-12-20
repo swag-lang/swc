@@ -1010,9 +1010,9 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         }
     }
 
-    // Close the mapped pack before changing a chunk; Windows denies writes while its reader lives.
+    // Break the compressed frame magic or the raw page's counts, after closing the mapped pack.
     var bytes = expect File.readAllBytes(damagedPath.toString())
-    bytes[damagedOffset] ^= 0x80
+    Memory.set(bytes.storage() + damagedOffset, 0, 4)
     discard expect File.writeAllBytes(damagedPath.toString(), bytes.toSlice())
     scope
     {

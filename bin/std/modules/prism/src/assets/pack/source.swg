@@ -29,6 +29,8 @@ struct Source
     inner:    maybe ISource
     queue:    CompletionQueue
     inFlight: AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
+    localCook:       bool          // Regenerable local cooked payloads are read without chunk hashes.
+    directLocalRead: bool          // Upload-ready ranges can be read in place without a caller-owned buffer.
 
     // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
     // that were in flight at once.
@@ -59,9 +61,16 @@ impl Source
     // `inner` must outlive the source. Open a source before it is given a read.
     mtd open(index: Index, path: string, inner: ISource)
     {
-        .index = index
-        .path  = String.from(path)
-        .inner = inner
+        .open(index, path, inner, localCook: false)
+    }
+
+    internal mtd open(index: Index, path: string, inner: ISource, localCook: bool, directLocalRead = true)
+    {
+        .index           = index
+        .path            = String.from(path)
+        .inner           = inner
+        .localCook       = localCook
+        .directLocalRead = localCook and directLocalRead
     }
 
     // Waits for the reads given to the inner source.
@@ -171,7 +180,7 @@ impl ISource for Source
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.inPlace     = read.borrowedDestination and .storesContiguously(read, first, last)
+            job.inPlace     = (read.borrowedDestination or .directLocalRead) and .storesContiguously(read, first, last)
             if not job.inPlace
             {
                 job.block = .takeStaging(end - start)
@@ -263,7 +272,7 @@ private impl Source
             {
                 outer.setFailed(read.error)
             }
-            else
+            else if not (job.inPlace and .localCook)
             {
                 .describeChunks(job)
             }
@@ -305,6 +314,7 @@ private impl Source
         }
 
         outer.checkInPlace = job.inPlace
+        outer.skipChunkHashes = .localCook
         if not job.inPlace
         {
             outer.stored.add(job.block.bytes(job.stored.size))

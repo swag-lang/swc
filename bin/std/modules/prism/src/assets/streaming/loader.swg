@@ -67,6 +67,44 @@ struct Loader
     statistics:      LoaderStats
 }
 
+// Collects locally so exporting the details never takes the capture lock while a loader lock is held.
+private struct TextureVerificationProfile
+{
+    enabled:      bool
+    prepareLock:  ProfileInterval
+    chunks:       ProfileInterval
+    finishLock:   ProfileInterval
+    publish:      ProfileInterval
+    schedule:     ProfileInterval
+    submit:       ProfileInterval
+    dispatchLock: ProfileInterval
+    hashTicks:    u64
+}
+
+private impl TextureVerificationProfile
+{
+    mtd const now()->u64 => .enabled ? snapshotNow() : 0
+
+    mtd const finish(span: *const ProfileWork, asset: string, bytes: u64, assetType: ProfileAssetType)
+    {
+        if not .enabled
+        {
+            span.finish(asset, bytes, assetType)
+            return
+        }
+
+        let phases: [7] StreamingPhase = [
+            {"Wait for loader lock", .prepareLock},
+            {"Check texture chunks", .chunks, .hashTicks},
+            {"Wait for loader lock", .finishLock},
+            {"Publish streaming result", .publish},
+            {"Schedule streaming requests", .schedule},
+            {"Submit streaming reads", .submit},
+            {"Wait for dispatch lock", .dispatchLock}]
+        span.finish(asset, bytes, assetType, phases)
+    }
+}
+
 // Owns batches selected by the loader until its submission thread gives them to the sources.
 #[Swag.NoCopy]
 private struct ReadDispatcher
@@ -151,6 +189,7 @@ struct RequestDesc
 
     profileAsset: string = ""
     profileStage: string = "Decode streamed asset"
+    profileType:  ProfileAssetType = .Unspecified
 }
 
 // What a decode function reads and writes.
@@ -212,6 +251,7 @@ struct LoadEntry
 {
     profileAsset:       String
     profileStage:       string = ""
+    profileType:        ProfileAssetType = .Unspecified
     read:               Read
     work:               Work
     source:             maybe ISource
@@ -716,6 +756,7 @@ private impl Loader
         entry.decode                   = desc.decode
         entry.profileAsset             = desc.profileAsset
         entry.profileStage             = desc.profileStage
+        entry.profileType              = desc.profileType
         entry.key                      = desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority
@@ -978,6 +1019,7 @@ private impl Loader
         entry.releaseDestination = null
         entry.read.decompressed  = false
         entry.read.checkInPlace  = false
+        entry.read.skipChunkHashes = false
         entry.read.failed        = false
         entry.read.error.clear()
         entry.read.stored.free()
@@ -1235,7 +1277,7 @@ private impl Loader
 
     // Selected reads count as in flight even while they wait for source submission. A source
     // must live until every read given to it by a loader has completed.
-    mtd submit(batch: #move Array!{*Read})
+    mtd submit(batch: #move Array!{*Read}, dispatchLock: maybe *ProfileInterval = null)
     {
         if not batch.count
         {
@@ -1244,19 +1286,21 @@ private impl Loader
 
         if let dispatcher = .dispatcher
         {
-            .queueDispatch(dispatcher, #move batch)
+            .queueDispatch(dispatcher, #move batch, lockWait: dispatchLock)
             return
         }
 
         .sendReads(#move batch)
     }
 
-    mtd queueDispatch(dispatcher: *ReadDispatcher, batch: #move Array!{*Read}, advance = false)
+    mtd queueDispatch(dispatcher: *ReadDispatcher, batch: #move Array!{*Read}, advance = false, lockWait: maybe *ProfileInterval = null)
     {
         scope
         {
+            let waiting = lockWait ? snapshotNow() : 0
             dispatcher.mutex.lock()
             defer dispatcher.mutex.unlock()
+            lockWait?.finish(waiting)
             dispatcher.advance = dispatcher.advance or advance
             if batch.count
             {
@@ -1490,7 +1534,9 @@ private impl Loader
         }
 
         let readBytes = entry.read.size
-        defer span.finish(asset, readBytes)
+        let assetType = entry.profileType
+        var profile = TextureVerificationProfile{enabled: span.capture != null and assetType == .Texture and entry.read.borrowedDestination and entry.read.chunks.count != 0 and not entry.read.skipChunkHashes}
+        defer profile.finish(ref span, asset, readBytes, assetType)
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry      = entry
@@ -1501,8 +1547,10 @@ private impl Loader
             let inflates = entry.read.codec == .Zstd and not entry.read.decompressed
             scope
             {
+                let waiting = profile.now()
                 .mutex.lock()
                 defer .mutex.unlock()
+                profile.prepareLock.finish(waiting)
                 for index in entry.dependencies
                 {
                     context.dependencies.add(resultOf(unwrap .tickets[index - 1].entry))
@@ -1521,7 +1569,9 @@ private impl Loader
             {
                 if entry.read.chunks.count
                 {
-                    try entry.read.unpackChunks()
+                    let checking = profile.now()
+                    defer profile.chunks.finish(checking)
+                    try entry.read.unpackChunks(profile.enabled ? ref profile.hashTicks : null)
                 }
                 else if inflates
                 {
@@ -1553,8 +1603,11 @@ private impl Loader
         var batch: Array!{*Read}
         scope
         {
+            let waiting = profile.now()
             .mutex.lock()
             defer .mutex.unlock()
+            profile.finishLock.finish(waiting)
+            let publishing = profile.now()
             .decodesInFlight     -= 1
             .statistics.decoding -= 1
             if entry.cancelled.isRaised()
@@ -1594,11 +1647,19 @@ private impl Loader
                 .finishReady(entry)
             }
 
+            profile.publish.finish(publishing)
+            let scheduling = profile.now()
             .startDecodes()
             .startReads(ref batch)
+            profile.schedule.finish(scheduling)
         }
 
-        .submit(batch)
+        if batch.count
+        {
+            let submitting = profile.now()
+            .submit(batch, profile.enabled ? ref profile.dispatchLock : null)
+            profile.submit.finish(submitting)
+        }
     }
 
     // Records that an entry is ready, queues the decodes it unblocks and drops its claims on its

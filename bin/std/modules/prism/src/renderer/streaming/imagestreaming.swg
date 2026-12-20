@@ -153,6 +153,7 @@ internal struct StreamedImage
     mapped:       Array!{maybe *ImageUpload}       // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:     String                           // File of its cooked pack, once a lookup found it.
+    localCook:    bool                             // The cooked pack is read from the local cache.
     looking:      bool                             // Whether `head` is the lookup of its cooked pack.
     packFormat:   TextureFormat                    // Format recorded in the validated pack descriptor.
     pack:         maybe *Streaming.Pack.Source     // The cooked pack its levels are read from.
@@ -467,7 +468,7 @@ internal impl ImageStreaming
     mtd fileRead(image: *const StreamedImage)->Streaming.RequestDesc
     {
         let files: Streaming.ISource = .source
-        return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size, profileAsset: image.profileName}
+        return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size, profileAsset: image.profileName, profileType: .Texture}
     }
 
     mtd requestWhole(image: *StreamedImage)
@@ -539,19 +540,22 @@ internal impl ImageStreaming
         .startLevels(image, LevelIndex.fromKtx2(levels))
     }
 
+    // The tail is every level no larger than `TailSize`, or the smallest level alone.
+    func tailLevel(width, height, levelCount: u32)->u32
+    {
+        let side = Math.max(width, height)
+        for level in levelCount where (side >> level) <= TailSize
+        {
+            return level
+        }
+
+        return levelCount - 1
+    }
+
     // Records the level index and the first level the plan can request.
     mtd startLevels(image: *StreamedImage, levels: LevelIndex)
     {
-        // The tail is every level no larger than `TailSize`, or the smallest level alone.
-        image.tailFirst = levels.levelCount - 1
-        for level in levels.levelCount
-        {
-            if Math.max(levels.levelWidth(level), levels.levelHeight(level)) <= TailSize
-            {
-                image.tailFirst = level
-                break
-            }
-        }
+        image.tailFirst = tailLevel(levels.width, levels.height, levels.levelCount)
 
         // Finer levels wait for the plan, made later in the same pump.
         image.headSize = .loader.data(image.head).count

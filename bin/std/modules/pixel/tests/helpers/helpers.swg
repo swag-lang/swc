@@ -37,15 +37,18 @@ func expectedChromaSample(plane: [*] const u8, stride: u64, planeWidth, planeHei
     return cast(u8, (sum + divisor / 2) / divisor)
 }
 
-// Returns the OWNED path: a 'string' view would dangle as soon as the intermediate
-// 'Path.combine' results are dropped (caught by the owner-view escape analysis).
-func getTestFixturePath(fileName: string, loc = #callerlocation)->String
+private func testSourceRoot()->String
+{
+    let helpersDir = Path.directoryName(#curlocation.fileName)
+    return unwrap Path.directoryName(helpersDir)
+}
+
+// A fixture is required even if its contents are expected to fail decoding.
+func getTestFixturePath(fileName: string)->String
 {
     let extension = Path.extension(fileName) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot   = Path.combine(testSourceRoot(loc), "fixtures")
-    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
-    let path          = Path.combine(extensionRoot, fileName)
+    let path = Path.combine(testSourceRoot(), "fixtures", String.toLower(extension[1 to]), fileName)
     Swag.require(File.exists(path))
     return path
 }
@@ -305,22 +308,4 @@ func fallbackTestFace(symbols: bool)->*TypeFace fail
 {
     let bytes = try makeFallbackTestBytes(symbols)
     return try TypeFace.create(symbols ? "pixel-fallback-symbol-fixture" : "pixel-fallback-primary-fixture", bytes.toSlice())
-}
-
-// Returns the module's test root for test cases stored under cases/<type>.
-func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
-{
-    var directory = Path.directoryName(loc.fileName)
-    while directory != null
-    {
-        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers"
-        {
-            return unwrap Path.directoryName(directory)
-        }
-
-        directory = Path.directoryName(directory)
-    }
-
-    Swag.require(false, "test source is outside cases or helpers")
-    return ""
 }

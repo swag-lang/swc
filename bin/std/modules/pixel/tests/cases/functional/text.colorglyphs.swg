@@ -24,8 +24,7 @@ func renderBungeeSpecimen(font: *Font, palette = 0_u16, colorGlyphs = true)->Ima
 // The licensed Bungee color font: the three base glyphs each have two ordered layers.
 #test
 {
-    let path = Path.combine(testSourceRoot(), "fixtures", "ttf/bungee-color-regular.ttf")
-    let face = expect TypeFace.load(path)
+    let face = expect TypeFace.load(getTestFixturePath("bungee-color-regular.ttf"))
     var cache: FontCache
     for mode in [FontRenderMode.Bitmap, .Msdf]
     {

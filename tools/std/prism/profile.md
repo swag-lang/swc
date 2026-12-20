@@ -6,9 +6,10 @@ cross on the bottom-right HUD line to stop. The line shows the number of frames 
 far. The lens offers the same action as **Start Profiling** or **Stop Profiling**.
 
 Click the timeline file in the confirmation toast, or choose **Open Last Performance Trace**
-in the lens, to open a timeline tab in Swag Scope. Scroll over the timeline to zoom around the
-pointer, drag to move through time, and select an event to inspect its timing. The overview moves
-the current time window through the capture.
+in the lens, to open a timeline tab in Swag Scope. Opening milestones, frames and GPU queues
+appear above the CPU threads. Scroll over the timeline to zoom around the pointer, drag to move
+through time, and select an event to inspect its timing. The overview moves the current time
+window through the capture and shows recorded work. Waits are muted on their tracks.
 
 Swag Scope recognizes Chrome Trace Event JSON by content, including gzip-compressed
 `timeline.json.gz`. It can also read native `.perfetto-trace` and `.pftrace` files through
@@ -68,6 +69,8 @@ starting. Use `prism.view.profile` for explicit control or to read status.
 | `[]` | Read `phase`, `frames`, `directory`, `report`, `timeline`, and `error`. |
 
 Poll for `recording` before driving a camera move. After `complete`, `timeline` contains the
-absolute path to the Perfetto trace. `scope.model.revealProfileTimeline` selects that file in
-the file manager. A different Prism host can register the capture commands with `Prism.ViewCommands`.
+absolute path to the trace. `scope.model.openProfileTimeline` opens it in Scope.
+`scope.model.revealProfileTimeline` selects that file in the file manager. On the trace viewer's
+target, `scope.trace.setRange` accepts `--start-us` and `--end-us` measured from the beginning
+of the trace. A different Prism host can register the capture commands with `Prism.ViewCommands`.
 The host decides when to render, so a stopped, hidden, or idle view can produce zero frames.

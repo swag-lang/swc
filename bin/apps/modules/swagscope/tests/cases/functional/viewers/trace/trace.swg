@@ -13,6 +13,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     let trace = expect loadDocument(source)
     Swag.require(trace.count == 5 and trace.duration == 19_900)
     Swag.require(trace.tracks.count == 3)
+    Swag.require(trace.tracks[0].role == .Frame and trace.tracks[1].role == .Queue)
     let frame = unwrap trace.frames.tryFind(42)
     Swag.require(trace.eventName(frame.value) == "Frame 42")
 
@@ -23,6 +24,27 @@ using Core, Gui, Gui.Testing, Viewers.Trace
         Swag.require(track.selfTime(0) == 8500)
         Swag.require(track.firstEndingAt(1, 2001) == 0)
         Swag.require(track.firstEndingAt(1, 4501) == 1)
+    }
+}
+
+#test
+{
+    const Trace = #raw """
+        [
+            {"ph":"M","name":"thread_name","pid":1,"tid":10,"args":{"name":"Worker"}},
+            {"ph":"M","name":"thread_name","pid":1,"tid":2,"args":{"name":"Worker"}},
+            {"ph":"M","name":"thread_name","pid":1,"tid":3,"args":{"name":"Unused"}},
+            {"ph":"X","name":"Idle","cat":"wait","pid":1,"tid":2,"ts":0,"dur":25},
+            {"ph":"X","name":"Idle","cat":"wait","pid":1,"tid":10,"ts":0,"dur":25}
+        ]
+        """
+    let trace = expect loadChrome(Trace)
+    Swag.require(trace.count == 2 and trace.tracks.count == 2)
+    Swag.require(trace.tracks[0].id == "2" and trace.tracks[1].id == "10")
+    Swag.require(trace.tracks[0].events[0].wait)
+    for level in trace.overview
+    {
+        Swag.require(level == 0)
     }
 }
 
@@ -162,7 +184,12 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     window.sendCommandEvent(TraceCommands.Fit)
     Swag.require(timeline.span == whole)
 
-    window.sendCommandEvent(TraceCommands.Select, ["--track=1", "--event=1"])
+    expect view.runCommand(TraceCommands.Range, ["--start-us=500", "--end-us=4500"])
+    Swag.require(timeline.start == 500 and timeline.span == 4000)
+    window.sendCommandEvent(TraceCommands.Range, ["--start-us=4500", "--end-us=500"])
+    Swag.require(timeline.start == 500 and timeline.span == 4000)
+
+    window.sendCommandEvent(TraceCommands.Select, ["--track=2", "--event=1"])
     Swag.require(inspector.isLocallyVisible() and overview.clientRect().width == overviewWidth)
     Swag.require(timeline.document.eventName(timeline.selection) == "Prepare shadows")
     window.sendCommandEvent(TraceCommands.Select, ["--track=400", "--event=1"])

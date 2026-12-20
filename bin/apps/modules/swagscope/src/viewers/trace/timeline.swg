@@ -541,6 +541,8 @@ impl Timeline
         ink.ensureContrast(tint, 4.5)
         var hoverInk = colors.text
         hoverInk.ensureContrast(hoverTint, 4.5)
+        let waitTint = Color.lerp(stripe, colors.softText, 0.18)
+        let hoverWait = Color.lerp(stripe, colors.softText, 0.30)
         var at      = track.firstEndingAt(row.row, .start)
         while at < indexes.count
         {
@@ -555,8 +557,26 @@ impl Timeline
             let hover    = row.track == .hovered.track and index == .hovered.event
             let left     = Math.max(plot.x, .xAt(plot, event.start))
             let right    = Math.min(plot.right(), .xAt(plot, event.end))
+            if track.role == .Opening and event.start == event.end
+            {
+                let center = top + band * 0.5
+                let marker = selected ? colors.arc : hover ? colors.text : series
+                painter.fillRect({left, top, 1, band}, marker)
+                painter.fillRoundRect({left - inset * 0.5, center - inset * 0.5, inset, inset}, radius, radius, marker)
+                let next = at + 1 < indexes.count ? Math.min(plot.right(), .xAt(plot, track.events[indexes[at + 1]].start)) : plot.right()
+                let room = next - left - 2 * inset
+                if room > 5 * size.keycap_Padding
+                {
+                    let label = Painter.elideString(.document.names[event.name], .monoFont, room)
+                    painter.drawString(left + inset, center - .monoFont.height * 0.5, label, .monoFont, colors.text)
+                }
+
+                at += 1
+                continue
+            }
+
             let width    = Math.max(Math.isFinite(event.value) or (event.end == event.start and (selected or hover)) ? 3 : 1, right - left)
-            let color = selected ? colors.arc : hover ? hoverTint : tint
+            let color = selected ? colors.arc : event.wait ? (hover ? hoverWait : waitTint) : hover ? hoverTint : tint
             let box = Math.Rectangle{left, top, Math.max(1, width - (width >= 3 ? 1 : 0)), band}
             if box.width >= 2 * radius
             {
@@ -577,7 +597,7 @@ impl Timeline
                 let label   = .document.names[event.name].toString()
                 let clipped = Painter.elideString(label, .monoFont, width - 2 * inset)
                 painter.drawString(left + inset, top + (band - .monoFont.height) * 0.5, clipped, .monoFont,
-                                   selected ? colors.onArc : hover ? hoverInk : ink)
+                                   selected ? colors.onArc : event.wait ? colors.text : hover ? hoverInk : ink)
             }
 
             at += 1

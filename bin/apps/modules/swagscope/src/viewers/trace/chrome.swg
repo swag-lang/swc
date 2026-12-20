@@ -218,7 +218,7 @@ impl ChromeTrace
         let name     = try readText(reader, "name")
         let category = try readText(reader, "cat")
         let track    = try .track(reader, category)
-        var event    = Event{start: start, end: start, name: .builder.intern(name)}
+        var event    = Event{start: start, end: start, name: .builder.intern(name), wait: category == "wait"}
         let args     = (try reader.objectPropertySource("args")) orelse ""
         if args.count and args[0] == '{'
         {
@@ -245,6 +245,10 @@ impl ChromeTrace
         else if category == "gpu"
         {
             .builder.document.tracks[track].role = .Queue
+        }
+        else if category == "opening"
+        {
+            .builder.document.tracks[track].role = .Opening
         }
 
         switch phase

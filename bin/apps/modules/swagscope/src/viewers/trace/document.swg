@@ -19,6 +19,7 @@ struct Event
     parent:     u32 = NoIndex
     child:      u32 = NoIndex
     sibling:    u32 = NoIndex
+    wait:       bool
 }
 
 struct Location
@@ -34,9 +35,10 @@ struct Row
 
 enum TrackRole
 {
-    Thread
+    Opening
     Frame
     Queue
+    Thread
     Named
 }
 
@@ -46,7 +48,7 @@ struct Track
     process:          u32
     firstRow:         u32
     isFrame:          bool
-    role:             TrackRole
+    role:             TrackRole = .Thread
     palette:          u32
     events:           Array!{Event}
     rows:             Array!{Row}
@@ -248,15 +250,71 @@ impl Document
 
         .origin   = first
         .duration = Math.max(0.001, last - first)
-        .tracks.sort(func(a, b)
+        var ranks: HashTable!{u32, TrackRole}
+        var index = .tracks.count
+        while index
         {
+            index -= 1
+            let track = ref .tracks[index]
+            if not track.events.count
+            {
+                .tracks.removeAt(index)
+                continue
+            }
+
+            if let rank = ranks.tryFind(track.process)
+            {
+                if cast(u32, track.role) < cast(u32, rank.value)
+                {
+                    rank.value = track.role
+                }
+            }
+            else
+            {
+                ranks.add(track.process, track.role)
+            }
+        }
+
+        .tracks.sort(func|ranks = ref ranks|(a, b)
+        {
+            let rank = cast(u32, ranks[a.process]) <=> cast(u32, ranks[b.process])
+            if rank
+            {
+                return rank
+            }
+
             if a.process != b.process
             {
                 return a.process < b.process ? -1 : 1
             }
 
-            let name = Utf8.compare(a.label, b.label)
-            return name ? name : Utf8.compare(a.id, b.id)
+            if a.role != b.role
+            {
+                return cast(u32, a.role) <=> cast(u32, b.role)
+            }
+
+            if a.label.isEmpty() != b.label.isEmpty()
+            {
+                return a.label.isEmpty() ? 1 : -1
+            }
+
+            let name = Utf8.compare(a.label, b.label, .Latin1NoCase)
+            if name
+            {
+                return name
+            }
+
+            if a.role == .Thread
+            {
+                let left  = catch StrConv.toU64(a.id) orelse Swag.U64.Max
+                let right = catch StrConv.toU64(b.id) orelse Swag.U64.Max
+                if left != right
+                {
+                    return left <=> right
+                }
+            }
+
+            return Utf8.compare(a.id, b.id)
         })
 
         var difference:    [OverviewBins + 1] s32
@@ -267,11 +325,6 @@ impl Document
         {
             try checkCancelled()
             track.index(first)
-            if not track.events.count
-            {
-                continue
-            }
-
             if track.label.isEmpty()
             {
                 track.label = Format.toString(texts().ui_Track, track.id)
@@ -279,7 +332,7 @@ impl Document
 
             if track.process != previousProcess
             {
-                if track.role != .Frame
+                if track.role == .Thread or track.role == .Named
                 {
                     palette = palette % 3 + 1
                 }
@@ -293,7 +346,13 @@ impl Document
                 previousProcess = track.process
             }
 
-            track.palette   = track.role == .Frame ? 2 : track.role == .Queue ? 3 : palette
+            switch track.role
+            {
+            case .Opening: track.palette = 0
+            case .Frame:   track.palette = 2
+            case .Queue:   track.palette = 3
+            default:       track.palette = palette
+            }
             track.firstRow = cast(u32, .rows.count)
             for row in track.rows.count
             {
@@ -306,8 +365,11 @@ impl Document
             {
                 let startBin = Math.min(OverviewBins - 1, cast(u32, event.start * scale))
                 let endBin   = Math.min(OverviewBins - 1, cast(u32, event.end * scale))
-                difference[startBin]   += 1
-                difference[endBin + 1] -= 1
+                if not event.wait
+                {
+                    difference[startBin]   += 1
+                    difference[endBin + 1] -= 1
+                }
                 if event.frame >= 0 and track.isFrame and not .frames.tryFind(event.frame)
                 {
                     .frames.add(event.frame, {cast(u32, trackIndex), cast(u32, index)})
@@ -324,7 +386,7 @@ impl Document
             peak   = Math.max(peak, .overview[index])
         }
 
-        for ref height in .overview
+        for ref height in .overview where peak > 0
         {
             deref height /= peak
         }

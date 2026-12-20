@@ -12,6 +12,12 @@ namespace TraceCommands
     const Clear   = "scope.trace.clearSelection"
     const Select  = "scope.trace.selectEvent"
     const Inspect = "scope.trace.getView"
+    const Range   = "scope.trace.setRange"
+}
+
+private struct TraceRangeRequest
+{
+    startUs, endUs: f64
 }
 
 private struct SelectEventRequest
@@ -46,6 +52,7 @@ func commandInfo(id: string)->CommandInfo
     case TraceCommands.Frame:   return {words.cmd_Frame, words.desc_Frame, .FitWidth}
     case TraceCommands.Clear:   return {words.cmd_Clear, words.desc_Clear, .WndClose}
     case TraceCommands.Select:  return {words.cmd_Select, words.desc_Select, .GoTo}
+    case TraceCommands.Range:   return {words.cmd_Range, words.desc_Range, .FitWidth}
     default: return {words.cmd_Inspect, words.desc_Inspect, .Information}
     }
 }
@@ -70,12 +77,14 @@ impl Panel
 
         let select = commandInfo(TraceCommands.Select)
         entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
+        let range = commandInfo(TraceCommands.Range)
+        entries.addArgumentCommand(TraceCommands.Range, range.title, range.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Range, args) }, disabled: .commandDisabled(TraceCommands.Range), list: false, argumentHelp: texts().args_Range)
     }
 
     mtd registerCommands(catalog: *Commands.Catalog, label: string) fail
     {
         let ids = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut, TraceCommands.Frame,
-                   TraceCommands.Clear, TraceCommands.Select, TraceCommands.Inspect]
+                   TraceCommands.Clear, TraceCommands.Select, TraceCommands.Inspect, TraceCommands.Range]
         var bindings: [ids.count] Commands.Binding
         for id, index in ids
         {
@@ -86,6 +95,12 @@ impl Panel
                 spec.argumentHelp     = texts().args_Select
                 spec.argumentRequired = true
                 spec.argumentType     = SelectEventRequest
+            }
+            else if id == TraceCommands.Range
+            {
+                spec.argumentHelp     = texts().args_Range
+                spec.argumentRequired = true
+                spec.argumentType     = TraceRangeRequest
             }
 
             bindings[index] = {
@@ -128,7 +143,7 @@ impl Panel
     private mtd invoke(id: string, arguments: [..] const string, receive: maybe Commands.Receive) fail
     {
         let view = unwrap .timeline
-        if id != TraceCommands.Select and arguments.count
+        if id != TraceCommands.Select and id != TraceCommands.Range and arguments.count
         {
             fail BadParameterError{"This trace command takes no arguments"}
         }
@@ -149,6 +164,18 @@ impl Panel
 
         case TraceCommands.Clear:
             view.select({})
+
+        case TraceCommands.Range:
+            var request: TraceRangeRequest
+            let parsed = try CommandLine.parse(ref request, arguments)
+            if not parsed.isSet(ref request.startUs) or not parsed.isSet(ref request.endUs) or
+               not Math.isFinite(request.startUs) or not Math.isFinite(request.endUs) or
+               request.startUs < 0 or request.endUs <= request.startUs or request.endUs > view.document.duration
+            {
+                fail BadParameterError{texts().err_Range}
+            }
+
+            view.setRange(request.startUs, request.endUs - request.startUs)
 
         case TraceCommands.Select:
             var request: SelectEventRequest

@@ -51,23 +51,15 @@ public impl CultureInfo
         var result: #returntype
         result.name = name
 
-        if result.isNamed("en-GB")
+        let britishEnglish = result.isNamed("en-GB")
+        if britishEnglish or result.isNamed("en-AU") or result.isNamed("en-NZ")
         {
-            result.currencyFormat.symbol = "\u00A3"
-            result.currencyFormat.negativePattern = .SignBeforeSymbol
-
-            with result.dateTimeFormat
+            if britishEnglish
             {
-                .shortDatePattern = "dd/MM/yyyy"
-                .longDatePattern  = "dddd, d MMMM yyyy"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
+                result.currencyFormat.symbol = "\u00A3"
+                result.currencyFormat.negativePattern = .SignBeforeSymbol
             }
-        }
-        else if result.isNamed("en-AU") or result.isNamed("en-NZ")
-        {
+
             with result.dateTimeFormat
             {
                 .shortDatePattern = "dd/MM/yyyy"

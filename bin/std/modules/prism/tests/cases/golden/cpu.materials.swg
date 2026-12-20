@@ -46,6 +46,7 @@ using Core, Core.Math
         }
 
         let name = Format.toString("cpu/materials/%", names[i])
-        assertGolden(ref images[i], name)
+        let agx  = names[i] == "tonemap-agx" or names[i] == "tonemap-agxpunchy"
+        assertGolden(ref images[i], agx ? windowsGoldenName(name) : name)
     }
 }

@@ -54,6 +54,14 @@ turned pieces and compares each step with the finest level, so a popping or too 
 the numbers and the `goldens/cpu/lod` images. The CPU goldens compile their shaders with shaderc:
 on Linux install `libshaderc1`.
 
+## CPU image references by host
+
+The AgX and AgX Punchy tone-mapping cases and the TAA and upscale frames numbered 5 and 30
+have separate Windows references. In the native Release results, those six captures differ
+between Windows and Linux by one channel value in one to ten pixels per image. Keep the
+`.windows.png` variants for exact comparison on Windows and use the unsuffixed files on
+Linux. The first temporal frame uses the same reference on both hosts.
+
 ## Render graph goldens
 
 `goldens/graph/*.txt` are text goldens of what the renderer decides to do, not of what it draws.

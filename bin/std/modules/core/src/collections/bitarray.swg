@@ -113,16 +113,17 @@ public impl BitArray
     // Gives a copied array its own storage holding the same bits.
     mtd opPostCopy()
     {
-        if .buffer
+        if let sourceBuffer = .buffer
         {
-            let otherBuffer = .dataPtr()
-            let bitCount    = .count
-            let byteCount   = .capacityBytes
+            let bitCount  = .count
+            let byteCount = .capacityBytes
             .buffer        = null
             .count         = 0
             .capacityBytes = 0
-            .resize(bitCount)
-            Memory.copy(.dataPtr(), otherBuffer, byteCount)
+
+            .realloc(byteCount)
+            .count = bitCount
+            Memory.copy(.dataPtr(), sourceBuffer, byteCount)
         }
     }
 

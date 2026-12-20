@@ -35,8 +35,7 @@ using Core
 
 func day3A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "3.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day03.txt"))
 
     var total: u64
     for l in lines

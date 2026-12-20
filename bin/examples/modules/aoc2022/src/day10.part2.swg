@@ -125,8 +125,7 @@ using Core
 
 func day10B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "10.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day10.txt"))
 
     #[Swag.Mixin]
     func toCheck()

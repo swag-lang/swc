@@ -31,8 +31,7 @@ using Core
 
 func day2A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "2.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day02.txt"))
 
     // Rows are the opponent's move; columns are our move (rock, paper, scissors).
     const scoreByMoves: [3, 3] s32 = [

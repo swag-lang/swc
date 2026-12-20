@@ -45,8 +45,7 @@ using Core
 
 func day4A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "4.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day04.txt"))
 
     var total: u64
     var r:     Parser.RegExp

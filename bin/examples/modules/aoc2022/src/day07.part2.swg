@@ -20,8 +20,7 @@ using Core
 
 func day7B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "7.txt")
-    let folders  = readDirectorySizes(dataPath)
+    let folders = readDirectorySizes(puzzleInputPath("day07.txt"))
 
     var total     = folders.find("").value
     let needSpace = 30_000_000 - (70_000_000 - total)

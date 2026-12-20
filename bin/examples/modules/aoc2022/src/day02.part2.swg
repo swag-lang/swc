@@ -16,8 +16,7 @@ using Core
 
 func day2B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "2.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day02.txt"))
 
     const scoreByMoves: [3, 3] s32 = [
         [1 + 3, 2 + 6, 3 + 0],

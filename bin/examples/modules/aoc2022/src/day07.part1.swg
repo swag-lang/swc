@@ -78,8 +78,7 @@ using Core
 
 func day7A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "7.txt")
-    let folders  = readDirectorySizes(dataPath)
+    let folders = readDirectorySizes(puzzleInputPath("day07.txt"))
 
     var total: u64
     for _, val in folders

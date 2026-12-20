@@ -13,8 +13,7 @@ using Core
 
 func day1B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "1.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = expect File.readAllLines(puzzleInputPath("day01.txt"))
 
     // A blank line separates two elves; it carries no number, and parsing one is an error.
     var topThreeCalories: [3] u64

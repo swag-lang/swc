@@ -352,7 +352,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
             case .SetPipeline:
                 let pipeline = device.pipeline(command.pipeline.id)
                 Swag.require(pipeline.cullMode == .None and not pipeline.colorWrite and pipeline.depthWrite)
-                Swag.require(pipeline.fragment.contains("#define PASS_SHADOW\n") and not pipeline.fragment.contains("#define PRISM_LIGHTS"))
+                Swag.require(pipeline.fragment.toString() == "#version 450\nvoid main() {}\n", "opaque casters use a depth-only fragment stage")
 
             case .DrawIndexed:
                 Swag.require(frame and command.count == 3)

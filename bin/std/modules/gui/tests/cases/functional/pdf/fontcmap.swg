@@ -2,7 +2,7 @@ using Core, Pixel, Pdf
 
 private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     const Encoding  = """
         /WMode 0 def
         2 begincodespacerange

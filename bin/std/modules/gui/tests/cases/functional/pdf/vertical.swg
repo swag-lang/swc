@@ -113,7 +113,7 @@ private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y
 // what a shading leaves is what the same run paints as ordinary text.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-V /DescendantFonts [6 0 R] >>")
     addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /CIDToGIDMap 10 0 R >>")

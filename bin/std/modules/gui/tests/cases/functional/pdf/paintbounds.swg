@@ -82,7 +82,7 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
 // A fitted page's uniformly scaled embedded text must follow the bitmap's phase as it moves.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")

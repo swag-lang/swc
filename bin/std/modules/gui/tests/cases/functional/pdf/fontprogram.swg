@@ -89,7 +89,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // An embedded outline keeps its holes and PDF advances through a rotated text matrix.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
@@ -122,7 +122,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Large horizontal glyphs keep their holes and the authored advance at high zoom.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     const Scale     = 12
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
@@ -157,7 +157,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // the preceding clip so the blue mark beside the image is still painted.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
     addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
@@ -216,7 +216,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Saving decoded CID text retains its character mapping, outlines and advances.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Inter /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 9 0 R >>")
     addObject(ref objects, 6, "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Inter /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 750 /W [2 [1000 720]] /CIDToGIDMap 10 0 R >>")
@@ -286,7 +286,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Quarter-turn and upside-down substitutes keep their baselines, spacing and open counters.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     let fontPath = Testing.tempFilePath("pdf-outline-substitute-", ".ttf")
     defer catch { try File.delete(fontPath) }
     expect File.writeAllBytes(fontPath, FontBytes)
@@ -340,7 +340,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // Distinct font dictionaries and pages can refer to one program. Each page retains its bytes.
 #test
 {
-    const FontBytes = #include("../../../src/theme/inter-regular.ttf")
+    const FontBytes = #include("../../../../src/theme/inter-regular.ttf")
     let file = Testing.tempFilePath("pdf-shared-font-", ".pdf")
     defer discard catch File.delete(file)
 

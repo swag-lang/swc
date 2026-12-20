@@ -159,6 +159,14 @@ private func referenceHalfSize(source: *const Image)->Image
             let actual = straight.halved()
             Swag.require(actual.alphaMode == .Straight and expected.alphaMode == .Straight)
             Swag.require(actual.width == width / 2 and actual.height == height / 2)
+            let encoded = expected.convertedTo(format)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), encoded.pixels.toSlice()))
+
+            var inPlace = straight
+            inPlace.halve()
+            Swag.require(inPlace.width == actual.width and inPlace.height == actual.height)
+            Swag.require(inPlace.pixelFormat == actual.pixelFormat and inPlace.alphaMode == actual.alphaMode)
+            Swag.require(Slice.equals(inPlace.pixels.toSlice(), actual.pixels.toSlice()))
             for y in actual.height
             {
                 for x in actual.width

@@ -6,12 +6,16 @@ using Core
 #static if #os == Swag.TargetOs.Windows
 {
     // File name of the shaderc library shipped with the Vulkan SDK.
-    const CompilerLibraryName = "shaderc_shared.dll"
+    const CompilerLibraryName         = "shaderc_shared.dll"
+    private const SdkLibraryDirectory = "Bin"
+    private const SdkLibraryNames: [..] const string = [CompilerLibraryName]
 }
 else
 {
     // File name of the shaderc library installed with the system packages.
-    const CompilerLibraryName = "libshaderc.so.1"
+    const CompilerLibraryName         = "libshaderc.so.1"
+    private const SdkLibraryDirectory = "lib"
+    private const SdkLibraryNames: [..] const string = ["libshaderc_shared.so.1", CompilerLibraryName]
 }
 
 // Reports a shader that did not compile; the message holds the compiler's diagnostics.
@@ -110,16 +114,10 @@ impl Compiler
         let sdk = Env.variable("VULKAN_SDK")
         if not sdk.isEmpty()
         {
-            var libraryDirectory = "lib"
-            #static if #os == Swag.TargetOs.Windows
+            let directory = Path.combine(sdk, SdkLibraryDirectory)
+            for name in SdkLibraryNames
             {
-                libraryDirectory = "Bin"
-            }
-
-            let path = Path.combine(Path.combine(sdk, libraryDirectory), CompilerLibraryName)
-            for 1
-            {
-                let candidate = catch loadFrom(path) { continue }
+                let candidate = catch loadFrom(Path.combine(directory, name)) { continue }
                 return candidate
             }
         }

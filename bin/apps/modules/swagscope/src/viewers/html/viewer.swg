@@ -290,12 +290,11 @@ func createViewer(host: Viewer.Host)
     host.setDetails(texts().ui_Details)
     host.setInformation(func|result|(sheet) { result.describeInformation(sheet) })
 
-    let fileName = host.fileName()
     with var search: Viewer.SearchApi
     {
-        .revealMatch = func|result, fileName|(match, _)->bool
+        .revealMatch = func|result|(match, _)->bool
         {
-            let text = catch Viewer.readMatchText(fileName, match) { return false }
+            let text = catch Viewer.readMatchText(result.fileName, match) { return false }
             return text.count == match.length and result.view.revealFileOffset(match.offset, text)
         }
 

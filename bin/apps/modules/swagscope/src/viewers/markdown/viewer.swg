@@ -385,6 +385,7 @@ struct ZoomButton
     }
 
     zoomPercent:    u32 = 100
+    fileName:       String
     statisticsLoad: Viewer.BackgroundLoad!{TextStatistics}
     statistics:     TextStatistics
     hasStatistics:  bool
@@ -650,7 +651,8 @@ internal func highlightFence(language, source: string)->Array!{Markdown.FenceHig
 // Creates the integrated Markdown view.
 func createViewer(host: Viewer.Host)
 {
-    let view = Markdown.View.createFile(host.contentParent(), host.fileName(), Markdown.Style.theme(), ref highlightFence)
+    let fileName = host.fileName()
+    let view     = Markdown.View.createFile(host.contentParent(), fileName, Markdown.Style.theme(), ref highlightFence)
     if not view.failureReason.isEmpty()
     {
         host.reject(view.failureReason)
@@ -664,14 +666,15 @@ func createViewer(host: Viewer.Host)
 
     with let zoomButton = ZoomButton.create(host.createInfoGroup(Viewer.ZoomSlotWidth), view, optionsButton)
     {
-        .outline = DocumentOutline.create(host)
+        .fileName = fileName
+        .outline  = DocumentOutline.create(host)
 
         // Subscribed before the outline reveals its heading, so the place kept is the one left.
         .outline.sigSelected += func|zoomButton|(_, _) { zoomButton.rememberPlace() }
 
         // The headings are read as the outline first opens: the view and its counts already read
         // the source, and most documents, and every thumbnail, are read without an outline.
-        .outline.bindMarkdown(view, host.fileName())
+        .outline.bindMarkdown(view, .fileName)
     }
 
     optionsButton.sigPressed += func|zoomButton|(_) { zoomButton.sendCommandEvent("scope.markdown.options") }
@@ -721,13 +724,12 @@ func createViewer(host: Viewer.Host)
     host.attachView(view)
     host.setDetails(texts().ui_Details)
 
-    let fileName = host.fileName()
     with var search: Viewer.SearchApi
     {
-        .revealMatch = func|view, fileName|(match, _)->bool
+        .revealMatch = func|zoomButton|(match, _)->bool
         {
-            let text = catch Viewer.readMatchText(fileName, match) { return false }
-            return text.count == match.length and view.revealFileOffset(match.offset, text)
+            let text = catch Viewer.readMatchText(zoomButton.fileName, match) { return false }
+            return text.count == match.length and zoomButton.view.revealFileOffset(match.offset, text)
         }
 
         .matchBounds = func|view|(_, bounds)->bool
@@ -742,7 +744,7 @@ func createViewer(host: Viewer.Host)
 
     view.userData       = zoomButton
     zoomButton.services = services
-    zoomButton.statisticsLoad.start(host.fileName(), ref TextStatisticsCounter.loadUtf8, zoomButton)
+    zoomButton.statisticsLoad.start(zoomButton.fileName, ref TextStatisticsCounter.loadUtf8, zoomButton)
     host.setInformation(func|zoomButton|(sheet) { describeMarkdown(sheet, zoomButton) })
 
     with var lifecycle: Viewer.LifecycleApi

@@ -251,6 +251,9 @@ interface Host
     mtd contentParent()->*Wnd
 
     // Returns the absolute file name for this viewer instance.
+    //
+    // The returned path is borrowed during plugin creation. Copy it into viewer-owned
+    // storage to retain it for later calls.
     mtd fileName()->string
 
     // Returns the plugin's glyph at the host's action-bar size.

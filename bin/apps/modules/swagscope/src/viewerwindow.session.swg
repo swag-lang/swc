@@ -1213,7 +1213,7 @@ impl ViewerWindow
             .actionParent    = me.readingLine
             .infoParent      = me.readingLine
             .commandParent   = me.viewerBar
-            .sourceFileName  = me.openingRequest ? me.openingFile.absoluteFileName : me.currentFile
+            .sourceFileName  = me.openingRequest ? me.openingFile.absoluteFileName.toString() : me.currentFile.toString()
             .pluginIcon      = me.pluginIcon(plugin, themeActionIconSize(me.themeMetrics()))
             .window          = me
             .hostServices    = viewerHostServices()

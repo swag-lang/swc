@@ -311,6 +311,31 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     }
 }
 
+// A rendered viewer can reveal a search match after the host reuses its path buffer.
+#test
+{
+    for extension in [".md", ".html"]
+    {
+        let isMarkdown = extension == ".md"
+        let fileName   = Testing.tempFilePath("scope-find-source-", extension)
+        defer discard catch File.delete(fileName)
+        let source = isMarkdown ? "# alpha7\n" : "<p>alpha7</p>"
+        discard expect File.writeAllText(fileName, source)
+
+        var host: HeadlessHost
+        host.setup(640, 360)
+        defer host.shutdown()
+
+        var hostPath = String.from(fileName)
+        let plugin   = isMarkdown ? MarkdownText.viewerPlugin() : Html.viewerPlugin()
+        let session  = openTestViewer(plugin, ref host.root, hostPath)
+        hostPath.clear()
+
+        let match = Viewer.SearchMatch{offset: isMarkdown ? 2 : 3, length: 6}
+        Swag.require(session.revealMatch!(match, "alpha[0-9]+"), extension)
+    }
+}
+
 // The table's search callbacks follow the displayed row order after sorting.
 #test
 {

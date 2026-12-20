@@ -2,6 +2,78 @@
 
 using Core
 
+// A rejected visibility pixel has no material index. With SPIR-V 1.6 discard can leave a
+// helper running, so the reject block must exit before the shader reads the material table.
+#[Swag.TestTag("integration.shader.compiler")]
+#test
+{
+    let cpu = expect openCpuTestDevice()
+    defer closeCpuTestDevice(cpu)
+    var renderer = expect Renderer.create(cpu, {quality: .Reference, cook: {enabled: false}})
+    let key     = ShaderKey.forPass(1, .VisibilityResolve, false, false)
+    let shaders = renderer.forwardShaders(key)
+    let prelude = Format.toString("#version 450\n%\n", VulkanPrelude)
+    let text    = vulkanSource(shaders.fragment, prelude)
+    var compiler = expect Vulkan.Shader.Compiler.load()
+    let words = expect compiler.compile({text: text, stage: .Fragment, compileOptions: {optimization: .None}})
+
+    // Inspect the structured control flow before optimization merges the return blocks.
+    const OpDemoteToHelperInvocation = 5380_u32
+    const OpReturn = 253_u32
+    var offset = 5_u64
+    var rejected = false
+    while offset < words.count
+    {
+        let header = words[offset]
+        offset += header >> 16
+        if header & 0xFFFF == OpDemoteToHelperInvocation
+        {
+            Swag.require(words[offset] & 0xFFFF == OpReturn)
+            rejected = true
+        }
+    }
+
+    Swag.require(rejected)
+}
+
+#[Swag.TestTag("integration.shader.compiler")]
+#test
+{
+    const Fragment = """
+                     layout(location = 0) out vec4 color;
+                     void main()
+                     {
+                         uvec2 entry = uvec2(gl_FragCoord.xy);
+                         color = textureGrad(prismTexture2D(none, entry.x, entry.y), gl_FragCoord.xy, vec2(0.01), vec2(0.02));
+                     }
+                     """
+    let text     = Format.toString("#version 450\n%\n%", VulkanPrelude, Fragment)
+    var compiler = expect Vulkan.Shader.Compiler.load()
+    let words    = expect compiler.compile({text: text, stage: .Fragment})
+
+    // The sample consumes the combined image and sampler. Marking only the descriptor loads
+    // does not allow the hardware to shade lanes that resolve different materials together.
+    const OpDecorate = 71_u32
+    const OpImageSampleExplicitLod = 88_u32
+    const DecorationNonUniform     = 5300_u32
+    var decorated: Array!{u32}
+    var sampledImage = 0_u32
+    var offset       = 5_u64
+    while offset < words.count
+    {
+        let header = words[offset]
+        switch header & 0xFFFF
+        {
+        case OpDecorate where words[offset + 2] == DecorationNonUniform: decorated.add(words[offset + 1])
+        case OpImageSampleExplicitLod: sampledImage = words[offset + 3]
+        }
+
+        offset += header >> 16
+    }
+
+    Swag.require(sampledImage != 0 and Slice.contains(decorated.toSlice(), sampledImage))
+}
+
 // shaderc compiles a variant at run time; its reflection matches the source, the cache cooks it
 // once under the compiler's identity and finds it after, and diagnostics come back as a compile
 // error.

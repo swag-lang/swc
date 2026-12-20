@@ -483,7 +483,10 @@ private impl Renderer
     const TaskShader = #include("shaders/forward.task")
 
     const MeshShader = #include("shaders/forward.mesh")
+}
 
+internal impl Renderer
+{
     // Returns the forward shaders of `key`, with task and mesh stages instead of the vertex stage
     // when `mesh` is set.
     mtd forwardShaders(key: ShaderKey, mesh = false)->ShaderTexts

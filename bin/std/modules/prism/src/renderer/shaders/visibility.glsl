@@ -90,8 +90,11 @@ bool resolveVisibility()
     // The classification decoded the surface of the pixel (visibilityclassify.comp): the bucket
     // or draw record, the draw record of its instance, the first index of its triangle, then its
     // permutation above the bit of the face seen, zero where no resolve shades.
-    ivec2 pixel   = ivec2(gl_FragCoord.xy);
-    uvec4 surface = prismBuffer(prismVisibilityDecoded, prismPush.visibility.x).pixels[uint(pixel.y) * prismPush.visibilitySize.x + uint(pixel.x)];
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    if (any(greaterThanEqual(pixel, prismPush.visibilitySize.xy)))
+        return false;
+
+    uvec4 surface = prismBuffer(prismVisibilityDecoded, prismPush.visibility.x).pixels[pixel.y * prismPush.visibilitySize.x + pixel.x];
     if ((surface.w >> 1) != prismPush.visibility.z)
         return false;
 

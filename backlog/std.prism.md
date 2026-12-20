@@ -4899,10 +4899,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   known completion when a query returns a value greater than the last submitted signal. The
   retirement regression checks both the impossible success value and the subsequent device-loss
   error.
-- Next: write markers before and after each pass with `VK_AMD_buffer_marker` or
-  `VK_NV_device_diagnostic_checkpoints` where available, report the last completed pass on
-  `VK_ERROR_DEVICE_LOST`, then recreate the device and re-upload the scene from the render world
-  and the cook cache without restarting the host.
+- Next: retest the Sponza camera now that rejected visibility fragments exit before shading.
+  Use `VK_AMD_buffer_marker` or `VK_NV_device_diagnostic_checkpoints` where available to report
+  the last completed pass on `VK_ERROR_DEVICE_LOST`. Recreate the device and re-upload the scene
+  from the render world and the cook cache without restarting the host.
 - Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
   scene again after the device is recreated.
 - Related: std.prism.026

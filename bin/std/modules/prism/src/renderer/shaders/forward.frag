@@ -183,8 +183,13 @@ float sampledPaneDepth(uint descriptor)
 void main()
 {
 #ifdef PASS_VISIBILITY_RESOLVE
+    // SPIR-V 1.6 can demote a discarded fragment to a helper that keeps executing.
+    // A rejected pixel has no material record, so leave before indexing its descriptors.
     if (!resolveVisibility())
+    {
         discard;
+        return;
+    }
 #endif
 #if defined(LEVEL_FADE) && !defined(PASS_VISIBILITY_RESOLVE)
     clipLevelFade();

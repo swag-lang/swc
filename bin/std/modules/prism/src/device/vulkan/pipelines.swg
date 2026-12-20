@@ -10,6 +10,8 @@ private const ProbeStageCount = 3_u32
 // Textures of every shape alias binding zero of the table set: one index names one texture,
 // whatever its shape. Push constants use std430, which lays out what the contract allows in them
 // as std140 does.
+// Mark the assembled sampler non-uniform as well as its indices. SPIR-V requires the decoration
+// on the sampled image consumed by the sampling instruction, including when both inputs vary.
 const VulkanPrelude = """
                       #extension GL_EXT_nonuniform_qualifier : require
                       #extension GL_EXT_samplerless_texture_functions : require
@@ -24,11 +26,11 @@ const VulkanPrelude = """
                       #define PRISM_PUSH_CONSTANTS layout(push_constant, std430) uniform PrismPushConstants
                       #define PRISM_TEXTURE_2D(name)
                       #define PRISM_TEXTURE_CUBE(name)
-                      #define prismTexture2D(name, textureIndex, samplerIndex) sampler2D(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
-                      #define prismTextureCube(name, textureIndex, samplerIndex) samplerCube(prismTexturesCube[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
-                      #define prismTexture2DShadow(textureIndex, samplerIndex) sampler2DShadow(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
-                      #define prismTexture3D(textureIndex, samplerIndex) sampler3D(prismTextures3D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
-                      #define prismTextureArray(textureIndex, samplerIndex) sampler2DArray(prismTextures2DArray[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)])
+                      #define prismTexture2D(name, textureIndex, samplerIndex) nonuniformEXT(sampler2D(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
+                      #define prismTextureCube(name, textureIndex, samplerIndex) nonuniformEXT(samplerCube(prismTexturesCube[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
+                      #define prismTexture2DShadow(textureIndex, samplerIndex) nonuniformEXT(sampler2DShadow(prismTextures2D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
+                      #define prismTexture3D(textureIndex, samplerIndex) nonuniformEXT(sampler3D(prismTextures3D[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
+                      #define prismTextureArray(textureIndex, samplerIndex) nonuniformEXT(sampler2DArray(prismTextures2DArray[nonuniformEXT(textureIndex)], prismSamplers[nonuniformEXT(samplerIndex)]))
                       #define prismUTexture2D(textureIndex) prismUTextures2D[nonuniformEXT(textureIndex)]
                       #define prismTexture2DMS(textureIndex) prismTextures2DMS[nonuniformEXT(textureIndex)]
                       #define PRISM_BUFFER(block) layout(std430, set = 0, binding = 2) buffer block

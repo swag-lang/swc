@@ -333,6 +333,11 @@ impl ResidentPanel
             .addItem(ActionCapture.Area)
             .addItem(ActionCapture.FullScreen)
             .addItem(ActionCapture.ActiveWnd)
+            if me.placement == .Centered and ClipboardSurvivesExit
+            {
+                .addItem(ActionCapture.CopyAreaAndQuit)
+            }
+
             .addItem(texts.ui_HubMoreCaptures, MoreCaptures, me.theme().icon(.More))
             .addSeparator()
             .addItem(ActionCapture.RecordVideo)

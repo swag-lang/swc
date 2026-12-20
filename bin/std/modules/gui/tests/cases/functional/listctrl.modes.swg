@@ -33,7 +33,7 @@ using Swag, Core, Pixel
     Swag.require(list.hotPresence == 1 and list.leftPresence == 0)
 }
 
-// Files carry the quiet hue of their kind; folders carry the mark of a place.
+// Files and folders carry the quiet hues of their kinds.
 #test
 {
     var host: Testing.HeadlessHost
@@ -44,7 +44,7 @@ using Swag, Core, Pixel
     Swag.require(theme.fileGlyph("film.mkv", false).color == colors.fileKind_Video)
     Swag.require(theme.fileGlyph("report.pdf", false).color == colors.fileKind_Document)
     Swag.require(theme.fileGlyph("notes.txt", false).color.a == 0)
-    Swag.require(theme.fileGlyph("Captures", true).color == colors.arc)
+    Swag.require(theme.fileGlyph("Captures", true).color == colors.fileKind_Folder)
 
     // Direct requests must carry the same semantic tint in both palettes, without fileGlyph.
     for light in [false, true]
@@ -58,7 +58,7 @@ using Swag, Core, Pixel
             host.theme.setDark()
         }
 
-        Swag.require(theme.icon(.Folder).color == colors.arc)
+        Swag.require(theme.icon(.Folder).color == colors.fileKind_Folder)
         Swag.require(theme.icon(.FileImage).color == colors.fileKind_Image)
         Swag.require(theme.icon(.FileCode).color == colors.fileKind_Code)
         Swag.require(theme.icon(.FileAudio).color == colors.fileKind_Audio)

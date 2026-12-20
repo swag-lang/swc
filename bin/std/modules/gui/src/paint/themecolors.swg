@@ -81,6 +81,7 @@ struct ThemeColors
         fileKind_Code:     Color     // Glyph of source code or structured data in a file listing.
         fileKind_Document: Color     // Glyph of a paged document, such as a PDF in a file listing.
         fileKind_Archive:  Color     // Glyph of an archive in a file listing.
+        fileKind_Folder:   Color     // Glyph of a folder in a file listing or mosaic.
 
         transparent: Color     // Nothing drawn. Always zero; named so a sheet can point a part at it.
 
@@ -472,6 +473,8 @@ struct ThemeColors
 
         // A file tile is chosen and pointed at as one cell: its preview, name and facts together.
         fileTile_HotBk:         Color     // Ground of the file tile under the pointer.
+        fileTile_FolderBk:      Color     // Ground of the folder silhouette in a thumbnail.
+        fileTile_FolderBorder:  Color     // Hairline of the folder silhouette in a thumbnail.
         fileTile_SelectedBk:    Color     // Ground of a selected file tile.
         fileTile_SelectedHotBk: Color     // Ground of a selected file tile under the pointer.
         fileTile_SelectedLine:  Color     // Line inside the edge of a selected file tile.
@@ -768,6 +771,7 @@ impl ThemeColors
         .fileKind_Code     = p.kindCode
         .fileKind_Document = p.kindDocument
         .fileKind_Archive  = p.kindArchive
+        .fileKind_Folder   = p.kindFolder
         .transparent       = 0
 
         .veilSoft   = p.veil.withAlpha(VeilSoftAlpha)
@@ -1180,6 +1184,8 @@ impl ThemeColors
         .listItem_Expand            = p.faintText
 
         .fileTile_HotBk         = Color.lerpRgb(p.ground, p.raised, FileTileHotMix)
+        .fileTile_FolderBk      = Color.lerp(p.raised, p.kindFolder, 0.12)
+        .fileTile_FolderBorder  = Color.lerp(p.line, p.kindFolder, 0.24)
         .fileTile_SelectedBk    = alternate.mark.withAlpha(FileTileSelectedAlpha)
         .fileTile_SelectedHotBk = alternate.mark.withAlpha(FileTileSelectedHotAlpha)
         .fileTile_SelectedLine  = alternate.mark
@@ -1301,6 +1307,7 @@ impl ThemeColors
         result.kindCode     = 0xFF8FA3BF
         result.kindDocument = 0xFFC98A96
         result.kindArchive  = 0xFFB9A27A
+        result.kindFolder   = 0xFFC98E7C
 
         result.rich1 = 0xFFFF8A8A
         result.rich2 = 0xFF8FD48F
@@ -1375,6 +1382,7 @@ impl ThemeColors
         result.kindCode     = 0xFF4F6785
         result.kindDocument = 0xFFA0566A
         result.kindArchive  = 0xFF86703F
+        result.kindFolder   = 0xFF8F503F
 
         result.rich1 = 0xFFB42020
         result.rich2 = 0xFF1E7A32

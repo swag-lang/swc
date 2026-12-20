@@ -56,9 +56,9 @@ impl ViewerDisplayCache
 private var g_CachePruneLock: Swag.Mutex
 private var g_CachePruned:    bool
 
-private func cacheFileName(name: string)->bool
+private func cacheFileName(name: string, suffix = ".png")->bool
 {
-    if name.count != 68 or not Utf8.endsWith(name, ".png")
+    if name.count != 64 + suffix.count or not Utf8.endsWith(name, suffix)
     {
         return false
     }
@@ -155,7 +155,7 @@ impl ThumbnailCache
             }
 
             let name = Path.fileName(file.fullName) orelse ""
-            if not cacheFileName(name)
+            if not cacheFileName(name) and not cacheFileName(name, ".ref")
             {
                 continue
             }
@@ -214,13 +214,17 @@ impl ThumbnailCache
                 continue
             }
 
-            if not cacheFileName(Path.fileName(file.fullName) orelse "")
+            let name = Path.fileName(file.fullName) orelse ""
+            if not cacheFileName(name) and not cacheFileName(name, ".ref")
             {
                 continue
             }
 
             try File.delete(file.fullName)
-            removed += 1
+            if cacheFileName(name)
+            {
+                removed += 1
+            }
         }
 
         return removed
@@ -257,15 +261,70 @@ impl ThumbnailCache
                                        Hash.hash64(file.lastWriteTime),
                                        Hash.hash64(file.creationTime),
                                        settings)
-        let digest = Hash.Sha256.compute(cast([..] const u8, identity.toString()))
+        return Path.combine(policyDirectory(ref policy), cacheName(identity, ".png"))
+    }
+
+    private func cacheName(identity: string, suffix: string)->String
+    {
+        let digest = Hash.Sha256.compute(cast([..] const u8, identity))
         var name: String
         for word in digest
         {
             name += Format.toString("%{X08}", word)
         }
 
-        name += ".png"
-        return Path.combine(policyDirectory(ref policy), name)
+        name += suffix
+        return name
+    }
+
+    private func referencePath(source: string)->String fail
+    {
+        let identity = Format.toString("scope-thumbnail-reference\n%\n%", rendererIdentity(), try Path.absolute(source))
+        return Path.combine(directory(), cacheName(identity, ".ref"))
+    }
+
+    // An ordinary file's latest preview can be found with just its saved path. Entries under a
+    // mount's privacy directory are deliberately never indexed for offline use.
+    func rememberFile(source: string, preview: string) fail
+    {
+        if not preview.count or not Path.equals(Path.directoryName(preview) orelse "", directory())
+        {
+            return
+        }
+
+        let name      = Path.fileName(preview) orelse ""
+        let reference = try referencePath(source)
+        let previous  = catch File.readAllText(reference) orelse {}
+        if previous == name
+        {
+            catch File.touch(reference)
+            return
+        }
+
+        let temporary = Path.combine(directory(), Format.toString("%.tmp", Guid64.random()))
+        defer catch File.delete(temporary)
+        discard try File.writeAllText(temporary, name)
+        try File.move(reference, temporary)
+    }
+
+    // Reads only the local cache. The normal preview still verifies source metadata when it can.
+    func readRecentFile(source: string)->Image
+    {
+        let reference = catch referencePath(source) { return {} }
+        let name      = catch File.readAllText(reference) { return {} }
+        if not cacheFileName(name)
+        {
+            return {}
+        }
+
+        let image = read(Path.combine(directory(), name))
+        if not image.isValid() or cachedThumbnailFailure(ref image) != .None
+        {
+            return {}
+        }
+
+        catch File.touch(reference)
+        return image
     }
 
     // Returns the release and renderer version every key carries.

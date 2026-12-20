@@ -32,7 +32,6 @@ struct AppStrings
     ui_NewVault:            string = "New Vault"
     ui_OpenFile:            string = "Open a File…"
     ui_BackToVaults:        string = "← Vaults"
-    ui_OptionsLink:         string = "Options →"
     ui_StateMounted:        string = "mounted on %"     // '%' is the drive the vault is mounted on.
     ui_StateLocked:         string = "locked"
     ui_StateReadWrite:      string = "read and write"

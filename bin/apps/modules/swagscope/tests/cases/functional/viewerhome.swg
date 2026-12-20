@@ -50,7 +50,9 @@ func homeFixture(name: string)->String => scopeTestFixturePath(name, #curlocatio
     let home   = window.home
     let places = ref home.places
     Swag.require(places.count >= 4 and places[0].group == .Pinned and places[1].group == .Pinned)
-    Swag.require(not places[0].available and home.placeDetail(0) == appStrings().home_Unavailable)
+    Swag.require(not places[0].available)
+    host.moveMouse(home.localToSurface(home.placeRect(0).center()))
+    Swag.require(home.toolTip == appStrings().home_Unavailable)
     Swag.require(places[1].available and home.placeName(1) == "fixtures")
     Swag.require(places.back().group == .Recent and home.explored)
 
@@ -62,7 +64,7 @@ func homeFixture(name: string)->String => scopeTestFixturePath(name, #curlocatio
         {
             drives += 1
             Swag.require(home.placeName(index).count != 0)
-            Swag.require(not place.available or place.freeSpace == 0 or home.placeDetail(index).count != 0)
+            Swag.require(home.placeDetail(index).isEmpty())
         }
 
         if place.group == .Recent
@@ -227,6 +229,8 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     home.refresh()
     Swag.require(home.folders.started and not home.folders.isDone())
     Swag.require(home.openButton.isLocallyVisible() and home.exploreButton.isLocallyVisible())
+    Swag.require(home.places.count == 1 and home.places[0].folder == datas)
+    Swag.require(home.layout().places.x > home.layout().column.right())
 
     window.exploredFolders.clear()
     window.systemPlaces.add(Path.combine(datas, "unavailable"))
@@ -458,6 +462,87 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(not narrow.sideActions and
                  tall.openButton.isLocallyVisible() and
                  tall.exploreButton.isLocallyVisible())
+}
+
+// Tab reaches the custom-drawn actions, recent tiles and places, and reveals an offscreen tile.
+#test
+{
+    var host: Testing.HeadlessHost
+    let home = homeWindow(ref host, false, height: 480).home
+    home.resumeButton.setFocus()
+
+    for action in home.actionTargets
+    {
+        host.keyPress(.Tab)
+        Swag.require(action.hasVisibleFocus())
+    }
+
+    host.keyPress(.Tab)
+    Swag.require(home.clearButton.hasVisibleFocus())
+    for index in 1 until home.rows.count
+    {
+        host.keyPress(.Tab)
+        Swag.require(home.rowTargets[index].hasVisibleFocus())
+        Swag.require(home.rowRect(index).bottom() <= home.clientRect().bottom())
+    }
+
+    host.keyPress(.Tab)
+    Swag.require(home.placeTargets[0].hasVisibleFocus() and home.placeShown(0))
+    host.keyPress(.Tab, .Shift)
+    Swag.require(home.rowTargets[home.rows.count - 1].hasVisibleFocus())
+}
+
+// Hovering a long tile caption runs the same finite name scroll as Explorer.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = homeWindow(ref host, false, height: 900)
+    let home   = window.home
+    window.recent[1] = Path.combine(Env.getSpecialDirectory(.Temp), "A recent recording with a name much wider than its home tile.mkv")
+    home.refresh()
+    completeHomePreviews(ref host, home)
+    host.setReducedMotion(false)
+
+    let tile = home.pictureRect(1)
+    let name = Math.Point{tile.horzCenter(), tile.bottom() + home.themeMetrics().fileTile_NameGap + 2}
+    host.moveMouse(home.localToSurface(name))
+    Swag.require(home.nameRow == 1 and home.nameTimer != null)
+    host.tickTimer(home.nameTimer)
+    Swag.require(home.nameTick > 0)
+
+    host.moveMouse(home.localToSurface(home.layout().heroText.center()))
+    Swag.require(home.nameTimer == null and home.nameTick == 0)
+}
+
+// A cached video can be shown at startup even after its source disappears.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 720)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-offline-%.mkv", Guid64.random()))
+    discard expect File.writeAllText(source, "video source")
+    defer catch File.delete(source)
+    let key = expect ThumbnailCache.key(source)
+    defer catch File.delete(key)
+    var image = Image.create(32, 24, .RGBA8)
+    image.fill(Color.fromRgb(255, 0, 0))
+    expect ThumbnailCache.write(key, ref image, source)
+
+    // Reading a preview made by an older version also records its offline reference.
+    var preview: ExplorerPreview
+    preview.path = source
+    preview.start(ref host.surfaceWnd)
+    preview.wait()
+    Swag.require(preview.image.isValid() and not preview.service.ready)
+
+    expect File.delete(source)
+    window.recent.add(homeFixture("md/comprehensive.md"))
+    window.recent.add(source)
+    window.showEmpty(appStrings().ui_DropTitle)
+    completeHomePreviews(ref host, window.home)
+    Swag.require(window.home.rows[1].texture.isValid())
 }
 
 // A recent row stays visible while classification runs, then gives way to the file when it opens.

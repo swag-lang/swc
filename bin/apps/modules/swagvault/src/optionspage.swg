@@ -111,6 +111,9 @@ struct OptionsPage
         window:     *MainWindow
         column:     *StackLayoutCtrl
         headColumn: *StackLayoutCtrl
+        title:      *Label
+        help:       *Label
+        close:      *IconButton
         privacy:    *OptionRow
         lock:       *OptionRow
         suspend:    *OptionRow
@@ -122,7 +125,6 @@ struct OptionsPage
         scroll:     *ScrollWnd
     }
 
-    head:         PageHead
     timeoutIndex: u32 = MainWindow.IdleDefaultIndex     // Entry of `MainWindow.IdleChoices` the delay says.
     arranging:    bool
     driverAction: maybe *Label
@@ -145,7 +147,17 @@ impl OptionsPage
 
         let texts = appStrings()
         result.headColumn = createPageColumn(result)
-        result.head       = PageHead.create(result.headColumn, texts.ui_PrivacyTitle, texts.ui_OptionsHelp)
+        result.title      = createPageTitle(result.headColumn, texts.ui_PrivacyTitle)
+        result.help       = createPageHelp(result.headColumn, texts.ui_OptionsHelp)
+        with result.close = IconButton.create(result, {}, id: "vault.options.close", flags: .CenterContent | .IconOnly)
+        {
+            .setForm(.RoundedRectangle)
+            .preferredSize = {}
+            .toolTip       = Gui.strings().dlg_Close
+            .sigPressed    += func|window|(_) { window.sendCommandEvent(VaultCommands.Vaults) }
+        }
+
+        result.refreshCloseIcon()
         with result.scroll = Wnd.create!{ScrollWnd}(result)
         {
             .dockStyle  = .None
@@ -163,11 +175,6 @@ impl OptionsPage
             }
 
             return false
-        }
-
-        result.head.back.sigPressed += func|window|(_)
-        {
-            window.sendCommandEvent(VaultCommands.Vaults)
         }
 
         result.privacy                    = result.addRow(texts.ui_PrivacyMode, texts.ui_PrivacyModeHelp, first: true)
@@ -244,7 +251,9 @@ impl OptionsPage
     mtd retranslate()
     {
         let texts = appStrings()
-        .head.retranslate(texts.ui_PrivacyTitle, texts.ui_OptionsHelp)
+        .title.setText(texts.ui_PrivacyTitle)
+        .help.setText(texts.ui_OptionsHelp)
+        .close.toolTip = Gui.strings().dlg_Close
         .privacy.setTexts(texts.ui_PrivacyMode, texts.ui_PrivacyModeHelp)
         .lock.setTexts(texts.ui_UnmountOnLock, texts.ui_UnmountOnLockHelp)
         .suspend.setTexts(texts.ui_UnmountOnSuspend, texts.ui_UnmountOnSuspendHelp)
@@ -255,6 +264,11 @@ impl OptionsPage
         .shortcuts.fitWidthToLabel(.themeMetrics().btnPush_Width)
         .setTimeout(.timeoutIndex)
         .refreshDriverAction()
+    }
+
+    mtd refreshCloseIcon()
+    {
+        .close.setIcon(.theme().icon(.WndClose, .themeMetrics().embInfo_CloseGlyph))
     }
 
     mtd refreshDriverAction()
@@ -319,7 +333,7 @@ impl OptionsPage
         discard menu.doModal(Math.Point{bounds.x + link.x, bounds.y + link.bottom()}, .TopLeft, autoDestroy: true)
     }
 
-    // The title and return stay visible; only the option rows scroll above the foot of the window.
+    // The title and close button stay visible while the option rows scroll.
     mtd arrange()
     {
         if .timeout == null or .arranging
@@ -330,6 +344,10 @@ impl OptionsPage
         .arranging = true
         defer .arranging = false
         placePageColumn(me, .headColumn)
+        let closeSize = .close.measure({}).preferred
+        let closeY    = Math.round(.headColumn.position.y + .title.position.vertCenter() - closeSize.y * 0.5)
+        .close.arrange({.headColumn.position.right() - closeSize.x, closeY, closeSize.x, closeSize.y})
+
         let viewport = .clientRect()
         let top      = .headColumn.position.bottom() + PageHeadGap
         .scroll.arrange({0, top, viewport.width, Math.max(0, viewport.height - PageFoot - top)})

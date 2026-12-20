@@ -275,6 +275,7 @@ func commandHelp(id: string)->string
     case "scope.explore.mode.2":                    return appStrings().help_ExploreMode2
     case "scope.explore.mode.3":                    return appStrings().help_ExploreMode3
     case "scope.explore.mode.4":                    return appStrings().help_ExploreMode4
+    case ViewerCommands.ModeAuto:                   return appStrings().help_ExploreModeAuto
     case "scope.explore.back":                      return appStrings().help_ExploreBack
     case "scope.explore.forward":                   return appStrings().help_ExploreForward
     case "scope.explore.clearCaches":               return appStrings().help_ExploreClearCaches

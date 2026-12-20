@@ -461,7 +461,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(row.open.text() == "P:" and row.open.toolTip == "Ouvrir P:")
     Swag.require(window.createButton.text() == "Créer le coffre")
     Swag.require(window.mountButton.text() == "Monter")
-    Swag.require(window.optionsPage.head.title.text() == "Options")
+    Swag.require(window.optionsPage.title.text() == "Options")
     Swag.require(Utf8.startsWith(window.vaultIdentity(PictureMountedPath), "monté sur P:"))
 
     window.unlockKeyFiles.add("/first.key")
@@ -1178,10 +1178,8 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(list.rows[1].path == PictureLockedPath and list.rows[2].path == PictureArchivePath)
     Swag.require(list.mountedCount == 1)
 
-    // Options stands above the title; the two vault actions keep the far end of its line.
+    // The two vault actions keep the far end of the title line.
     Swag.require(list.newVault.form == .Normal and list.openFile.form == .Flat)
-    Swag.require(list.options.position.x > list.title.position.x)
-    Swag.require(list.options.position.bottom() < list.title.position.y)
     Swag.require(Math.abs(list.newVault.position.right() - list.title.position.right()) < 0.5)
     Swag.require(list.openFile.position.right() < list.newVault.position.x)
     Swag.require(list.newVault.position.y >= list.title.position.y and list.newVault.position.bottom() <= list.title.position.bottom())

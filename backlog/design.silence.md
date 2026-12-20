@@ -54,12 +54,3 @@ These entries track the GUI toolkit, standard applications and examples against
   values and documentation contrast policy, then retire only band styles with no callers.
 - Done when: measures, focus hints and contrast choices agree with documented rules and golden
   scenarios, and remaining band styles have an identified consumer.
-
-### design.silence.019 — Use neutral ink for folder glyphs
-
-- Evidence: `Theme.icon(.Folder)` assigns Arc to the shared folder glyph, making ordinary folders
-  appear blue in Papier even at rest.
-- Next: use the existing neutral foreground role for ordinary folder glyphs and review the shared
-  file browser and Scope Explorer in Encre and Papier.
-- Done when: unselected folders use neutral ink in both themes and selected folders follow the
-  same selection treatment as other items.

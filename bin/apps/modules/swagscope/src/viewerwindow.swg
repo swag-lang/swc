@@ -2435,7 +2435,7 @@ impl ViewerWindow
         .privacy.track(source)
         .rememberExplored(source)
         .closeFile(forExplorer: true)
-        .home.hide()
+        .home.hide(keepActivities: true)
         .searchBox.setText(.explorer.filter.text(), notify: false)
         .explorer.setShown(true)
         let folder = restore and Path.equals(restore.path, source) ? restore.folder.toString() : ""

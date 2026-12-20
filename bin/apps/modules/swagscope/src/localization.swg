@@ -114,6 +114,8 @@ struct AppStrings
     explore_ClearingCaches:        string = "Clearing caches…"                // Status while cached previews are being removed.
     explore_CachesCleared:         string = "Caches cleared."                 // Result of clearing Scope's previews and media lookups.
     explore_CacheClearFailed:      string = "Could not clear caches."         // Failure while removing cached previews.
+    explore_ReadMode:              string = "Show Listing Mode"               // Title of the listing mode status command.
+    explore_Auto:                  string = "Auto"                            // Chooses a view based on the folder contents.
     explore_Names:                 string = "Names"                           // Exploration control or status.
     explore_Details:               string = "Details"                         // Exploration control or status.
     explore_Small:                 string = "Small thumbnails"                // Exploration control or status.
@@ -402,7 +404,7 @@ struct AppStrings
     home_Folders:                       string = "Folders"                                                           // Section label of the system's known folders, among the home's places.
     home_Drives:                        string = "Drives"                                                            // Section label of the volumes of the machine, among the home's places.
     home_RecentFolders:                 string = "Recent Folders"                                                    // Section label of the folders explored lately, among the home's places.
-    home_Unavailable:                   string = "unavailable"                                                       // Faint end of a home place row whose location did not answer.
+    home_Unavailable:                   string = "Location unavailable"                                              // Tooltip of an unavailable place.
     home_Places:                        string = "Places"                                                            // Command showing the home, the page of the places of the machine.
     home_Clear:                         string = "Clear"                                                             // Quiet menu button under the last files.
     home_RemoveRecent:                  string = "Remove from Recent Files"                                          // Tooltip for removing a home-page recent file.
@@ -782,6 +784,8 @@ struct AppStrings
     help_ExploreMode2:                 string = "Show the files as medium thumbnails."
     help_ExploreMode3:                 string = "Show the files as large thumbnails."
     help_ExploreMode4:                 string = "Show the files as a gallery."
+    help_ExploreModeAuto:              string = "Choose thumbnails for folders with mostly images, videos, or 3D scenes."
+    help_ExploreModeRead:              string = "Report the chosen folder mode and the layout on screen."
     help_ExploreBack:                  string = "Go back to the previous folder."
     help_ExploreForward:               string = "Go forward to the next folder."
     help_ExploreClearCaches:           string = "Forget the thumbnails and details kept for the folders."

@@ -704,9 +704,10 @@ func testRectInFrame(frame: *Gui.SurfaceWnd, wnd: *Gui.Wnd)->Math.Rectangle
 
 // Builds the in-place editor over a quiet desktop of the size of the host, with the zone grabbed
 // at 300, 160, 440 by 240 and an arrow drawn on it, in `dark` or light.
-internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*InPlaceEditWnd
+internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool, lastOutput: WndId = "")->*InPlaceEditWnd
 {
     let main = testSetupSurfaceMain(host)
+    main.lastInPlaceOutput = lastOutput
     if dark
     {
         host.theme.setDark()
@@ -749,6 +750,7 @@ internal func testSetupInPlace(host: *Gui.Testing.HeadlessHost, dark: bool)->*In
     }
 
     let editor = InPlaceEditWnd.create(capture, main, ref host.surfaceWnd)
+    editor.createInPlaceLens()
     editor.setPosition(host.surfaceWnd.clientRect())
     editor.applyLayout()
     host.runFrames(1)

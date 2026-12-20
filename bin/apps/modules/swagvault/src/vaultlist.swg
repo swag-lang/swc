@@ -128,7 +128,6 @@ struct VaultList
         window:   *MainWindow
         scroll:   *ScrollWnd
         title:    *Label
-        options:  *IconButton
         notice:   *NoticeLine
         heading:  *Label
         welcome:  *Label
@@ -196,12 +195,7 @@ impl VaultList
         }
 
         let texts = appStrings()
-        result.title = createPageTitle(result, texts.ui_VaultsTitle)
-        with result.options = createQuietLink(result, texts.ui_OptionsLink)
-        {
-            .sigPressed += func|window|(_) { window.sendCommandEvent(VaultCommands.Options) }
-        }
-
+        result.title  = createPageTitle(result, texts.ui_VaultsTitle)
         result.notice = NoticeLine.create(result)
         result.notice.hide()
         result.card = UnlockCard.create(result, window)
@@ -434,7 +428,6 @@ impl VaultList
     {
         let texts = appStrings()
         .title.setText(texts.ui_VaultsTitle)
-        .options.setQuietText(texts.ui_OptionsLink)
         .newVault.setText(texts.ui_NewVault)
         .openFile.setText(texts.ui_OpenFile)
         .card.retranslate(.window.unlockKeyFiles.count)
@@ -460,12 +453,6 @@ impl VaultList
         .heading.show(home)
         .welcome.show(home)
 
-        // The navigation column stays centred in the window when the list gains a scrollbar.
-        let navigation  = pageColumnBounds(.window.clientRect().width)
-        let optionsSize = .options.measure({}).preferred
-        .options.arrange(Math.Rectangle{navigation.right() - optionsSize.x - .options.margin.x,
-                                        navigation.y, optionsSize.x, optionsSize.y})
-
         let bottom = home ? .arrangeHome(x, width) : .arrangeList(x, width)
         .scroll.setScrollSize(0, bottom + BottomRoom)
     }
@@ -476,7 +463,7 @@ impl VaultList
     {
         .markRect = {}
         .ruleRect = {}
-        var y = Math.max(ListTop + .stripInset(), .options.position.bottom() + PageNavGap)
+        var y = ListTop + .stripInset()
         .title.arrange(Math.Rectangle{x, y, width, .title.position.height})
 
         // Vault actions stay on the far edge of the title line.

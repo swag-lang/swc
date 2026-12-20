@@ -2,7 +2,8 @@
 
 using Core, Gui, Pixel, Video
 
-enum ExplorerMode { Names, Details, Small, Medium, Large }
+// The original values keep their serialized identities in saved folder views.
+enum ExplorerMode { Names, Details, Small, Medium, Large, Auto }
 
 // Whether the foot reads the room left on the volume. Tests turn it off: the room is the machine's.
 var g_ExplorerReadsFreeSpace = true
@@ -11,7 +12,7 @@ const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCom
                      ViewerCommands.SortModified]
 enum ExplorerKindFilter { All, Videos, Images, Audio, Documents, Subtitles, Archives, Folders }
 enum ExplorerArtworkSource { Online, Local }
-const ExplorerModeValues:          [5] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large]
+const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large, .Auto]
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
 
@@ -248,7 +249,8 @@ struct Explorer
     footCount:             String     // What the listing counts, before its weight or its selection.
     freeSpaceFolder:       String     // The folder `freeSpace` was read for.
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
-    mode:                  ExplorerMode          = .Medium
+    mode:                  ExplorerMode          = .Medium   // The layout currently shown.
+    modeChoice:            ExplorerMode          = .Auto     // The reader's choice for this location.
     history:               NavigationHistory
     listing:               ExplorerListing
     listingRevision:       u64
@@ -433,14 +435,13 @@ impl Explorer
                 let index    = explorer.shown[row]
                 let entry    = ref explorer.entries[index]
 
-                // A row the linked cell shows wears its glyph in the Arc of the choice.
-                var icon = explorer.entryIcon(index)
+                // Mark the linked row without overriding the glyph's kind color.
                 if explorer.isLinkedEntry(entry)
                 {
-                    icon.color = explorer.themeColors().arc
+                    line.colorBk = explorer.themeColors().fileTile_SelectedBk
                 }
 
-                line.setItem(0, entry.name, icon)
+                line.setItem(0, entry.name, explorer.entryIcon(index))
                 if explorer.mode == .Details
                 {
                     explorer.fillDetailCells(line, entry)
@@ -533,7 +534,7 @@ impl Explorer
 
         result.retranslate()
         result.previews.add(Memory.new!{ExplorerPreview}())
-        result.setMode(.Medium)
+        result.applyMode(.Medium)
         return result
     }
 
@@ -834,7 +835,7 @@ impl Explorer
     {
         let text = appStrings()
         let size = themeRowIconSize(.themeMetrics())
-        page.addCommandLink(text.explore_View, ViewerCommands.Modes, .window, .window.explorerModeIcon(.mode))
+        page.addCommandLink(text.explore_View, ViewerCommands.ModeOptions, .window, .window.explorerModeIcon(.mode))
 
         if .mode != .Details and not .sortButton.isLocallyVisible()
         {
@@ -1125,7 +1126,7 @@ impl Explorer
         {
         case .Names:   return text.explore_Names
         case .Details: return text.explore_Details
-        case .Small, .Medium, .Large: break
+        default:      break
         }
 
         switch .listingBoard()
@@ -1192,11 +1193,10 @@ impl Explorer
         .updateFolderSpinner(Time.monotonicMicroseconds())
         .window.registerKeyShortcut(.None, .F5, visible ? ViewerCommands.Refresh : ViewerCommands.Reload)
         .updateWatchTimer()
-        .showMediaInfo()
         .window.updateSearchAvailability()
         if visible
         {
-            .refreshFoot()
+            .showMediaInfo()
             .requestPreview()
         }
     }
@@ -1537,7 +1537,8 @@ impl Explorer
             targetPath = storeRoot
         }
 
-        if not Path.equals(.requested, targetPath.toString()) or .requestedFolder != targetFolder
+        // An explicit revisit to a private location starts in Auto, even for the same path.
+        if .privateView or not Path.equals(.requested, targetPath.toString()) or .requestedFolder != targetFolder
         {
             let wasPrivate = .privateView
             .privateView = not .window.privacy.mayRemember(targetPath.toString())
@@ -1551,6 +1552,7 @@ impl Explorer
             }
 
             .restoringView = false
+            .modeChoice    = .Auto
             let state = restore and restore.matches(targetPath.toString(), targetFolder.toString()) ?
                         restore : .window.privacy.folderView(targetPath.toString(), targetFolder.toString())
             if state
@@ -1558,6 +1560,11 @@ impl Explorer
                 .restoredView  = deref state
                 .restoringView = true
                 state.apply(me)
+            }
+
+            if .privateView
+            {
+                .modeChoice = .Auto
             }
         }
 
@@ -1593,7 +1600,7 @@ impl Explorer
 
     mtd rememberView()
     {
-        if .load.started or
+        if .restoringView or
            .listing.path.isEmpty() or
            not Path.equals(.listing.path, .requested) or
            .folder != .requestedFolder or
@@ -2303,7 +2310,6 @@ impl Explorer
             .clearTextures()
         }
 
-        let entering = .listing.isArchive and not .grid.rows
         .entries = #move .listing.entries
         .sortOrder.clear()
         .shown.clear()
@@ -2314,18 +2320,7 @@ impl Explorer
         .updateBreadcrumb()
 
         .updateSortIndicators()
-        if .listing.isFileStore
-        {
-            .setMode(.Names)
-        }
-        else if entering and not .restoringView
-        {
-            .setMode(.Details)
-        }
-        else
-        {
-            .setMode(.mode)
-        }
+        .applyMode(.resolvedMode())
 
         .scroll.setScrollPos(0, 0)
         if .restoringView
@@ -2625,7 +2620,9 @@ impl Explorer
             return .theme().icon(.Link, size)
         }
 
-        return .window.fileNameIcon(entry.viewerFileName(), size)
+        var icon = .window.fileNameIcon(entry.viewerFileName(), size)
+        icon.color = .theme().fileGlyph(entry.name, false, size).color
+        return icon
     }
 
     // Keeps folders navigable in file-kind filters, while the folder choice isolates them.
@@ -3035,7 +3032,52 @@ impl Explorer
         }
     }
 
-    mtd setMode(mode: ExplorerMode)
+    // Chooses a view before any previews arrive, from the complete unfiltered listing.
+    private mtd resolvedMode()->ExplorerMode
+    {
+        if .modeChoice != .Auto
+        {
+            return .modeChoice
+        }
+
+        if .listing.isFileStore
+        {
+            return .Names
+        }
+
+        if .listing.isArchive or .entries.isEmpty() or not Path.directoryName(.listing.path)
+        {
+            return .Details
+        }
+
+        var media: u64
+        for ref entry in .entries where not entry.directory and not entry.archiveLink
+        {
+            var pluginIndex: u64
+            if .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
+            {
+                let plugin = ref .window.index.plugins[pluginIndex]
+                if plugin.thumbnail and (plugin.key == "image" or plugin.key == "video" or plugin.key == "model")
+                {
+                    media += 1
+                }
+            }
+        }
+
+        return 5 * media >= 3 * .entries.count ? .Medium : .Details
+    }
+
+    mtd setMode(choice: ExplorerMode)
+    {
+        .modeChoice = choice
+        if .listingMatchesRequest
+        {
+            .applyMode(.resolvedMode())
+            .rememberView()
+        }
+    }
+
+    private mtd applyMode(mode: ExplorerMode)
     {
         let changed = mode != .mode
         if changed
@@ -3066,10 +3108,6 @@ impl Explorer
         .refreshListingVisibility()
         .applyLayout()
         .fill()
-        if changed
-        {
-            .rememberView()
-        }
     }
 
     // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
@@ -3207,6 +3245,37 @@ impl Explorer
         .suspend()
         .generation  += 1
         .pendingOpen = Swag.U64.Max
+    }
+
+    mtd cancelForRetirement()
+    {
+        .load.task.cancel()
+        .details.task.cancel()
+        .verification.task.cancel()
+        .cacheClear.task.cancel()
+        for preview in .previews
+        {
+            preview.task.cancel()
+        }
+    }
+
+    mtd hasPendingWork()->bool
+    {
+        if (.load.started and not .load.isDone()) or
+           (.details.started and not .details.isDone()) or
+           (.extraction.started and not .extraction.isDone()) or
+           (.verification.started and not .verification.isDone()) or
+           (.cacheClear.started and not .cacheClear.isDone())
+        {
+            return true
+        }
+
+        for preview in .previews where preview.started and not preview.isDone()
+        {
+            return true
+        }
+
+        return false
     }
 
     mtd displayPath(path: string)->string
@@ -4095,20 +4164,11 @@ impl IWnd for Explorer
     {
         .address.destroy()
 
-        // A listing or an extraction still running would report its end to a window and an
-        // application that are going away: both are waited for here, the listing told to stop.
-        .load.task.cancel()
-        .details.task.cancel()
+        .cancelForRetirement()
         .load.wait()
         .details.wait()
         .extraction.wait()
-        .verification.task.cancel()
         .verification.wait()
-
-        for preview in .previews
-        {
-            preview.task.cancel()
-        }
 
         for preview in .previews
         {
@@ -4117,7 +4177,6 @@ impl IWnd for Explorer
             Memory.delete(preview)
         }
 
-        .cacheClear.task.cancel()
         .cacheClear.wait()
         .clearTextures()
         for file in .temporaryFiles
@@ -4345,7 +4404,7 @@ impl ExplorerGrid
         {
         case .Small: narrowest *= 0.75
         case .Large: narrowest *= 1.4
-        case .Names, .Details, .Medium: break
+        default: break
         }
 
         let room = Math.max(.clientRect().width - 2 * CellInset, 1)

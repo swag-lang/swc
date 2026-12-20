@@ -160,7 +160,7 @@ impl Theme
         var result = .res.icons.icon(cast(s32, idx), size, .res.atlasScale)
         switch idx
         {
-        case .Folder:      result.color = .colors.arc
+        case .Folder:      result.color = .colors.fileKind_Folder
         case .FileImage:   result.color = .colors.fileKind_Image
         case .FileCode:    result.color = .colors.fileKind_Code
         case .FileAudio:   result.color = .colors.fileKind_Audio
@@ -178,7 +178,7 @@ impl Theme
     //
     // A listing draws these rather than the colored icons of the system, so a row reads by its
     // name first and the glyph only says what kind of thing it is. A file kind carries its quiet
-    // hue (`fileKind_*`); a folder uses Arc, the mark of a place to go. A plain file takes the ink
+    // hue (`fileKind_*`), including folders. A plain file takes the ink
     // its row gives it. Defined kind colors stay the same on hovered and selected rows.
     mtd fileGlyph(name: string, isDirectory: bool, size = 16_f32)->Icon
     {

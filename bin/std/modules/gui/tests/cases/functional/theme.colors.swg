@@ -23,6 +23,7 @@ using Swag, Core, Pixel
     Swag.require(p.caution.mark == 0xFFF2B544 and p.caution.ground == 0x1FF2B544)
     Swag.require(p.info.mark == Arc)
     Swag.require(p.live == 0xFF4ADE80)
+    Swag.require(p.kindFolder == 0xFFC98E7C)
 }
 
 // Papier is the light theme of the charter, pinned the same way.
@@ -43,6 +44,23 @@ using Swag, Core, Pixel
     Swag.require(p.critical.mark == 0xFFC42B2B and p.critical.ground == 0xFFFBE9E9)
     Swag.require(p.caution.mark == 0xFFA36A00 and p.caution.ground == 0xFFFBF1DC)
     Swag.require(p.live == 0xFF15803D)
+    Swag.require(p.kindFolder == 0xFF8F503F)
+}
+
+// The folder hue reads on the list, hover, selection and the tinted thumbnail silhouette.
+#test
+{
+    for palette in [ThemeColors.encrePalette(), ThemeColors.papierPalette()]
+    {
+        var colors: ThemeColors
+        colors.apply(palette)
+        let selection = Color.lerp(colors.ground, colors.selection.withAlpha(255), cast(f32, colors.selection.a) / 255)
+        Swag.require(colors.fileKind_Folder == palette.kindFolder and colors.fileKind_Folder != colors.arc)
+        for ground in [colors.ground, colors.raised, selection, colors.fileTile_FolderBk]
+        {
+            Swag.require(colors.fileKind_Folder.contrastRatio(ground) >= 4)
+        }
+    }
 }
 
 // Voltage acts. On Encre the primary action is a Voltage block carrying ink, and the focus ring and

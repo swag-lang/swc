@@ -2,43 +2,54 @@
 
 using Core, Gui
 
-// Home and the vault list offer Options as a page link. The command remains searchable in both
-// shipped languages, and the Options page keeps its quiet link back to the vaults.
+// The caption button toggles the options. The close button and Escape both clear that state.
 #test
 {
     defer discard catch g_App.setLanguage(ReferenceLanguage)
     var host: Testing.HeadlessHost
     let window = testSetupMainWindow(ref host)
+
     for tag in [ReferenceLanguage, "fr"]
     {
         expect g_App.setLanguage(tag)
         host.notify(.LanguageChanged)
         window.showPage(.List, animate: false)
-        Swag.require(window.list.options.isLocallyVisible() and window.list.options.isEnabled())
-        Swag.require(window.list.options.text() == appStrings().ui_OptionsLink)
+        let button = window.optionsButton
+        Swag.require(button.isLocallyVisible() and button.isEnabled() and not button.isChecked)
+        Swag.require(button.toolTip == appStrings().cmd_Options)
+        Swag.require(button.surfaceRect().bottom() <= window.stripInset())
+
         window.lens.open()
         Swag.require(lensHasEntry(window, appStrings().cmd_Options))
         window.lens.close()
         window.lens.open("options")
         Swag.require(lensHasEntry(window, appStrings().cmd_Options))
         window.lens.close()
-        let forward = window.list.options.surfaceRect()
-        host.clickWnd(window.list.options)
+
+        host.clickWnd(button)
         Swag.require(window.page == .Options and window.optionsPage.isLocallyVisible())
-        Swag.require(not window.list.scroll.isLocallyVisible())
-        let back = window.optionsPage.head.back.surfaceRect()
-        Swag.require(forward.y == back.y and forward.height == back.height)
-        Swag.require(Math.abs(forward.right() + back.x - 2 * window.surfaceRect().horzCenter()) <= 1)
-        host.clickWnd(window.optionsPage.head.back)
-        Swag.require(window.page == .List and window.list.options.isLocallyVisible())
+        Swag.require(button.isChecked and not window.list.scroll.isLocallyVisible())
+        host.clickWnd(button)
+        Swag.require(window.page == .List and not button.isChecked)
+
+        host.clickWnd(button)
+        let close = window.optionsPage.close
+        Swag.require(close.isVisible() and close.toolTip == Gui.strings().dlg_Close)
+        host.clickWnd(close)
+        Swag.require(window.page == .List and not button.isChecked)
+
+        window.sendCommandEvent(VaultCommands.Options)
+        Swag.require(window.page == .Options and button.isChecked)
+        host.keyPress(.Escape)
+        Swag.require(window.page == .List and not button.isChecked)
     }
 }
 
-// A scrolling list mirrors the return link even when its scrollbar takes part of the view.
+// Scrolling either page leaves the options command and its close button in reach.
 #test
 {
     var host: Testing.HeadlessHost
-    let window = testSetupMainWindow(ref host, 1.25, width: 1280, height: 800)
+    let window = testSetupMainWindow(ref host, 1.25)
     fillPictureList(window)
     for index in 8
     {
@@ -47,11 +58,18 @@ using Core, Gui
 
     window.refreshVaults()
     Swag.require(window.list.position.width < window.clientRect().width)
+    let button  = window.optionsButton
+    let caption = button.surfaceRect()
+    window.list.scroll.setScrollPos(0, window.list.scroll.scrollSize.y)
+    Swag.require(button.surfaceRect() == caption)
 
-    let forward = window.list.options.surfaceRect()
-    host.clickWnd(window.list.options)
-    Swag.require(window.page == .Options)
-    let back = window.optionsPage.head.back.surfaceRect()
-    Swag.require(forward.y == back.y and forward.height == back.height)
-    Swag.require(Math.abs(forward.right() + back.x - 2 * window.surfaceRect().horzCenter()) <= 1)
+    host.clickWnd(button)
+    let options = window.optionsPage
+    Swag.require(options.isVisible() and button.isChecked)
+    let cross = options.close.surfaceRect()
+    Swag.require(cross.y >= window.stripInset() and cross.bottom() < options.scroll.surfaceRect().y)
+    options.scroll.setScrollPos(0, options.scroll.scrollSize.y)
+    Swag.require(options.close.surfaceRect() == cross)
+    host.clickWnd(options.close)
+    Swag.require(window.page == .List and not button.isChecked)
 }

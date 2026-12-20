@@ -789,8 +789,8 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         g_Main = null
     }
 
-    // The kind joins the size chip above the zone; the bar holds the ten tools, colour,
-    // destinations, Copy and the cross.
+    // The kind joins the size chip above the zone. The bar holds the tools, colour, save icon,
+    // primary destination, its chevron and the cross.
     Swag.require(editor.bar.isLocallyVisible())
     Swag.require(editor.bar.position.y >= editor.editWnd.editView.getCaptureRect().bottom())
     var image = host.render(editor)

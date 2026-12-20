@@ -223,6 +223,7 @@ struct MainWindow
     late
     {
         appearanceButton: *AppearanceButton
+        optionsButton:    *CaptionButton
         lens:             *Lens.View
         lensLauncher:     *Lens.Launcher
         dropHighlight:    *FileDropHighlight
@@ -560,6 +561,7 @@ impl MainWindow
         result.resident.window = result
 
         result.createAppearanceButton()
+        result.createOptionsButton()
         result.createPages()
         result.createLens()
         result.lensLauncher = Lens.Launcher.create(result, VaultCommands.Lens)
@@ -596,6 +598,20 @@ impl MainWindow
             .sigAboutRequested += func|window = me|(_)
             {
                 window.showAbout()
+            }
+        }
+    }
+
+    private mtd createOptionsButton()
+    {
+        with .optionsButton = CaptionButton.create(unwrap .surface, .Settings, "vault.caption.options")
+        {
+            .toolTip = appStrings().cmd_Options
+            .updateFlags(.Toggle)
+            .sigCheckedChanged += func|window = me|(_)
+            {
+                let command = window.page == .Options ? VaultCommands.Vaults : VaultCommands.Options
+                window.sendCommandEvent(command)
             }
         }
     }
@@ -669,6 +685,8 @@ impl MainWindow
         }
 
         .page = page
+        .optionsButton.setChecked(page == .Options)
+        .optionsButton.show(page == .List or page == .Options)
         if page == .Options
         {
             .optionsPage.refreshDriverAction()
@@ -1041,6 +1059,7 @@ impl MainWindow
         .refreshWindowTitle()
         .createPage.retranslate()
         .optionsPage.retranslate()
+        .optionsButton.toolTip = appStrings().cmd_Options
         .resident.applySettings()
         .applyAutoUnmountControls()
         .list.retranslate()
@@ -1352,6 +1371,8 @@ impl IWnd for MainWindow
             .retranslate()
 
         case .ThemeChanged where .layoutReady:
+            .optionsButton.button.setIcon(.theme().icon(.Settings, .themeMetrics().wnd_CaptionButtonGlyph))
+            .optionsPage.refreshCloseIcon()
             .refreshVaults()
             .dropHighlight.refreshTheme()
 

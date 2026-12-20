@@ -6,12 +6,13 @@ using Core, Pixel, Gui
 // as tiles.
 struct ViewerHomeRow
 {
-    file:      String
-    opened:    u64         // Local ticks of the last time it was opened; zero when unknown.
-    glyph:     Icon        // Glyph of the file's kind, standing in for the picture until it arrives.
-    texture:   Texture     // Preview of the file, rendered in the background; invalid until then.
-    framing:   ThumbnailFraming
-    attempted: bool     // Whether its preview was asked for, whatever came of it.
+    file:         String
+    opened:       u64         // Local ticks of the last time it was opened; zero when unknown.
+    glyph:        Icon        // Glyph of the file's kind, standing in for the picture until it arrives.
+    texture:      Texture     // Preview of the file, rendered in the background; invalid until then.
+    framing:      ThumbnailFraming
+    attempted:    bool     // Whether the source was checked for a preview.
+    cacheChecked: bool     // Whether the preview was looked for in the local cache.
 
     // Only a viewer that decodes a picture of its file, or a text a reader can recognise, gives
     // the home a preview; a sample of the bytes of anything else says nothing about the file, so
@@ -53,8 +54,7 @@ struct ViewerHomePlace
     specialDirectory: Env.SpecialDirectory     // Only the known places have a localized label.
     pinned:           bool
     group:            ViewerHomePlaceGroup
-    available:        bool = true     // Whether the place answered the probe.
-    freeSpace:        u64             // Room left on a drive; zero when unknown.
+    available:        bool = true     // Stays true until a probe reports failure.
 }
 
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
@@ -66,9 +66,13 @@ struct ViewerHomeFolders
     pinned:          Array!{String}
     recent:          Array!{String}
     system:          Array!{String}
-    found:           Array!{ViewerHomePlace}     // The places, section after section, without glyphs.
+    drives:          Array!{String}     // Last enumerated roots, kept while discovery runs again.
+    discoveredDrives: Array!{String}
+    found:           Array!{ViewerHomePlace}     // Candidates in display order, owned by the GUI thread.
     generation:      u64
-    explored:        bool
+    discovering:     bool
+    nextProbe:       u64
+    available:       bool
     useSystemPlaces: bool
     useDrives:       bool
 }
@@ -98,22 +102,25 @@ impl ViewerHomeFolders
             .system = workspace.primary.systemPlaces
         }
 
-        .found.clear()
-        .generation = home.placesGeneration
-        .explored   = false
+        .collectPlaces()
+        .generation  = home.placesGeneration
+        .discovering = true
+        .nextProbe   = 0
         if not .executor.isStarted()
         {
             .executor.start(.Background)
         }
 
         let load = me
-        .submit(func|load|() { load.probe() }, home, executor: ref .executor)
+        .submit(func|load|() { load.discover() }, home, executor: ref .executor)
     }
 
-    private mtd probe()
+    private mtd discover()
     {
-        // Pinned folders stay listed while their location is away, so they can be unpinned.
-        .collect(.pinned.toSlice(), .Pinned, retainMissing: true)
+        if .useDrives
+        {
+            .discoveredDrives = catch Directory.drives() orelse {}
+        }
 
         // Known folders can be redirected to an offline share, so resolve them here rather than
         // in the window constructor.
@@ -129,31 +136,41 @@ impl ViewerHomeFolders
                 .system.add(Env.getSpecialDirectory(kind))
             }
         }
+    }
 
-        .collect(.system.toSlice(), .Folders, knownPlaces: .useSystemPlaces)
+    mtd collectPlaces()
+    {
+        .found.clear()
+        .collect(.pinned.toSlice(), .Pinned)
+        .collect(.system.toSlice(), .Folders)
         if .useDrives
         {
             .collectDrives()
         }
 
-        let before = .found.count
-        .collect(.recent.toSlice(), .Recent, limit: MaxRecent)
-        .explored = .found.count > before
+        .collect(.recent.toSlice(), .Recent)
     }
 
-    // Lists the volumes a reader stores files on. Linux mounts every virtual filesystem too,
-    // so there only the root and the removable or added mounts are places.
-    private mtd collectDrives()
+    // Publish the candidates before checking their paths. Each result gets its own GUI event.
+    mtd probeNext(home: *ViewerHome)
     {
-        let drives = catch Directory.drives()
+        if .nextProbe >= .found.count
         {
             return
         }
 
+        let load = me
+        let place = ref .found[.nextProbe]
+        .submit(func|load, place|() { load.available = Directory.exists(place.folder) }, home, executor: ref .executor)
+    }
+
+    // Linux also enumerates virtual filesystems. Keep the root and added or removable mounts.
+    private mtd collectDrives()
+    {
         var count = 0_u64
-        for drive in drives
+        for drive in .drives
         {
-            if Swag.isCancelled() or count == MaxDrives
+            if count == MaxDrives
             {
                 return
             }
@@ -170,66 +187,33 @@ impl ViewerHomeFolders
                 }
             }
 
-            with var place: ViewerHomePlace
+            if .addPlace(deref drive, .Drives)
             {
-                .folder    = deref drive
-                .group     = .Drives
-                .available = Directory.exists(deref drive)
-                .freeSpace = .available ? (catch Directory.freeSpace(deref drive) orelse 0) : 0
+                count += 1
             }
-
-            .found.add(#move place)
-            count += 1
         }
     }
 
-    // Adds the folders of `paths` to `group`, once each across the whole page. A folder already
-    // listed above, a pinned one among the recent ones say, is not listed again.
-    private mtd collect(paths: [..] const String, group: ViewerHomePlaceGroup, knownPlaces = false, retainMissing = false, limit = Swag.U64.Max)
+    private mtd collect(paths: [..] const String, group: ViewerHomePlaceGroup)
     {
-        var count = 0_u64
-        for path, index in paths
+        for path, index in paths where not path.isEmpty()
         {
-            if Swag.isCancelled() or count == limit
-            {
-                return
-            }
-
-            if path.isEmpty()
-            {
-                continue
-            }
-
-            var duplicate = false
-            for ref existing in .found where Path.equals(existing.folder, deref path)
-            {
-                duplicate = true
-                break
-            }
-
-            if duplicate
-            {
-                continue
-            }
-
-            let available = Directory.exists(deref path)
-            if not available and not retainMissing
-            {
-                continue
-            }
-
-            with var place: ViewerHomePlace
-            {
-                .folder           = deref path
-                .group            = group
-                .pinned           = group == .Pinned
-                .available        = available
-                .specialDirectory = knownPlaces and index < SystemPlaceKinds.count ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
-            }
-
-            .found.add(#move place)
-            count += 1
+            let known = group == .Folders and .useSystemPlaces and index < SystemPlaceKinds.count
+            let kind  = known ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
+            discard .addPlace(deref path, group, kind)
         }
+    }
+
+    // A folder appears in its first section.
+    private mtd addPlace(path: string, group: ViewerHomePlaceGroup, kind = Env.SpecialDirectory.Temp)->bool
+    {
+        for ref existing in .found where Path.equals(existing.folder, path)
+        {
+            return false
+        }
+
+        .found.add({folder: path, group: group, pinned: group == .Pinned, specialDirectory: kind})
+        return true
     }
 }
 
@@ -254,6 +238,97 @@ struct ViewerHomeLayout
     invite:      bool     // Whether a vacant cell has room for its sentence above its two actions.
 }
 
+private enum ViewerHomeTargetKind
+{
+    File
+    Action
+    Place
+}
+
+// The home draws its rows itself. These Tab stops leave pointer hit testing with the page.
+struct ViewerHomeTarget
+{
+    using wnd: Wnd
+    late home: *ViewerHome
+    kind:      ViewerHomeTargetKind
+    index:     u64
+}
+
+impl ViewerHomeTarget
+{
+    func create(home: *ViewerHome, kind: ViewerHomeTargetKind, index: u64, order: s32)->*ViewerHomeTarget
+    {
+        with let target = Wnd.create!{ViewerHomeTarget}(home)
+        {
+            .home            = home
+            .kind            = kind
+            .index           = index
+            .tabIndex        = order
+            .backgroundStyle = .Transparent
+            .focusPolicy     = .Tab
+            .hide()
+        }
+
+        return target
+    }
+
+    mtd rect()->Math.Rectangle
+    {
+        switch #complete .kind
+        {
+        case .File:   return .home.rowRect(.index)
+        case .Action: return .home.actionRect(.index)
+        case .Place:  return .home.placeRect(.index)
+        }
+    }
+
+    mtd activate()
+    {
+        switch #complete .kind
+        {
+        case .File:   .home.openRow(.index)
+        case .Action: .home.openAction(.index)
+        case .Place:  .home.openPlace(.index)
+        }
+    }
+}
+
+impl IWnd for ViewerHomeTarget
+{
+    mtd impl onKeyEvent(evt: *KeyEvent)
+    {
+        evt.accepted = false
+        if evt.kind != .Pressed or evt.modifiers != .None
+        {
+            return
+        }
+
+        switch evt.key
+        {
+        case .Return, .Space:
+            evt.accepted = true
+            .activate()
+
+        case .Left, .Up, .Right, .Down where .kind == .File:
+            evt.accepted = true
+            let previous = evt.key == .Left or evt.key == .Up
+            let index    = previous ? (.index ? .index - 1 : 0) : Math.min(.index + 1, .home.rows.count - 1)
+            .home.rowTargets[index].setFocus()
+
+        case .Delete where .kind == .File:
+            evt.accepted = true
+            .home.confirmRemoveRow(.index)
+
+        case .Delete where .kind == .Place and .home.places[.index].pinned:
+            evt.accepted = true
+            .home.window.unpinFolder(.home.places[.index].folder)
+
+        default:
+            break
+        }
+    }
+}
+
 // The window without a file, and the page of the places of the machine.
 //
 // The reading stands in the main column: the last file as a card with its picture, where it was
@@ -261,7 +336,7 @@ struct ViewerHomeLayout
 // pictures. The invitation to drop and the direct actions remain between the last file and the
 // recent ones. Without history, the Scope mark joins those actions. Beside the reading, or under
 // it in a narrow window, the places are one list in sections: the folders the reader pinned, the
-// system's known folders, the drives with the room left on them, and the folders explored lately.
+// system's known folders, the drives, and the folders explored lately.
 // The page scrolls when it is taller than the window. Everything older is in the lens, under `/`.
 //
 // The tile under the pointer is ringed and offers the cross that takes it out of the history; the
@@ -279,6 +354,14 @@ struct ViewerHome
     late openButton:    *PushButton
     late exploreButton: *PushButton
 
+    rowTargets:    Array!{*ViewerHomeTarget}
+    actionTargets: Array!{*ViewerHomeTarget}
+    placeTargets:  Array!{*ViewerHomeTarget}
+    nameTimer:     maybe *Timer
+    nameRow:       u64 = Swag.U64.Max
+    nameTick:      u64
+    nameEnd:       u64
+
     message:          String     // Sentence standing in for the invitation, such as why a file did not open.
     rows:             Array!{ViewerHomeRow}
     places:           Array!{ViewerHomePlace}
@@ -291,11 +374,11 @@ struct ViewerHome
     now:              u64     // Local ticks the times are written against; zero for the clock.
     preview:          ExplorerPreview
     previewExecutor:  Swag.Executor
-    previewRow:       u64 = Swag.U64.Max
     folders:          ViewerHomeFolders
     placesGeneration: u64
     useSystemPlaces:  bool
     useDrives:        bool
+    retiring:         bool
     scrollY:          f32     // How far the page is scrolled down.
 }
 
@@ -352,6 +435,7 @@ impl ViewerHome
         let removeSize = metrics.control_InspectorHeight
         with result.clearButton = IconButton.createQuiet(result)
         {
+            .tabIndex = 5
             .setQuietText(texts.home_Clear)
             .sigPressed += func|home = result|(_) { home.showClearMenu() }
             .hide()
@@ -365,33 +449,49 @@ impl ViewerHome
                                                      "scope.home.remove")
         {
             .updateFlags(.IconOnly)
-            .toolTip    = texts.home_RemoveRecent
-            .sigPressed += func|home = result|(_) { home.removeHovered() }
+            .focusPolicy = .Click
+            .toolTip     = texts.home_RemoveRecent
+            .sigPressed  += func|home = result|(_) { home.removeHovered() }
             .hide()
         }
 
         with result.resumeButton = PushButton.create(result, texts.home_Open, {}, "scope.home.resume", .Strong)
         {
+            .tabIndex   = 1
             .sigPressed += func|home = result|(_) { home.openRow(0) }
             .hide()
         }
 
         with result.restartButton = PushButton.create(result, texts.home_StartOver, {}, "scope.home.restart", .Flat)
         {
+            .tabIndex   = 2
             .sigPressed += func|home = result|(_) { home.restartRow(0) }
             .hide()
         }
 
         with result.openButton = PushButton.create(result, texts.home_OpenFile, {}, ViewerCommands.Open)
         {
-            .toolTip = Input.formatKeyShortcut(.Control, .O)
+            .tabIndex = 3
+            .toolTip  = Input.formatKeyShortcut(.Control, .O)
             .hide()
         }
 
         with result.exploreButton = PushButton.create(result, texts.cmd_Explore, {}, ViewerCommands.Explore)
         {
-            .toolTip = Input.formatKeyShortcut(.Control, .E)
+            .tabIndex = 4
+            .toolTip  = Input.formatKeyShortcut(.Control, .E)
             .hide()
+        }
+
+        for index in MaxRows
+        {
+            let order = index == 0 ? 0 : 5 + cast(s32, index)
+            result.rowTargets.add(ViewerHomeTarget.create(result, .File, index, order))
+        }
+
+        for index in 2
+        {
+            result.actionTargets.add(ViewerHomeTarget.create(result, .Action, index, 3 + cast(s32, index)))
         }
 
         return result
@@ -408,6 +508,14 @@ impl ViewerHome
     // the pictures of the files still shown.
     mtd refresh()
     {
+        if .retiring
+        {
+            return
+        }
+
+        .nameRow = Swag.U64.Max
+        .resetNameScroll()
+
         // A vacant cell invites; it has neither history nor folders to show.
         if .isVacant()
         {
@@ -450,10 +558,11 @@ impl ViewerHome
 
             for ref old in .rows where old.file == file
             {
-                row.texture   = old.texture
-                row.framing   = old.framing
-                row.attempted = old.attempted
-                old.texture   = {}
+                row.texture      = old.texture
+                row.framing      = old.framing
+                row.attempted    = old.attempted
+                row.cacheChecked = old.cacheChecked
+                old.texture      = {}
             }
         }
 
@@ -498,34 +607,119 @@ impl ViewerHome
             return
         }
 
+        .startPlaces()
+    }
+
+    private mtd startPlaces()
+    {
         .folders.start(me)
+        .publishPlaces()
     }
 
     private mtd finishPlaces()
     {
         .folders.wait()
-        if .folders.generation != .placesGeneration
+        if .retiring
         {
-            .folders.start(me)
             return
         }
 
-        if .folders.useSystemPlaces and .window.systemPlaces.isEmpty()
+        if .folders.generation != .placesGeneration
         {
-            .window.systemPlaces = .folders.system
+            .startPlaces()
+            return
         }
 
-        .places = .folders.found
-        for ref place in .places
+        if .folders.discovering
         {
+            .folders.discovering = false
+            .folders.drives = #move .folders.discoveredDrives
+            if .folders.useSystemPlaces and .window.systemPlaces.isEmpty()
+            {
+                .window.systemPlaces = .folders.system
+            }
+
+            .folders.collectPlaces()
+        }
+        else
+        {
+            .folders.found[.folders.nextProbe].available = .folders.available
+            .folders.nextProbe += 1
+        }
+
+        .folders.probeNext(me)
+        .publishPlaces()
+    }
+
+    private mtd publishPlaces()
+    {
+        let focusedPlace = .focusedPlace()
+        let folder       = focusedPlace < .places.count ? String.from(.places[focusedPlace].folder) : String{}
+        var nextFocus    = Swag.U64.Max
+        var recent       = 0_u64
+        .places.clear()
+        for ref candidate in .folders.found
+        {
+            if not candidate.available and (candidate.group == .Folders or candidate.group == .Recent)
+            {
+                continue
+            }
+
+            if candidate.group == .Recent
+            {
+                if recent == ViewerHomeFolders.MaxRecent
+                {
+                    break
+                }
+
+                recent += 1
+            }
+
+            if folder.count and Path.equals(candidate.folder, folder)
+            {
+                nextFocus = .places.count
+            }
+
+            var place = deref candidate
             place.glyph = .theme().fileGlyph(place.folder, true)
+            .places.add(#move place)
         }
 
-        .explored     = .folders.explored
+        while .placeTargets.count < .places.count
+        {
+            let index = .placeTargets.count
+            let order = 5 + cast(s32, MaxRows + index)
+            .placeTargets.add(ViewerHomeTarget.create(me, .Place, index, order))
+        }
+
+        .explored     = recent != 0
         .hoveredPlace = Swag.U64.Max
+        if folder.count and nextFocus == Swag.U64.Max
+        {
+            .chosen = Swag.U64.Max
+            .setFocus()
+        }
+
         .clampScroll()
         .layoutChildren()
+        .layoutRemoveButton()
+        if nextFocus < .places.count and nextFocus != focusedPlace
+        {
+            .placeTargets[nextFocus].setFocus()
+        }
+
         .invalidate()
+    }
+
+    private mtd focusedPlace()->u64
+    {
+        let focused = .focusedWindow()
+        for target, index in .placeTargets where target == focused
+        {
+            return index
+        }
+
+        return Swag.U64.Max
     }
 
     // Remeasures the translated actions and chips without starting a new directory probe.
@@ -599,17 +793,20 @@ impl ViewerHome
         }
 
         var result: #returntype
-        let client  = .clientRect()
-        let metrics = .themeMetrics()
-        let width   = Math.min(ColumnWidth, Math.max(client.width - 2 * ColumnMargin, 0))
-        let left    = Math.round(client.horzCenter() - width * 0.5)
-        let ceiling = client.y + .stripInset() + 24
-        let places  = .placesHeight()
-        let split   = places > 0 and width >= SplitWidth
-        let body    = .theme().createDefaultFont(FontSize)
-        let hint    = Math.ceil(Painter.measureString(appStrings().home_Invite, body).width)
-        let side    = Math.max(PlacesWidth, .rows.isEmpty() ? 0 : hint + PlaceGlyph + PlaceTextGap)
-        let main    = split ? width - side - PlacesGap : width
+        let client   = .clientRect()
+        let metrics  = .themeMetrics()
+        let width    = Math.min(ColumnWidth, Math.max(client.width - 2 * ColumnMargin, 0))
+        let left     = Math.round(client.horzCenter() - width * 0.5)
+        let ceiling  = client.y + .stripInset() + 24
+        let places   = .placesHeight()
+        let discover = .folders.started and
+                       .folders.discovering and
+                       (.folders.useSystemPlaces or .folders.useDrives)
+        let split = (places > 0 or discover) and width >= SplitWidth
+        let body  = .theme().createDefaultFont(FontSize)
+        let hint  = Math.ceil(Painter.measureString(appStrings().home_Invite, body).width)
+        let side  = Math.max(PlacesWidth, .rows.isEmpty() ? 0 : hint + PlaceGlyph + PlaceTextGap)
+        let main  = split ? width - side - PlacesGap : width
 
         // Beside a history, the direct actions open the column of the places as its first section,
         // rows like the places under them, with the invitation to drop as their foot: all say
@@ -855,22 +1052,11 @@ impl ViewerHome
         return name.count ? name : folder
     }
 
-    // Returns the faint words at the end of the row of place `index`: the room left on a drive,
-    // the folder a pinned or recent folder lives in, or that the place did not answer.
+    // Pinned and recent folders show their parent at the end of the row.
     mtd placeDetail(index: u64)->String
     {
         let place = ref .places[index]
-        if not place.available
-        {
-            return String.from(appStrings().home_Unavailable)
-        }
-
-        switch place.group
-        {
-        case .Drives: return place.freeSpace ? Format.toString(appStrings().explore_FreeSpace, displaySize(place.freeSpace)) : String{}
-        case .Pinned, .Recent: return ViewerHome.folderText(place.folder, 1)
-        default:      return {}
-        }
+        return place.group == .Pinned or place.group == .Recent ? ViewerHome.folderText(place.folder, 1) : String{}
     }
 
     // Names the section of `group`.
@@ -911,6 +1097,8 @@ impl ViewerHome
         .hovered       = Swag.U64.Max
         .hoveredPlace  = Swag.U64.Max
         .hoveredAction = Swag.U64.Max
+        .nameRow       = Swag.U64.Max
+        .resetNameScroll()
         .layoutChildren()
         .layoutRemoveButton()
         .invalidate()
@@ -925,9 +1113,25 @@ impl ViewerHome
         }
 
         let place   = .layout()
+        let vacant  = .isVacant()
         let metrics = .themeMetrics()
         let height  = metrics.btnPush_Height
-        if .isVacant()
+        for target, index in .rowTargets
+        {
+            target.show(not vacant and index < .rows.count)
+        }
+
+        for target in .actionTargets
+        {
+            target.show(place.sideActions)
+        }
+
+        for target, index in .placeTargets
+        {
+            target.show(not vacant and index < .places.count)
+        }
+
+        if vacant
         {
             // The actions are measured again each time, so a narrow cell never shrinks them for good.
             .openButton.fitWidthToLabel(120)
@@ -975,7 +1179,9 @@ impl ViewerHome
             return
         }
 
-        if .hoveredPlace < .places.count and .places[.hoveredPlace].pinned
+        let place = .hoveredPlace < .places.count ? ref .places[.hoveredPlace] : null
+        .toolTip = place and not place.available ? appStrings().home_Unavailable : ""
+        if place and place.pinned
         {
             .removeButton.toolTip = appStrings().home_RemovePinnedFolder
             .removeButton.setIcon(.theme().icon(.Star, themeRowIconSize(.themeMetrics())))
@@ -996,38 +1202,101 @@ impl ViewerHome
         .removeButton.show()
     }
 
+    private mtd resetNameScroll()
+    {
+        .stopTimer(ref .nameTimer)
+        .nameTick = 0
+        .nameEnd  = 0
+    }
+
+    private mtd startNameScroll()
+    {
+        .resetNameScroll()
+        if .nameRow >= .rows.count or not .isVisible() or .app().isReducedMotion()
+        {
+            return
+        }
+
+        let file = .rows[.nameRow].file.toString()
+        let name = Path.fileName(file) orelse file
+        .nameEnd = FileTile.nameScrollTicks(me, name, .pictureRect(.nameRow).width)
+        if .nameEnd
+        {
+            .nameTimer = .addTimer(ExplorerGrid.NameScrollInterval)
+        }
+    }
+
+    private mtd updateNameHover(pos: Math.Point)
+    {
+        var index = Swag.U64.Max
+        for _, i in .rows where i > 0 and .rowRect(i).contains(pos)
+        {
+            index = i
+            break
+        }
+
+        if index != .nameRow
+        {
+            .nameRow = index
+            .startNameScroll()
+            .invalidate()
+        }
+    }
+
     // Asks for the picture of the first row that has none yet, one at a time, in the background.
     mtd requestPreview()
     {
-        if .preview.started or .window.thumbnailMode or not .isVisible()
+        if .retiring or .preview.started or .window.thumbnailMode or not .isVisible()
         {
             return
+        }
+
+        // Look up all the saved previews before the first source can block on an offline drive.
+        for ref row, index in .rows where not row.cacheChecked
+        {
+            row.cacheChecked = true
+            if row.previewable
+            {
+                .startPreview(index, cachedOnly: true)
+                return
+            }
         }
 
         for ref row, index in .rows where not row.attempted
         {
             row.attempted = true
-            if not row.previewable
+            if row.previewable
             {
-                continue
+                .startPreview(index, cachedOnly: false)
+                return
             }
-
-            .previewRow       = index
-            .preview.path     = row.file
-            .preview.opening  = false
-            .preview.online   = false
-            .preview.settings = ThumbnailSettings.capture(.window, localArtworkOnly: true)
-            .preview.mediaFile.clear()
-            .preview.archivePath.clear()
-            if not .previewExecutor.isStarted()
-            {
-                .previewExecutor.start(.Background)
-            }
-
-            .preview.start(me, executor: ref .previewExecutor)
-            return
         }
     }
+
+    private mtd startPreview(index: u64, cachedOnly: bool)
+    {
+        .preview.path       = .rows[index].file
+        .preview.recentFile = true
+        .preview.cachedOnly = cachedOnly
+        .preview.settings   = cachedOnly ? String{} : ThumbnailSettings.capture(.window, localArtworkOnly: true)
+        if not .previewExecutor.isStarted()
+        {
+            .previewExecutor.start(.Background)
+        }
+
+        .preview.start(me, executor: ref .previewExecutor)
+    }
+
+    // The workspace can leave this page behind while an OS request still owns its state.
+    mtd cancelForRetirement()
+    {
+        .retiring = true
+        .folders.task.cancel()
+        .preview.task.cancel()
+    }
+
+    mtd hasPendingWork()->bool => (.folders.started and not .folders.isDone()) or
+                                 (.preview.started and not .preview.isDone())
 
     // Reports whether every row's picture was asked for and arrived, or failed.
     mtd previewsSettled()->bool
@@ -1104,6 +1373,16 @@ impl ViewerHome
         }
 
         return result
+    }
+
+    mtd openAction(index: u64)
+    {
+        .sendCommandEvent(index == 0 ? ViewerCommands.Open : ViewerCommands.Explore)
+    }
+
+    mtd openPlace(index: u64)
+    {
+        .window.openExplorer(String.from(.places[index].folder))
     }
 
     // Opens row `index` where it was left, or from its start when it has no point.
@@ -1251,7 +1530,8 @@ impl ViewerHome
         options.fit            = row.fit
         options.previewPainter = row.cropPainter(.HomeHero)
         options.hovered        = .hovered == 0
-        options.selected       = .chosen == 0 and .hasFocus()
+        options.selected       = .rowTargets[0].hasFocus() or (.chosen == 0 and .hasFocus())
+        options.focused        = .rowTargets[0].showsFocusRing()
         options.showCaption    = false
         FileTile.paint(me, painter, place.hero, ref content, options)
 
@@ -1313,14 +1593,14 @@ impl ViewerHome
         var options: FileTile.Options
         options.fit            = row.fit
         options.previewPainter = row.cropPainter(.Grid)
-        options.hovered        = index == .hovered
-        options.selected       = index == .chosen and .hasFocus()
+        options.hovered        = index == .hovered or index == .nameRow
+        options.selected       = .rowTargets[index].hasFocus() or (index == .chosen and .hasFocus())
+        options.focused        = .rowTargets[index].showsFocusRing()
+        options.nameTick       = index == .nameRow ? .nameTick : 0
         FileTile.paint(me, painter, .pictureRect(index), ref content, options)
     }
 
-    // Paints the places as one list in sections: a glyph, the name, and faint at the end of the row
-    // the room left on a drive or the folder a folder lives in. The row under the hand is raised;
-    // a place that did not answer stays listed, faded, and reports its failure only when opened.
+    // Paints the places in sections, with a critical glyph for a location that did not answer.
     private mtd paintPlaces(painter: *Painter, place: *const ViewerHomeLayout)
     {
         let colors  = .themeColors()
@@ -1367,20 +1647,31 @@ impl ViewerHome
             // The cross of a pinned row takes the place of its detail under the hand.
             let textX  = glyphX + PlaceGlyph + PlaceTextGap
             var right  = rect.right() - PlaceInset
-            let detail = hot and item.pinned ? String{} : .placeDetail(i)
-            if detail.count
+            let remove = hot and item.pinned
+            if remove
+            {
+                right -= metrics.control_InspectorHeight
+            }
+
+            let detail = item.available and not remove ? .placeDetail(i) : String{}
+            if not item.available
+            {
+                .theme().icon(.Critical, PlaceGlyph).paint(painter, right - PlaceGlyph, glyphY, colors.critical)
+                right -= PlaceGlyph + PlaceTextGap
+            }
+            else if detail.count
             {
                 let width = Painter.measureString(detail, mono).width
                 painter.drawString(right - width, mono.opticalLineTop(rect.vertCenter()), detail, mono, colors.faintText)
                 right -= width + PlaceTextGap
             }
-            else if hot and item.pinned
-            {
-                right -= metrics.control_InspectorHeight
-            }
 
             let name = Painter.elideString(.placeName(i), font, Math.max(right - textX, 0), scale)
             painter.drawString(textX, font.opticalLineTop(rect.vertCenter()), name, font, ink)
+            if .placeTargets[i].showsFocusRing()
+            {
+                .theme().drawFocusRing(painter, rect, metrics.corner_Control)
+            }
         }
     }
 
@@ -1464,6 +1755,10 @@ impl ViewerHome
             let shortcut = Input.formatKeyShortcut(.Control, keys[i])
             let width    = Painter.measureString(shortcut, mono).width
             painter.drawString(rect.right() - PlaceInset - width, mono.opticalLineTop(rect.vertCenter()), shortcut, mono, colors.faintText)
+            if .actionTargets[i].showsFocusRing()
+            {
+                .theme().drawFocusRing(painter, rect, metrics.corner_Control)
+            }
         }
 
         painter.drawString(place.places.x + PlaceGlyph + PlaceTextGap, body.opticalLineTop(place.line), texts.home_Invite, body, colors.faintText)
@@ -1482,6 +1777,7 @@ impl IWnd for ViewerHome
         .clampScroll()
         .layoutChildren()
         .layoutRemoveButton()
+        .startNameScroll()
     }
 
     mtd impl onStateEvent(evt: *StateEvent)
@@ -1490,8 +1786,67 @@ impl IWnd for ViewerHome
         {
             .requestPreview()
         }
+        else if evt.kind == .Hide
+        {
+            .nameRow = Swag.U64.Max
+            .resetNameScroll()
+        }
 
         evt.accepted = false
+    }
+
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        if evt.timer != .nameTimer
+        {
+            return
+        }
+
+        .nameTick += (.nameEnd + ExplorerGrid.NameScrollMaxTicks - 1) / ExplorerGrid.NameScrollMaxTicks
+        if .nameTick >= .nameEnd or
+           not .isVisible() or
+           .surface!.isMinimized or
+           .app().isReducedMotion()
+        {
+            .resetNameScroll()
+        }
+
+        if .nameRow < .rows.count
+        {
+            .invalidateRect(.rowRect(.nameRow))
+        }
+    }
+
+    mtd impl onNotifyEvent(evt: *NotifyEvent)
+    {
+        evt.accepted = false
+        if evt.kind != .ChildFocusChanged
+        {
+            return
+        }
+
+        let focus = .focusedWindow()
+        if focus and focus.parent == me
+        {
+            var rect = focus.position
+            if focus is ViewerHomeTarget as target
+            {
+                rect = target.rect()
+            }
+
+            let client = .clientRect()
+            let margin = .themeMetrics().focusRing_Size + .themeMetrics().focusRing_Offset
+            if rect.y < client.y + .stripInset() + margin
+            {
+                .scrollBy(rect.y - client.y - .stripInset() - margin)
+            }
+            else if rect.bottom() > client.bottom() - margin
+            {
+                .scrollBy(rect.bottom() - client.bottom() + margin)
+            }
+        }
+
+        .invalidate()
     }
 
     mtd impl onTaskEvent(evt: *TaskEvent)
@@ -1509,21 +1864,35 @@ impl IWnd for ViewerHome
         }
 
         .preview.wait()
-        let index = .previewRow
-        .previewRow = Swag.U64.Max
-        if index < .rows.count and .rows[index].file == .preview.path and .preview.image.isValid()
+        if .retiring
         {
-            let uploaded = .app().renderer.addImage(.preview.image)
-            if uploaded.isValid()
-            {
-                if .rows[index].texture.isValid()
-                {
-                    .app().renderer.removeTexture(ref .rows[index].texture)
-                }
+            .preview.image = {}
+            return
+        }
 
-                .rows[index].texture = uploaded
-                .rows[index].framing = ThumbnailFraming.fromImage(ref .preview.image)
+        for ref row in .rows where row.file == .preview.path
+        {
+            if .preview.image.isValid()
+            {
+                let uploaded = .app().renderer.addImage(.preview.image)
+                if uploaded.isValid()
+                {
+                    if row.texture.isValid()
+                    {
+                        .app().renderer.removeTexture(ref row.texture)
+                    }
+
+                    row.texture = uploaded
+                    row.framing = ThumbnailFraming.fromImage(ref .preview.image)
+                }
             }
+            else if .preview.failure != .None and row.texture.isValid()
+            {
+                .app().renderer.removeTexture(ref row.texture)
+                row.texture = {}
+            }
+
+            break
         }
 
         .preview.image = {}
@@ -1533,10 +1902,9 @@ impl IWnd for ViewerHome
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        .folders.task.cancel()
+        .cancelForRetirement()
         .folders.wait()
         .folders.executor.close()
-        .preview.task.cancel()
         .preview.wait()
         .previewExecutor.close()
         for ref row in .rows where row.texture.isValid()
@@ -1596,6 +1964,7 @@ impl IWnd for ViewerHome
         switch evt.kind
         {
         case .Enter, .Move:
+            .updateNameHover(pos)
             let picture = .pictureAt(pos)
             let place   = .placeAt(pos)
             let action  = .actionAt(pos)
@@ -1604,17 +1973,32 @@ impl IWnd for ViewerHome
                action != .hoveredAction or
                not .pointerIn
             {
+                let placeChanged = place != .hoveredPlace
+                let hadTip       = not .toolTip.isEmpty()
                 .hovered       = picture
                 .hoveredPlace  = place
                 .hoveredAction = action
                 .pointerIn     = true
                 .layoutRemoveButton()
+                if evt.kind == .Move and placeChanged
+                {
+                    if not .toolTip.isEmpty()
+                    {
+                        .app().toolTip.show(me, evt.surfacePos, .toolTip)
+                    }
+                    else if hadTip
+                    {
+                        .app().toolTip.hide()
+                    }
+                }
+
                 .invalidate()
             }
 
             evt.accepted = false
 
         case .Leave:
+            .updateNameHover(pos)
             let picture = .pictureAt(pos)
             .hovered       = picture
             .hoveredPlace  = .placeAt(pos)
@@ -1628,18 +2012,11 @@ impl IWnd for ViewerHome
 
         case .Pressed where evt.button == .Left:
             .setFocus()
-            switch .actionAt(pos)
+            let action = .actionAt(pos)
+            if action < .actionTargets.count
             {
-            case 0:
-                .sendCommandEvent(ViewerCommands.Open)
+                .openAction(action)
                 return
-
-            case 1:
-                .sendCommandEvent(ViewerCommands.Explore)
-                return
-
-            default:
-                break
             }
 
             let place = .placeAt(pos)
@@ -1651,7 +2028,7 @@ impl IWnd for ViewerHome
                     return
                 }
 
-                .window.openExplorer(String.from(.places[place].folder))
+                .openPlace(place)
                 return
             }
 

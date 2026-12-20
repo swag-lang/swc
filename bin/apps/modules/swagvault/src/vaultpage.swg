@@ -10,7 +10,7 @@ const PageColumnWidth = 584_f32     // Width of the column the words of a page s
 const PageGutter      = 32_f32      // Least air kept between the column and a window edge.
 const PageTop         = 64_f32      // Distance from the top of the window to the head of a page.
 const PageFoot        = 48_f32      // The foot of the window; a centred column is centred above it.
-const ListTop         = 64_f32      // Distance from the strip to the title of the list, which has no way back above it.
+const ListTop         = 64_f32      // Distance from the strip to the title of the list.
 const PageTitleSize   = 40_u32      // Size of a page title.
 const PageNavGap      = 16_f32      // Air between page navigation and the title below it.
 const PageHeadGap     = 32_f32      // Air between the head of a page and what it introduces.
@@ -41,13 +41,7 @@ impl PageHead
         var helpLabel: maybe *Label
         if help
         {
-            with let label = Label.create(column, help, {}, null, .WordWrap | .SecondaryText | .AutoHeight)
-            {
-                .margin.y = 8
-                .setTextAlignment(.Left, .Top)
-            }
-
-            helpLabel = label
+            helpLabel = createPageHelp(column, help)
         }
 
         return PageHead{back, titleLabel, helpLabel}
@@ -90,6 +84,17 @@ func createPageTitle(parent: *Wnd, title: string)->*Label
     return result
 }
 
+func createPageHelp(parent: *Wnd, text: string)->*Label
+{
+    with let result = Label.create(parent, text, {}, null, .WordWrap | .SecondaryText | .AutoHeight)
+    {
+        .margin.y = 8
+        .setTextAlignment(.Left, .Top)
+    }
+
+    return result
+}
+
 // Creates a quiet word that acts: its words alone, a ground only under the pointer.
 //
 // Its words line up with the column it stands in, so the ground it shows under the pointer reaches
@@ -108,7 +113,7 @@ func createQuietLink(parent: *Wnd, text: string)->*IconButton
     return result
 }
 
-// Returns the width, horizontal position and top shared by the page columns and navigation.
+// Returns the width, horizontal position and top shared by the page columns.
 func pageColumnBounds(roomWidth: f32)->Math.Rectangle
 {
     let width = Math.min(PageColumnWidth, Math.max(0, roomWidth - 2 * PageGutter))

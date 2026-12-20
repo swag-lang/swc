@@ -127,6 +127,16 @@ impl ViewerPrivacy
         return {}
     }
 
+    // A closing view can pass on known provenance without resolving an offline path again.
+    mtd shareKnownPolicy(path: string, target: *ViewerPrivacy)
+    {
+        for ref source in .sources where Path.equals(source.path, path)
+        {
+            target.track(path, source.policy)
+            return
+        }
+    }
+
     mtd inherit(path, origin: string)
     {
         var inherited = .policy(origin)
@@ -231,7 +241,9 @@ impl ViewerPrivacy
 
         for index in reversed(.window.folderViews.count) where .forgetPrivatePath(.window.folderViews[index].path)
         {
-            .keepFolderView(ref .folderViews, .window.folderViews[index])
+            var state = .window.folderViews[index]
+            state.mode = .Auto
+            .keepFolderView(ref .folderViews, state)
             .window.folderViews.removeAtOrdered(index)
         }
 
@@ -336,7 +348,13 @@ impl ViewerPrivacy
             other.removeAtOrdered(index)
         }
 
-        .keepFolderView(views, state)
+        var saved = state
+        if not retain
+        {
+            saved.mode = .Auto
+        }
+
+        .keepFolderView(views, saved)
     }
 
     private mtd keepFolderView(views: *Array!{ExplorerFolderState}, state: ExplorerFolderState)

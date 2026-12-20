@@ -59,6 +59,7 @@ internal func boardWindow(host: *Testing.HeadlessHost, light: bool, films: bool,
 
     explorer.generation += 1
     explorer.entries.clear()
+    explorer.setMode(.Medium)
     return window
 }
 
@@ -151,12 +152,12 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
         for command, index in ViewerCommands.Modes
         {
             window.sendCommandEvent(command)
-            Swag.require(cast(u64, explorer.mode) == index)
+            Swag.require(explorer.modeChoice == ExplorerModeValues[index])
             Swag.require(window.sendComputeCommandStateEvent(command).checked)
             for board in ViewerCommands.Boards
             {
                 let state = window.sendComputeCommandStateEvent(board)
-                Swag.require(state.hidden == (index < cast(u64, ExplorerMode.Small)))
+                Swag.require(state.hidden == not explorer.isThumbnailView())
             }
         }
 

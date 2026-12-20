@@ -69,7 +69,7 @@ using Core, Gui, Pixel
         else if app.mouseCapture() is MenuCtrl as menu
         {
             Swag.require(menu.items.count == 2)
-            Swag.require(menu.items[0]!.icon.color == app.theme.colors.arc)
+            Swag.require(menu.items[0]!.icon.color == app.theme.colors.fileKind_Folder)
             if not (expect Testing.verifyNativePresentation(unwrap dialog.surface))
             {
                 return

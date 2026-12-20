@@ -18,7 +18,8 @@ using Swag, Core, Gui, Pixel
     host.notify(.ThemeChanged)
     let panel = testOpenResidentPanel(ref host, main, .Centered)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(ref image, "resident.hub.encre")
+    let golden = ClipboardSurvivesExit ? "resident.hub.encre" : "resident.hub.encre.linux"
+    Pixel.Testing.assertImageGolden(ref image, golden)
 }
 
 // The keyboard selects the active-window capture beside the latest copied image in Papier.
@@ -44,7 +45,52 @@ using Swag, Core, Gui, Pixel
     panel.sendEvent(ref down)
     Swag.require(down.accepted)
     var image = host.renderSurface(unwrap panel.surface)
-    Pixel.Testing.assertImageGolden(ref image, "resident.hub.keyboard.papier")
+    let golden = ClipboardSurvivesExit ? "resident.hub.keyboard.papier" : "resident.hub.keyboard.papier.linux"
+    Pixel.Testing.assertImageGolden(ref image, golden)
+}
+
+// The tray notice displays the bounded clipboard image without another line of instructions.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let main = testSetupSurfaceMain(ref host)
+    defer
+    {
+        host.shutdown()
+        g_Main = null
+    }
+
+    host.theme.setDark()
+    host.notify(.ThemeChanged)
+    main.clipboardPreview = testFramePicture(80, 8).fittedInside(120, 56)
+    main.showResidentNotice(appStrings().msg_Copied, "", preview: main.clipboardPreview)
+    var image = host.renderSurface(unwrap main.residentNotice!.surface)
+    Pixel.Testing.assertImageGolden(ref image, "resident.notice.copied.encre")
+}
+
+// The French title wraps on a narrow card while leaving room for the preview and close button.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let main = testSetupSurfaceMain(ref host)
+    defer
+    {
+        host.shutdown()
+        g_Main = null
+    }
+
+    host.theme.setLight()
+    host.theme.metrics.trayNotice_Width = host.theme.metrics.trayNotice_MinWidth
+    defer discard catch host.app.setLanguage(Gui.ReferenceLanguage)
+    expect host.app.setLanguage("fr")
+    host.notify(.ThemeChanged)
+
+    main.clipboardPreview = testFramePicture(135, 8).fittedInside(44, 56)
+    main.showResidentNotice(appStrings().msg_Copied, "", preview: main.clipboardPreview)
+    var image = host.renderSurface(unwrap main.residentNotice!.surface)
+    Pixel.Testing.assertImageGolden(ref image, "resident.notice.narrow.fr.papier")
 }
 
 // The same home opened from the notification-area icon, in French and Papier on two monitors.

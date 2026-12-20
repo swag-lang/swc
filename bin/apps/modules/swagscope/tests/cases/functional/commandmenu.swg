@@ -173,13 +173,15 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
     {
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         let application = unwrap host.capturedPopupMenu()
-        var found: bool
-        for item in application.items where item and item.id == ViewerCommands.Quit
-        {
-            found = item.name.text == appStrings().cmd_Quit
-        }
-
-        Swag.require(found)
+        let items = application.items
+        Swag.require(items.count == 7)
+        Swag.require(items[0]!.id == ViewerCommands.GeneralOptions)
+        Swag.require(items[1]!.separator)
+        Swag.require(items[2]!.name.text == Gui.strings().appearance_Theme and items[2]!.popup != null)
+        Swag.require(items[3]!.name.text == Gui.strings().appearance_Language and items[3]!.popup != null)
+        Swag.require(items[4]!.separator)
+        Swag.require(items[5]!.id == ViewerCommands.About)
+        Swag.require(items[6]!.id == ViewerCommands.Quit and items[6]!.name.text == appStrings().cmd_Quit)
         Swag.require(host.dismissPopupMenu())
     })
 }

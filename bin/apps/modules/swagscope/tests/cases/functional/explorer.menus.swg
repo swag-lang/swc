@@ -465,6 +465,8 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     Swag.require(explorer.mode == .Medium)
     window.sendCommandEvent(ViewerCommands.Boards[1])
     Swag.require(explorer.forced and explorer.forcedBoard == .Grid and explorer.grid.board == .Grid)
+    chooseInViewSheet(explorer, [appStrings().explore_View, appStrings().explore_Auto])
+    Swag.require(explorer.modeChoice == .Auto)
     Swag.require(explorer.modeMenu.text().count == 0 and explorer.modeMenu.icon.index == cast(s32, ThemeIcons.Options))
 }
 

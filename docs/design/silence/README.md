@@ -69,6 +69,7 @@ writes a third theme.
 | Critical | `#FF6B6B` on `rgba(255,107,107,.12)` | `#C42B2B` on `#FBE9E9` | Errors |
 | Caution | `#F2B544` on `rgba(242,181,68,.12)` | `#A36A00` on `#FBF1DC` | Warnings |
 | Live | `#4ADE80` | `#15803D` | The dot of something running now: a mounted drive |
+| Folder | `#C98E7C` | `#8F503F` | Folder glyphs in lists and mosaics. Also tints the folder silhouette in thumbnails. |
 
 Comparisons use Removed (Critical ink) and Added (Live ink) in both palettes. Whole lines use a
 12% tint and changed characters use a 30% tint. A minus or plus in the gutter carries the meaning
@@ -752,6 +753,11 @@ the screen to its work.
     shows its direction with a chevron. If both cannot fit, they move together into the View sheet.
     In Details the column headers carry the sort.
   - **View.** The sliders button opens a sheet for the listing mode and **Filter by type**.
+    **Auto** is the default listing mode. It uses medium thumbnails when at least 60% of the
+    immediate entries are supported images, videos or 3D scenes. Volume roots, empty folders and
+    archives open in Details with Auto. The calculation uses the complete listing and stays
+    independent of filters or thumbnail loading. A manual mode is saved for that location until
+    the reader selects Auto. In private folders it applies only to the current visit.
     Settings apply as they are chosen and the sheet stays open for further changes. A press
     outside dismisses it. Archives offer **Extract All**. Thumbnail views offer **Captions** and
     **Organization** (automatic, grid, covers or posters). Film and music thumbnails also offer
@@ -866,13 +872,14 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   together. The places stand in a column of 260 beside the reading, or under it when the page is
   narrower than 720, as one list in sections: **Pinned** (a filled star, unpinned by the star that replaces
   the detail under the hand), **Folders** (the system's desktop, documents, downloads, pictures,
-  videos and music), **Drives** (a line case glyph, and the room left in faint mono) and **Recent
-  Folders** (the folders explored lately, at most six). A row is a glyph, the name, and faint mono
-  at its end — the folder it lives in, or the room left; the row under the hand is raised. A place
-  that does not answer stays listed, faded and marked unavailable, and reports its failure only
-  when opened. A folder appears once on the page, in its first section. The page scrolls when it is
-  taller than the window, with a thin thumb at its edge. **Places**, at the end of the Explorer's
-  address menu and in the lens, shows this page. Older entries are in the lens under `/`.
+  videos and music), **Drives** (a line case glyph) and **Recent Folders** (the folders explored
+  lately, at most six). Pinned and recent folders show their parent in faint mono. The row under
+  the hand is raised. An unavailable drive or pinned folder stays listed with the critical glyph.
+  Places appear before their availability checks finish. Tab reaches the recent tiles, actions
+  and places, and scrolls the focused item into view. A long tile name scrolls on hover. A folder
+  appears once on the page, in its first section. The page scrolls when taller than the window,
+  with a thin thumb at its edge. **Places**, at the end of the Explorer's address menu and in the
+  lens, shows this page. Older entries are in the lens under `/`.
 
 ![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
 
@@ -941,11 +948,14 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   or the editor's lens. A notice confirms that Capture is still running. The icon opens a
   transient menu with the same capture commands. Opening the capture window or the editor
   removes the icon. Quit at the end of the menu and the work window's close button both exit.
+- On Windows, Copy Area and Quit in the capture window selects a rectangle, copies it and exits.
+  Canceling the selection returns to the capture window. Copy and Quit is also available in the
+  in-place destination menu for captures started outside resident mode.
 - Capture temporarily clears its controls from the screen. Canceling brings back the work
   window it started from, and a capture already launched from resident mode stays behind the icon.
   The Editor destination and the in-place editor's Open in Editor action open the full editor.
   Copy from the capture window brings it back with a preview of the last copied screen capture.
-  In resident mode a notice confirms the copy, and the preview appears when the menu opens.
+  In resident mode a three-second notice confirms the copy with the same preview as the menu.
   Copy from the editor returns to the editor.
 
 ![Resident hub, Encre](imgs/capture.hub.png) ![Hub keyboard selection, Papier](imgs/capture.hub.keyboard.paper.png)
@@ -969,13 +979,15 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
 - Editing in place, right after a capture: the desktop stays dimmed and the captured zone
   stands in full light with a white hairline edge, its size in a mono chip and Arc handles that
   still move its edges. The annotations are drawn on it directly. One floating bar hangs under
-  the zone (above it, or beside it, when the screen has no room): the tools as glyphs with the
-  chosen one on the Arc ground, the colour, then the destinations in words — Pin, Editor,
-  Save… — and Copy as the primary action, and a faint `×`. The tools end with Pixelate, which
-  hides what must not leave the screen before the copy. The keys stand at the foot: Enter
-  copies and closes, `Ctrl+S` saves, `Esc` cancels.
+  the zone (above it, or beside it, when the screen has no room). The tools appear as glyphs,
+  with the chosen one on the Arc ground, followed by the colour, a save icon, a labeled
+  destination, a quiet chevron, and a faint `×`. The menu offers Copy, Pin, and Open in Editor.
+  The last successful destination becomes the primary button and Enter action after restart
+  as well. Copy is the initial destination. Copy and Quit applies only to the current capture.
+  The tools end with Pixelate, which hides what must not leave the screen before the copy.
+  The hints name the current Enter action, `Ctrl+S` to save, and `Esc` to cancel.
 
-  ![Editing in place](imgs/capture.inplace.png) ![Editing in place, Papier](imgs/capture.inplace.paper.png)
+  ![Editing in place](imgs/capture.inplace.png) ![In-place destinations, Papier](imgs/capture.inplace.paper.png)
 - Library: page title, folders as text tabs with mono counts, tags as chips (chosen in Arc),
   a grid of captures, rating and dates in mono. The lens at rest offers what can be done with
   the chosen captures — open, export, tags, favourite, move to a folder, delete — and their
@@ -1091,9 +1103,11 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   Under a hairline, a faint hint invites the user to drop a vault file on the window. About
   describes the algorithms that protect the vault.
   The home keeps no hint line, and neither does the list of vaults.
-- Create, progress and options are pages with a back link, not tabs: a calm form with the
-  capacity in large type; the randomisation progress as a huge percentage over an Arc line;
-  options as rows with a title, a help paragraph and an Arc switch.
+- Create and progress keep their page navigation. The create form shows capacity in large type,
+  and progress shows the randomisation percentage over an Arc line.
+- The caption's settings gear opens Options from the vault list and stays pressed while the page
+  is open. The gear and the close button beside the Options title both return to the vault list.
+  The options remain rows with a title, a help paragraph and an Arc switch.
 - Resident mode is an explicit option, off for existing settings. Closing the window hides it
   behind its notification-area icon while mounts, operations and security monitoring continue.
   Reducing the window keeps the ordinary taskbar behavior. Activating the icon restores the
@@ -1137,16 +1151,16 @@ sentence; GUI and Pixel own wrapping, baseline alignment, hit testing and state 
 
 **Kinds of file.** In every control — listings, menus, breadcrumbs, buttons and the lens — a
 file's glyph carries one quiet hue of its kind: pictures green, films violet, sounds amber, code
-slate, paged documents old rose, archives sand. Folders carry Arc; plain files without a defined
-kind keep the neutral ink. The hue belongs to the glyph, including on hover and selection. The
-name and facts stay neutral, while the row uses the ordinary hover and selection grounds. A cell
+slate, paged documents old rose, archives sand and folders terracotta. Plain files without a
+defined kind use neutral ink. Tinted glyphs keep their hue on hover and selection. The folder
+silhouette in a thumbnail takes a 12% tint of the Folder color over Raised, with a matching
+hairline tinted over Line. The name and facts stay neutral, and Arc marks the selection. A cell
 showing a real preview (a poster, a cover, a page) has no glyph and so no hue. Each theme has its
 own set, deepened on Papier. `Theme.icon` assigns these colors, `Theme.fileGlyph` resolves the kind
 from a name, and `Icon.paint` applies the defined color before the control's fallback ink.
 
-![Neutral and tinted kinds in Encre](imgs/scope.tints.png)
-
-![Neutral and tinted kinds in Papier](imgs/scope.tints.paper.png)
+See the mixed-folder renders in [Encre](imgs/scope.explorer.mixed.png) and
+[Papier](imgs/scope.explorer.mixed.paper.png).
 
 Interface icons are outline glyphs on a 16 grid, 1.4 stroke, round caps and joins, no fill except
 for a deliberate dot or play triangle. Application icons keep their two-colour tile (Voltage glyph

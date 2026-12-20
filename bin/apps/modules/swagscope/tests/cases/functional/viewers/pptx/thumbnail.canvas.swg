@@ -80,7 +80,7 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
     Swag.require(image.pixelColor(4, 16) == Color.fromRgb(255, 255, 255))
 }
 
-// Missing images and backgrounds supplied by a theme or layout leave the text readable.
+// The cover keeps its canvas and positioned text with a missing image or an inherited background.
 #test
 {
     const Picture             = """
@@ -110,8 +110,23 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
     {
         let file = expect storePreviewCanvas(cover, inheritBackground: index == 2)
         defer discard catch File.delete(file)
-        let image = expect thumbnail(file, 96)
-        Swag.require(image.isValid() and image.height == 96 and image.width < image.height)
+        let image = expect thumbnail(file, 128)
+        Swag.require(image.isValid() and image.width == 128 and image.height == 72)
+
+        var ink: u32
+        for y in 7 to 29
+        {
+            for x in 13 to 64
+            {
+                let color = image.pixelColor(x, y)
+                if color.r < 160 and color.g < 160 and color.b < 160
+                {
+                    ink += 1
+                }
+            }
+        }
+
+        Swag.require(ink > 0, "the preview should retain text at its authored position")
     }
 }
 
@@ -130,14 +145,14 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
     {
         let file = expect storePreviewCanvas(Cover, hiddenSlides: hiddenSlides)
         defer discard catch File.delete(file)
-        let image = expect thumbnail(file, 96)
+        let image = expect thumbnail(file, 128)
         if hiddenSlides == 8
         {
             Swag.require(not image.isValid())
         }
         else
         {
-            Swag.require(image.isValid() and (image.width > image.height) == (hiddenSlides == 6))
+            Swag.require(image.isValid() and image.width == 128 and image.height == 72)
         }
     }
 }

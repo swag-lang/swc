@@ -565,7 +565,14 @@ namespace
         return targets;
     }
 
-    bool appendConstantFunctionJitRoots(Sema& sema, const SymbolFunction& symFn, SmallVector<SymbolFunction*>& roots, std::span<SymbolFunction* const> functions)
+    enum class ConstantJitRootsUpdate
+    {
+        Unchanged,
+        Added,
+        UnpublishedTarget,
+    };
+
+    ConstantJitRootsUpdate appendConstantFunctionJitRoots(Sema& sema, const SymbolFunction& symFn, SmallVector<SymbolFunction*>& roots, std::span<SymbolFunction* const> functions, bool optionalFold)
     {
         // Targets already in the run's call graph add no roots. Reuse a flat table
         // per worker because each module performs thousands of compile-time calls.
@@ -602,6 +609,12 @@ namespace
             {
                 if (seenFunctions.contains(target))
                     continue;
+
+                // An optional fold cannot publish a reflected method just to read its
+                // address. The method may need the body currently considering the fold.
+                if (optionalFold && allowUnresolved && !target->isForeign() && !target->jitEntryAddress())
+                    return ConstantJitRootsUpdate::UnpublishedTarget;
+
                 if (!isIncludableConstantJitDependency(*target))
                     continue;
 
@@ -624,7 +637,7 @@ namespace
             }
         }
 
-        return changed;
+        return changed ? ConstantJitRootsUpdate::Added : ConstantJitRootsUpdate::Unchanged;
     }
 
     void buildJitOrderWithNativeRoots(Sema& sema, const SymbolFunction& symFn, SmallVector<SymbolFunction*>& out, std::span<SymbolFunction* const> extraRoots = {})
@@ -701,7 +714,7 @@ namespace
         return !sema.compiler().srcView(symFn.srcViewRef()).isRuntimeFile();
     }
 
-    Result prepareJitFunction(Sema& sema, SymbolFunction& symFn);
+    Result prepareJitFunction(Sema& sema, SymbolFunction& symFn, bool* declinedFold = nullptr);
 
     Result prepareJitSetupRuntimeFunction(Sema& sema, const SymbolFunction& symFn)
     {
@@ -729,13 +742,7 @@ namespace
         return currentFn;
     }
 
-    Result prepareJitFunctionImpl(Sema& sema, SymbolFunction& symFn);
-    Result prepareJitFunction(Sema& sema, SymbolFunction& symFn)
-    {
-        return prepareJitFunctionImpl(sema, symFn);
-    }
-
-    Result prepareJitFunctionImpl(Sema& sema, SymbolFunction& symFn)
+    Result prepareJitFunction(Sema& sema, SymbolFunction& symFn, bool* declinedFold)
     {
         TaskContext& ctx = sema.ctx();
 
@@ -843,7 +850,13 @@ namespace
                 SWC_RESULT(function->emit(ctx));
             }
 
-            if (!appendConstantFunctionJitRoots(sema, symFn, constantRoots, stableJitOrder.span()))
+            const auto update = appendConstantFunctionJitRoots(sema, symFn, constantRoots, stableJitOrder.span(), declinedFold != nullptr);
+            if (update == ConstantJitRootsUpdate::UnpublishedTarget)
+            {
+                *declinedFold = true;
+                return Result::Continue;
+            }
+            if (update == ConstantJitRootsUpdate::Unchanged)
                 break;
         }
 
@@ -1548,7 +1561,10 @@ Result SemaJIT::tryRunConstCall(Sema& sema, SymbolFunction& calledFn, AstNodeRef
 
     if (!calledFn.isForeign())
     {
-        SWC_RESULT(prepareJitFunction(sema, calledFn));
+        bool declinedFold = false;
+        SWC_RESULT(prepareJitFunction(sema, calledFn, optionalFold ? &declinedFold : nullptr));
+        if (declinedFold)
+            return Result::Continue;
         unstableMetadata = unstableMetadata || hasUnpublishedFunctionConstants(sema, calledFn);
         if (unstableMetadata && optionalFold)
             return Result::Continue;

@@ -148,15 +148,3 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
-
-### compiler.frontend.018 — A constant call that reflects its own method reports a false cycle
-
-- Evidence: `bin/unittests/jit/reflection/deferred_constant_closure.swg` fails with
-  `sema_err_cyclic_dependency` ("forwardedMethod -> get -> forwardedMethod") depending on the job
-  schedule: `swc test --file <it> --no-output --num-cores 1` failed 12 of 12 runs with the
-  DevMode compiler and 30 of 30 with the Release one, `--num-cores 4` about 5 of 12, while the
-  published Linux compiler passed every run. The reader `get()` evaluates
-  `#run forwardedMethod()`, and `forwardedMethod` reads the method table of the struct that owns `get()`.
-- Next: make the reflected method list available to a constant call that runs inside a method of the
-  same type without waiting on that method's body, or report the cycle on every schedule.
-- Done when: the test passes on every `--num-cores` value.

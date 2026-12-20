@@ -20,13 +20,15 @@ using Core, Gui, Pixel
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
 
-    // Model a volume root without listing the test machine's own drives.
-    explorer.listing.path = "Z:/"
-    explorer.requested    = explorer.listing.path
+    // Use a native root and a fixed breadcrumb caption without listing the host's drives.
+    const Root = #os == Swag.TargetOs.Windows ? "Z:/" : "/"
+    explorer.listing.path = Root
+    explorer.requested    = Root
     explorer.address.breadcrumb.clear()
-    explorer.address.breadcrumb.addItem("Z:/", hasArrow: false, tag: "Z:/")
-    explorer.address.setText("Z:/")
+    explorer.address.breadcrumb.addItem("Z:/", hasArrow: false, tag: Root)
+    explorer.address.setText(Root)
     explorer.address.refreshPath()
+    Swag.require(not explorer.canGoUp())
     for name in ["Archives", "Documents", "Photos"]
     {
         explorer.entries.add({name: name, directory: true, attempted: true})

@@ -1328,6 +1328,7 @@ func inlineHost(first, second: s32)->s32
     cmdLine.command     = CommandKind::Test;
     cmdLine.buildCfg    = "release";
     cmdLine.backendKind = Runtime::BuildCfgBackendKind::SharedLibrary;
+    cmdLine.targetOs    = Runtime::TargetOs::Linux;
     cmdLine.debugInfo   = true;
     cmdLine.name        = "compiler_test_dwarf_inline";
     cmdLine.files.insert(sourcePath);

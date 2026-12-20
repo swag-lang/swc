@@ -8601,13 +8601,14 @@
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_beforeCopy" class="code-type">beforeCopy</td><td class="code-type">[30] *void</td><td></td></tr>
-<tr><td id="Win32_ID3D11DeviceContextVtbl_beforeFlush" class="code-type">beforeFlush</td><td class="code-type">[63] *void</td><td></td></tr>
+<tr><td id="Win32_ID3D11DeviceContextVtbl_beforeFlush" class="code-type">beforeFlush</td><td class="code-type">[62] *void</td><td></td></tr>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_beforeMap" class="code-type">beforeMap</td><td class="code-type">[14] *void</td><td></td></tr>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_CopyResource" class="code-type">CopyResource</td><td class="code-type">func(*<a href="#Win32_ID3D11DeviceContext">Win32.ID3D11DeviceContext</a>, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>)</td><td></td></tr>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_CopySubresourceRegion" class="code-type">CopySubresourceRegion</td><td class="code-type">func(*<a href="#Win32_ID3D11DeviceContext">Win32.ID3D11DeviceContext</a>, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>, u32, u32, u32, u32, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>, u32, maybe *const <a href="#Win32_D3D11_BOX">Win32.D3D11_BOX</a>)</td><td></td></tr>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_Flush" class="code-type">Flush</td><td class="code-type">func(*<a href="#Win32_ID3D11DeviceContext">Win32.ID3D11DeviceContext</a>)</td><td></td></tr>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_Map" class="code-type">Map</td><td class="code-type">func(*<a href="#Win32_ID3D11DeviceContext">Win32.ID3D11DeviceContext</a>, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>, u32, u32, u32, *<a href="#Win32_D3D11_MAPPED_SUBRESOURCE">Win32.D3D11_MAPPED_SUBRESOURCE</a>)-&gt;s32</td><td></td></tr>
 <tr><td id="Win32_ID3D11DeviceContextVtbl_Unmap" class="code-type">Unmap</td><td class="code-type">func(*<a href="#Win32_ID3D11DeviceContext">Win32.ID3D11DeviceContext</a>, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>, u32)</td><td></td></tr>
+<tr><td id="Win32_ID3D11DeviceContextVtbl_UpdateSubresource" class="code-type">UpdateSubresource</td><td class="code-type">func(*<a href="#Win32_ID3D11DeviceContext">Win32.ID3D11DeviceContext</a>, *<a href="#Win32_ID3D11Resource">Win32.ID3D11Resource</a>, u32, maybe *const <a href="#Win32_D3D11_BOX">Win32.D3D11_BOX</a>, *const void, u32, u32)</td><td></td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -17646,7 +17647,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">CreateWindowExW</span>(dwExStyle: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpClassName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, lpWindowName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, dwStyle: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, <span class="SCst">X</span>: <span class="STpe">s32</span>, <span class="SCst">Y</span>: <span class="STpe">s32</span>, nWidth: <span class="STpe">s32</span>, nHeight: <span class="STpe">s32</span>, hWndParent: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>, hMenu: <span class="SCst"><a href="#Win32_HMENU">HMENU</a></span>, hInstance: <span class="SCst"><a href="#Win32_HINSTANCE">HINSTANCE</a></span>, lpParam: <span class="SCst"><a href="#Win32_LPVOID">LPVOID</a></span>)-&gt;<span class="SCst"><a href="#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_D3D11CreateDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.D3D11CreateDevice</span> <a class="api-item-permalink" href="#Win32_D3D11CreateDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/d3d11.swg#L114">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_D3D11CreateDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.D3D11CreateDevice</span> <a class="api-item-permalink" href="#Win32_D3D11CreateDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/d3d11.swg#L117">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">D3D11CreateDevice</span>(pAdapter: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, <span class="SCst">DriverType</span>: <span class="STpe">u32</span>, <span class="SCst">Software</span>: <span class="SCst"><a href="#Win32_HMODULE">HMODULE</a></span>, <span class="SCst">Flags</span>: <span class="STpe">u32</span>, pFeatureLevels: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="STpe">u32</span>, <span class="SCst">FeatureLevels</span>: <span class="STpe">u32</span>, <span class="SCst">SDKVersion</span>: <span class="STpe">u32</span>, ppDevice: <span class="SKwd">maybe</span> **<span class="SCst"><a href="#Win32_ID3D11Device">ID3D11Device</a></span>, pFeatureLevel: <span class="SKwd">maybe</span> *<span class="STpe">u32</span>, ppImmediateContext: <span class="SKwd">maybe</span> **<span class="SCst"><a href="#Win32_ID3D11DeviceContext">ID3D11DeviceContext</a></span>)-&gt;<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -19669,6 +19670,7 @@
 "v|Win32.ID3D11DeviceContextVtbl.Flush|Win32_ID3D11DeviceContextVtbl_Flush|",
 "v|Win32.ID3D11DeviceContextVtbl.Map|Win32_ID3D11DeviceContextVtbl_Map|",
 "v|Win32.ID3D11DeviceContextVtbl.Unmap|Win32_ID3D11DeviceContextVtbl_Unmap|",
+"v|Win32.ID3D11DeviceContextVtbl.UpdateSubresource|Win32_ID3D11DeviceContextVtbl_UpdateSubresource|",
 "s|Win32.ID3D11DeviceVtbl|Win32_ID3D11DeviceVtbl|",
 "v|Win32.ID3D11DeviceVtbl.beforeContext|Win32_ID3D11DeviceVtbl_beforeContext|",
 "v|Win32.ID3D11DeviceVtbl.CreateTexture2D|Win32_ID3D11DeviceVtbl_CreateTexture2D|",

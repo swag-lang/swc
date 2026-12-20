@@ -168,12 +168,7 @@ public impl TextReader
                 try .readBuffer()
                 if .buffer.isEmpty()
                 {
-                    if seen & HighBytes
-                    {
-                        try validateUtf8(result)
-                    }
-
-                    return true
+                    break
                 }
 
                 continue

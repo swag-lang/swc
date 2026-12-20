@@ -2,15 +2,21 @@ using Core
 
 impl Image
 {
-    mtd const doFlip(dstImage: *Image)
+    private mtd const doFlip(destination: *Image)
     {
-        let mec = cast #unconst (*Image, me)
-        let f   = dstImage
-        mec.visitPixels(f, stride: .width)
+        if not .isValid()
         {
-            let dstImage = cast(*Image, userData)
-            let w8       = image.width * image.bytesPerPixel
-            Memory.copy(dstImage.pixels.storage() + (image.height - y - 1) * w8, pix, cast(u64, w8))
+            Swag.panic("cannot flip an invalid image", #curlocation)
+        }
+
+        let source   = .pixels.storage()
+        let target   = destination.pixels.storage()
+        let height   = cast(u64, .height)
+        let rowBytes = cast(u64, .rowStride)
+        parallel for |source, target, height, rowBytes| row in height
+        {
+            let reversed = height - row - 1
+            Memory.copy(target + reversed * rowBytes, source + row * rowBytes, rowBytes)
         }
     }
 

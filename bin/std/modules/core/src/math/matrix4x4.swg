@@ -46,8 +46,10 @@ impl Matrix4x4
     {
         Swag.assert(verticalFov > 0 and verticalFov < ConstF32.Pi)
         Swag.assert(aspect > 0 and nearPlane > 0 and farPlane > nearPlane)
-        let focal  = 1 / tan(verticalFov / 2)
-        var result = Matrix4x4.createIdentity()
+        // The single-precision tangent can round differently across C libraries.
+        let halfTangent = cast(f32, tan(cast(f64, verticalFov) * 0.5))
+        let focal       = 1 / halfTangent
+        var result      = Matrix4x4.createIdentity()
         result.m[0, 0] = focal / aspect
         result.m[1, 1] = focal
         result.m[2, 2] = (farPlane + nearPlane) / (nearPlane - farPlane)

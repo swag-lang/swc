@@ -289,6 +289,11 @@ using Swag
     Swag.require(restored.isEqualEpsilon({1, 1, 1}, 0.001))
     Swag.require(Math.isEqualEpsilon(Math.Matrix4x4.createPerspective(Math.ConstF32.PiBy2, 1, 1, 10).m[1, 1], 1, 0.0001))
 
+    // The 58-degree field of view must produce the same focal scale on every host.
+    let verticalFov = cast #bit (f32, 0x3F81_92C0_u32)
+    let perspective = Math.Matrix4x4.createPerspective(verticalFov, 1, 1, 10)
+    Swag.require(cast #bit (u32, perspective.m[1, 1]) == 0x3FE6_EB09)
+
     let view = Math.Matrix4x4.createLookAt({0, 0, 1}, {0, 0, 0}, Math.Vector3.UnitY)
     Swag.require(view.transformPoint({0, 0, 1}).isEqualEpsilon(Math.Vector3.Zero, 0.001))
     Swag.require(view.transformPoint(Math.Vector3.Zero).isEqualEpsilon({0, 0, -1}, 0.001))

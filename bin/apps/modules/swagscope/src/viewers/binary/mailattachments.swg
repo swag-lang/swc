@@ -59,8 +59,9 @@ func extractMailAttachments(report: *const Report, folder: string)->MailExtractR
     var used: Array!{String}
     for attachment, index in report.attachments
     {
-        var name = attachmentFileName(attachment.name.toString(), index)
-        var copy = 1_u32
+        let original = attachmentFileName(attachment.name.toString(), index)
+        var name     = original
+        var copy     = 1_u32
         while true
         {
             var duplicate = false
@@ -76,8 +77,8 @@ func extractMailAttachments(report: *const Report, folder: string)->MailExtractR
             }
 
             copy += 1
-            let base = Path.fileNameWithoutExtension(attachment.name.toString()) orelse ""
-            let tail = Path.extension(name.toString()) orelse ""
+            let base = Path.fileNameWithoutExtension(original.toString()) orelse ""
+            let tail = Path.extension(original.toString()) orelse ""
             name = Format.toString("% (%)%", attachmentFileName(base, index), copy, tail)
         }
 

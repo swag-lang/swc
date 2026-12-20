@@ -704,17 +704,14 @@ private impl Reader
                     (not .thumbnail or .cellText.count < Xlsx.ThumbnailLabelRunes * 4)
             {
                 // A carriage return that opens a later paragraph duplicates the paragraph break.
-                var text = token.text
+                var text = token.text.toString()
                 if .paragraphs > 1 and
                    .cellText.count == .paragraphStart and
                    text.count and
                    text[0] == '\r'_u8
                 {
-                    text = text[1 to]
-                    if text.count and text[0] == '\n'_u8
-                    {
-                        text = text[1 to]
-                    }
+                    let prefix = text.count > 1 and text[1] == '\n'_u8 ? 2_u64 : 1_u64
+                    text = prefix < text.count ? text[prefix to] : ""
                 }
 
                 .cellText += text

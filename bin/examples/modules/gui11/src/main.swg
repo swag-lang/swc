@@ -855,7 +855,6 @@ func createRootView()
         app.maxRunFrame = 4 * SmokeFramesPerPage + 20
     }
 
-    applyTheme()
     surface.show()
     g_View!.applyLayout()
     restartLoops()

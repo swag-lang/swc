@@ -465,7 +465,6 @@ func createRootView()
         app.maxRunFrame = cast(u32, (MaxPages * ThemeVariantCount * TestFramesPerPage + 10))
     }
 
-    surface.show()
     applyTheme()
     surface.show()
     app.run()

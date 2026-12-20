@@ -9,15 +9,18 @@ struct OutlineCounter
     conics: u32
 }
 
-// Returns the OWNED path: a 'string' view would dangle as soon as the intermediate
-// 'Path.combine' results are dropped (caught by the owner-view escape analysis).
-func getTestFixturePath(fileName: string, loc = #callerlocation)->String
+private func testSourceRoot()->String
+{
+    let helpersDir = Path.directoryName(#curlocation.fileName)
+    return unwrap Path.directoryName(helpersDir)
+}
+
+// A fixture is required even if its contents are expected to fail parsing.
+func getTestFixturePath(fileName: string)->String
 {
     let extension = Path.extension(fileName) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot   = Path.combine(testSourceRoot(loc), "fixtures")
-    let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
-    let path          = Path.combine(extensionRoot, fileName)
+    let path = Path.combine(testSourceRoot(), "fixtures", String.toLower(extension[1 to]), fileName)
     Swag.require(File.exists(path))
     return path
 }
@@ -26,24 +29,24 @@ func loadFontBytes(fileName: string = "segoe-ui.ttf")->Array!{u8} => expect File
 
 func writeBigU32(buffer: *Array!{u8}, offset: u64, value: u32)
 {
-    buffer[offset + 0] = cast(u8, ((value >> 24) & 0xFF))
-    buffer[offset + 1] = cast(u8, ((value >> 16) & 0xFF))
-    buffer[offset + 2] = cast(u8, ((value >> 8) & 0xFF))
-    buffer[offset + 3] = cast(u8, (value & 0xFF))
+    buffer[offset]     = Math.byteAt(value, 3)
+    buffer[offset + 1] = Math.byteAt(value, 2)
+    buffer[offset + 2] = Math.byteAt(value, 1)
+    buffer[offset + 3] = Math.byteAt(value, 0)
 }
 
 func writeBigU16(buffer: *Array!{u8}, offset: u64, value: u16)
 {
-    buffer[offset]     = cast(u8, value >> 8)
-    buffer[offset + 1] = cast(u8, value & 0xFF)
+    buffer[offset]     = Math.byteAt(value, 1)
+    buffer[offset + 1] = Math.byteAt(value, 0)
 }
 
-func readBigU16(buffer: *Array!{u8}, offset: u64)->u16 => cast(u16, buffer[offset]) << 8 | buffer[offset + 1]
+func readBigU16(buffer: *Array!{u8}, offset: u64)->u16 => Math.make16(buffer[offset], buffer[offset + 1])
 
-func readBigU32(buffer: *Array!{u8}, offset: u64)->u32 => cast(u32, buffer[offset]) << 24 |
-                                                          cast(u32, buffer[offset + 1]) << 16 |
-                                                          cast(u32, buffer[offset + 2]) << 8 |
-                                                          buffer[offset + 3]
+func readBigU32(buffer: *Array!{u8}, offset: u64)->u32
+{
+    return Math.make32(buffer[offset], buffer[offset + 1], buffer[offset + 2], buffer[offset + 3])
+}
 
 // Wraps an sfnt font in WOFF1, compressing tables where zlib saves space.
 func buildWoffFont(sfnt: [..] const u8, reverseBlocks = false)->Array!{u8} fail
@@ -281,21 +284,3 @@ const Woff2Bytes:       [12] u8 = ['w'_u8, 'O'_u8, 'F'_u8, '2'_u8, 0x00, 0x01, 0
 // Rejected loads are caught by tests without weakening the successful face type.
 func checkFaceLoad(bytes: [..] const u8) fail { (try Face.load(bytes)).destroy() }
 func checkFaceLoadAt(bytes: [..] const u8, index: u32) fail { (try Face.loadAt(bytes, index)).destroy() }
-
-// Returns the module's test root for test cases and shared helpers.
-func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
-{
-    var directory = Path.directoryName(loc.fileName)
-    while directory != null
-    {
-        if Path.fileName(directory) == "cases" or Path.fileName(directory) == "helpers"
-        {
-            return unwrap Path.directoryName(directory)
-        }
-
-        directory = Path.directoryName(directory)
-    }
-
-    Swag.require(false, "test source is outside cases or helpers")
-    return ""
-}

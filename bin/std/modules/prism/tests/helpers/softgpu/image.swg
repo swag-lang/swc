@@ -65,18 +65,16 @@ func loadBlockFixture(name, extension: string,
     let answers     = expect File.readAllBytes(answerPath)
     Swag.require(texture.count == headerBytes + count * blockBytes)
     Swag.require(answers.count == count * texelBytes)
-    var result: Array!{u8}
+    var result: #returntype
+    result.reserve(count * (blockBytes + texelBytes))
+    let blocks = texture.toSlice()
+    let texels = answers.toSlice()
     for index in count
     {
-        for offset in blockBytes
-        {
-            result.add(texture[headerBytes + index * blockBytes + offset])
-        }
-
-        for offset in texelBytes
-        {
-            result.add(answers[index * texelBytes + offset])
-        }
+        let blockStart = headerBytes + index * blockBytes
+        let texelStart = index * texelBytes
+        result.add(blocks[blockStart until blockStart + blockBytes])
+        result.add(texels[texelStart until texelStart + texelBytes])
     }
 
     return result

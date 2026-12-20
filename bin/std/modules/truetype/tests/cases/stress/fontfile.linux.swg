@@ -19,7 +19,7 @@ using Swag, Core
 
     Memory.set(originalBytes + Blocks * BlockSize, 237, 13)
 
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-font-range-%.bin", Guid128.random().toString()))
+    let path = fontTempPath("font-range", "bin")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, original.toSlice())
     var stream = expect File.openRead(path)

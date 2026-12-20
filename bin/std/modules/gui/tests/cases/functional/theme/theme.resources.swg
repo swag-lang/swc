@@ -25,7 +25,7 @@ using Swag, Core, Pixel
     let originalWidth = original.theme.res.imgWidgets.width
     let originalAtlas = original.theme.res.icons.atlas
 
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_theme_%", Guid64.random()).toString())
+    let root   = Testing.tempFilePath("gui_theme_", "")
     let folder = Path.combine(root.toString(), "theme")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
@@ -79,7 +79,7 @@ using Swag, Core, Pixel
 #[Swag.TestTag("prompt7.paint.cache")]
 #test
 {
-    let root   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_theme_cache_%", Guid64.random()).toString())
+    let root   = Testing.tempFilePath("gui_theme_cache_", "")
     let folder = Path.combine(root.toString(), "theme")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
@@ -108,7 +108,7 @@ using Swag, Core, Pixel
 // A logical font name cannot alias different disk payloads in the process typeface cache.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_theme_font_%", Guid64.random()).toString())
+    let root = Testing.tempFilePath("gui_theme_font_", "")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
     let folder = Path.combine(root.toString(), "theme")

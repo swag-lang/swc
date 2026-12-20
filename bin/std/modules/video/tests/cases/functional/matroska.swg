@@ -225,7 +225,9 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(worst <= 4)
     }
 
-    const Variants   = ["xiph", "fixed", "ebml"]
+    const Variants   = [{lacing: "xiph", reference: "xiph-ebml"},
+                        {lacing: "fixed", reference: "fixed"},
+                        {lacing: "ebml", reference: "xiph-ebml"}]
     const Width      = 96_u64
     const Height     = 64_u64
     const ChromaW    = Width / 2
@@ -234,14 +236,15 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     const ChromaSize = ChromaW * ChromaH
     const FrameSize  = LumaSize + ChromaSize * 2
 
-    for variant in Variants
+    for fixture in Variants
     {
-        var reader = expect Reader.open(videoFixturePath(Format.toString("matroska-video-laced-%.mkv", variant)))
+        let variant = fixture.lacing
+        var reader  = expect Reader.open(videoFixturePath(Format.toString("matroska-video-laced-%.mkv", variant)))
         Swag.require(reader.width() == 96 and reader.height() == 64)
         Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
         Swag.require(Math.isEqualEpsilon(reader.durationInSeconds(), 0.08, 0.0001))
 
-        let reference = expect File.readAllBytes(videoFixturePath(Format.toString("matroska-video-laced-%.yuv", variant)).toString())
+        let reference = expect File.readAllBytes(videoFixturePath(Format.toString("matroska-video-laced-%.yuv", fixture.reference)).toString())
         Swag.require(reference.count == FrameSize * 2)
         var frame: PlanarFrame
         for rank in 2_u64

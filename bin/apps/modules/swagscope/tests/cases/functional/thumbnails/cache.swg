@@ -5,7 +5,7 @@ using Core, Pixel, Gui
 // Cleanup removes only old cache-shaped files and leaves unrelated files alone.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-cache-prune-%", Guid64.random()))
+    let root = Testing.tempFilePath("scope-cache-prune-", "")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
     let cached = Path.combine(root, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.png")
@@ -24,7 +24,7 @@ using Core, Pixel, Gui
 // Clearing removes Scope's cache entries without touching neighbouring application data.
 #test
 {
-    let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-cache-clear-%", Guid64.random()))
+    let root = Testing.tempFilePath("scope-cache-clear-", "")
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
     let cached = Path.combine(root, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.png")
@@ -152,7 +152,7 @@ using Core, Pixel, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(64, 64)
-    let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-no-codec-% (1982).mkv", Guid64.random()))
+    let source = Testing.tempFilePath("scope-no-codec-", " (1982).mkv")
     discard expect File.writeAllText(source, "not a decodable film")
     defer catch File.delete(source)
     let policy = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
@@ -196,7 +196,7 @@ using Core, Pixel, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(64, 64)
-    let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-broken-%.glb", Guid64.random()))
+    let source = Testing.tempFilePath("scope-broken-", ".glb")
     discard expect File.writeAllText(source, "not a scene")
     defer catch File.delete(source)
     let settings = ThumbnailSettings.cacheIdentity("", source)
@@ -236,7 +236,7 @@ using Core, Pixel, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(64, 64)
-    let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-staged-% (1982).mkv", Guid64.random()))
+    let source = Testing.tempFilePath("scope-staged-", " (1982).mkv")
     discard expect File.writeAllText(source, "fixture")
     defer catch File.delete(source)
     let policy   = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
@@ -268,7 +268,7 @@ using Core, Pixel, Gui
 
 #test
 {
-    let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-album-%", Guid64.random()))
+    let folder = Testing.tempFilePath("scope-album-", "")
     expect Directory.create(folder)
     defer catch Directory.delete(folder, recurse: true)
     let song  = Path.combine(folder, "01.flac")
@@ -289,7 +289,7 @@ using Core, Pixel, Gui
 {
     var host: Testing.HeadlessHost
     host.setup(64, 64)
-    let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-lazy-album-%", Guid64.random()))
+    let folder = Testing.tempFilePath("scope-lazy-album-", "")
     expect Directory.create(folder)
     defer catch Directory.delete(folder, recurse: true)
     let song = Path.combine(folder, "01.flac")

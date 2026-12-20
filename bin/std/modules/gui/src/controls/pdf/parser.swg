@@ -277,6 +277,18 @@ impl PdfParser
         }
     }
 
+    mtd encryptionPermissionMask(dictionary: u32)->u32 fail
+    {
+        // Some writers serialize the same 32-bit mask as an unsigned decimal integer.
+        let value = .integer(.dict(dictionary, "P"))
+        if value < Swag.S32.Min or value > Swag.U32.Max
+        {
+            fail InvalidFormatError{"PDF encryption permission mask is outside the 32-bit range"}
+        }
+
+        return cast #wrap (u32, value)
+    }
+
     private mtd initializeLegacyEncryption(dictionary: u32, password: [..] const u8) fail
     {
         let revision = .encryptionRevision
@@ -353,7 +365,7 @@ impl PdfParser
         defer Crypto.secureClear(fileKeyInput.toSlice())
         fileKeyInput.add(padded)
         fileKeyInput.add(owner)
-        let permission = cast #bit(u32, cast(s32, .integer(.dict(dictionary, "P"))))
+        let permission = try .encryptionPermissionMask(dictionary)
         for i in 4
         {
             fileKeyInput.add(cast(u8, (permission >> (i * 8)) & 0xFF))

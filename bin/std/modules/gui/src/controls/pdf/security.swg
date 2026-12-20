@@ -164,7 +164,7 @@ impl PdfParser
         var decoded: [16] u8
         defer Crypto.secureClear(decoded)
         try keyAes.decryptBlock(.nodes[permissions].text.toSlice(), decoded)
-        let flags = cast #bit(u32, cast(s32, .integer(.dict(dictionary, "P"))))
+        let flags = try .encryptionPermissionMask(dictionary)
         if Math.make32(decoded[3], decoded[2], decoded[1], decoded[0]) != flags or
            decoded[4] != 255 or
            decoded[5] != 255 or

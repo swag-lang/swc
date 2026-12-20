@@ -66,7 +66,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
     switch evt
     {
     case MouseEvent as mouseEvt where mouseEvt.kind == .Pressed or mouseEvt.kind == .Move:
-        if leftPressed or rightPressed
+        if cellSize > 0 and (leftPressed or rightPressed)
         {
             let pos = wnd.surfaceToLocal(mouseEvt.surfacePos)
             let x   = cast(s32, ((pos.x - board.x) / cellSize))
@@ -102,27 +102,34 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
             advanceGeneration(nextGeneration)
         }
 
-        // Paint grid
         painter.clear(Argb.White)
-        for column in 1 until GridSize - 1
+        // A cell needs room for both the grid lines and a visible interior.
+        let inset = cellSize >= 3 ? 1.0 : 0.0
+        if inset > 0
         {
-            let x         = board.x + column * cellSize
-            let y         = board.y + column * cellSize
             let boardSpan = cellSize * (GridSize - 2)
-            painter.drawRect(board.x + cellSize, y, boardSpan, cellSize, Argb.Black)
-            painter.drawRect(x, board.y + cellSize, cellSize, boardSpan, Argb.Black)
+            for column in 1 until GridSize - 1
+            {
+                let x = board.x + column * cellSize
+                let y = board.y + column * cellSize
+                painter.drawRect(board.x + cellSize, y, boardSpan, cellSize, Argb.Black)
+                painter.drawRect(x, board.y + cellSize, cellSize, boardSpan, Argb.Black)
+            }
         }
 
-        // Paint generation
-        for column in 1 to GridSize - 1
+        if cellSize > 0
         {
-            for row in 1 to GridSize - 1
+            let fillSize = cellSize - 2 * inset
+            for column in 1 until GridSize - 1
             {
-                if g_Grid[g_CurrentGeneration, column, row]
+                for row in 1 until GridSize - 1
                 {
-                    let x = board.x + column * cellSize
-                    let y = board.y + row * cellSize
-                    painter.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2, Argb.Black)
+                    if g_Grid[g_CurrentGeneration, column, row]
+                    {
+                        let x = board.x + column * cellSize + inset
+                        let y = board.y + row * cellSize + inset
+                        painter.fillRect(x, y, fillSize, fillSize, Argb.Black)
+                    }
                 }
             }
         }

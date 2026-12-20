@@ -391,7 +391,9 @@ internal impl ProbeVolume
                     focus = Math.clamp(receiverCenter, focus - reach, focus + reach)
                 }
 
-                let center = focus / spacing
+                // Ray intersections can place a receiver a few ulps below a cell edge.
+                // Let that small error cross the edge so it cannot shift the whole grid.
+                let center = focus / spacing + 0.00001
 
                 // Two probes have a single interpolation cell. Place it around the focus.
                 let half     = .counts[axis] == 2 ? 0 : cast(s32, .counts[axis] / 2)

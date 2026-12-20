@@ -1101,9 +1101,11 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   Under a hairline, a faint hint invites the user to drop a vault file on the window. About
   describes the algorithms that protect the vault.
   The home keeps no hint line, and neither does the list of vaults.
-- Create, progress and options are pages with a back link, not tabs: a calm form with the
-  capacity in large type; the randomisation progress as a huge percentage over an Arc line;
-  options as rows with a title, a help paragraph and an Arc switch.
+- Create and progress keep their page navigation. The create form shows capacity in large type,
+  and progress shows the randomisation percentage over an Arc line.
+- The caption's settings gear opens Options from the vault list and stays pressed while the page
+  is open. The gear and the close button beside the Options title both return to the vault list.
+  The options remain rows with a title, a help paragraph and an Arc switch.
 - Resident mode is an explicit option, off for existing settings. Closing the window hides it
   behind its notification-area icon while mounts, operations and security monitoring continue.
   Reducing the window keeps the ordinary taskbar behavior. Activating the icon restores the

@@ -35,7 +35,6 @@ ui_VaultsTitle         Coffres
 ui_NewVault            Nouveau coffre
 ui_OpenFile            Ouvrir un fichier…
 ui_BackToVaults        ← Coffres
-ui_OptionsLink         Options →
 ui_StateMounted        monté sur %
 ui_StateLocked         verrouillé
 ui_StateReadWrite      lecture et écriture

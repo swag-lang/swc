@@ -59,7 +59,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
         var host: Testing.HeadlessHost
         let window = testSetupMainWindow(ref host, width: 1024, height: 800)
         host.app.setStatePath(path)
-        host.clickWnd(window.list.options)
+        host.clickWnd(window.optionsButton)
         Swag.require(window.page == .Options)
 
         editVaultShortcuts(ref host, window, save: false)
@@ -85,7 +85,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
     Swag.require(window.keyShortcutName(VaultCommands.OpenFile).isEmpty())
 
     window.showPage(.List, animate: false)
-    host.clickWnd(window.list.options)
+    host.clickWnd(window.optionsButton)
     Swag.require(window.page == .Options)
     host.app.sigFrame += func|host = ref host, ref reset|(app)
     {
@@ -121,7 +121,7 @@ func editVaultShortcuts(host: *Testing.HeadlessHost, window: *MainWindow, save: 
     Swag.require(lensHasEntry(window, Gui.strings().shortcuts_Open))
     window.lens.close()
 
-    host.clickWnd(window.list.options)
+    host.clickWnd(window.optionsButton)
     Swag.require(window.page == .Options)
     for remove in [true, false]
     {

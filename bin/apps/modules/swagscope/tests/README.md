@@ -106,18 +106,19 @@ absolute-tick events, sorted per track and encoded with MIDI variable-length del
 The original table, text, code, caption and MIDI fixtures are committed here. The
 field notes and timed captions describe fictional North Basin observations. The Markdown, HTML and
 MIDI examples retain their format and visual-regression cases while using repository-authored
-content. All are covered by this repository's licence. Aliases are copied byte-for-byte from their
-canonical source.
+content. All are covered by this repository's licence. The format tests copy the HTML, MIDI and
+TSV fixtures to filenames ending in `.htm`, `.midi` and `.tab` to exercise those extensions.
 
 | Fixture | SHA-256 |
 | --- | --- |
 | `csv/sample.csv` | `24722bb5a9db1c8a06c197826ce09ad2c307a1e4aac676cd9229321804c08035` |
 | `cpp/code-example.cpp` | `e133a8b6e37f6c3522ad21c27b14324a6000062e58006dca04aa29fe6f12b0b8` |
 | `svg/logo.svg` | `2e5bc368f6ba73a8040fe72a20f6c8aec069cf29a57c95d6d1307da05bbf84a8` |
-| `tsv/sample.tsv`, `tab/sample.tab` | `991a55334925c2915c4ba87c769a15260e2dc9bb7364b9aa4c85caa0db68b6bb` |
+| `tsv/sample.tsv` | `991a55334925c2915c4ba87c769a15260e2dc9bb7364b9aa4c85caa0db68b6bb` |
 | `txt/sample.txt` | `a04b9fbc1391d2c6fa0aa99e19d4267b13b6dcd5c9d51140513ffd726980997b` |
-| `md/sample.md`, `markdown/sample.markdown` | `ff9ebfd100c4a6e4175c310087e9414b70ef3df3e236b6aa2440f6c880f3319b` |
-| `html/sample.html`, `htm/sample.htm` | `66116fcd25c258950d17807ff06aad6c58139c6343ff17b8032f4bbfd4d448a6` |
+| `md/sample.md` | `40d91bde4d5bc8bb4c3ab0967fbbba05ba83203485c628017e7376db242ee183` |
+| `markdown/sample.markdown` | `ff9ebfd100c4a6e4175c310087e9414b70ef3df3e236b6aa2440f6c880f3319b` |
+| `html/sample.html` | `66116fcd25c258950d17807ff06aad6c58139c6343ff17b8032f4bbfd4d448a6` |
 | `xhtml/sample.xhtml` | `cc8af806e5e4372a8b6f0a53c19c8cb1b7af7ec20763e955c2320e0d0f6edddf` |
 | `xml/sample.xml` | `a5776c4fdda29984424ea3049e6a8fe4f0586e6b41add0cfab700c03151ebbcb` |
 | `json/document.json` | `d5094c581af24caea570a83945a26cfb02c18bac578e0d4b0644d59b9302623a` |
@@ -133,7 +134,7 @@ canonical source.
 | `lrc/sample.lrc` | `b839798de0198c4b8f0c1dad6478037c1e9fd2ebf6ea2fc96d9a9229167a0e31` |
 | `sub/sample.sub` | `90a4c464a23766e375e5c6bab35528445a8545b79849019d8f47d84183ef55fc` |
 | `srt/reading.srt` | `23aeeb959500d708475ab260ca7fd71c73d61d3180a9863b9212edc4e0fd06d2` |
-| `mid/sample.mid`, `midi/sample.midi` | `ee70c63ebf2fc85a33be54fc7db56c4924059fba9b6f72db9168dec00ed32d1e` |
+| `mid/sample.mid` | `ee70c63ebf2fc85a33be54fc7db56c4924059fba9b6f72db9168dec00ed32d1e` |
 | `mid/groove.mid` | `4ec87798a4c829f24e8b64853f7b87a510f5b1a4d6adb61860f9d5d33e02e5b2` |
 
 `mid/sample.mid` is an original format-0, one-track, seven-note melody with 120 BPM, 4/4 and C-major

@@ -49,6 +49,13 @@ internal func copyFrameBytes(destination: [*] u8, source: [*] const u8, byteCoun
     }
 }
 
+#[Swag.Inline]
+private func hasCaptureLayout(target: *const Image, width, height: s32)->bool =>
+    target.width == width and
+    target.height == height and
+    target.pixelFormat == .BGRA8 and
+    target.isValid()
+
 internal func targetMatchesImage(target: *Image,
                                  width,
                                  height: s32,
@@ -56,10 +63,7 @@ internal func targetMatchesImage(target: *Image,
                                  storageAddress: u64,
                                  ready: bool)->bool =>
     ready and
-    target.width == width and
-    target.height == height and
-    target.pixelFormat == .BGRA8 and
-    target.isValid() and
+    hasCaptureLayout(target, width, height) and
     cast(u64, target) == imageAddress and
     cast(u64, target.pixels.storage()) == storageAddress
 
@@ -72,16 +76,12 @@ internal func copyCachedFrameIfNeeded(target: *Image,
                                       ready,
                                       copyRequested: bool)->bool
 {
-    let reusable = targetMatchesImage(target, width, height, imageAddress, storageAddress, ready)
-    if not copyRequested and reusable
+    if not copyRequested and targetMatchesImage(target, width, height, imageAddress, storageAddress, ready)
     {
         return false
     }
 
-    if not target.isValid() or
-       target.width != width or
-       target.height != height or
-       target.pixelFormat != .BGRA8
+    if not hasCaptureLayout(target, width, height)
     {
         deref target = Image.create(width, height, .BGRA8)
     }
@@ -483,10 +483,7 @@ impl Source
             {
                 let cursorChanged = try .drawCursor()
                 let outputFresh   = fresh or cursorChanged
-                if target.width != .options.width or
-                   target.height != .options.height or
-                   target.pixelFormat != .BGRA8 or
-                   not target.isValid()
+                if not hasCaptureLayout(target, .options.width, .options.height)
                 {
                     deref target = Image.create(.options.width, .options.height, .BGRA8)
                 }
@@ -528,10 +525,7 @@ impl Source
             return fresh
         }
 
-        if target.width != .options.width or
-           target.height != .options.height or
-           target.pixelFormat != .BGRA8 or
-           not target.isValid()
+        if not hasCaptureLayout(target, .options.width, .options.height)
         {
             deref target = Image.create(.options.width, .options.height, .BGRA8)
         }

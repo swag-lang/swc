@@ -6,19 +6,16 @@ using Viewers.Model
 // Waits until the render thread of `view` has presented `frames` images.
 private func waitForFrames(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView, frames: u64)
 {
-    for 500
+    host.paint(window)
+    let deadline = Time.monotonicMilliseconds() + 30_000
+    while view.framesShown < frames and Time.monotonicMilliseconds() < deadline
     {
-        if view.framesShown >= frames
-        {
-            break
-        }
-
         Threading.Thread.sleep(10_ms)
         host.runFrames(1)
     }
 
     Swag.require(view.framesShown >= frames)
-    discard host.render(window)
+    host.paint(window)
 }
 
 // Returns a point of `view` where the HUD reports a target of `kind` named `key`.

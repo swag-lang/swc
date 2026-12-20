@@ -46,8 +46,7 @@ using Core
 
 func day6A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "6.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day06.txt")
 
     let timeField      = Tokenize.split(lines[0], ':'_u8)
     let distanceField  = Tokenize.split(lines[1], ':'_u8)

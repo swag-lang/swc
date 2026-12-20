@@ -48,8 +48,7 @@ private func hasSymbol(x, y: s32)->bool
 
 func day3B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "3.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day03.txt")
 
     for l, y in lines
     {

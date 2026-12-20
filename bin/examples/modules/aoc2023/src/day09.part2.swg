@@ -22,8 +22,7 @@ using Core
 
 func day9B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "9.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day09.txt")
 
     var total: s64
 

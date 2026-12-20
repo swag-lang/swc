@@ -119,8 +119,7 @@ private var convert: [7] Array!{Range}
 
 func day5A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "5.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day05.txt")
 
     var mode = Mode.Invalid
     for l in lines

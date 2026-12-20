@@ -1,6 +1,15 @@
 // Advent of Code 2023 • https://adventofcode.com/2023
 // Each call runs one puzzle part against its bundled input.
 
+using Core
+
+func readPuzzleLines(fileName: string)->Array!{String}
+{
+    let sourceDir = Path.directoryName(#curlocation.fileName)
+    let path      = Path.combine(sourceDir, "..", "datas", fileName)
+    return expect File.readAllLines(path)
+}
+
 #main
 {
     day1A()

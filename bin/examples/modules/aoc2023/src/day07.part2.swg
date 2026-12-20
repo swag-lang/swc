@@ -60,8 +60,7 @@ private func sort()
 
 func day7B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "7.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day07.txt")
 
     strengthByLabel['A'_u8] = 12
     strengthByLabel['K'_u8] = 11

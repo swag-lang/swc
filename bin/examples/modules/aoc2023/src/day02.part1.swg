@@ -30,8 +30,7 @@ using Core
 
 func day2A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "2.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day02.txt")
 
     var total = 0_u64
 

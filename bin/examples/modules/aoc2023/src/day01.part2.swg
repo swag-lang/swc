@@ -49,8 +49,7 @@ private func process(line: String)->u64
 
 func day1B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "1.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day01.txt")
 
     var total = 0_u64
     for l in lines

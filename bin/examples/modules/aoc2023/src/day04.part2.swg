@@ -40,8 +40,7 @@ private var cards: Array!{Card}
 
 func day4B()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "4.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day04.txt")
 
     for l in lines
     {

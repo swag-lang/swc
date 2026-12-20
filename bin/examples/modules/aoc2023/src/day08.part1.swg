@@ -35,8 +35,7 @@ using Core
 
 func day8A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "8.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day08.txt")
 
     var instructions:    string = ""
     var nodes:           Array!{{ left, right: u64 }}

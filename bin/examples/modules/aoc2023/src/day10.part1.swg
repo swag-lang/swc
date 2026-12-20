@@ -108,8 +108,7 @@ private enum Dir
 
 func day10A()
 {
-    let dataPath = Path.combine(Path.directoryName(#curlocation.fileName), "10.txt")
-    let lines    = expect File.readAllLines(dataPath)
+    let lines = readPuzzleLines("day10.txt")
 
     var maze: Array!{Dir}
     let width  = lines[0].length + 2

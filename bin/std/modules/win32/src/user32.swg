@@ -1170,7 +1170,7 @@ const USER_DEFAULT_SCREEN_DPI = 96_u32
 // (a narrowing cast would trip the overflow safety check for values above 0x7FFF).
 func GET_X_LPARAM(lp: LPARAM)->s32
 {
-    let value = LOWORD(lp)
+    let value = LOWORD(cast #bit (u64, lp))
     if value <= 0x7FFF
     {
         return cast(s32, value)
@@ -1181,7 +1181,7 @@ func GET_X_LPARAM(lp: LPARAM)->s32
 
 func GET_Y_LPARAM(lp: LPARAM)->s32
 {
-    let value = HIWORD(lp)
+    let value = HIWORD(cast #bit (u64, lp))
     if value <= 0x7FFF
     {
         return cast(s32, value)

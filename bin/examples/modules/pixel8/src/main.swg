@@ -5,28 +5,21 @@ const H          = 900
 const TestFrames = 4
 const Margin     = 28.0
 
-const FormulaCount = 6
-const Titles       = [
-    "Quadratic formula",
-    "Gaussian integral",
-    "Finite series with limits",
-    "Matrix notation",
-    "Piecewise function",
-    "Nested layout and accents"]
-const Sources = [
-    #raw "x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
-    #raw "\int_{0}^{\infty} e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}",
-    #raw "\sum_{k=1}^{n} k^3 = \left(\frac{n(n+1)}{2}\right)^2",
-    #raw "A = \begin{pmatrix}a&b\\c&d\end{pmatrix},\quad \det A = ad-bc",
-    #raw "f(x) = \begin{cases}x^2&x\ge0\\-x&x<0\end{cases}",
-    #raw "\vec{v}_{i+1} = \frac{\hat{u}+\sqrt[3]{1+\alpha_i^2}}{1+\lVert u\rVert}"]
-const Accents = [
-    Argb.RoyalBlue,
-    Argb.MediumVioletRed,
-    Argb.DarkOrange,
-    Argb.SeaGreen,
-    Argb.SlateBlue,
-    Argb.Crimson]
+struct FormulaExample
+{
+    title:  string
+    source: string
+    accent: Argb
+}
+
+const Examples = [
+    FormulaExample{"Quadratic formula", #raw "x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}", .RoyalBlue},
+    FormulaExample{"Gaussian integral", #raw "\int_{0}^{\infty} e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}", .MediumVioletRed},
+    FormulaExample{"Finite series with limits", #raw "\sum_{k=1}^{n} k^3 = \left(\frac{n(n+1)}{2}\right)^2", .DarkOrange},
+    FormulaExample{"Matrix notation", #raw "A = \begin{pmatrix}a&b\\c&d\end{pmatrix},\quad \det A = ad-bc", .SeaGreen},
+    FormulaExample{"Piecewise function", #raw "f(x) = \begin{cases}x^2&x\ge0\\-x&x<0\end{cases}", .SlateBlue},
+    FormulaExample{"Nested layout and accents", #raw "\vec{v}_{i+1} = \frac{\hat{u}+\sqrt[3]{1+\alpha_i^2}}{1+\lVert u\rVert}", .Crimson}]
+
 const Subtitle = """\
     Reusable LaTeX parsing, TeX atom spacing, scalable scripts, fractions, radicals, \
     limits, delimiters and matrices."""
@@ -48,7 +41,7 @@ late var g_SubtitleFont: *Pixel.Font
 late var g_LabelFont:    *Pixel.Font
 late var g_SourceFont:   *Pixel.Font
 late var g_MathFont:     *Pixel.Font
-var g_Formulas:          [FormulaCount] MathExpression
+var g_Formulas:          [Examples.count] MathExpression
 
 func initContent() fail
 {
@@ -60,9 +53,9 @@ func initContent() fail
     g_SourceFont   = g_Renderer.fonts.createFont(regular, 12, .Auto)
     g_MathFont     = g_Renderer.fonts.createFont(regular, 34, .Auto)
 
-    for source, idx in Sources
+    for example, index in Examples
     {
-        g_Formulas[idx] = try MathExpression.parse(source)
+        g_Formulas[index] = try MathExpression.parse(example.source)
     }
 }
 
@@ -86,13 +79,14 @@ func computeSceneLayout(width, height: s32)->SceneLayout
 
 func drawCard(painter: *Pixel.Painter, rect: Math.Rectangle, index: u64)
 {
-    let accent = Color.fromArgb(Accents[index])
+    let example = Examples[index]
+    let accent  = Color.fromArgb(example.accent)
     painter.fillRoundRect(rect, 12, 12, Argb.White)
     painter.drawRoundRect(rect, 12, 12, Color.fromArgb(38, Argb.SlateGray), 1)
     painter.fillRoundRect(Math.Rectangle{rect.x, rect.y, 6, rect.height}, 3, 3, accent)
 
-    painter.drawString(rect.x + 22, rect.y + 16, Titles[index], g_LabelFont, accent)
-    painter.drawString(rect.x + 22, rect.bottom() - 31, Sources[index], g_SourceFont, Argb.DimGray)
+    painter.drawString(rect.x + 22, rect.y + 16, example.title, g_LabelFont, accent)
+    painter.drawString(rect.x + 22, rect.bottom() - 31, example.source, g_SourceFont, Argb.DimGray)
 
     let formulaArea = Math.Rectangle{rect.x + 22, rect.y + 48, rect.width - 44, rect.height - 91}
     let metrics     = g_Formulas[index].measure(g_MathFont)
@@ -119,14 +113,16 @@ func drawScene(painter: *Pixel.Painter)
     painter.drawString(Margin, 24, "Pixel mathematical typesetting", g_TitleFont, Argb.MidnightBlue)
     painter.drawString(Margin + 2, 67, Subtitle, g_SubtitleFont, Argb.DimGray)
 
+    const Columns = 2
+    const Rows = (Examples.count + Columns - 1) / Columns
     let top   = 104.0
     let gap   = 18.0
-    let cardW = (cast(f32, W) - Margin * 2 - gap) * 0.5
-    let cardH = (cast(f32, H) - top - Margin - gap * 2) / 3
-    for idx in FormulaCount
+    let cardW = (cast(f32, W) - Margin * 2 - gap * (Columns - 1)) / Columns
+    let cardH = (cast(f32, H) - top - Margin - gap * (Rows - 1)) / Rows
+    for idx in Examples.count
     {
-        let column = cast(f32, (idx % 2))
-        let row    = cast(f32, (idx / 2))
+        let column = cast(f32, idx % Columns)
+        let row    = cast(f32, idx / Columns)
         let rect   = Math.Rectangle{
             Margin + column * (cardW + gap),
             top + row * (cardH + gap),

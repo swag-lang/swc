@@ -25,9 +25,9 @@ struct CaptureDelayChoice
 // The waits the capture menu offers. Any other number can still be set in the options, and the
 // menu names it all the same.
 const CaptureDelays: [4] CaptureDelayChoice = [{0, ActionCaptureDelay.Delay0, .Capture},
-                                             {3, ActionCaptureDelay.Delay3, .Delay3},
-                                             {5, ActionCaptureDelay.Delay5, .Delay5},
-                                             {10, ActionCaptureDelay.Delay10, .Delay10}]
+                                               {3, ActionCaptureDelay.Delay3, .Delay3},
+                                               {5, ActionCaptureDelay.Delay5, .Delay5},
+                                               {10, ActionCaptureDelay.Delay10, .Delay10}]
 
 // Returns the words naming a wait of `seconds`: "No Delay", or "5 Seconds".
 func captureDelayName(seconds: s32)->String

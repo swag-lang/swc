@@ -21,7 +21,7 @@ impl ActionInPlace
     const FollowTarget = "capture.inPlace.followTarget"
 
     const PictureOutputs = [Copy, Pin, Editor]
-    const OutputIds = [Color, Pin, Editor, Save, Copy, CopyAndQuit, Record, FollowTarget, Cancel]
+    const OutputIds      = [Color, Pin, Editor, Save, Copy, CopyAndQuit, Record, FollowTarget, Cancel]
 }
 
 private struct InPlaceColorOptions { argb: u32 }

@@ -29,7 +29,7 @@ using Core, Gui, Pixel
 
             if surface.view() is InPlaceEditWnd as editor where not annotated
             {
-                let capture = unwrap editor.capture
+                let capture   = unwrap editor.capture
                 with let mark = testAddShape(capture, 8, 8, 36, 30)
                 {
                     .kind      = .Rectangle
@@ -38,7 +38,9 @@ using Core, Gui, Pixel
 
                 Swag.require(editor.canCopyAndQuit())
                 let state = editor.sendComputeCommandStateEvent(ActionInPlace.CopyAndQuit)
-                Swag.require(not state.hidden and not state.disabled and state.name == appStrings().act_InpCopyAndQuit)
+                Swag.require(not state.hidden and
+                             not state.disabled and
+                             state.name == appStrings().act_InpCopyAndQuit)
                 let lens    = unwrap editor.lens
                 let listing = expect lens.listMcpCommands("{}")
                 Swag.require(Utf8.contains(listing, ActionInPlace.CopyAndQuit), listing.toString())

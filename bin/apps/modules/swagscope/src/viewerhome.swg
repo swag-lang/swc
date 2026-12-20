@@ -61,20 +61,20 @@ struct ViewerHomePlace
 // worker pool is busy. An unavailable network location must not delay the first frame.
 struct ViewerHomeFolders
 {
-    using operation: Viewer.BackgroundOperation
-    executor:        Swag.Executor
-    pinned:          Array!{String}
-    recent:          Array!{String}
-    system:          Array!{String}
-    drives:          Array!{String}     // Last enumerated roots, kept while discovery runs again.
+    using operation:  Viewer.BackgroundOperation
+    executor:         Swag.Executor
+    pinned:           Array!{String}
+    recent:           Array!{String}
+    system:           Array!{String}
+    drives:           Array!{String}     // Last enumerated roots, kept while discovery runs again.
     discoveredDrives: Array!{String}
-    found:           Array!{ViewerHomePlace}     // Candidates in display order, owned by the GUI thread.
-    generation:      u64
-    discovering:     bool
-    nextProbe:       u64
-    available:       bool
-    useSystemPlaces: bool
-    useDrives:       bool
+    found:            Array!{ViewerHomePlace}     // Candidates in display order, owned by the GUI thread.
+    generation:       u64
+    discovering:      bool
+    nextProbe:        u64
+    available:        bool
+    useSystemPlaces:  bool
+    useDrives:        bool
 }
 
 impl ViewerHomeFolders
@@ -159,7 +159,7 @@ impl ViewerHomeFolders
             return
         }
 
-        let load = me
+        let load  = me
         let place = ref .found[.nextProbe]
         .submit(func|load, place|() { load.available = Directory.exists(place.folder) }, home, executor: ref .executor)
     }
@@ -633,7 +633,7 @@ impl ViewerHome
         if .folders.discovering
         {
             .folders.discovering = false
-            .folders.drives = #move .folders.discoveredDrives
+            .folders.drives      = #move .folders.discoveredDrives
             if .folders.useSystemPlaces and .window.systemPlaces.isEmpty()
             {
                 .window.systemPlaces = .folders.system
@@ -1296,7 +1296,7 @@ impl ViewerHome
     }
 
     mtd hasPendingWork()->bool => (.folders.started and not .folders.isDone()) or
-                                 (.preview.started and not .preview.isDone())
+                                  (.preview.started and not .preview.isDone())
 
     // Reports whether every row's picture was asked for and arrived, or failed.
     mtd previewsSettled()->bool

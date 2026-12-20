@@ -13,7 +13,7 @@ using Swag, Core, Gui, Pixel
     let wasGrabDone = g_GrabDone
     defer
     {
-        g_Exit = wasExit
+        g_Exit     = wasExit
         g_GrabDone = wasGrabDone
         g_Main?.libWnd.requestClose()
         host.shutdown()

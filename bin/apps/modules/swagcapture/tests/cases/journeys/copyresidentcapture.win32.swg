@@ -25,7 +25,8 @@ using Core, Gui, Pixel
     let image  = unwrap notice.childById("gui.trayNotice.preview")
     Swag.require(image is ImageRect)
     let preview = assume cast(*ImageRect, image)
-    Swag.require(preview.movie.isValid() and preview.position.width == main.clipboardPreview.width and
+    Swag.require(preview.movie.isValid() and
+                 preview.position.width == main.clipboardPreview.width and
                  preview.position.height == main.clipboardPreview.height)
     var dismissal: Time.Stopwatch
     dismissal.start()

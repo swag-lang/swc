@@ -106,8 +106,8 @@ namespace ViewerCommands
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
                    "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
     const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4]]
-    const Boards = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
-                    "scope.explore.board.3"]
+    const Boards      = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
+                         "scope.explore.board.3"]
     const Artwork = [ArtworkOnline, ArtworkLocal]
 
     // The columns of the Details listing a reader can show, ordered like `ExplorerColumn` after the name.
@@ -149,21 +149,21 @@ impl ViewerWindow
         {
             let explorer = unwrap .explorer
             let strings  = appStrings()
-            let read = Commands.Binding{spec: {name: ViewerCommands.ModeRead, title: strings.explore_ReadMode,
-                                               description: strings.help_ExploreModeRead},
-                                         disabled: not explorer.listingMatchesRequest,
-                                         invoke: func|explorer|(_, arguments, receive) fail
-                                         {
-                                             if arguments.count
-                                             {
-                                                 fail BadParameterError{"Reading the listing mode takes no arguments"}
-                                             }
+            let read     = Commands.Binding{spec: {name: ViewerCommands.ModeRead, title: strings.explore_ReadMode,
+                                                   description: strings.help_ExploreModeRead},
+                                            disabled: not explorer.listingMatchesRequest,
+                                            invoke: func|explorer|(_, arguments, receive) fail
+                                        {
+                                            if arguments.count
+                                            {
+                                                fail BadParameterError{"Reading the listing mode takes no arguments"}
+                                            }
 
-                                             if receive
-                                             {
-                                                 try receive(ExplorerModeReading{explorer.modeChoice, explorer.mode})
-                                             }
-                                         }}
+                                            if receive
+                                            {
+                                                try receive(ExplorerModeReading{explorer.modeChoice, explorer.mode})
+                                            }
+                                        }}
             try catalog.add("scope.explorer", strings.explore_View, [read])
         }
 

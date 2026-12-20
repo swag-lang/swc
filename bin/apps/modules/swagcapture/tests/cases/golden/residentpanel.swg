@@ -16,8 +16,8 @@ using Swag, Core, Gui, Pixel
 
     host.theme.setDark()
     host.notify(.ThemeChanged)
-    let panel = testOpenResidentPanel(ref host, main, .Centered)
-    var image = host.renderSurface(unwrap panel.surface)
+    let panel  = testOpenResidentPanel(ref host, main, .Centered)
+    var image  = host.renderSurface(unwrap panel.surface)
     let golden = ClipboardSurvivesExit ? "resident.hub.encre" : "resident.hub.encre.linux"
     Pixel.Testing.assertImageGolden(ref image, golden)
 }
@@ -44,7 +44,7 @@ using Swag, Core, Gui, Pixel
     panel.sendEvent(ref down)
     panel.sendEvent(ref down)
     Swag.require(down.accepted)
-    var image = host.renderSurface(unwrap panel.surface)
+    var image  = host.renderSurface(unwrap panel.surface)
     let golden = ClipboardSurvivesExit ? "resident.hub.keyboard.papier" : "resident.hub.keyboard.papier.linux"
     Pixel.Testing.assertImageGolden(ref image, golden)
 }

@@ -68,6 +68,7 @@ using Core, Gui
         running.signal()
         release.wait()
     }
+
     home.folders.submit(blockProbe, executor: ref home.folders.executor)
     entered.wait()
     Swag.require(document.runCommand(TabCommands.Close))

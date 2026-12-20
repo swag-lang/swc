@@ -88,8 +88,8 @@ impl TrayNotice
         let closeSize   = metrics.embInfo_CloseSize
         let titleFont   = theme.createDefaultFont(metrics.defaultFontSize, .Bold)
         let titleChrome = 2 * inset + dotSize + closeSize + 2 * gap
-        var width = Math.min(metrics.trayNotice_Width,
-                             Math.max(metrics.trayNotice_MinWidth, work.width / scale - 2 * inset))
+        var width       = Math.min(metrics.trayNotice_Width,
+                                   Math.max(metrics.trayNotice_MinWidth, work.width / scale - 2 * inset))
         if preview.isValid() and not message.count and not dontShowAgainLabel
         {
             let titleWidth   = Math.ceil(Painter.measureString(title, titleFont).width) + titleChrome + gap
@@ -138,7 +138,7 @@ impl TrayNotice
         var bottom = inset + titleHeight
         if message.count
         {
-            let bodyY = bottom + gap
+            let bodyY     = bottom + gap
             with let body = Label.create(card, message, {inset, bodyY, content, 0}, flags: .WordWrap | .SecondaryText)
             {
                 .setTextHorizontalAlignment(.Left)

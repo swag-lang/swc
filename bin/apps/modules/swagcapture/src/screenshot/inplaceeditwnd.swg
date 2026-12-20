@@ -327,7 +327,7 @@ impl InPlaceEditWnd
         .bar.addSeparator()
         .bar.addButton(.theme().icon(.SaveAs, size), "capture.inPlace.saveButton", texts.tip_InpSave).sigPressed += func|editor = me|(_) { editor.sendCommandEvent(ActionInPlace.Save) }
 
-        let output = .sendComputeCommandStateEvent(main.inPlaceOutputCommand())
+        let output       = .sendComputeCommandStateEvent(main.inPlaceOutputCommand())
         with let primary = PushButton.create(.bar, output.name, {0, 0, 0, metrics.miniBar_ButtonSize}, "capture.inPlace.outputButton", form: .Strong)
         {
             .fitWidthToLabel()

@@ -173,7 +173,7 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
     {
         Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
         let application = unwrap host.capturedPopupMenu()
-        let items = application.items
+        let items       = application.items
         Swag.require(items.count == 7)
         Swag.require(items[0]!.id == ViewerCommands.GeneralOptions)
         Swag.require(items[1]!.separator)

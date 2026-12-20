@@ -246,11 +246,11 @@ struct Explorer
     layingHeader:          bool
     filterOpen:            bool     // Whether the filename field stands open in the header.
     nameFilterStatus:      ViewerRegexSearchStatus
-    footCount:             String     // What the listing counts, before its weight or its selection.
-    freeSpaceFolder:       String     // The folder `freeSpace` was read for.
-    freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
-    mode:                  ExplorerMode          = .Medium   // The layout currently shown.
-    modeChoice:            ExplorerMode          = .Auto     // The reader's choice for this location.
+    footCount:             String                              // What the listing counts, before its weight or its selection.
+    freeSpaceFolder:       String                              // The folder `freeSpace` was read for.
+    freeSpace:             u64                                 // The room left on the volume of `freeSpaceFolder`, zero when unknown.
+    mode:                  ExplorerMode          = .Medium     // The layout currently shown.
+    modeChoice:            ExplorerMode          = .Auto       // The reader's choice for this location.
     history:               NavigationHistory
     listing:               ExplorerListing
     listingRevision:       u64
@@ -1126,7 +1126,7 @@ impl Explorer
         {
         case .Names:   return text.explore_Names
         case .Details: return text.explore_Details
-        default:      break
+        default:       break
         }
 
         switch .listingBoard()
@@ -1538,7 +1538,9 @@ impl Explorer
         }
 
         // An explicit revisit to a private location starts in Auto, even for the same path.
-        if .privateView or not Path.equals(.requested, targetPath.toString()) or .requestedFolder != targetFolder
+        if .privateView or
+           not Path.equals(.requested, targetPath.toString()) or
+           .requestedFolder != targetFolder
         {
             let wasPrivate = .privateView
             .privateView = not .window.privacy.mayRemember(targetPath.toString())
@@ -4404,7 +4406,7 @@ impl ExplorerGrid
         {
         case .Small: narrowest *= 0.75
         case .Large: narrowest *= 1.4
-        default: break
+        default:     break
         }
 
         let room = Math.max(.clientRect().width - 2 * CellInset, 1)

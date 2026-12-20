@@ -381,9 +381,9 @@ impl ViewerInformation
     }
 
     mtd hasPendingWork()->bool => (.preview.started and not .preview.isDone()) or
-                                 (.pdfPreview.started and not .pdfPreview.isDone()) or
-                                 (.digest.load.started and not .digest.load.isDone()) or
-                                 .needsRetirement
+                                  (.pdfPreview.started and not .pdfPreview.isDone()) or
+                                  (.digest.load.started and not .digest.load.isDone()) or
+                                  .needsRetirement
 
     mtd stop()
     {

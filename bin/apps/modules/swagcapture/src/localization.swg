@@ -118,14 +118,14 @@ struct AppStrings
     msg_FailedRename:             string = "Failed to rename capture"
     msg_FailedCopyCapture:        string = "Failed to copy capture"
     msg_FailedPinCapture:         string = "Failed to pin capture"
-    msg_Saved:                    string = "Saved"                           // Toast after an image was written to a file, with its name.
-    msg_Copied:                   string = "Copied to the clipboard"         // Toast after an image was copied.
-    msg_Pinned:                   string = "Pinned on the screen"            // Toast after a capture was pinned on the screen.
-    act_Show:                     string = "Show"                            // Action of the saved toast: shows the file in its folder.
-    act_Pin:                      string = "Pin"                             // Pins the capture on the screen, from the in-place editor.
+    msg_Saved:                    string = "Saved"                       // Toast after an image was written to a file, with its name.
+    msg_Copied:                   string = "Copied to the clipboard"     // Toast after an image was copied.
+    msg_Pinned:                   string = "Pinned on the screen"        // Toast after a capture was pinned on the screen.
+    act_Show:                     string = "Show"                        // Action of the saved toast: shows the file in its folder.
+    act_Pin:                      string = "Pin"                         // Pins the capture on the screen, from the in-place editor.
     act_InpEditor:                string = "Open in Editor"
-    act_InpSave:                  string = "Save…"                           // Saves the capture as an image file, from the in-place editor.
-    act_InpCopy:                  string = "Copy"                            // Copies the capture and closes the in-place editor.
+    act_InpSave:                  string = "Save…"     // Saves the capture as an image file, from the in-place editor.
+    act_InpCopy:                  string = "Copy"      // Copies the capture and closes the in-place editor.
     act_InpCopyAndQuit:           string = "Copy and Quit"
     act_InpDestinations:          string = "Capture Destinations"
     hint_Save:                    string = "save"                            // What Ctrl+S does in the in-place editor.
@@ -622,7 +622,7 @@ struct AppStrings
 
     // What each command is for, shown by the lens under the command line.
     help_ScreenArea:               string = "Select a rectangle on the screen and capture it."
-    help_ScreenCopyAreaAndQuit:     string = "Select a screen area, copy it to the clipboard, and quit Swag Capture."
+    help_ScreenCopyAreaAndQuit:    string = "Select a screen area, copy it to the clipboard, and quit Swag Capture."
     help_ScreenRecord:             string = "Select an area of the screen and record it as a short animated GIF."
     help_ScreenRecordVideo:        string = "Select an area of the screen and record it as an MP4 video."
     help_ScreenRecordScreen:       string = "Record the screen under the pointer as an MP4 video."
@@ -736,7 +736,7 @@ struct AppStrings
     help_InPlaceEditor:            string = "Send the capture to the full editor."
     help_InPlaceSave:              string = "Save the capture to a file."
     help_InPlaceCopy:              string = "Copy the capture to the clipboard."
-    help_InPlaceCopyAndQuit:        string = "Copy the annotated capture to the clipboard and quit Swag Capture."
+    help_InPlaceCopyAndQuit:       string = "Copy the annotated capture to the clipboard and quit Swag Capture."
     help_InPlaceRecord:            string = "Start recording the area."
     help_InPlaceFollowTarget:      string = "Make the area follow the window it was drawn over."
     help_InPlaceCancel:            string = "Leave the in-place editor without keeping the capture."

@@ -63,6 +63,7 @@ namespace
     using MicroOptimizationLimits::Emit::K_LOOP_HEADER_ALIGNMENT;
     using MicroOptimizationLimits::Emit::K_LOOP_HEADER_MAX_KEPT_PADDING;
     using MicroOptimizationLimits::Emit::K_MAX_BARRIER_LAYOUTS;
+    using MicroOptimizationLimits::Emit::K_MAX_JUMPS_FOR_LOOP_PLACEMENT;
 
     // The smallest multiple of the header alignment that lets a loop of `size` bytes at `start`
     // touch as few fetch lines as its size allows, zero when it already does.
@@ -1427,7 +1428,9 @@ Result MicroEmitPass::run(MicroPassContext& context)
         // group sits badly. Each header is pinned at most once, so this ends.
         // A header padded behind a barrier is redone once the distance to it is known; the
         // same short branches give the same distance, so that layout is final.
-        if (!pinLoopBranchGroups() && !fitInnerLoopsInFetchLines())
+        const bool pinLayout = pendingLabelJumps_.size() <= K_MAX_JUMPS_FOR_LOOP_PLACEMENT &&
+                               (pinLoopBranchGroups() || fitInnerLoopsInFetchLines());
+        if (!pinLayout)
         {
             if (!barrierMismatch_ || ++barrierLayouts > K_MAX_BARRIER_LAYOUTS)
                 break;

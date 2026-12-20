@@ -139,6 +139,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Layouts redone per pinning round so that header padding sits behind a barrier; past it the header pads in place.
         inline constexpr uint32_t K_MAX_BARRIER_LAYOUTS = 2;
 
+        // [analysis-budget] Loop placement compares branches pairwise and can re-emit the function for each candidate.
+        inline constexpr size_t K_MAX_JUMPS_FOR_LOOP_PLACEMENT = 1024;
+
         // [target-layout] Keep fused loop compare/branch groups away from the affected x64 fetch boundary.
         inline constexpr uint32_t K_BRANCH_BOUNDARY = 32;
 

@@ -25,12 +25,26 @@ class ScopeShadercTests(unittest.TestCase):
             (vendor / 'archives.json').write_text(json.dumps(manifest), encoding='utf-8')
             with zipfile.ZipFile(vendor / 'linux-x64.zip', 'w') as archive:
                 archive.writestr('scope_shaderc.a', contents)
-            (vendor / 'linux-link.rsp').touch()
-            with patch.object(scope_shaderc.shutil, 'which', return_value='/usr/bin/c++'):
+            runtime = {name: root / name for name in ('libstdc++.a', 'libgcc.a', 'libgcc_eh.a')}
+            for archive in runtime.values():
+                archive.touch()
+
+            def runtime_filename(command, *, text):
+                self.assertEqual(command[0], '/usr/bin/g++-14')
+                self.assertTrue(text)
+                return str(runtime[command[1].removeprefix('-print-file-name=')]) + '\n'
+
+            with patch.object(scope_shaderc.shutil, 'which', return_value='/usr/bin/g++-14'), \
+                    patch.object(scope_shaderc.subprocess, 'check_output', side_effect=runtime_filename):
                 options = scope_shaderc.link_options(root, False)
                 library = root / 'apps/.output/shaderc/linux-x64' / sha / 'scope_shaderc.a'
                 self.assertEqual(library.read_bytes(), contents)
-                self.assertIn(library.resolve().as_posix(), options[3])
+                self.assertEqual(options, [
+                    '--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}',
+                    '--tag', f'Scope.ShadercCxxRuntime: string = {runtime["libstdc++.a"].resolve().as_posix()}',
+                    '--tag', f'Scope.ShadercGccRuntime: string = {runtime["libgcc.a"].resolve().as_posix()}',
+                    '--tag', f'Scope.ShadercUnwindRuntime: string = {runtime["libgcc_eh.a"].resolve().as_posix()}',
+                ])
                 library.write_bytes(b'corrupted cache')
                 scope_shaderc.link_options(root, False)
                 self.assertEqual(library.read_bytes(), contents)

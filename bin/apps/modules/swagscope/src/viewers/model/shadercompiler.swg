@@ -7,6 +7,13 @@ using Core, Prism.Vulkan
 #assert(#hastag("Scope.ShadercAdapter"))
 private const Adapter = #gettag("Scope.ShadercAdapter", string, "")
 
+#static if #os == Swag.TargetOs.Linux
+{
+    #foreignlib(#gettag("Scope.ShadercCxxRuntime", string, ""))
+    #foreignlib(#gettag("Scope.ShadercGccRuntime", string, ""))
+    #foreignlib(#gettag("Scope.ShadercUnwindRuntime", string, ""))
+}
+
 #[Swag.Foreign("scope_shaderc", link: Adapter, callconv: .C)]
 private func scope_shaderc_symbol(name: [*] const u8, size: u64)->maybe *const void
 

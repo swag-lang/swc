@@ -36,6 +36,23 @@ def digest(path):
     return result.hexdigest()
 
 
+def linux_runtime_options():
+    cxx = shutil.which('g++-14') or shutil.which('c++')
+    if not cxx:
+        raise ValueError('Scope needs the GCC static C++ runtime archives')
+
+    options = []
+    for tag, name in (('Scope.ShadercCxxRuntime', 'libstdc++.a'),
+                      ('Scope.ShadercGccRuntime', 'libgcc.a'),
+                      ('Scope.ShadercUnwindRuntime', 'libgcc_eh.a')):
+        filename = subprocess.check_output([cxx, '-print-file-name=' + name], text=True).strip()
+        archive = Path(filename)
+        if not archive.is_absolute() or not archive.is_file():
+            raise ValueError(f'Scope needs the GCC static runtime archive {name}')
+        options += ['--tag', f'{tag}: string = {archive.resolve().as_posix()}']
+    return options
+
+
 def link_options(bin_root, windows):
     platform = 'windows-x64' if windows else 'linux-x64'
     vendor = bin_root / 'apps/modules/swagscope/datas/shaderc'
@@ -63,15 +80,9 @@ def link_options(bin_root, windows):
         finally:
             temporary_path.unlink(missing_ok=True)
 
+    options = ['--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}']
     if windows:
-        linker = windows_linker()
+        options += ['--tag', f'Swag.NativeLinker: string = {windows_linker().as_posix()}']
     else:
-        linker = shutil.which('g++-14') or shutil.which('c++')
-        if not linker:
-            raise ValueError('Scope needs a C++ linker')
-        linker = Path(linker).resolve()
-    options = ['--tag', f'Swag.NativeLinker: string = {linker.as_posix()}',
-               '--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}']
-    if not windows:
-        options += ['--tag', f'Swag.NativeLinkResponse: string = {(vendor / "linux-link.rsp").resolve().as_posix()}']
+        options += linux_runtime_options()
     return options

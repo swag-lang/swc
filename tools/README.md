@@ -670,8 +670,9 @@ python tools/apps/swagscope/audit-release.py C:\staging\scope --stage-from C:\bu
 ```
 
 Scope builds automatically link the bundled static Shaderc archive on Windows and Linux.
-The launcher verifies and extracts the archive into the workspace build cache. Windows uses the
-Visual C++ x64 linker and Linux uses GCC 14 or later. A Vulkan SDK installation is unnecessary.
+The launcher verifies and extracts the archive into the workspace build cache. Linux builds
+link inside `swc` using the static runtime archives from GCC 14 or later. Windows builds use
+the Visual C++ x64 toolchain. A Vulkan SDK installation is unnecessary.
 
 ```text
 python tools/tool.py apps build swagscope -bc release

@@ -1120,11 +1120,14 @@ impl ViewerWindow
                                    SurfaceFlags.Resizable
     const FullScreenAddedFlags = SurfaceFlags.NoShadow | SurfaceFlags.TopMost
 
-    // The smoke review gives a viewer at most `SmokeStepLimit` readiness checks, keeps every viewer
-    // on screen for `SmokeMinimumSteps`, and one that is still loading for `SmokeExposureSteps`.
+    // The smoke review normally gives a viewer `SmokeStepLimit` readiness checks. It shows every
+    // viewer for `SmokeMinimumSteps` and ones loading progressively for `SmokeExposureSteps`.
     const SmokeStepLimit     = 300_u32
     const SmokeExposureSteps = 25_u32
     const SmokeMinimumSteps  = 2_u32
+
+    // A cold 3D renderer can spend longer preparing shaders and presenting its first frame.
+    const SmokeModelFirstFrameStepLimit = 6_000_u32
 
     // Rasterizes one glyph of a plugin-owned vector document through this window's renderer.
     //

@@ -40,15 +40,15 @@ impl ViewerWindow
         .app().postQuitEvent(exitCode)
     }
 
-    private mtd waitForSmokeViewer(key, fileName: string)
+    private mtd waitForSmokeViewer(key, fileName: string, limit: u32)
     {
         .smokeWaitSteps += 1
-        if .smokeWaitSteps <= SmokeStepLimit
+        if .smokeWaitSteps <= limit
         {
             return
         }
 
-        .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' did not finish '%' after % readiness checks", key, fileName, SmokeStepLimit))
+        .finishSmokeReview(1, Format.toString("Swag Scope smoke viewer '%' did not finish '%' after % readiness checks", key, fileName, limit))
     }
 
     // Advances the smoke review by one timer step: opens each plugin's fixture, selects that
@@ -65,6 +65,8 @@ impl ViewerWindow
         let plugin  = ref .index.plugins[.smokeSpecIndex]
         let key     = plugin.key
         let fixture = plugin.smokeFixture
+
+        let waitLimit = key == "model" ? SmokeModelFirstFrameStepLimit : SmokeStepLimit
 
         let fileName = Path.combine(.smokeDirectory, fixture)
         if not File.exists(fileName)
@@ -99,7 +101,7 @@ impl ViewerWindow
                 return
             }
 
-            .waitForSmokeViewer(key, fileName)
+            .waitForSmokeViewer(key, fileName, waitLimit)
             return
         }
 
@@ -120,7 +122,7 @@ impl ViewerWindow
 
             if not .activateChoice(selected)
             {
-                .waitForSmokeViewer(key, fileName)
+                .waitForSmokeViewer(key, fileName, waitLimit)
                 return
             }
 
@@ -130,7 +132,7 @@ impl ViewerWindow
 
         if .activeChoiceIndex >= .instances.count
         {
-            .waitForSmokeViewer(key, fileName)
+            .waitForSmokeViewer(key, fileName, waitLimit)
             return
         }
 
@@ -150,7 +152,7 @@ impl ViewerWindow
         // review until ready.
         if .smokeWaitSteps < SmokeMinimumSteps or (loading and (blocking or .smokeWaitSteps < SmokeExposureSteps))
         {
-            .waitForSmokeViewer(key, fileName)
+            .waitForSmokeViewer(key, fileName, waitLimit)
             return
         }
 

@@ -62,6 +62,9 @@ between Windows and Linux by one channel value in one to ten pixels per image. K
 `.windows.png` variants for exact comparison on Windows and use the unsuffixed files on
 Linux. The first temporal frame uses the same reference on both hosts.
 
+All 59 Linux images were verified on Ubuntu 26.04 with the distribution's `libshaderc1`
+2026.1 and glibc 2.43. Leave `VULKAN_SDK` unset for this CPU pass to select the system Shaderc.
+
 ## Render graph goldens
 
 `goldens/graph/*.txt` are text goldens of what the renderer decides to do, not of what it draws.

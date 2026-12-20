@@ -1157,26 +1157,14 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
     }
 
     host.finishAnimations()
-    var image  = host.render(panel)
-    var golden = String.from("presets")
-    #static if #os == Swag.TargetOs.Linux
-    {
-        golden += ".linux"
-    }
-
-    Pixel.Testing.assertImageGolden(ref image, golden)
+    var image = host.render(panel)
+    Pixel.Testing.assertImageGolden(ref image, "presets")
 
     let cell = unwrap hoverCell
     host.moveMouse(cell.surfaceRect().center())
     host.finishAnimations()
-    image  = host.render(panel)
-    golden = String.from("presets.hover")
-    #static if #os == Swag.TargetOs.Linux
-    {
-        golden += ".linux"
-    }
-
-    Pixel.Testing.assertImageGolden(ref image, golden)
+    image = host.render(panel)
+    Pixel.Testing.assertImageGolden(ref image, "presets.hover")
 }
 
 // The shape overflow in Papier shows the light, dark, filled and outlined choices on one

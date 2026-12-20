@@ -80,7 +80,7 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
 {
     let jpeg = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let file = makeEpsonFixture(jpeg.toSlice(), withRgb: true)
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-epson-%.ERF", Guid128.random()))
+    let path = makeTempImagePath(".ERF", prefix: "swag-epson-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, file.toSlice())
     Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))

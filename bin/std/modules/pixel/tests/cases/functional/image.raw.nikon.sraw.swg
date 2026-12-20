@@ -79,7 +79,7 @@ func checkSmallRawPixels(image: *const Image, expected: [..] const u8)
     const Expected: [12] u8 = [114, 99, 89, 137, 109, 68, 163, 118, 41, 253, 253, 253]
     const Reduced:  [6] u8  = [137, 109, 68, 253, 253, 253]
     let nef  = smallRawFixture()
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-small-%.NEF", Guid128.random()))
+    let path = makeTempImagePath(".NEF", prefix: "swag-nikon-small-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, nef.toSlice())
     let geometry = expect Raw.loadPreview(path, {decodePixels: false})

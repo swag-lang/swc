@@ -64,7 +64,7 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
 #test
 {
     const RgbRows: [18] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0, 255, 0, 255, 0, 255, 255]
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-hasselblad-%.3FR", Guid128.random()))
+    let name = makeTempImagePath(".3FR", prefix: "swag-hasselblad-")
     defer discard catch File.delete(name)
     let rgb = threeFrFixture(RgbRows, jpeg: false)
     expect File.writeAllBytes(name, rgb.toSlice())

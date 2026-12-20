@@ -125,7 +125,7 @@ func makeLinearDng(littleEndian: bool)->Array!{u8}
     for littleEndian in [true, false]
     {
         var fixture = makeLinearDng(littleEndian)
-        let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-dng-linear-%.dng", Guid128.random()))
+        let name    = makeTempImagePath(".dng", prefix: "swag-dng-linear-")
         defer discard catch File.delete(name)
         expect File.writeAllBytes(name, fixture.toSlice())
         let full = expect Raw.loadPreview(name)

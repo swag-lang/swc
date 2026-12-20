@@ -109,7 +109,7 @@ const SonyPackedFixture: [64] u8 = [
     Swag.require(actual.cfa[0] == 0 and actual.cfa[1] == 1 and actual.cfa[2] == 1 and actual.cfa[3] == 2)
     Swag.require(Memory.compare(actual.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-mosaic-%.ARW", Guid128.random()))
+    let name = makeTempImagePath(".ARW", prefix: "swag-sony-mosaic-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let metadata = expect Raw.loadSonySensor(name, {decodePixels: false})
@@ -146,7 +146,7 @@ const SonyPackedFixture: [64] u8 = [
     }
 
     let fixture = sonySensorFixture(packed.toSlice())
-    let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-preview-%.ARW", Guid128.random()))
+    let name    = makeTempImagePath(".ARW", prefix: "swag-sony-preview-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
 
@@ -205,7 +205,7 @@ const SonyPackedFixture: [64] u8 = [
     Swag.require(sensor.orientation == 6 and sensor.samples.count == 64)
     Swag.require(Memory.compare(sensor.samples.storage(), samples.buffer, #sizeof(samples)) == 0)
 
-    let name = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-uncompressed-%.ARW", Guid128.random()))
+    let name = makeTempImagePath(".ARW", prefix: "swag-sony-uncompressed-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let preview = expect Raw.loadPreview(name, {maxDecodedBytes: 24}, rasterSide: 6)
@@ -225,7 +225,7 @@ const SonyPackedFixture: [64] u8 = [
     }
 
     let fixture = sonySensorFixture(bigEndian.toSlice(), 1, "DSC-R1\0")
-    let name    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sony-r1-%.SR2", Guid128.random()))
+    let name    = makeTempImagePath(".SR2", prefix: "swag-sony-r1-")
     defer discard catch File.delete(name)
     expect File.writeAllBytes(name, fixture.toSlice())
     let sensor = expect Raw.loadSonySensor(name)

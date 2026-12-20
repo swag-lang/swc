@@ -72,7 +72,7 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
     let large     = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     let small     = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let reference = expect Image.decode("preview.jpg", large.toSlice())
-    let path      = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-mrw-%.MrW", Guid128.random()))
+    let path      = makeTempImagePath(".MrW", prefix: "swag-mrw-")
     defer discard catch File.delete(path)
     Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))
 

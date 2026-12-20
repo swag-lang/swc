@@ -55,7 +55,7 @@ func makeX3fTestFile(jpeg, thumbnail: [..] const u8, version: u32, rotation: u32
     let thumb    = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", jpeg.toSlice())
     let small    = expect Image.decode("small.jpg", thumb.toSlice())
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-x3f-%.X3f", Guid128.random()))
+    let fileName = makeTempImagePath(".X3f", prefix: "swag-x3f-")
     defer discard catch File.delete(fileName)
 
     Swag.require(Raw.matchesFileName(fileName) and Image.canLoad(fileName))

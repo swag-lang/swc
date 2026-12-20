@@ -53,13 +53,12 @@ func getTestFixturePath(fileName: string)->String
     return path
 }
 
-func makeTempImagePath(extension: string)->String
+func makeTempImagePath(suffix: string, prefix = "swag_pixel_")->String
 {
-    let tempDir      = Env.getSpecialDirectory(.Temp)
-    var name: String = "swag_pixel_"
-    name += Guid64.random().toString()
-    name += extension
-    return Path.combine(tempDir.toString(), name.toString())
+    var name: String = prefix
+    name += Guid128.random().toString()
+    name += suffix
+    return Path.combine(Env.getSpecialDirectory(.Temp), name)
 }
 
 func makeTempBmpPath()->String  => makeTempImagePath(".bmp")

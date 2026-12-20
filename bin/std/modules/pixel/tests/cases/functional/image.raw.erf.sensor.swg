@@ -82,7 +82,7 @@ func epsonSensorFixture(cfa: u32 = 0x0201_0100, stripBytes: u32 = 32)->Array!{u8
 #test
 {
     let bytes = epsonSensorFixture()
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-sensor-%.ERF", Guid128.random()))
+    let path  = makeTempImagePath(".ERF", prefix: "swag-sensor-")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
     let sensor = expect Raw.loadEpsonSensor(path)

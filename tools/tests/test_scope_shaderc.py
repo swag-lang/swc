@@ -49,7 +49,7 @@ class ScopeShadercTests(unittest.TestCase):
                 scope_shaderc.link_options(root, False)
                 self.assertEqual(library.read_bytes(), contents)
 
-    def test_rejects_an_archive_with_the_wrong_hash(self):
+    def test_verifies_windows_archive_and_selects_static_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             vendor = root / 'apps/modules/swagscope/datas/shaderc'
@@ -60,3 +60,12 @@ class ScopeShadercTests(unittest.TestCase):
                 archive.writestr('scope_shaderc.lib', b'bad archive')
             with self.assertRaisesRegex(ValueError, 'Invalid bundled Shaderc'):
                 scope_shaderc.link_options(root, True)
+
+            valid = hashlib.sha256(b'bad archive').hexdigest()
+            manifest['windows-x64']['sha256'] = valid
+            (vendor / 'archives.json').write_text(json.dumps(manifest), encoding='utf-8')
+            library = root / 'apps/.output/shaderc/windows-x64' / valid / 'scope_shaderc.lib'
+            self.assertEqual(scope_shaderc.link_options(root, True), [
+                '--tag', f'Scope.ShadercAdapter: string = {library.resolve().as_posix()}',
+                '--tag', 'Swag.StaticWindowsRuntime',
+            ])

@@ -32,6 +32,7 @@ enum class LinkRelocKind : uint8_t
     Rva32,    // write the 32-bit image-relative address of (target + addend); no base relocation
     Rel32,    // write the signed 32-bit distance from the end of the four patched bytes to (target + addend); no base relocation
     GotRel32, // PC-relative load of the canonical address from a global-offset-table entry
+    SecRel32, // write the 32-bit offset of (target + addend) within the target's section
 };
 
 struct LinkReloc

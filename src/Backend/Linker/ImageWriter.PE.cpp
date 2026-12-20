@@ -95,7 +95,8 @@ uint32_t PEWriter::resolveSymbolRva(bool& outFound, const Utf8& name) const
     const auto it = symbols_.find(name);
     if (it == symbols_.end())
     {
-        outFound = false;
+        // The Windows CRT refers to the image's DOS header through this symbol.
+        outFound = name == "__ImageBase";
         return 0;
     }
     outFound = true;
@@ -147,21 +148,32 @@ void PEWriter::buildImports()
     }
 
     // IATs (the loader patches these in place; they start as a copy of the ILT contents).
-    iatRva_                       = 0; // resolved to an RVA after layout
-    const uint32_t iatStartOffset = static_cast<uint32_t>(idata.size());
-    OutSection&    text           = sections_[textIndex_];
+    iatRva_                          = 0; // resolved to an RVA after layout
+    const uint32_t iatStartOffset    = static_cast<uint32_t>(idata.size());
+    const uint32_t idataSectionIndex = static_cast<uint32_t>(sections_.size());
+    OutSection&    text              = sections_[textIndex_];
     thunks_.reserve(image_->imports.size());
     for (uint32_t d = 0; d < descCount; ++d)
     {
         dllLayouts[d].iatOffset = static_cast<uint32_t>(idata.size());
         for (const LinkImport* imp : dllOrder[d]->second)
         {
+            const uint32_t iatOffset = static_cast<uint32_t>(idata.size());
+            if (imp->symbolName.view().starts_with("__imp_"))
+            {
+                // Native objects load through the IAT for explicitly imported
+                // addresses. Only direct calls need an executable thunk.
+                symbols_[imp->symbolName] = {idataSectionIndex, iatOffset};
+                idata.resize(idata.size() + sizeof(uint64_t), std::byte{0});
+                continue;
+            }
+
             // Emit each thunk with its IAT slot while both offsets are available.
             if (text.bytes.size() % 16 != 0)
                 text.bytes.resize(Math::alignUpU32(static_cast<uint32_t>(text.bytes.size()), 16), std::byte{0});
             ImportThunk thunk;
             thunk.textOffset     = static_cast<uint32_t>(text.bytes.size());
-            thunk.iatSlotInIdata = static_cast<uint32_t>(idata.size());
+            thunk.iatSlotInIdata = iatOffset;
             text.bytes.insert(text.bytes.end(), 6, std::byte{0}); // FF 25 <disp32>, filled after layout
             thunks_.push_back(thunk);
             symbols_[imp->symbolName] = {static_cast<uint32_t>(textIndex_), thunk.textOffset};
@@ -418,6 +430,9 @@ void PEWriter::assignLayout()
     {
         if (!section.isBss)
             section.virtualSize = static_cast<uint32_t>(section.bytes.size());
+        // A zero-size output section would share the next section's RVA.
+        // The image loader requires separate mapped ranges.
+        section.virtualSize = std::max(section.virtualSize, 1u);
     }
 
     // A .reloc section is appended after this layout pass whenever absolute relocations exist; it
@@ -544,6 +559,27 @@ bool PEWriter::applyRelocations(Diagnostic& outDiag)
                     }
 
                     out.bytes.writeLe32(reloc.offset, static_cast<uint32_t>(static_cast<int32_t>(value)));
+                    break;
+                }
+
+                case LinkRelocKind::SecRel32:
+                {
+                    const auto target = symbols_.find(reloc.symbolName);
+                    if (target == symbols_.end() || !out.bytes.containsRange(reloc.offset, sizeof(uint32_t)))
+                    {
+                        outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_reloc_out_of_bounds);
+                        return false;
+                    }
+
+                    const int64_t inPlace = std::bit_cast<int32_t>(out.bytes.readLe32(reloc.offset));
+                    const int64_t value   = target->second.value + inPlace + reloc.addend;
+                    if (value < 0 || value > UINT32_MAX)
+                    {
+                        outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_reloc_out_of_bounds);
+                        return false;
+                    }
+
+                    out.bytes.writeLe32(reloc.offset, static_cast<uint32_t>(value));
                     break;
                 }
 
@@ -872,6 +908,22 @@ bool PEWriter::emit(ByteArray& outBytes, Diagnostic& outDiag)
         opt.DataDirectory[PE::DIRECTORY_ENTRY_DEBUG].Size           = debugDirSize_;
     }
 
+    // The MSVC runtime defines this symbol as the loader's TLS directory.
+    if (const auto tls = symbols_.find("_tls_used"); tls != symbols_.end())
+    {
+        const OutSection& section = sections_[tls->second.sectionIndex];
+        if (!section.bytes.containsRange(tls->second.value, sizeof(PE::TlsDirectory64)))
+        {
+            outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_external_failed);
+            outDiag.addArgument(Diagnostic::ARG_PATH, image_->moduleName);
+            outDiag.addArgument(Diagnostic::ARG_BECAUSE, "TLS directory '_tls_used' extends past its section");
+            return false;
+        }
+
+        opt.DataDirectory[PE::DIRECTORY_ENTRY_TLS].VirtualAddress = section.rva + tls->second.value;
+        opt.DataDirectory[PE::DIRECTORY_ENTRY_TLS].Size           = sizeof(PE::TlsDirectory64);
+    }
+
     if (rsrcIndex_ >= 0)
     {
         opt.DataDirectory[PE::DIRECTORY_ENTRY_RESOURCE].VirtualAddress = sections_[rsrcIndex_].rva;
@@ -1160,11 +1212,38 @@ bool PEWriter::writeImage(ByteArray& outBytes, ByteArray& outPdbBytes, Diagnosti
 
     if (!applyRelocations(outDiag))
         return false;
+    if (!sortExceptionDirectory(outDiag))
+        return false;
 
     compressEmbeddedDebugTable();
     buildBaseRelocations();
 
     return emit(outBytes, outDiag);
+}
+
+bool PEWriter::sortExceptionDirectory(Diagnostic& outDiag)
+{
+    const auto table = std::ranges::find(sections_, ".pdata", &OutSection::name);
+    if (table == sections_.end() || table->bytes.empty())
+        return true;
+    if (table->bytes.size() % sizeof(PE::RuntimeFunction))
+    {
+        outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_external_failed);
+        outDiag.addArgument(Diagnostic::ARG_PATH, image_->moduleName);
+        outDiag.addArgument(Diagnostic::ARG_BECAUSE, "PE exception directory does not contain whole function records");
+        return false;
+    }
+
+    // Archive member order need not match code address order. Windows searches
+    // this table by the begin RVA after the relocations have been applied.
+    std::vector<PE::RuntimeFunction> records(table->bytes.size() / sizeof(PE::RuntimeFunction));
+    std::memcpy(records.data(), table->bytes.data(), table->bytes.size());
+    if (!std::ranges::is_sorted(records, {}, &PE::RuntimeFunction::BeginAddress))
+    {
+        std::ranges::stable_sort(records, {}, &PE::RuntimeFunction::BeginAddress);
+        std::memcpy(table->bytes.data(), records.data(), table->bytes.size());
+    }
+    return true;
 }
 
 bool PEWriter::buildStaticArchive(ByteArray& outBytes, Diagnostic& outDiag, const std::vector<LinkArchiveMember>& members)

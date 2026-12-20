@@ -145,7 +145,7 @@ directory.
 DevMode and Release compilers build on Linux x86-64. The target defaults to the compiler host:
 Linux selects the System V C ABI; `--os linux` and `--os windows` override that choice. JIT execution, ELF
 executables, GNU static archives and shared modules are available, including transitive imports
-and shared runtime initialization. By default, `swc` links ELF executables, shared libraries and
+and shared runtime initialization. `swc` links ELF executables, shared libraries and
 archives itself. An installed compiler needs the Linux runtime libraries but no `cc`, assembler,
 `ar`, or external linker. GCC is needed to build `swc` itself, not to use it. Shared libraries are position-independent and reject dynamic
 text relocations; relocated constants become read-only after loading. Native `--debug` emits DWARF 4
@@ -217,20 +217,14 @@ complete application workflows and physical desktop/GPU validation remain.
 
 Declare the library's C entry points with `#[Swag.Foreign(..., callconv: .C)]`. For a C++ library,
 export those entry points with `extern "C"`. The `link` attribute can name a host archive by its
-absolute path. To link through the host toolchain, pass `Swag.NativeLinker` as a string tag. Use
-the x64 MSVC `link.exe` on Windows and a C++ compiler driver such as `/usr/bin/c++` on Linux.
-
-```text
-swc build -f app.swg -bc release --tag "Swag.NativeLinker: string = /usr/bin/c++"
-```
-
-Set `Swag.NativeLinkResponse` to a linker response file for additional native options or archives.
-Windows links with the static MSVC runtime by default. Compile the C++ inputs with `/MT`, or pass
-`Swag.NativeDynamicRuntime` and build them with `/MD`. Use `--rebuild-module` when replacing a
-native archive or the contents of a response file used by a workspace executable.
+absolute path. On Windows, compile the C++ archive with `/MT` and pass
+`--tag Swag.StaticWindowsRuntime` to select the static MSVC runtime and its startup code.
+On Linux, declare the C++ runtime libraries with `#foreignlib`. Use `--rebuild-module` when
+replacing a native archive used by a workspace executable.
 
 Run `python tools/compiler/test-native-link.py --swc <compiler>` to verify C calls, C++ static
-initialization and destruction, and C++ exception handling through the host linker.
+initialization and destruction, and C++ exception handling through the integrated linker. Run
+the tool from an x64 Visual Studio developer prompt on Windows so it can compile the test archive.
 
 ## Isolated Linux test campaigns
 
@@ -670,9 +664,9 @@ python tools/apps/swagscope/audit-release.py C:\staging\scope --stage-from C:\bu
 ```
 
 Scope builds automatically link the bundled static Shaderc archive on Windows and Linux.
-The launcher verifies and extracts the archive into the workspace build cache. Linux builds
-link inside `swc` using the static runtime archives from GCC 14 or later. Windows builds use
-the Visual C++ x64 toolchain. A Vulkan SDK installation is unnecessary.
+The launcher verifies and extracts the archive into the workspace build cache. `swc` links
+the executable with the static x64 Visual C++ runtime on Windows or the static runtime archives
+from GCC 14 or later on Linux. A Vulkan SDK installation is unnecessary.
 
 ```text
 python tools/tool.py apps build swagscope -bc release

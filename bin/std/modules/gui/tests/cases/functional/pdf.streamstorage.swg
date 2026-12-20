@@ -60,8 +60,7 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
 {
     let jpeg  = expect File.readAllBytes(guiTestFixturePath("pdf-device-gray.jpg"))
     let input = imageStreamFixture(jpeg.toSlice())
-    let name  = Format.toString("pdf-streams-%{X016}.pdf", Guid64.random())
-    let path  = Path.combine(Env.getSpecialDirectory(.Temp), name.toString())
+    let path  = Testing.tempFilePath("pdf-streams-", ".pdf")
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, input.toSlice())
 

@@ -15,7 +15,7 @@ using Core, Pdf
     Swag.require(reopened.metadata.title == "External Info title")
     Swag.require(Slice.equals(reopened.xmpPacket.toSlice(), packet.toSlice()))
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-xmp-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-xmp-", ".pdf")
     defer discard catch File.delete(fileName)
     expect document.save(fileName)
     var loaded: Array!{u8}

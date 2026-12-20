@@ -223,7 +223,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     Swag.require(decoded.pages.count == 1 and decoded.pages[0].items.count == 3)
     Swag.require(decoded.pages[0].items[0].textValue() == "Hello PDF")
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-xref-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-xref-", ".pdf")
     defer discard catch File.delete(fileName)
     expect source.save(fileName, .Stream)
     let saved = expect File.readAllBytes(fileName)
@@ -258,7 +258,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
 // The file entry points use a mapped input and produce the same editable model.
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-module-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-module-", ".pdf")
     defer discard catch File.delete(fileName)
 
     let source = sampleDocument()
@@ -396,7 +396,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
 // page is requested.
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-streaming-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-streaming-", ".pdf")
     defer discard catch File.delete(fileName)
 
     var bytes: Array!{u8}
@@ -630,10 +630,9 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
 // Writes `bytes` to a temporary file and returns its path.
 private func writeTemporaryPdf(tag: string, bytes: [..] const u8)->String fail
 {
-    let directory = Env.getSpecialDirectory(.Temp)
-    var result: #returntype = Path.combine(directory.toString(), Format.toString("gui_pdf_%_%.pdf", tag, Guid64.random()).toString())
-    discard try File.writeAllBytes(result.toString(), bytes)
-    return result
+    let path = Testing.tempFilePath(Format.toString("gui_pdf_%_", tag), ".pdf")
+    discard try File.writeAllBytes(path, bytes)
+    return path
 }
 
 // Builds a one-page document whose text says `word`, followed by an incremental update that
@@ -791,7 +790,7 @@ private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Arr
 // before the first range keeps its position.
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-labels-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-labels-", ".pdf")
     defer discard catch File.delete(fileName)
 
     var bytes: Array!{u8}

@@ -95,7 +95,7 @@ using Core, Pixel, Pdf
     var objects: Array!{u8}
     addStreamObject(ref objects, 5, Form, cast([..] const u8, "-1 w 0 0 30 20 re S"))
     let bytes    = singlePagePdf("/XObject << /A 5 0 R >>", cast([..] const u8, "/A Do"), objects.toSlice())
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-form-syntax-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-form-syntax-", ".pdf")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
 

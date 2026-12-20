@@ -22,7 +22,7 @@ private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y
     addObject(ref objects, 7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     let bytes = singlePagePdf("/Font << /F1 5 0 R /F2 7 0 R >>", cast([..] const u8, Content), objects.toSlice(), "[0 0 200 200]")
 
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-vertical-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-vertical-", ".pdf")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
 

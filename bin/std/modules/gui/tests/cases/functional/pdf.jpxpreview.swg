@@ -26,7 +26,7 @@ private func previewImageData(isGray: bool)->Array!{u8} fail
 // A reader can keep separate native and reduced samples for multiple placements of one XObject.
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-jpx-preview-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-jpx-preview-", ".pdf")
     defer discard catch File.delete(fileName)
 
     let rgb  = expect previewImageData(false)
@@ -98,7 +98,7 @@ private func previewImageData(isGray: bool)->Array!{u8} fail
 // Raster limits take precedence over a malformed image stream, with or without preview mode.
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-jpx-limits-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-jpx-limits-", ".pdf")
     defer discard catch File.delete(fileName)
 
     const ImageProperties = "/Type /XObject /Subtype /Image /Width 64 /Height 48 /ColorSpace /DeviceRGB /Filter /JPXDecode"

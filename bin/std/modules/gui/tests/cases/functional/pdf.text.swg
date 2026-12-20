@@ -299,7 +299,7 @@ using Core, Core.Math, Pdf
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     let content  = "BT /F0 10 Tf 10 80 Td 3 Tr (hidden) Tj 0 Tr (shown) Tj 7 Tr (clipped) Tj ET"
     let bytes    = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, content), objects.toSlice())
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-invisible-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-invisible-", ".pdf")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
 

@@ -2,7 +2,7 @@ using Core, Pdf
 
 #test
 {
-    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-save-labels-%{X016}.pdf", Guid64.random()).toString())
+    let fileName = Testing.tempFilePath("pdf-save-labels-", ".pdf")
     defer discard catch File.delete(fileName)
 
     var document = Document.create()

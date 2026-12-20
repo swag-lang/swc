@@ -5,12 +5,17 @@
 
 using Core, Gui, Pixel
 
+const InnerRingRatio = 0.68
+const RingWidth      = 4.0
+
 func onEvent(wnd: *Wnd, evt: IEvent)->bool
 {
     switch evt
     {
     case PaintEvent as paintEvt:
         let painter = paintEvt.paintContext.painter
+        let colors  = wnd.themeColors()
+        painter.clear(colors.ground)
 
         let bounds = wnd.clientRect()
         let cx     = bounds.horzCenter()
@@ -21,7 +26,6 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
             return false
         }
 
-        let colors    = wnd.themeColors()
         let now       = Time.DateTime.now()
         let seconds   = now.second + now.millisecond / 1000.0
         let minutes   = now.minute + seconds / 60
@@ -30,16 +34,21 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         let inks      = [colors.text, colors.softText, colors.arc]
 
         painter.setParams(.Antialiased)
-        painter.clear(colors.ground)
         for fraction, index in fractions
         {
-            let ring = radius * (0.68 + cast(f32, index) * 0.16)
-            painter.drawCircle(cx, cy, ring, colors.line, 4)
-            painter.drawArc(cx, cy, ring, 0, fraction * Math.ConstF32.TwoPi, inks[index], 4)
+            let ring = radius * (InnerRingRatio + cast(f32, index) * 0.16)
+            painter.drawCircle(cx, cy, ring, colors.line, RingWidth)
+            painter.drawArc(cx, cy, ring, 0, fraction * Math.ConstF32.TwoPi, inks[index], RingWidth)
         }
 
         let time = Format.toString("%{D02}:%{D02}", now.hour, now.minute)
-        painter.drawStringCenter(cx, cy, time, wnd.theme().createDefaultFontFs(28), colors.text)
+        let font = wnd.theme().createDefaultFontFs(28)
+        let text = Painter.measureString(time, font)
+        // Fit all four corners of the label inside the innermost ring.
+        let diagonal = Math.Vector2{text.width, text.height}.length()
+        let diameter = 2 * (radius * InnerRingRatio - RingWidth)
+        let zoom     = Math.min(1.0, diameter / diagonal)
+        painter.drawStringCenter(cx, cy, time, font, colors.text, zoom: zoom)
 
         wnd.invalidate()
     }

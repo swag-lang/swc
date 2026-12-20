@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-func selectionPeerPath()->String => Path.combine(testSourceRoot(), "fixtures/py/clipboard.x11.peer.py")
+func selectionPeerPath()->String => guiTestFixturePath("clipboard.x11.peer.py")
 
 func startSelectionPeer(mode: string)->Env.Process
 {

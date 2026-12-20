@@ -201,7 +201,7 @@ func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->S
 // Loads the words of the SPIR-V fixture `name`, which may name a subfolder of the fixtures.
 func loadWords(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
 {
-    let path  = Path.combine(Path.combine(Path.combine(testSourceRoot(loc), "fixtures"), "spirv"), name)
+    let path  = Path.combine(testSourceRoot(loc), "fixtures", "spirv", name)
     let bytes = expect File.readAllBytes(path)
     Swag.require(bytes.count % 4 == 0)
     var words: Array!{u32}

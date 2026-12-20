@@ -110,7 +110,7 @@ private func mippedTexture()->Texture
         words[l][1] = bitsOf(0.125 + 0.25 * cast(f32, l >> 1))
     }
 
-    let quad = runShading("img_sample2d.spv", itf, words)
+    let quad = runShading("image-sample-2d.spv", itf, words)
     for l in 4
     {
         let a   = cast(f32, l & 1)
@@ -153,7 +153,7 @@ private func mippedTexture()->Texture
         words[l][1] = bitsOf(0.25 + 0.5 * cast(f32, l >> 1))
     }
 
-    var quad = runShading("img_sample2d.spv", itf, words)
+    var quad = runShading("image-sample-2d.spv", itf, words)
     for l in 4
     {
         Swag.require(colorF(quad.outputs[l], 3, 0) == 2.0)
@@ -163,7 +163,7 @@ private func mippedTexture()->Texture
 
     // Without a mip filter the sampler only reads level zero.
     sampler.mipFilter = .None
-    quad = runShading("img_sample2d.spv", itf, words)
+    quad = runShading("image-sample-2d.spv", itf, words)
     for l in 4
     {
         Swag.require(colorF(quad.outputs[l], 3, 0) == 0.0)
@@ -178,7 +178,7 @@ private func mippedTexture()->Texture
     }
 
     sampler.mipFilter = .Linear
-    quad = runShading("img_sample2d.spv", itf, words)
+    quad = runShading("image-sample-2d.spv", itf, words)
     for l in 4
     {
         Swag.require(colorF(quad.outputs[l], 3, 0) == 3.0)
@@ -224,7 +224,7 @@ private func mippedTexture()->Texture
             }
         }
 
-        let quad = runShading("img_cube.spv", itf, words)
+        let quad = runShading("image-cube.spv", itf, words)
         for l in 4
         {
             let out = ref quad.outputs[l]
@@ -270,7 +270,7 @@ private func mippedTexture()->Texture
         words[l][2] = bitsOf(layers[l])
     }
 
-    let quad = runShading("img_array.spv", itf, words)
+    let quad = runShading("image-array.spv", itf, words)
     for l in 4
     {
         let out = ref quad.outputs[l]
@@ -325,7 +325,7 @@ private func mippedTexture()->Texture
         words[l][2] = bitsOf(0.5)
     }
 
-    let quad = runShading("img_volume.spv", itf, words)
+    let quad = runShading("image-volume.spv", itf, words)
     for l in 4
     {
         let out      = ref quad.outputs[l]
@@ -371,7 +371,7 @@ private func mippedTexture()->Texture
         words[l][2] = bitsOf(refs[l])
     }
 
-    let quad = runShading("img_shadow.spv", itf, words)
+    let quad = runShading("image-shadow.spv", itf, words)
     for l in 4
     {
         let out = ref quad.outputs[l]
@@ -411,7 +411,7 @@ private func mippedTexture()->Texture
         words[l][1] = bitsOf(0.5)
     }
 
-    let quad = runShading("img_gather.spv", itf, words)
+    let quad = runShading("image-gather.spv", itf, words)
     let base:  [4] f32 = [21, 22, 12, 11]
     let moved: [4] f32 = [32, 33, 23, 22]
     for l in 4
@@ -450,7 +450,7 @@ private func mippedTexture()->Texture
         words[l][0] = cast(u32, l)
     }
 
-    let quad = runShading("img_multisample.spv", itf, words)
+    let quad = runShading("image-multisample.spv", itf, words)
     for l in 4
     {
         let out = ref quad.outputs[l]
@@ -494,7 +494,7 @@ private func mippedTexture()->Texture
         words[l][5] = bitsOf((cast(f32, texels[l][1]) + 0.5) / 2)
     }
 
-    let quad = runShading("img_uint.spv", itf, words)
+    let quad = runShading("image-uint.spv", itf, words)
     for l in 4
     {
         let out    = ref quad.outputs[l]
@@ -545,7 +545,7 @@ private func mippedTexture()->Texture
         words[l][5] = bitsOf(0.6)
     }
 
-    let quad = runShading("img_bindless.spv", itf, words)
+    let quad = runShading("image-bindless.spv", itf, words)
     for l in 4
     {
         for c in 4
@@ -588,7 +588,7 @@ private func mippedTexture()->Texture
             }
         }
 
-        var module = loadModule("img_storage.spv")
+        var module = loadModule("image-storage.spv")
         let entry  = unwrap module.entry("main")
         var binds  = TestBindings{}
         binds.addTexture(0, 0, 0, ref image, cast(u32, level))
@@ -643,7 +643,7 @@ private func mippedTexture()->Texture
 {
     var image = expect Texture.create({format: .Rgba32Float, width: 4, height: 4})
     image.clear(0, 0, {3, 0, 0, 1})
-    var module = loadModule("img_storage.spv")
+    var module = loadModule("image-storage.spv")
     let entry  = unwrap module.entry("main")
     var binds  = TestBindings{}
     binds.addTexture(0, 0, 0, ref image)

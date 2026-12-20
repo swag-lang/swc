@@ -250,7 +250,12 @@ using Swag
     reader.close()
     discard expect File.writeAllBytes(fileName, ['a'_u8, 0xC3])
     expect reader.open(fileName)
+    var finalLineError: Swag.Error
+    discard catch reader.readLine(ref line) into finalLineError
+    Swag.require(finalLineError.value() is Errors.InvalidFormatError)
 
+    reader.close()
+    expect reader.open(fileName)
     var textError: Swag.Error
     discard catch reader.readToEnd() into textError
     Swag.require(textError.value() is Errors.InvalidFormatError)

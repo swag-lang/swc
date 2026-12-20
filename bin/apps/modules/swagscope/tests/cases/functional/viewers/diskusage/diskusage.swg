@@ -88,13 +88,14 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let root = makeUsageFixture()
     defer discard catch Directory.delete(root, recurse: true)
     var registry = createViewerPluginRegistry()
+    let fileViewerCount = registry.plugins.count
     expect registry.register(Viewer.LocationPlugin{key: "fixture",
                                                    name: func()->string => "Fixture Viewer",
                                                    openName: func()->string => "Open Fixture Viewer",
                                                    chooseName: func()->string => "Choose Fixture Locations…",
                                                    create: ref createTestLocation,
                                                    icon: .Folder})
-    Swag.require(registry.plugins.count == 27 and registry.locations.count == 2)
+    Swag.require(registry.plugins.count == fileViewerCount and registry.locations.count == 2)
 
     var host: Testing.HeadlessHost
     host.setup(960, 660)

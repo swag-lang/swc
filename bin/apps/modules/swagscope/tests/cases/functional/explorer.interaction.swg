@@ -438,12 +438,17 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     explorer.list.setFocusedIndex(0)
     explorer.list.selectLine(0)
     explorer.focusContent()
-    for 2
-    {
-        host.keyPress(.Down, .Shift)
-    }
+    host.keyPress(.Down, .Shift)
+    explorer.fill(preserveListSelection: true)
+    host.keyPress(.Down, .Shift)
 
-    Swag.require(explorer.selectionPaths().count == 3 and explorer.selected == explorer.shown[2])
+    let selectedCount = explorer.selectionPaths().count
+    Swag.require(selectedCount == 3 and explorer.selected == explorer.shown[2],
+                 Format.toString("shift-down selected % paths, focused row %, selected entry %, expected %",
+                                 selectedCount,
+                                 explorer.list.focusIndex,
+                                 explorer.selected,
+                                 explorer.shown[2]))
     host.keyPress(.Up, .Shift)
     Swag.require(explorer.selectionPaths().count == 2 and explorer.selected == explorer.shown[1])
 

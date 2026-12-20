@@ -2719,19 +2719,19 @@ impl Explorer
             return
         }
 
+        let preserveRows = preserveListSelection and .list.isLocallyVisible()
         let listPosition = .list.scrollWnd.scrollPosition()
-        var chosen: HashTable!{u64, bool}
-        if preserveListSelection and .list.isLocallyVisible()
+        var previousRows: Array!{u64}
+        if preserveRows
         {
-            for index, row in .shown where .list.isLineSelected(cast(u32, row))
-            {
-                chosen.add(index, true)
-            }
+            swap(ref previousRows, ref .shown)
+        }
+        else
+        {
+            .shown.clear()
         }
 
         .grid.hovered = Swag.U64.Max
-        .shown.clear()
-        .list.clear()
         let query        = .filter.text()
         let criteria     = parseExplorerFilterCriteria(query)
         let nameQuery    = criteria.name.toString()
@@ -2876,22 +2876,39 @@ impl Explorer
             .window.searchBox.toolTip = filterError orelse appStrings().explore_FilterSyntax
         }
 
-        .list.setVirtualCount(cast(u32, .shown.count))
-        for index, row in .shown where index == .selected and (not preserveListSelection or chosen.tryFind(index))
+        // A metadata refresh with the same rows keeps the keyboard range anchor.
+        if preserveRows and Slice.equals(previousRows.toSlice(), .shown.toSlice())
         {
-            .list.setFocusedIndex(cast(u32, row), ensureVisible: false)
-            .list.selectLine(cast(u32, row))
-            break
+            .list.invalidate()
         }
-
-        if preserveListSelection and .list.isLocallyVisible()
+        else
         {
-            for index, row in .shown where index != .selected and chosen.tryFind(index)
+            var chosen: HashTable!{u64, bool}
+            if preserveRows
             {
-                .list.selectLine(cast(u32, row))
+                for index, row in previousRows where .list.isLineSelected(cast(u32, row))
+                {
+                    chosen.add(index, true)
+                }
             }
 
-            .list.scrollWnd.setScrollPos(listPosition.x, listPosition.y)
+            .list.setVirtualCount(cast(u32, .shown.count))
+            for index, row in .shown where index == .selected and (not preserveListSelection or chosen.tryFind(index))
+            {
+                .list.setFocusedIndex(cast(u32, row), ensureVisible: false)
+                .list.selectLine(cast(u32, row))
+                break
+            }
+
+            if preserveRows
+            {
+                for index, row in .shown where index != .selected and chosen.tryFind(index)
+                {
+                    .list.selectLine(cast(u32, row))
+                }
+
+                .list.scrollWnd.setScrollPos(listPosition.x, listPosition.y)
+            }
         }
 
         .visibleFiles.clear()

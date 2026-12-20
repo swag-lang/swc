@@ -113,23 +113,9 @@ public impl NameMatcher
         if .options.regularExpression
         {
             let expression = .expressionForUse()
-            for span in expression.findAll(candidate) where span.end > span.start
+            for span in expression.findAll(candidate) where .acceptsRegexSpan(candidate, span.start, span.end)
             {
-                if .options.mode == .StartsWith and span.start
-                {
-                    continue
-                }
-
-                if .options.mode == .Exact and
-                   (span.start != 0 or span.end != candidate.count)
-                {
-                    continue
-                }
-
-                if not .options.wholeWord or isNameWordBoundary(candidate, span.start, span.end)
-                {
-                    return true
-                }
+                return true
             }
 
             return false
@@ -180,23 +166,9 @@ public impl NameMatcher
         if .options.regularExpression
         {
             let expression = .expressionForUse()
-            for span in expression.findAll(candidate) where span.end > span.start
+            for span in expression.findAll(candidate) where .acceptsRegexSpan(candidate, span.start, span.end)
             {
-                if .options.mode == .StartsWith and span.start
-                {
-                    continue
-                }
-
-                if .options.mode == .Exact and
-                   (span.start != 0 or span.end != candidate.count)
-                {
-                    continue
-                }
-
-                if not .options.wholeWord or isNameWordBoundary(candidate, span.start, span.end)
-                {
-                    result.add(NameSpan{span.start, span.end - span.start})
-                }
+                result.add(NameSpan{span.start, span.end - span.start})
             }
 
             return result
@@ -242,6 +214,21 @@ public impl NameMatcher
 
 private impl NameMatcher
 {
+    mtd const acceptsRegexSpan(candidate: string, start, end: u64)->bool
+    {
+        if end <= start or (.options.mode == .StartsWith and start != 0)
+        {
+            return false
+        }
+
+        if .options.mode == .Exact and (start != 0 or end != candidate.count)
+        {
+            return false
+        }
+
+        return not .options.wholeWord or isNameWordBoundary(candidate, start, end)
+    }
+
     mtd expressionForUse()->*Parser.RegExp
     {
         if .borrowedExpression

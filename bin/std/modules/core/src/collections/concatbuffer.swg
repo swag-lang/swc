@@ -630,13 +630,9 @@ impl ConcatBuffer
         result.allocator = alloc
         result.reserve(.count() + 1)
 
-        let lastBucket = unwrap .lastBucket
-        var ptr        = .firstBucket
-        while ptr != lastBucket.next
+        for bucket in me
         {
-            let b = unwrap ptr
-            result.append(Swag.makeString(b.data, b.count))
-            ptr = b.next
+            result.append(Swag.makeString(bucket.data, bucket.count))
         }
 
         return result
@@ -659,21 +655,21 @@ impl ConcatBuffer
         return result
     }
 
-    private mtd eatBuffer()->{ data: [*] u8, size: u64, capacity: u64 }
+    private mtd takeLinearStorage()->{ data: [*] u8, count: u64, capacity: u64 }
     {
         // Only the storage of a linear buffer can be taken whole.
         Swag.assert(.lastBucket == .firstBucket)
 
         let firstBucket = unwrap .firstBucket
-        let rdata       = unwrap firstBucket.data
-        let rcount      = firstBucket.count
-        let rcapacity   = firstBucket.size
+        let data        = unwrap firstBucket.data
+        let count       = firstBucket.count
+        let capacity    = firstBucket.size
 
         // Transfer the bytes, then release the header and any buckets retained by clear().
         firstBucket.data = null
         .release()
 
-        return {data: rdata, size: rcount, capacity: rcapacity}
+        return {data: data, count: count, capacity: capacity}
     }
 
     // Returns an owned string, transferring a single heap bucket when possible.
@@ -696,16 +692,16 @@ impl ConcatBuffer
         }
 
         // Take the single heap bucket as the string's storage.
-        let eat = .eatBuffer()
+        let storage = .takeLinearStorage()
         with var result: #returntype
         {
             .allocator = me.allocator
-            .buffer    = eat.data
-            .capacity  = eat.capacity
-            .length    = eat.size
+            .buffer    = storage.data
+            .capacity  = storage.capacity
+            .length    = storage.count
 
             // String identifies inline storage by capacity and requires a trailing zero.
-            .grow(Math.max(eat.size + 1, StringSmallSize + 1))
+            .grow(Math.max(storage.count + 1, StringSmallSize + 1))
             .storage()[.length] = 0
         }
 
@@ -725,8 +721,8 @@ impl ConcatBuffer
             return .toArray(alloc)
         }
 
-        let storage = .eatBuffer()
-        return {allocator: target, buffer: storage.data, count: storage.size, capacity: storage.capacity}
+        let storage = .takeLinearStorage()
+        return {allocator: target, buffer: storage.data, count: storage.count, capacity: storage.capacity}
     }
 
     // Merges all buckets into one contiguous bucket.

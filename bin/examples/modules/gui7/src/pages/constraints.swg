@@ -83,7 +83,7 @@ func createConstraintsPage(parent: *Wnd)
     action.anchorStyle = .Right | .Bottom
 
     let stretch = Label.create(center,
-                               "Anchored width + height",
+                               "This label grows with the center pane and keeps its top-left origin.",
                                Math.Rectangle{
                                    14,
                                    100,
@@ -92,7 +92,7 @@ func createConstraintsPage(parent: *Wnd)
                                null,
                                .WordWrap | .SecondaryText)
     stretch.anchorStyle = .Width | .Height
-    stretch.setText("This label grows with the center pane and keeps its top-left origin.")
+    stretch.setTextAlignment(.Left, .Top)
 
     center.sendResizeEvent()
 }

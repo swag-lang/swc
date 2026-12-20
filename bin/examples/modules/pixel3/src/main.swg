@@ -7,10 +7,11 @@ const H = 560
 const Sizes  = [8, 9, 10, 11, 12, 13, 14, 16, 18, 22, 28, 36]
 const Sample = "Hamburg agQ 012"
 
-const ColPx     = 28.0
-const ColBitmap = 120.0
-const ColMsdf   = 440.0
-const ColAuto   = 760.0
+const ColPx           = 28
+const ColBitmap       = 112
+const TextColumnWidth = (W - ColPx - ColBitmap) / 3
+const ColMsdf         = ColBitmap + TextColumnWidth
+const ColAuto         = ColMsdf + TextColumnWidth
 
 struct SceneLayout
 {

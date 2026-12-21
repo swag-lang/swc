@@ -287,6 +287,21 @@ func cpuCasters(renderer: *const Renderer)->u64
 
     Swag.require(moved > 0, "the casters' distances from the light change no pixel through the mesh stages")
     Console.printf("cluster shadows through the mesh stages: % shadow buckets, % clusters, the same pixels as the indexed draws, % moved by the casters' distances\n", buckets, casters, moved)
+
+    // The same mesh pipelines must draw the new depth bias on the very next frame.
+    meshed.casterOffsets = true
+    let meshPipelines = meshed.meshPipelines.count()
+    indexed.settings.shadows.depthBias = -1e8
+    indexed.settings.shadows.slopeBias = 0
+    meshed.settings.shadows.depthBias  = indexed.settings.shadows.depthBias
+    meshed.settings.shadows.slopeBias  = indexed.settings.shadows.slopeBias
+    expect indexed.render(ref world, camera, target, {0, 0, 0, 1})
+    let biasedIndexed = expect gpu.readTarget(target)
+    expect meshed.render(ref world, camera, target, {0, 0, 0, 1})
+    let biasedMesh = expect gpu.readTarget(target)
+    Swag.require(meshed.meshPipelines.count() == meshPipelines)
+    Swag.require(biasedMesh.pixels.toSlice() == biasedIndexed.pixels.toSlice())
+    Swag.require(biasedMesh.pixels.toSlice() != image.pixels.toSlice())
 }
 
 // Returns a world of `scene` with 144 more instances of its first mesh in 12 rows and columns 3

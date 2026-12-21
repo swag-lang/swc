@@ -336,12 +336,13 @@ internal impl Renderer
         // One recorder per declared pass, in order: the shadow views first, as the shading passes
         // read the atlas they draw.
         let shadowPasses = ref passes.shadowPasses
+        let bias         = Vector2{.settings.shadows.depthBias, .settings.shadows.slopeBias}
         for index in d.shadowViews where not .shadows.views[index].retained and not .shadows.views[index].paged
         {
             let view        = ref .shadows.views[index]
             var shadowFrame = shadowTemplate(d.frame)
             shadowFrame.viewProjection = view.viewProjection
-            shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, paged: view.paged, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
+            shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, paged: view.paged, bias: bias, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
                                         clusters: .shadowClustersOf(index), cut: .gpuCulling.captured()})
         }
 
@@ -364,7 +365,7 @@ internal impl Renderer
                 for slot in group.first until group.first + group.count
                 {
                     shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: VirtualShadowMaps.stagingTile(slot), paged: true,
-                                                frame: d.frame, culled: .viewState.shadowCulling.drawsOf(group.view), clusters: .shadowClustersOf(group.view),
+                                                bias: bias, frame: d.frame, culled: .viewState.shadowCulling.drawsOf(group.view), clusters: .shadowClustersOf(group.view),
                                                 cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
                 }
             }
@@ -374,6 +375,7 @@ internal impl Renderer
             let pages = ref passes.movingPages
             pages.renderer = me
             pages.world    = d.world
+            pages.bias     = bias
             pages.draws.clear()
             for group in virtual.groups where group.view < d.shadowViews
             {

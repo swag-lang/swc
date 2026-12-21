@@ -229,8 +229,7 @@ internal impl Renderer
             key.bits |= ShaderKey.samplesBits(samples)
         }
 
-        // Shadow bias is baked into the graphics pipeline. A view keeps its shadow variants
-        // when another view uses a different bias.
+        // Keep persistent views' caster variants separate for backends that bake the bias.
         if pass == .Shadow and .activeView.isValid()
         {
             let cache = ref .viewState.shadowPipelines
@@ -366,9 +365,13 @@ internal impl Renderer
 
         if shadow
         {
-            desc.attachments = {noColor: true, samples: 1}
-            desc.depthBias   = .settings.shadows.depthBias
-            desc.slopeBias   = .settings.shadows.slopeBias
+            desc.attachments      = {noColor: true, samples: 1}
+            desc.dynamicDepthBias = .device is VulkanDevice
+            if not desc.dynamicDepthBias
+            {
+                desc.depthBias = .settings.shadows.depthBias
+                desc.slopeBias = .settings.shadows.slopeBias
+            }
         }
 
         if paneDepth

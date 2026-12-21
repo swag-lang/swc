@@ -1185,21 +1185,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   draw for that view.
 - Related: std.prism.geometry.021, std.prism.streaming.081
 
-### std.prism.geometry.069 — Apply per-view shadow depth bias to mesh pipelines
-
-- Evidence: mesh caster pipelines bake the current depth and
-  slope bias but share a renderer-wide cache indexed by
-  shader key. `refreshShadowBias` rebuilds the vertex shadow
-  cache and redraws pages. Both paged shadow routes can still
-  draw with the bias baked on their first mesh compilation.
-- Next: render a paged caster near a receiver with two
-  distinct biases, both by changing one view and by alternating
-  two views. Compare the mesh and indexed depth results.
-  Key mesh shadow pipeline reuse on the required bias state.
-- Done when: each redraw uses its view's bias, stable settings
-  reuse their pipelines and camera mesh variants stay warm.
-- Related: std.prism.geometry.006, std.prism.shadows.006
-
 ### std.prism.geometry.071 — Recompute only skins affected by a local world refresh
 
 - Evidence: `RenderWorld.refresh` updates the requested

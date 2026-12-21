@@ -33,6 +33,7 @@ struct ShadowPass
     slots:      u32                                     // Position of `keys` in the frame's draw slot table.
     tile:       AtlasTile                               // Tile of the view in the atlas.
     paged:      bool                                    // Whether the pass is a page slot of the virtual shadow maps.
+    bias:       Vector2                                 // Constant and slope bias of the view when the pass was declared.
     frame:      FrameRecord                             // Constants of the frame, the view's transform in place of the camera's.
     atlas:      GraphResource                           // Shadow atlas it draws into.
     culled:     ShadowCulledDraws                       // The casters of the view culled on the GPU.
@@ -87,7 +88,7 @@ impl IRenderPass for ShadowPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        commands.beginDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size})
+        commands.beginShadowDepthPass({graph.texture(.atlas)}, {.tile.x, .tile.y, .tile.size, .tile.size}, .bias)
         .recordCasters(commands, graph.writeRecord(commands, .frame), items)
         commands.endPass()
     }
@@ -106,7 +107,7 @@ impl IRenderPass for ShadowRowPass
     {
         let head = ref .pages[0]
         let tile = head.tile
-        commands.beginDepthPass({graph.texture(head.atlas)}, {tile.x, tile.y, tile.size * cast(u32, .pages.count), tile.size})
+        commands.beginShadowDepthPass({graph.texture(head.atlas)}, {tile.x, tile.y, tile.size * cast(u32, .pages.count), tile.size}, head.bias)
         let stride = head.itemCount()
         var start  = items.first
         let end    = start + items.count
@@ -143,13 +144,14 @@ struct ShadowPagesPass
     world:    *const RenderWorld
     draws:    Array!{ShadowPageDraw}
     staging:  GraphResource
+    bias:     Vector2
 }
 
 impl IRenderPass for ShadowPagesPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
     {
-        commands.beginDepthPass({graph.texture(.staging)}, {}, keep: true)
+        commands.beginShadowDepthPass({graph.texture(.staging)}, {}, .bias, keep: true)
         for index in items.first until items.first + items.count
         {
             let draw = ref .draws[index]

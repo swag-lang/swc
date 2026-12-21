@@ -1267,6 +1267,12 @@ impl VulkanEncoder
         var viewport = VkViewport{cast(f32, area.offset.x), cast(f32, area.offset.y), cast(f32, area.extent.width), cast(f32, area.extent.height), 0, 1}
         device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
         device.vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
+        if command.dataSize == #sizeof(Vector2)
+        {
+            var bias: Vector2
+            Memory.copy(ref bias, unwrap .list.data.buffer + command.dataOffset, #sizeof(Vector2))
+            device.vkd.vkCmdSetDepthBias(.commands, bias.x, 0, bias.y)
+        }
     }
 
     // Records the state of a pass that began, and its viewport.

@@ -610,19 +610,3 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: the empty-delta case does no slot scan and the
   count and layer state stay correct across additions,
   removals, slot reuse and transitions to or from zero.
-### std.prism.shadows.013 — Keep drawable classic casters during a depth-bias change
-
-- Evidence: `refreshShadowBias` destroys the active classic
-  shadow pipelines and resets retained cascades when slope or
-  depth bias changes. Deferred Vulkan builds the replacement
-  pipeline asynchronously. Shadow draw preparation then skips
-  casters with pending handles, so a previously visible shadow
-  can disappear until the new pipeline is adopted.
-- Next: settle a conventional directional shadow, change only
-  the depth bias and hold the new classic caster pipeline
-  pending. Keep the compatible pipeline and its bias until
-  the replacement caster set can publish, then refresh maps.
-- Done when: the caster continues shadowing the receiver
-  throughout the edit and the new bias takes effect without
-  waiting on compilation in the frame.
-- Related: std.prism.geometry.069

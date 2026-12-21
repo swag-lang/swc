@@ -602,6 +602,8 @@ struct PipelineDesc
         attachments:       AttachmentLayout                    // Formats of the images drawn into.
         pushConstantBytes: u32                                 // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
     }
+
+    dynamicDepthBias: bool    // The Vulkan shadow passes supply the bias when recording.
 }
 
 // Describes a compute pipeline created by [[Prism.IDevice.createComputePipeline]].

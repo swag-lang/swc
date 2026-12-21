@@ -254,6 +254,7 @@ struct VulkanPipeline
     blend:           BlendMode
     depthBias:       f32
     slopeBias:       f32
+    dynamicDepthBias: bool
 }
 
 // A query pool and its size.

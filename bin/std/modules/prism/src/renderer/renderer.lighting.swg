@@ -19,8 +19,8 @@ impl Renderer
 
 internal impl Renderer
 {
-    // Depth bias is pipeline state, not a shader permutation. Preserve the
-    // dense indices cached on primitives and refresh only the depth casters.
+    // Redraw the atlas with the new bias. Vulkan supplies it per pass, while the
+    // static pipeline path preserves the caster indices cached on primitives.
     mtd refreshShadowBias() fail
     {
         let bias = Vector2{.settings.shadows.depthBias, .settings.shadows.slopeBias}
@@ -34,10 +34,13 @@ internal impl Renderer
         .shadowBiasValid       = false
         .shadows.retainedViews = 0
         .shadows.virtual.redrawDrawn()
-        let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
-        for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow
+        if not (.device is VulkanDevice)
         {
-            .device.destroyPipeline(cache.replace(index, try .compile(cache.key(index))))
+            let cache = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+            for index in cast(u32, cache.count()) where cache.key(index).pass() == .Shadow
+            {
+                .device.destroyPipeline(cache.replace(index, try .compile(cache.key(index))))
+            }
         }
 
         .shadowBias      = bias

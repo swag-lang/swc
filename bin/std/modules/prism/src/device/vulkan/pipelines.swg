@@ -388,7 +388,7 @@ impl VulkanDevice
             .lineWidth   = 1
         }
 
-        if pipeline.depthBias != 0 or pipeline.slopeBias != 0
+        if pipeline.dynamicDepthBias or pipeline.depthBias != 0 or pipeline.slopeBias != 0
         {
             raster.depthBiasEnable         = VK_TRUE
             raster.depthBiasConstantFactor = pipeline.depthBias
@@ -439,8 +439,15 @@ impl VulkanDevice
         }
 
         var blend        = VkPipelineColorBlendStateCreateInfo{attachmentCount: colors.count, pAttachments: blendAttachments.buffer}
-        let dynamicStates:  [3] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE]
-        var dynamic      = VkPipelineDynamicStateCreateInfo{dynamicStateCount: bindings.count ? 3 : 2, pDynamicStates: dynamicStates.buffer}
+        var dynamicStates: [4] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE, .VK_DYNAMIC_STATE_DEPTH_BIAS]
+        var dynamicCount = bindings.count ? 3_u32 : 2_u32
+        if pipeline.dynamicDepthBias
+        {
+            dynamicStates[dynamicCount] = .VK_DYNAMIC_STATE_DEPTH_BIAS
+            dynamicCount += 1
+        }
+
+        var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: dynamicCount, pDynamicStates: dynamicStates.buffer}
         var colorFormats = colors.formats
         with var rendering: VkPipelineRenderingCreateInfo
         {

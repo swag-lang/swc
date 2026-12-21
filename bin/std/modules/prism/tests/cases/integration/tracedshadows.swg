@@ -274,3 +274,100 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     Swag.require(livePasses(ref renderer, "shadow") == 0)
     Swag.require(livePasses(ref renderer, "traced shadow") == 1)
 }
+
+// Editing the bias redraws the existing casters with their compiled pipelines.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    renderer.settings.samples                = 1
+    renderer.settings.environmentIntensity   = 0
+    renderer.settings.solarSky.enabled        = false
+    renderer.settings.screenSpace.enabled     = false
+    renderer.settings.shadows.enabled         = true
+    renderer.settings.shadows.virtual.enabled = false
+    renderer.settings.shadows.atlasSize       = 256
+    renderer.settings.shadows.cascadeSize     = 128
+    renderer.settings.shadows.cascadeCount    = 1
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1})
+    addBoxNode(ref scene, {-6, -0.2, -6}, {6, 0, 6})
+    addBoxNode(ref scene, {-2, 0, -2}, {0, 1, 2})
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 2})
+    scene.nodes.add(Prism.Node{light: 0, hasMatrix: true, matrix: Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0}, {0, 1, 0}).inverted()})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+    expect renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+    var camera: Prism.OrbitCamera
+    camera.target      = {1, 0, 0}
+    camera.distance    = 5
+    camera.pitch       = Angle.fromDegrees(89)
+    camera.sceneRadius = 12
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let defaults = renderer.settings.shadows
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {})
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    var slot = PipelineCache.Missing
+    for i in cast(u32, renderer.pipelines.count()) where renderer.pipelines.key(i).pass() == .Shadow
+    {
+        slot = i
+        break
+    }
+
+    Swag.require(slot != PipelineCache.Missing)
+    let pipeline = renderer.pipelines.handle(slot)
+    let baseline = expect gpu.readTarget(target)
+    Swag.require(baseline.pixelColor(32, 32).r > 60)
+    let before = device.stats()
+
+    // A very negative bias brings the caster depths forward, shadowing the lit floor.
+    renderer.settings.shadows.depthBias = -1e8
+    renderer.settings.shadows.slopeBias = 0
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.pipelines.handle(slot).id == pipeline.id)
+    let biased = expect gpu.readTarget(target)
+    Swag.require(biased.pixelColor(32, 32).r < baseline.pixelColor(32, 32).r / 2)
+
+    renderer.settings.shadows = defaults
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(renderer.pipelines.handle(slot).id == pipeline.id)
+    let restored = expect gpu.readTarget(target)
+    Swag.require(restored.pixels.toSlice() == baseline.pixels.toSlice())
+    let after = device.stats()
+    Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+
+    // The bias travels with each view, including when both views redraw in one batch.
+    let other = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(other)
+    var biasedSettings = renderer.settings
+    biasedSettings.shadows.depthBias = -1e8
+    biasedSettings.shadows.slopeBias = 0
+    var views: [2] Prism.RenderView = [
+        {view: renderer.createView(), camera: camera, target: target, settings: renderer.settings},
+        {view: renderer.createView(), camera: camera, target: other, settings: biasedSettings}]
+    for 3
+    {
+        expect renderer.renderViews(ref world, views)
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    Swag.require((expect gpu.readTarget(target)).pixels.toSlice() == baseline.pixels.toSlice())
+    Swag.require((expect gpu.readTarget(other)).pixels.toSlice() == biased.pixels.toSlice())
+    swap(ref views[0].settings.shadows, ref views[1].settings.shadows)
+    expect renderer.renderViews(ref world, views)
+    Swag.require((expect gpu.readTarget(target)).pixels.toSlice() == biased.pixels.toSlice())
+    Swag.require((expect gpu.readTarget(other)).pixels.toSlice() == baseline.pixels.toSlice())
+}

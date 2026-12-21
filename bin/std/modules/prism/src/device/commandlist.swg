@@ -307,6 +307,14 @@ impl CommandList
         .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, region: region, clearDepth: clearDepth, keep: keep})
     }
 
+    internal mtd beginShadowDepthPass(view: TextureView, region: PassRegion, bias: Vector2, keep = false)
+    {
+        .beginDepthPass(view, region, keep: keep)
+        let command = .commands.backPtr()
+        command.dataOffset = .copyData(cast(*const u8, ref bias), #sizeof(Vector2))
+        command.dataSize   = #sizeof(Vector2)
+    }
+
     // Bounds the draws that follow, inside a pass, to `region` of its target: the viewport and
     // the scissor, as the region of a depth pass sets them. The depths outside it are untouched,
     // so one pass can draw several tiles of its target in turn.

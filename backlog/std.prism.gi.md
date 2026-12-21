@@ -2615,3 +2615,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: emitter sampling noise alone does not repeatedly raise
   probe priority and sustained changes still receive earlier updates.
 - Related: std.prism.gi.021, std.prism.gi.033
+
+### std.prism.gi.069 — Center final-gather variance control within each sampled sector
+
+- Evidence: `finalgather.comp` samples conditional directional
+  sectors and centers their control term on the mean of the
+  whole cosine hemisphere. A tangent lighting moment then shifts
+  opposite sectors in opposite directions. The raw sum cancels
+  those shifts, but visibility-weighted sector filtering and
+  subsequent directional guidance consume the shifted values.
+- Next: center the correction on each sector's conditional mean
+  direction. Compare per-sector averages for constant incoming
+  light with an injected tangent moment, then apply unequal
+  visibility weights across sectors.
+- Done when: the control reduces variance without shifting the
+  mean of individual sectors or their visibility-weighted result.
+- Related: std.prism.gi.034, std.prism.gi.035

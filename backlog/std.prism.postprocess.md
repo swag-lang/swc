@@ -182,6 +182,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   Bound the tail in world-space distance for all consumers.
 - Done when: transmittance stops changing past the horizon
   along the same ray for the sky and both surface paths.
+
 ### std.prism.postprocess.010 — Keep ordinary fog drawing while virtual marking cooks
 
 - Evidence: `fogReady` checks the whole pipeline set for the
@@ -196,3 +197,38 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Done when: ordinary fog continues to draw, and the graph
   only uses the marking stage after adoption when virtual
   shadows call for it.
+
+### std.prism.postprocess.011 — Keep optional post-processing stages off the frame's critical path
+
+- Evidence: the first bloom or auto-exposure frame creates
+  every post-processing pipeline synchronously, including
+  metering and local exposure when those settings are off.
+  In a native Release test using a recording device, turning
+  on bloom with auto exposure off attempted to create
+  `exposure.local.comp`; refusing only that pipeline aborted
+  the frame. Vulkan creation can wait for an in-flight build
+  or compile a missed pipeline on the caller.
+- Next: block just local exposure with bloom requested and
+  test the inverse with metering enabled and bloom off.
+  Adopt only the requested stages when ready and keep the
+  previous output path available during preparation.
+- Done when: an unused or pending stage cannot delay or
+  abort presentation and each optional effect becomes
+  available once the stages it uses are ready.
+- Related: std.prism.shaders.081
+
+### std.prism.postprocess.012 — Reset metered exposure consistently when disabling it
+
+- Evidence: the exposure reset is inside `PostProcess.declare`
+  and the renderer skips that method when bloom and auto
+  exposure are both off. A native Release test turned
+  metering off for one frame and back on. With bloom still
+  enabled, the next resolve was a first metered frame. With
+  bloom also off, it kept the old metered-frame count and
+  reused the previous exposure.
+- Next: change scene luminance while metering is off, then
+  reenable it with slow adaptation. Compare the first
+  metered EV with and without bloom. Reset the metering
+  state at the same transition in both cases.
+- Done when: the first frame after reactivation follows the
+  new measurement independently of the bloom setting.

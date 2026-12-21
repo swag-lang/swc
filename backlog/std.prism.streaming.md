@@ -1788,23 +1788,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and cancellation releases it when the storage is safe to reuse.
 - Related: std.prism.streaming.010, std.prism.streaming.045
 
-### std.prism.streaming.075 — Request zero-error classic detail at zero LOD tolerance
-
-- Evidence: the classic draw chooser now takes the finest
-  resident level at zero tolerance. The streaming demand
-  loop still refines only above the allowed error, so a
-  coarser level at exactly zero position error can satisfy it
-  with the original level absent. Drawing the finest resident
-  level then leaves that coarser level in use indefinitely.
-- Next: stream a classic-only coplanar mesh whose fine level
-  adds vertex-color detail at zero position error. Start with
-  only the proxy and set camera tolerance to zero while allowing
-  the full mesh to fit.
-- Done when: the missing original level is requested and
-  drawn, with a positive-tolerance control retaining the
-  coarser level.
-- Related: std.prism.geometry.028, std.prism.geometry.037
-
 ### std.prism.streaming.076 — Wake manual loader waits when a request or its staging changes
 
 - Evidence: manual `waitFor` can leave its admission loop and wait

@@ -381,10 +381,15 @@ vec3 probeRayDirection(uint probe, uint ray)
 }
 
 // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
-// The bordered directional sky deficit follows irradiance and unbordered direct history.
-uint probeDeficitOffset()
+// Local light and sky follow irradiance and unbordered direct history.
+uint probeLocalOffset()
 {
     return probeStorage().z * probeCounts().w * (ProbeIrradianceTexels * 2u + 2u);
+}
+
+uint probeSkyOffset()
+{
+    return probeStorage().z * probeCounts().w * (ProbeIrradianceTexels * 3u + 4u);
 }
 
 uvec2 probeTileOrigin(uint index, uint texels)
@@ -464,7 +469,7 @@ float probeWarmup(uint cascade, uint updates)
 
 // Returns the irradiance and usable trilinear coverage of a cascade at a surface.
 vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffuseUv, vec2 specularUv,
-                            bool sampleSpecular, bool directional, out vec3 specular, out float coverage,
+                            bool sampleSpecular, bool directional, out vec3 specular, out vec4 sky, out float coverage,
                             bool verify, out vec4 diagnostics, out float verified)
 {
     diagnostics = vec4(0.0);
@@ -484,6 +489,7 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
     uint columns = uint(storageCounts.x * storageCounts.y);
     vec3 sum = vec3(0.0);
     specular = vec3(0.0);
+    sky = vec4(0.0);
     // Square-root interpolation hides the grid in the displayed image. Repeating it
     // at every bounce suppresses isolated bright samples from small mesh lights.
 #ifdef PROBE_TRACES
@@ -590,16 +596,18 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
 #endif
         if (sampleSpecular && weight != 0.0)
         {
-            vec4 incoming = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy);
-            // Fog uses the second lobe as another diffuse hemisphere.
-            vec3 reflected = incoming.rgb;
+            vec2 pixel = irradianceOrigin + specularUv;
+            vec3 reflected;
             if (directional)
             {
-                vec2 offset = vec2(0.0, float(probeDeficitOffset()));
-                vec2 uv = (irradianceOrigin + specularUv + offset) * scale.xy;
-                vec3 deficit = probeSampleAtlas(atlases.x, atlases.z, uv).rgb;
-                reflected -= max(deficit, vec3(0.0));
+                vec2 localUv = (pixel + vec2(0.0, float(probeLocalOffset()))) * scale.xy;
+                vec2 skyUv = (pixel + vec2(0.0, float(probeSkyOffset()))) * scale.xy;
+                reflected = probeSampleAtlas(atlases.x, atlases.z, localUv).rgb;
+                vec4 incoming = probeSampleAtlas(atlases.x, atlases.z, skyUv);
+                sky += vec4(sqrt(max(incoming.rgb, vec3(0.0))), incoming.a) * weight;
             }
+            else
+                reflected = probeSampleAtlas(atlases.x, atlases.z, pixel * scale.xy).rgb;
             specular += sqrt(max(reflected, vec3(0.0))) * weight;
         }
         weightSum += weight;
@@ -620,6 +628,8 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         verified /= coverage;
     }
     coverage /= max(eligible, 0.125);
+    sky /= normalizer;
+    sky.rgb *= sky.rgb;
     specular /= normalizer;
     specular *= specular;
     vec3 result = sum / normalizer;
@@ -708,7 +718,7 @@ float probeReflectionShare(float roughness, float metallic)
 // Visibility belongs to the receiving surface. Changing a lobe direction reads a different
 // texel of the same visible probes, without moving the receiver across a wall or a grid cell.
 vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
-                      bool sampleSpecular, bool directional, out vec3 specular,
+                      bool sampleSpecular, bool directional, out vec3 specular, out vec4 sky,
                       bool verify, out vec4 diagnostics, out float verified)
 {
     diagnostics = vec4(0.0);
@@ -718,6 +728,7 @@ vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
     vec2 diffuseUv = (probeOctEncode(diffuseDirection) * 0.5 + 0.5) * float(ProbeIrradianceTexels);
     vec2 specularUv = sampleSpecular ? (probeOctEncode(specularDirection) * 0.5 + 0.5) * float(ProbeIrradianceTexels) : vec2(0.0);
     specular = vec3(0.0);
+    sky = vec4(0.0);
     float remaining = 1.0;
     for (uint cascade = 0u; cascade < cascades && remaining > 1e-5; cascade++)
     {
@@ -727,16 +738,18 @@ vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
 
         float available;
         vec3 reflected;
+        vec4 reflectedSky;
         vec4 metrics;
         float tested;
         vec3 irradiance = probeCascadeIrradiance(cascade, position, normal, diffuseUv, specularUv,
-                                                sampleSpecular, directional, reflected, available,
+                                                sampleSpecular, directional, reflected, reflectedSky, available,
                                                 verify, metrics, tested);
         float share = coverage * clamp(available, 0.0, 1.0) * remaining;
         diagnostics += metrics * share;
         verified += tested * share;
         result    += irradiance * share;
         specular  += reflected * share;
+        sky += reflectedSky * share;
         remaining -= share;
     }
 
@@ -751,8 +764,10 @@ vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
     {
         diagnostics /= covered;
         verified /= covered;
+        sky.a /= covered;
     }
     specular *= intensity;
+    sky.rgb *= intensity;
     return vec4(result * intensity, covered);
 }
 
@@ -762,16 +777,27 @@ vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
 vec4 sampleProbeDiagnostics(vec3 position, vec3 normal, bool verify, out vec4 diagnostics, out float verified)
 {
     vec3 unused;
-    return gatherProbeLobes(position, normal, normal, normal, false, false, unused, verify, diagnostics, verified);
+    vec4 sky;
+    return gatherProbeLobes(position, normal, normal, normal, false, false, unused, sky, verify, diagnostics, verified);
+}
+
+vec4 sampleProbeTransport(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
+                      bool sampleSpecular, bool directional, out vec3 specular, out vec4 sky)
+{
+    vec4 diagnostics;
+    float verified;
+    return gatherProbeLobes(position, normal, diffuseDirection, specularDirection, sampleSpecular,
+                            directional, specular, sky, false, diagnostics, verified);
 }
 
 vec4 sampleProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 specularDirection,
                       bool sampleSpecular, bool directional, out vec3 specular)
 {
-    vec4 diagnostics;
-    float verified;
-    return gatherProbeLobes(position, normal, diffuseDirection, specularDirection, sampleSpecular,
-                            directional, specular, false, diagnostics, verified);
+    vec4 sky;
+    vec4 probes = sampleProbeTransport(position, normal, diffuseDirection, specularDirection,
+                                       sampleSpecular, directional, specular, sky);
+    specular += sky.rgb;
+    return probes;
 }
 
 vec4 sampleProbeIrradiance(vec3 position, vec3 normal, vec3 direction)

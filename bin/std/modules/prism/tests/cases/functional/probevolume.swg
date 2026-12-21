@@ -377,7 +377,7 @@ func smallVolume()->ProbeVolume
     Swag.require(volume.probeCount() == 120)
 
     let size = volume.atlasSize(ProbeVolume.IrradianceTexels)
-    Swag.require(size.width == 12 * 10 and size.height == 10 * (10 + 8 + 10))
+    Swag.require(size.width == 12 * 10 and size.height == 10 * (10 + 8 + 10 + 10))
 
     var tiles: Array!{u64}
     for index in volume.probeCount()

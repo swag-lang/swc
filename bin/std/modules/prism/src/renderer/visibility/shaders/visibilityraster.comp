@@ -276,7 +276,7 @@ int edgeAt(ivec2 a, ivec2 b, ivec2 p)
 vec2 maskCoordinates(vec4 clips[3], vec2 coordinates[3], ivec2 pixel, vec2 size)
 {
     vec2 ndc    = (vec2(pixel) + 0.5) / size * 2.0 - 1.0;
-    vec3 lambda = visibilityBarycentrics(clips[0], clips[1], clips[2], ndc, size).lambda;
+    vec3 lambda = visibilityBarycentrics(clips[0], clips[1], clips[2], ndc, size, vec2(1.0)).lambda;
     return coordinates[0] * lambda.x + coordinates[1] * lambda.y + coordinates[2] * lambda.z;
 }
 #endif
@@ -516,6 +516,9 @@ void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint tria
 #endif
 
             float    depth = clamp(za + float(wb) * inverse * (zb - za) + float(wc) * inverse * (zc - za), 0.0, 1.0);
+            // The hardware depth test is strictly less than the clear value.
+            if (!(depth < 1.0))
+                continue;
             uint64_t value = (uint64_t(floatBitsToUint(depth)) << 32) | uint64_t(payload);
             atomicMin(prismBuffer(prismVisibilityAtomics, push.texels).texels[uint(y) * push.width + uint(x)], value);
             drawn += 1u;

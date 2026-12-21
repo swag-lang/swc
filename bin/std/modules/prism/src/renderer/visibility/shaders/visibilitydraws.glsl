@@ -156,7 +156,7 @@ vec2 visibilityCornerTexCoord(VisibilityDraw draw, uint firstIndex, uint corner)
                 prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u]);
 }
 
-// The barycentrics of a pixel in its triangle and their derivatives one pixel right and down.
+// The barycentrics of a pixel in its triangle and their even-to-odd quad derivatives.
 struct VisibilityBarycentrics
 {
     vec3 lambda;
@@ -168,7 +168,7 @@ struct VisibilityBarycentrics
 // `c1` and `c2`, and their change over one pixel of a `size` view: the analytic derivatives of
 // Schied and Dachsbacher, "Deferred Attribute Interpolation for Memory-Efficient Deferred
 // Shading" (2015), as the visibility buffer of The Forge evaluates them.
-VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 ndc, vec2 size)
+VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 ndc, vec2 size, vec2 quadStep)
 {
     // The weights annihilate both rows of (clip.xy - ndc * clip.w).
     // Their cross product stays finite even for an original vertex on
@@ -178,16 +178,18 @@ VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 nd
     vec3 y = vec3(c0.y, c1.y, c2.y) - ndc.y * w;
     vec3 area = cross(x, y);
     float total = dot(area, vec3(1.0));
-    vec3 dx = cross(y, w) * (2.0 / size.x);
-    vec3 dy = cross(w, x) * (2.0 / size.y);
+    // Evaluate the opposite lane before perspective division. Report both derivatives
+    // in even-to-odd order, as the forward pass does.
+    vec3 dx = cross(y, w) * (2.0 * quadStep.x / size.x);
+    vec3 dy = cross(w, x) * (2.0 * quadStep.y / size.y);
     float sumX = total + dot(dx, vec3(1.0));
     float sumY = total + dot(dy, vec3(1.0));
 
     VisibilityBarycentrics result;
     result.lambda = total != 0.0 ? area / total : vec3(1.0, 0.0, 0.0);
     // A neighbor on the projective horizon has no finite difference.
-    result.ddx = sumX != 0.0 ? (area + dx) / sumX - result.lambda : vec3(0.0);
-    result.ddy = sumY != 0.0 ? (area + dy) / sumY - result.lambda : vec3(0.0);
+    result.ddx = sumX != 0.0 ? ((area + dx) / sumX - result.lambda) * quadStep.x : vec3(0.0);
+    result.ddy = sumY != 0.0 ? ((area + dy) / sumY - result.lambda) * quadStep.y : vec3(0.0);
     return result;
 }
 

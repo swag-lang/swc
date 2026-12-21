@@ -12,6 +12,7 @@
 layout(local_size_x = 32) in;
 
 shared uint taskMeshlets[MESH_CLUSTER_TASK];
+shared uint taskTotal;
 
 // The clusters of the workgroup the task stage launched, then those it culled against the
 // frustum, by their normal cone and against the depth pyramid.
@@ -253,17 +254,22 @@ void main()
     if (measure && lane < 4u && taskCounts[lane] != 0u)
         atomicAdd(prismBuffer(prismMeshCounters, prismPush.meshClusters.w).counts[lane], taskCounts[lane]);
 
-    // Each cluster's meshlets follow those of the clusters before it.
-    uint first = 0u;
-    uint total = 0u;
-    for (uint other = 0u; other < MESH_CLUSTER_TASK; ++other)
+    // Scan the short list once. Each lane keeps its own count in a register.
+    if (lane == 0u)
     {
-        first += other < lane ? taskMeshlets[other] : 0u;
-        total += taskMeshlets[other];
+        uint total = 0u;
+        for (uint other = 0u; other < MESH_CLUSTER_TASK; ++other)
+        {
+            uint count = taskMeshlets[other];
+            taskMeshlets[other] = total;
+            total += count;
+        }
+        taskTotal = total;
     }
-
+    barrier();
+    uint first = taskMeshlets[lane];
     for (uint meshlet = 0u; meshlet < meshlets; ++meshlet)
         prismMeshlets.meshlets[first + meshlet] = (record << 2) | meshlet;
 
-    EmitMeshTasksEXT(total, 1u, 1u);
+    EmitMeshTasksEXT(taskTotal, 1u, 1u);
 }

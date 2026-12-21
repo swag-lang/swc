@@ -146,7 +146,8 @@ bool resolveVisibility()
     }
 
     vec2 ndc = gl_FragCoord.xy / viewport.xy * 2.0 - 1.0;
-    VisibilityBarycentrics b = visibilityBarycentrics(clips[0], clips[1], clips[2], ndc, viewport.xy);
+    vec2 quadStep = 1.0 - 2.0 * vec2(ivec2(gl_FragCoord.xy) & 1);
+    VisibilityBarycentrics b = visibilityBarycentrics(clips[0], clips[1], clips[2], ndc, viewport.xy, quadStep);
 
     vec3 normalDx;
     vec3 normalDy;

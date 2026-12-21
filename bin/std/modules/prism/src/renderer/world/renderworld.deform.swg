@@ -286,15 +286,20 @@ private impl RenderWorld
         for instance in instances where .contains(instance)
         {
             .setMorphWeights(instance, weights)
-            if skinned and instance.slot != source
+            if skinned
             {
-                let count       = cast(u64, .jointCounts[source]) * 3
-                let fromElement = cast(u64, .deformFirst[source])
-                let toElement   = cast(u64, .deformFirst[instance.slot])
-                for element in count
+                if instance.slot != source
                 {
-                    .deformation[toElement + element] = .deformation[fromElement + element]
+                    let count       = cast(u64, .jointCounts[source]) * 3
+                    let fromElement = cast(u64, .deformFirst[source])
+                    let toElement   = cast(u64, .deformFirst[instance.slot])
+                    for element in count
+                    {
+                        .deformation[toElement + element] = .deformation[fromElement + element]
+                    }
                 }
+
+                .jointSkins[instance.slot] = NoSkin
             }
 
             .setLocalBounds(instance, bounds)

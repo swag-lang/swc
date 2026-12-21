@@ -1244,36 +1244,21 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.063 — Clear the joint-pose flag when refreshing final skin matrices
-
-- Evidence: `setJointPoses` marks the joint range for inverse
-  bind completion. An extracted-scene refresh writes already
-  completed skin matrices into the range, including the copies
-  for instanced placements, but leaves that flag set. Palette
-  preparation then applies the inverse bind a second time.
-- Next: give a live extracted instance raw poses with a
-  nonidentity inverse bind, then refresh a joint from the
-  authored scene. Check the source placement and its sibling
-  with both CPU and GPU palette completion.
-- Done when: the refreshed palette applies each inverse bind
-  exactly once and current culling bounds still match the
-  rendered pose.
-- Related: std.prism.geometry.040
-
 ### std.prism.geometry.064 — Draw resident CPU-selected pages before the classic mesh arrives
 
 - Evidence: the CPU cluster cut can replace a draw with
-  resident page draws. Draw preparation checks the classic
-  primitive's index count first and drops those draws even
-  though each selected page already has its own indices.
+  resident page draws. Camera and shadow preparation check
+  the classic primitive's index count first and drop these
+  draws or casters even when their pages have indices.
   A warm pack can reach this state while the loader merges
   its first classic level from those same pages.
 - Next: use a dense opaque mesh with a profitable page cut.
   Hold its classic merge after the page reads and let the
-  pages become resident. Check camera drawing and picking
-  with CPU selection against the same geometry after the merge.
+  pages become resident. Compare camera, picking and shadow
+  coverage with CPU selection before and after the merge.
 - Done when: accepted resident pages draw and pick before the
-  classic merge completes, and classic draws still wait for
+  classic merge completes, cast shadows where eligible, and
+  classic draws still wait for
   their own data.
 - Related: std.prism.geometry.021
 

@@ -2631,3 +2631,31 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: rear lights contribute only through a supported
   transmission lobe and the front-side reflection keeps its shape.
 - Related: std.prism.gi.027, std.prism.gi.038
+
+### std.prism.gi.072 — Keep other folds of a diffuse transmitter in probe visibility
+
+- Evidence: probe visibility excludes the whole hit instance
+  when avoiding self-intersection on a diffuse transmitter.
+  Both software and hardware rays then skip a second fold of
+  the same primitive. Splitting identical faces into two
+  primitives restores attenuation from the second face.
+- Next: exclude the source triangle or its contact only. Compare
+  two parallel 50-percent transmitting faces as one primitive
+  and as two primitives, with a single-sheet control.
+- Done when: the rear face contributes its attenuation in both
+  trace modes regardless of how the mesh groups the faces.
+- Related: std.prism.gi.019, std.prism.gi.071
+
+### std.prism.gi.073 — Use triangle facing when selecting probe focus receivers
+
+- Evidence: `FocusRay.trace` culls a one-sided triangle by the
+  sum of its vertex normals. A grazing ray can hit the front
+  face in the raster and miss it in the focus calculation when
+  those shading normals lean toward the ray.
+- Next: select the side using triangle winding, including the
+  renderer's convention on mirrored instances. Place a grazing
+  face before a distant wall and vary only the vertex normals.
+- Done when: the focus depth agrees with raster facing for
+  one-sided and double-sided fixtures and is invariant to changes
+  in shading normals.
+- Related: std.prism.gi.031, std.prism.gi.066

@@ -1496,3 +1496,34 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   sampled level as the resident image while normal mipmapped
   bindings retain their footprint-based residency policy.
 - Related: std.prism.streaming.006, std.prism.streaming.031
+
+### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
+
+- Evidence: the loader sorts ready tickets when pumped.
+  The asynchronous mesh planner advances only a bounded part
+  of that batch each frame and waits for it to drain before
+  pumping again. A new visible proxy or header can wait behind
+  older work even after its loader ticket becomes ready at
+  higher priority.
+- Next: make a visible base request ready after a large
+  background batch is captured. Admit new deliveries through
+  a bounded merge or an urgent allowance.
+- Done when: the newly visible base can advance before the old
+  batch drains and background deliveries still make progress.
+- Related: std.prism.streaming.003, std.prism.streaming.046
+
+### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
+
+- Evidence: image demand collapses a slot's texture transform
+  to the square root of its area scale. A transform of (16, 1/16)
+  therefore leaves demand unchanged. On a head-on quad under
+  isotropic mip filtering it increases the largest texture
+  derivative by sixteen and shifts sampling by four mip levels.
+- Next: compare two such bindings with identical projected
+  coverage and an isotropic mip sampler. Use directional texture
+  footprint and the actual sampler when ranking detail, or
+  use measured mip feedback where available.
+- Done when: the residency plan can drop unused fine mips for
+  the stretched binding while preserving detail required by
+  anisotropic sampling.
+- Related: std.prism.streaming.001, std.prism.streaming.006

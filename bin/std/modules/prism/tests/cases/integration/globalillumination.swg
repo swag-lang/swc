@@ -651,6 +651,73 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// Returning the probe resources to graphics must preserve the lighting across frames.
+#[Swag.TestTag("integration.renderer.vulkan.probequeue")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().asyncCompute or not GlobalIllumination.isSupported(gpu) or
+       not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    let scene  = cornellRoom(0.5)
+    let camera = giCamera({0, 0, 0}, 1.5)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+
+    func renderScene(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, target: TargetHandle, queue: QueueKind)->Pixel.Image fail
+    {
+        var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
+        renderer.settings.emissiveLights                 = false
+        renderer.settings.screenSpace.enabled            = true
+        renderer.settings.screenSpace.occlusion.enabled  = false
+        renderer.settings.screenSpace.reflections.enabled = false
+        renderer.settings.screenSpace.diffuse.enabled    = false
+        try renderer.upload(scene)
+        var world: RenderWorld
+        world.extract(scene)
+        for 8
+        {
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        var geometry, blended, handoff: bool
+        for pass in renderer.graph.passes where pass.live
+        {
+            switch pass.name
+            {
+            case "g-buffer":
+                geometry = true
+                Swag.require(pass.queue == .Graphics)
+
+            case "probe irradiance":
+                blended = true
+                Swag.require(pass.queue == queue)
+                Swag.require(queue != .Compute or geometry)
+
+            case "probe graphics handoff":
+                handoff = true
+                Swag.require(geometry and pass.queue == .Graphics)
+            }
+        }
+
+        Swag.require(geometry and blended and handoff == (queue == .Compute))
+        return try gpu.readTarget(target)
+    }
+
+    let compute = expect renderScene(gpu, ref scene, camera, target, .Compute)
+    device.caps.asyncCompute = false
+    defer device.caps.asyncCompute = true
+    let graphics = expect renderScene(gpu, ref scene, camera, target, .Graphics)
+    Swag.require(compute.pixels.toSlice() == graphics.pixels.toSlice(),
+                 "asynchronous probe updates changed the image")
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // A double-sided partition lies exactly on a plane of the probe grid. A point light is on the
 // other side. The probes must move off the partition before collecting light from either room.
 #[Swag.TestTag("integration.renderer.vulkan")]

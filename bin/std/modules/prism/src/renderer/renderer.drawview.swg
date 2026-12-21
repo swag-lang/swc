@@ -634,12 +634,16 @@ internal impl Renderer
 
             // Global illumination (std.prism.023): the probes the frame updates are traced,
             // relocated and blended; shading reads the volume.
+            let glass = d.reflects and d.transmits and me.settings.tracedReflections.frontLayer and me.settings.tracedReflections.distance > 0
             d.probes = ProbeResources{}
             if me.globalIllumination.active
             {
                 if d.traces
                 {
-                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.constants(), d.top)
+                    // Front-layer glass traces against the updated volume before camera geometry.
+                    let asyncBlend = d.screenSpace and not glass and me.device.features().asyncCompute
+                    let blendQueue = asyncBlend ? QueueKind.Compute : .Graphics
+                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.constants(), d.top, blendQueue)
                 }
                 else
                 {
@@ -647,7 +651,6 @@ internal impl Renderer
                 }
             }
 
-            let glass = d.reflects and d.transmits and me.settings.tracedReflections.frontLayer and me.settings.tracedReflections.distance > 0
             if glass and not me.glassReflectionPipeline.isValid()
             {
                 me.glassReflectionPipeline = me.deferredPipelines ? TracedReflections.adoptGlass(me.deferredPipelines) : try TracedReflections.createGlassPipeline(me.device)
@@ -689,6 +692,7 @@ internal impl Renderer
         {
             // The instances culled on the GPU, before any pass draws them.
             d.culled = me.declareInstanceCulling(graph, recorders)
+            me.globalIllumination.prepareAsyncUpdate(graph, recorders, d.probes)
 
             // Screen-space lighting (std.prism.023) draws the G-buffer of the opaque and masked
             // draws first.
@@ -2111,6 +2115,8 @@ internal impl Renderer
         let visibility = profiler.beginJob("Declare visibility and depth passes", d.declaring)
         try .declareViewVisibility(ref d)
         try .declareViewOpaqueDepth(ref d)
+        let viewPasses = unwrap d.passes
+        .globalIllumination.finishAsyncUpdate(ref .graph, ref viewPasses.recorders, d.probes)
         profiler.endJob(visibility)
 
         let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)

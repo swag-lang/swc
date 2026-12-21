@@ -448,18 +448,37 @@ impl VulkanDevice
         {
             for ref barrier in images
             {
-                barrier.srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                barrier.dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                // Retain the empty half of a release or acquire on a compute-only queue.
+                let ownership = barrier.srcQueueFamilyIndex != VK_QUEUE_FAMILY_IGNORED
+                if not ownership or barrier.srcStageMask != .VK_PIPELINE_STAGE_2_NONE
+                {
+                    barrier.srcStageMask = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                }
+
+                if not ownership or barrier.dstStageMask != .VK_PIPELINE_STAGE_2_NONE
+                {
+                    barrier.dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    barrier.dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
                 barrier.srcAccessMask = barrier.srcAccessMask ? .VK_ACCESS_2_MEMORY_WRITE_BIT : .VK_ACCESS_2_NONE
-                barrier.dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
             }
 
             for ref barrier in buffers
             {
-                barrier.srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                barrier.dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                let ownership = barrier.srcQueueFamilyIndex != VK_QUEUE_FAMILY_IGNORED
+                if not ownership or barrier.srcStageMask != .VK_PIPELINE_STAGE_2_NONE
+                {
+                    barrier.srcStageMask = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                }
+
+                if not ownership or barrier.dstStageMask != .VK_PIPELINE_STAGE_2_NONE
+                {
+                    barrier.dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    barrier.dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
                 barrier.srcAccessMask = barrier.srcAccessMask ? .VK_ACCESS_2_MEMORY_WRITE_BIT : .VK_ACCESS_2_NONE
-                barrier.dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
             }
         }
 

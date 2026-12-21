@@ -39,6 +39,9 @@ struct MeshSimplifier
     quadrics:  Array!{SimplifyQuadric}     // Quadric of each canonical vertex.
     largest:   f64              // Largest error of a collapse made, squared.
 
+    // A reference point of the accepted surface for building and evaluating quadrics.
+    private quadricOrigin: Vector3
+
     // Set once while grouping. Unique positions can use vertex IDs
     // directly throughout every subsequent reduction.
     private sharedPositions: bool
@@ -79,7 +82,10 @@ impl SimplifyQuadric
 {
     // Returns the quadric of the plane through `p0`, `p1` and `p2`, weighted by its area, or a zero
     // one for a degenerate triangle.
-    func of(p0, p1, p2: Vector3)->SimplifyQuadric
+    func of(p0, p1, p2: Vector3)->SimplifyQuadric => of(p0, p1, p2, {})
+
+    // Sets the plane offset in the same frame used to evaluate a collapse.
+    private func of(p0, p1, p2, origin: Vector3)->SimplifyQuadric
     {
         var result: #returntype
         let ux     = cast(f64, p1.x) - p0.x
@@ -100,7 +106,10 @@ impl SimplifyQuadric
         nx /= length
         ny /= length
         nz /= length
-        let d    = -(nx * p0.x + ny * p0.y + nz * p0.z)
+        let x    = cast(f64, p0.x) - origin.x
+        let y    = cast(f64, p0.y) - origin.y
+        let z    = cast(f64, p0.z) - origin.z
+        let d    = -(nx * x + ny * y + nz * z)
         let area = length * 0.5
         result.a00 = area * nx * nx
         result.a01 = area * nx * ny
@@ -132,16 +141,18 @@ impl SimplifyQuadric
     }
 
     // Returns the mean squared distance from `point` to the planes of the quadric.
-    mtd const error(point: Vector3)->f64
+    mtd const error(point: Vector3)->f64 => .error(point, {})
+
+    private mtd const error(point, origin: Vector3)->f64
     {
         if .w <= 0
         {
             return 0
         }
 
-        let x = cast(f64, point.x)
-        let y = cast(f64, point.y)
-        let z = cast(f64, point.z)
+        let x = cast(f64, point.x) - origin.x
+        let y = cast(f64, point.y) - origin.y
+        let z = cast(f64, point.z) - origin.z
         let r = x * (.a00 * x + 2 * (.a01 * y + .a02 * z + .b0)) +
                 y * (.a11 * y + 2 * (.a12 * z + .b1)) +
                 z * (.a22 * z + 2 * .b2) + .c
@@ -192,7 +203,7 @@ impl MeshSimplifier
 internal impl MeshSimplifier
 {
     // Part of the cache key for cooks that use this simplifier.
-    const CookVersion = 1_u32
+    const CookVersion = 2_u32
 
     // Cookers can use the canonical positions to decide whether to weld
     // identical attributes before supplying the triangles.
@@ -277,12 +288,17 @@ private impl MeshSimplifier
         }
 
         .quadrics.resize(positions.count)
+        if kept
+        {
+            .quadricOrigin = positions[.indices[0]]
+        }
+
         for triangle in .indices.count / 3
         {
             let a       = .indices[triangle * 3]
             let b       = .indices[triangle * 3 + 1]
             let c       = .indices[triangle * 3 + 2]
-            let quadric = SimplifyQuadric.of(positions[a], positions[b], positions[c])
+            let quadric = SimplifyQuadric.of(positions[a], positions[b], positions[c], .quadricOrigin)
             .quadrics[.representative!{Shared}(a)].add(quadric)
             .quadrics[.representative!{Shared}(b)].add(quadric)
             .quadrics[.representative!{Shared}(c)].add(quadric)
@@ -888,7 +904,7 @@ private impl MeshSimplifier
             let candidate = .candidates[index]
             let from      = cast(u32, candidate >> 32)
             let onto      = cast(u32, candidate & 0xFFFF_FFFF)
-            let error     = .quadrics[from].error(.positions[onto])
+            let error     = .quadrics[from].error(.positions[onto], .quadricOrigin)
             if error <= limit
             {
                 let bits = cast #bit (u32, cast(f32, error))
@@ -979,7 +995,7 @@ private impl MeshSimplifier
                 .touched[neighbour] = true
             }
 
-            .largest = Math.max(.largest, .quadrics[from].error(.positions[vertex]))
+            .largest = Math.max(.largest, .quadrics[from].error(.positions[vertex], .quadricOrigin))
             .quadrics[onto].add(.quadrics[from])
             collapsed = true
             removed   += 2

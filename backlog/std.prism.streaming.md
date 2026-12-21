@@ -1772,21 +1772,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and cancellation releases it when the storage is safe to reuse.
 - Related: std.prism.streaming.010, std.prism.streaming.045
 
-### std.prism.streaming.076 — Wake manual loader waits when a request or its staging changes
-
-- Evidence: manual `waitFor` can leave its admission loop and wait
-  for I/O completions only. Releasing the queued request changes
-  it to Released without completing any I/O. Releasing a different
-  ready result can free enough staging for the queued request
-  without submitting a read until the manual loop runs again.
-- Next: use a controlled source with staging filled by a ready
-  result and wait on a smaller queued read. Release the queued
-  handle in one run and the ready result in another. Let either
-  state change wake the wait without a completion from another read.
-- Done when: cancellation returns promptly and a newly fitting
-  read starts without a separate pump.
-- Related: std.assets.002, std.prism.streaming.038
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Evidence: every batch of regional HLOD descriptors calls
@@ -1976,3 +1961,83 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the header installs and its initial mip is
   requested using service calls alone.
 - Related: std.prism.streaming.050, std.prism.streaming.055
+
+### std.prism.streaming.090 — Charge the residency delta of a recooked texture
+
+- Evidence: when a cooked mip read fails, the texture can retain
+  its resident tail until a whole-image replacement is published.
+  The planner adds the full replacement size to the logical
+  budget even though the old tail leaves during the swap.
+  With a 2 MiB tail and 10 MiB of other textures, an 8 MiB
+  replacement should fit an 18 MiB logical budget but the plan
+  can evict 2 MiB from unrelated textures.
+- Next: reproduce the replacement with enough GPU memory for
+  both old and new allocations during the transfer. Admit the
+  net logical growth and keep the transient allocation check.
+- Done when: the replacement publishes without evicting
+  unrelated detail when the resulting residency fits.
+- Related: std.prism.streaming.044, std.prism.streaming.072
+
+### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
+
+- Evidence: repairing a pack after a fine mip read fails
+  clears the mip index. The whole cooked replacement then
+  becomes Complete without an index and is treated as fixed
+  residency. Later demand and budget changes cannot release
+  its fine mips during the same activation.
+- Next: fail a fine read after its tail is visible, complete
+  the recook and then move away or lower the budget. Reattach
+  the repaired mip index and matching residency after the
+  drawable replacement is published.
+- Done when: repair preserves the drawable base and the fine
+  mips can be dropped and requested again like those in a
+  warm pack.
+- Related: std.prism.streaming.044, std.prism.streaming.090
+
+### std.prism.streaming.092 — Recover a KTX2 fine mip after a transient read failure
+
+- Evidence: a failed fine read of an ordinary KTX2 asset
+  marks the image Failed while leaving its tail bound.
+  The planner no longer requests ranges for that state,
+  so it cannot restore detail even when the file becomes
+  readable and its demand stays high.
+- Next: fail one fine range after publishing a valid tail,
+  then let the same source answer normally. Retry a transient
+  failure within a bounded policy and keep a separate
+  permanent-failure control.
+- Done when: the tail stays drawable, the requested detail
+  returns during the same activation and a permanent
+  failure does not keep spinning.
+- Related: std.prism.streaming.044, std.prism.streaming.047
+
+### std.prism.streaming.093 — Release the loader mutex before submitting automatic decodes
+
+- Evidence: the automatic loader submits background decodes
+  under its mutex, taking the scheduler mutex in that order.
+  A parked `waitFor` calls `Loader.state` from a scheduler
+  predicate with the opposite lock order. With no workers,
+  submission also runs the decode inline, where publication
+  tries to take the loader mutex again.
+- Next: reserve decode work under the loader mutex and submit
+  it after unlocking. Exercise the pool wait against read
+  completion with barriers, and exercise an automatic
+  zero-byte decode with the inline scheduler.
+- Done when: both paths reach a terminal request state and
+  cancellation during handoff still returns the decode slot
+  and staging storage exactly once.
+- Related: std.prism.streaming.080, std.prism.streaming.085
+
+### std.prism.streaming.094 — Enforce the decode limit across manual loader callers
+
+- Evidence: manual `pump` and `waitFor` can both take work
+  from the decode queue. They release the loader mutex before
+  running each callback and admit work without checking the
+  in-flight count. Two callers can enter callbacks together
+  with `maxDecodesInFlight` set to one.
+- Next: queue two manual decodes with a one-slot limit and
+  hold the first callback at a barrier. Gate admission on
+  capacity and wake the second caller when the slot is freed.
+- Done when: overlapping calls honor the configured limit,
+  resume queued work after a decode completes or is cancelled,
+  and still deliver each result once.
+- Related: std.prism.streaming.093

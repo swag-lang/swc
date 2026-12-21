@@ -2505,10 +2505,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   count. A legal 32 by 30 by 2 grid has 1,920 probes per cascade, fewer
   than the default 2,048, but its 18-texel visibility tiles require an
   atlas 17,280 pixels wide. `GlobalIllumination.prepare` checks the Vulkan
-  dimension limit only while considering extra scrolled slots. The RGB deficit
-  rows expand the irradiance atlas from 18 to 28 texels per tile row. With
-  8 × 8 × 48 probes, four cascades and no extra slots, irradiance now needs
-  5,376 rows while visibility still needs 3,456.
+  dimension limit only while considering extra scrolled slots. The irradiance
+  atlas now uses 38 texels per tile row for irradiance, direct history, local
+  reflection and sky. With 8 × 8 × 60 probes, four cascades and no extra
+  slots, irradiance needs 9,120 rows while visibility needs 4,320.
 - Next: pack linear probe IDs within both device dimensions and use the same
   tile addressing for allocation and shader lookup. Test anisotropic grids,
   both atlas layouts and the last tile against 4K, 8K and 16K limits.
@@ -2730,3 +2730,37 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   comparable latency to the bright transition and the
   static control retains normal denoising.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.110 — Reproject glossy-glass history when its full grid changes size
+
+- Evidence: glass history keeps the previous crop and checks
+  its bounds, but reprojection combines only the crop origins
+  and a motion vector in current grid units. Changing reflection
+  resolution at a fixed 1920 × 1080 viewport can replace a
+  960 × 540 grid with 853 × 480. The old history then interprets
+  the new center coordinates without scaling them.
+- Next: keep a named camera fixed on a broad glossy pane with
+  an asymmetric reflected pattern and change only reflection
+  resolution. Convert through the previous grid's coordinates
+  or invalidate only on a full grid change.
+- Done when: the resolution edit cannot import shifted light
+  from the old grid and crop-only changes still reuse overlap.
+- Related: std.prism.gi.006, std.prism.gi.107
+
+### std.prism.gi.111 — Carry colored sky transmission into smooth probe reflections
+
+- Evidence: a probe ray that reaches the sky through a thin
+  sheet stores the tinted RGB and marks the direction open.
+  The material shader uses that RGB for rough reflections,
+  but at roughness up to 0.5 multiplies the prefiltered
+  environment by the scalar open fraction. A white sky
+  transmitted through a blue pane can therefore reappear
+  white on a polished receiver.
+- Next: use a white environment, a blue thin pane covering
+  the reflected opening and an opaque metal receiver. Disable
+  screen and traced reflections to isolate the probe fallback.
+  Check both a smooth and rough lobe and a neutral-pane control.
+- Done when: both reflection paths keep the transmitted tint
+  while the smooth path preserves the environment's directional
+  detail where the sky is clear.
+- Related: std.prism.gi.024, std.prism.gi.037

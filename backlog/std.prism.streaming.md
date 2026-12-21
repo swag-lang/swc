@@ -2041,3 +2041,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   resume queued work after a decode completes or is cancelled,
   and still deliver each result once.
 - Related: std.prism.streaming.093
+
+### std.prism.streaming.095 — Return a manual wait when its request is ready
+
+- Evidence: the manual `waitFor` drains the decode queue
+  before checking the requested handle again. Even when its
+  high-priority decode completes first, the caller can be
+  held by a slow unrelated decode that was already queued.
+- Next: queue two manual decodes with the requested one first
+  and its unrelated successor held at a barrier. Recheck the
+  handle between decodes in `waitFor` and keep `pump` able to
+  drain the ready queue.
+- Done when: the first wait returns before releasing the
+  second decode, and the second remains serviceable.
+- Related: std.prism.streaming.094
+
+### std.prism.streaming.096 — Reuse verified pack chunks while opening a world
+
+- Evidence: `WorldPack.open` requests each GLB range separately.
+  When the GLB header, JSON, and both chunk headers fit in
+  the first pack chunk, four requests read and verify that
+  same stored chunk. With Zstd, each partial range also
+  inflates the complete chunk before copying its slice.
+- Next: instrument stored reads and decoding on a packed
+  world with compact metadata and a large deferred binary
+  payload. Reuse verified chunk bytes for the open call
+  within a bounded cache or coalesce the metadata ranges.
+- Done when: that shared chunk is read and decoded once,
+  metadata can span chunk boundaries and the binary payload
+  is still fetched on demand.
+- Related: std.prism.streaming.027, std.prism.streaming.040

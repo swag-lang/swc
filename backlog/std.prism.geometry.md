@@ -1214,3 +1214,47 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the degenerate triangle contributes no phantom
   sample or invalid normal and valid small triangles still draw.
 - Related: std.prism.geometry.028, std.prism.geometry.055
+
+### std.prism.geometry.058 — Sort CPU shadow casters only when membership changes
+
+- Evidence: CPU shadow caster selection updates slot membership
+  from world changes, then copies and sorts the entire subset
+  each time. Static frames and pose changes that preserve
+  eligibility repeat the same ordered list.
+- Next: profile selection in a large scene with a stable set
+  of animated or light-filtering CPU casters. Preserve the
+  ordered list across transform and pose edits, and invalidate
+  it when a slot actually joins or leaves.
+- Done when: unchanged membership avoids the full copy and
+  sort, and insertions, removals and eligibility changes keep
+  the same slot order and shadow depth.
+- Related: std.prism.geometry.001
+
+### std.prism.geometry.059 — Invalidate cluster-cut decisions from recycled slots
+
+- Evidence: CPU-queued cluster cuts cache the choice of a
+  clustered or classic draw by slot, primitive and view.
+  The key omits the slot generation and entries remain until
+  culling is released. Recycling slots across a fixed catalog
+  grows history with the combinations ever seen, and reusing a
+  pair can inherit a decision from the previous placement.
+- Next: recycle a fixed number of slots across paged meshes
+  and reinsert one mesh at a scale that changes its cut choice.
+  Bound the cache by living placements and reject readback for
+  retired generations.
+- Done when: steady scene size bounds the retained history,
+  replacement placements receive their own decisions and
+  persistent placements still reuse valid feedback.
+- Related: std.prism.geometry.034, std.prism.geometry.037
+
+### std.prism.geometry.060 — Reuse cluster bucket ranges across virtual shadow pages
+
+- Evidence: while declaring each virtual page, the renderer
+  scans the bucket table to find the cluster range of the
+  group's view. Every page in that group uses the same range.
+- Next: declare a multi-page virtual shadow group with paged
+  mesh casters. Resolve its cluster range before the page
+  loop and count the bucket scans as page count increases.
+- Done when: each group resolves its view range once and
+  every page uses the same buckets and draws the same depths.
+- Related: std.prism.geometry.001

@@ -1548,7 +1548,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     camera.yaw += Angle.fromDegrees(10)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(device.submissions.count > recorded)
-    Swag.require(readback.isPending(first) and not readback.isComplete(gpu, first))
+    Swag.require(readback.isPending(first) and not expect readback.isReady(gpu, first))
     let second = expect readback.begin(gpu, target)
     Swag.require(second != first)
 
@@ -1560,14 +1560,83 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(copies[0].buffer != copies[1].buffer)
 
     let waited = device.waited
-    let image  = expect readback.finish(gpu, first)
-    Swag.require(device.waited == waited + 1)
+    device.queueDone[0] = copies[0].ticket.value
+    Swag.require(expect readback.isReady(gpu, first))
+    let image = expect readback.read(gpu, first)
+    Swag.require(device.waited == waited)
     Swag.require(image.width == 32 and image.height == 24)
     Swag.require(image.pixels[0] == cast(u8, copies[0].ticket.value) and image.pixels.back() == cast(u8, copies[0].ticket.value))
     Swag.require(not readback.isPending(first) and readback.isPending(second))
 
-    let next = expect readback.finish(gpu, second)
+    device.queueDone[0] = copies[1].ticket.value
+    let next = expect readback.read(gpu, second)
     Swag.require(next.pixels[0] == cast(u8, copies[1].ticket.value))
+}
+
+// Pending copies cannot replace a displayed frame. A completed prefix publishes its newest pose.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let target       = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var output: ViewOutput
+    let published = ref output.published
+    defer published.readback.release(gpu)
+    var view:     View
+    var profiler: FrameProfiler
+    view.ready.init()
+    view.wake.init()
+
+    for index in 2
+    {
+        published.reserveReadback()
+        published.current.request.serial = index + 1
+        published.startReadback(ref view, gpu, target)
+    }
+
+    Swag.require(not published.hasReadbackRoom())
+    view.requested = true
+    published.publishReady(ref view, gpu, ref profiler)
+    Swag.require(view.status().completedFrame == 0 and not published.hasReadbackRoom() and device.waited == 0)
+
+    device.queueDone[0] = device.targetCopies[0].ticket.value
+    published.publishReady(ref view, gpu, ref profiler)
+    var serial: u64
+    let first = view.takeFrame(ref serial)
+    Swag.require(serial == 1 and first.pixels[0] == cast(u8, device.targetCopies[0].ticket.value))
+    view.setPresentedFrame(serial)
+    Swag.require(published.hasReadbackRoom())
+    Swag.require(expect view.wake.waitFor(0_ms))
+
+    published.reserveReadback()
+    published.current.request.serial = 3
+    published.startReadback(ref view, gpu, target)
+    published.publishReady(ref view, gpu, ref profiler)
+    Swag.require(view.status().completedFrame == 1 and view.takeFrame().width == 0)
+
+    device.queueDone[0] = device.targetCopies[2].ticket.value
+    published.publishReady(ref view, gpu, ref profiler)
+    let newest = view.takeFrame(ref serial)
+    Swag.require(serial == 3 and newest.pixels[0] == cast(u8, device.targetCopies[2].ticket.value))
+    Swag.require(published.recent[published.latest].request.serial == 3)
+    Swag.require(published.reserved == 0 and device.waited == 0)
+    var keptPose = false
+    for frame in published.recent
+    {
+        keptPose = keptPose or frame.request.serial == 1
+    }
+
+    Swag.require(keptPose)
+
+    published.reserveReadback()
+    published.current.request.serial = 4
+    published.startReadback(ref view, gpu, target)
+    published.forgetReadbacks()
+    device.queueDone[0] = device.targetCopies[3].ticket.value
+    published.publishReady(ref view, gpu, ref profiler)
+    Swag.require(view.status().completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
 }
 
 // A renderer given a device thread records the passes of a view as jobs of the frame's graph,

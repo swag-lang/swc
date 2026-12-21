@@ -117,7 +117,7 @@ func profiledCube()->Prism.Scene
 
     let stats = view.frameStats()
     Swag.require(stats.gpuTimed and stats.passMs("forward") > 0 and stats.passesMs <= stats.gpuMs)
-    Swag.require(stats.jobMs("readback") > 0 and stats.waitMs >= stats.jobMs("readback"))
+    Swag.require(stats.jobMs("readback") == 0 and stats.jobMs("copy readback pixels") > 0)
 
     view.setHud({frameRate: false})
     view.setProfiling(false)

@@ -1165,6 +1165,21 @@ impl VulkanDevice
         return true
     }
 
+    // Waits on the graphics timeline from a readback notifier. The device owner checks
+    // completion and handles errors, so this call never reads or changes queue bookkeeping.
+    mtd waitReadbackSignal(value: u64)->VkResult
+    {
+        let timeline = ref .queues[0].timeline
+        with var info: VkSemaphoreWaitInfo
+        {
+            .semaphoreCount = 1
+            .pSemaphores    = timeline
+            .pValues        = ref value
+        }
+
+        return .vkd.vkWaitSemaphores(.device, ref info, 50_000_000)
+    }
+
     // Submits the work recorded outside lists and waits for every queue.
     mtd finishUploads() fail
     {

@@ -531,8 +531,8 @@ impl View
     // Callable from the thread that owns the view while frames render, for a user interface or a
     // benchmark. Besides the renderer's jobs, the view's thread marks `extract` and `upload` when
     // a scene arrives, `animation` when it poses the scene, `receive` when it applies an attached
-    // [[Prism.WorldHandoff]], and `readback`, the copy of a frame for [[Prism.View.takeFrame]],
-    // which counts in the frame after it. Empty until a frame was measured; see
+    // [[Prism.WorldHandoff]], and `copy readback pixels`, the CPU copy of a completed image
+    // for [[Prism.View.takeFrame]]. Empty until a frame was measured; see
     // [[Prism.FrameStats]].
     mtd frameStats()->FrameStats
     {
@@ -822,6 +822,7 @@ internal impl View
             // A frame still drawn borrows the target, the overlays and `output`.
             renderer.finishFrames()
             output.presenting.wait()
+            output.published.notifier.close()
             output.published.readback.release(device)
         }
 
@@ -834,17 +835,18 @@ internal impl View
 
         let softwareInteractive = view.fallbacks and vulkan.softwareAdapter
         var servicing = false
+        var observed  = 0_u64
         while true
         {
-            // A frame still drawn completes before the thread sleeps, unless a request waits: the
-            // next frame then completes it before its own passes are drawn.
-            if renderer.hasFrameInFlight() and not view.hasRequest()
+            // Finish submitting a frame when no request can overlap it. Its copy must reach
+            // the queue before it can return a readback slot.
+            if renderer.hasFrameInFlight() and (not view.hasRequest() or not output.published.hasReadbackRoom())
             {
                 renderer.finishFrames()
             }
 
             var woke = true
-            scope
+            if Swag.atomicLoad(ref output.published.notifier.signaled) == observed or renderer.hasFrameInFlight()
             {
                 let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
                 defer view.snapshot.endWait(waiting)
@@ -861,6 +863,14 @@ internal impl View
             if thread.requestEnd.isRaised()
             {
                 return
+            }
+
+            let signaled = Swag.atomicLoad(ref output.published.notifier.signaled)
+            if signaled != observed and not renderer.hasFrameInFlight()
+            {
+                output.presenting.wait()
+                output.published.publishReady(view, device, renderer.profiler())
+                observed = signaled
             }
 
             if not woke
@@ -947,6 +957,10 @@ internal impl View
                     }
 
                     requested = sharedSlot != 0
+                }
+                else if requested
+                {
+                    requested = output.published.hasReadbackRoom()
                 }
 
                 if requested
@@ -1054,6 +1068,7 @@ internal impl View
             var work:    ViewSceneWork
             if newScene
             {
+                output.published.forgetReadbacks()
                 for ref rendered in output.published.recent
                 {
                     rendered.request.serial = 0
@@ -1091,21 +1106,13 @@ internal impl View
 
             if not requested
             {
-                work.extract(ref worlds, profiler)
-                discard work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
-                servicing = servicing or (newScene != null and renderer.streamScheduler != null)
-
-                // No next frame comes to publish the frame whose copy waits: publish it now.
                 renderer.finishFrames()
-                if output.published.waiting
+                if not work.isDone()
                 {
                     output.presenting.wait()
-                    let published = ref output.published
-                    output.presenting.submit(func|view, profiler, device, published|()
-                    {
-                        published.publishWaiting(view, device, profiler)
-                    },
-                                             executor: ref view.deviceThread)
+                    work.extract(ref worlds, profiler)
+                    discard work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
+                    servicing = servicing or (newScene != null and renderer.streamScheduler != null)
                 }
 
                 continue
@@ -1206,8 +1213,10 @@ internal impl View
                         height = request.height
                     }
 
+                    try output.published.notifier.start(view, vulkan)
                     frame.target   = target
                     frame.readback = true
+                    output.published.reserveReadback()
 
                     // A picking frame reads its picking target back at once; another frame goes on
                     // while the next one prepares.
@@ -1231,9 +1240,8 @@ internal impl View
                                           ref output)
                 } as error
                 {
-                    overlapped     = false
-                    frame.readback = false
-                    failure        = Format.toString("cannot render the scene: %", Errors.message(error))
+                    overlapped = false
+                    failure    = Format.toString("cannot render the scene: %", Errors.message(error))
                 }
             }
 

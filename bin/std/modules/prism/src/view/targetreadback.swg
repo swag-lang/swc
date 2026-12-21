@@ -18,8 +18,8 @@ struct TargetReadbackSlot
 //
 // [[Prism.TargetReadback.begin]] copies the target into a readback buffer of the next frame slot
 // and returns at once, so the next frame records while the GPU still runs the one before.
-// [[Prism.TargetReadback.finish]] reads the copy once its ticket completes. Every call uses the
-// device, from the thread that uses it.
+// [[Prism.TargetReadback.isReady]] checks the ticket without waiting. The completed slot may
+// then be read or discarded. Every call uses the device, from the thread that uses it.
 #[Swag.NoCopy]
 struct TargetReadback
 {
@@ -69,18 +69,32 @@ impl TargetReadback
     // Reports whether the copy of `slot` waits to be read.
     mtd const isPending(slot: u32)->bool => .slots[slot].pending
 
-    // Reports whether the copy of `slot` is complete on the GPU, so that reading it does not wait.
-    mtd const isComplete(device: IDevice, slot: u32)->bool => device.isComplete(.slots[slot].ticket)
+    // Checks whether the copy of `slot` is ready to read, propagating errors from Vulkan.
+    mtd const isReady(device: IDevice, slot: u32)->bool fail
+    {
+        let ticket = .slots[slot].ticket
+        if device is VulkanDevice as vulkan
+        {
+            return try vulkan.waitQueueFor(vulkan.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)
+        }
 
-    // Waits for the copy of `slot` when it is not complete, and returns it as an image.
-    mtd finish(device: IDevice, slot: u32)->Pixel.Image fail
+        return device.isComplete(ticket)
+    }
+
+    // Frees a completed copy slot without reading its pixels.
+    mtd skip(slot: u32)
+    {
+        .slots[slot].pending = false
+    }
+
+    // Reads a completed copy and releases its slot.
+    mtd read(device: IDevice, slot: u32)->Pixel.Image fail
     {
         let read = ref .slots[slot]
         Swag.assert(read.pending, "a readback slot is read without a copy")
-        read.pending = false
+        .skip(slot)
 
         let bytes = cast(u64, read.width) * read.height * 4
-        try device.wait(read.ticket)
         try device.invalidateBuffer(read.buffer, 0, bytes)
         let mapped = try device.mapBuffer(read.buffer)
 
@@ -100,5 +114,106 @@ impl TargetReadback
         }
 
         .next = 0
+    }
+}
+
+// Waits only on the native copy timeline. Buffer mapping, error reporting and slot
+// retirement remain with the device owner.
+#[Swag.NoCopy]
+struct ReadbackNotifier
+{
+    thread:   Threading.Thread
+    wake:     Sync.Event
+    device:   maybe *VulkanDevice
+    view:     maybe *View
+    tickets:  [TargetReadback.Slots] u64     // Atomic. Last copy submitted into each slot.
+    signaled: u64     // Atomic. Largest ticket that has woken the view.
+    failure:  Vulkan.VkResult
+    failed:   Swag.AtomicFlag     // Publishes the native error from the wait.
+}
+
+impl ReadbackNotifier
+{
+    mtd start(view: *View, device: *VulkanDevice) fail
+    {
+        if .device
+        {
+            return
+        }
+
+        .wake.init()
+        defer #fail .wake.release()
+        .view   = view
+        .device = device
+        defer #fail .device = null
+        try .thread.init(ref notifyReadbacks, me)
+        try .thread.start()
+    }
+
+    mtd close()
+    {
+        if .device
+        {
+            .thread.safeForceEnd()
+            .wake.signal()
+            .thread.wait()
+        }
+    }
+
+    mtd watch(slot: u32, ticket: SubmitTicket)
+    {
+        if .device
+        {
+            Swag.assert(ticket.queue == .Graphics, "view readbacks use the graphics queue")
+            Swag.atomicStore(ref .tickets[slot], ticket.value)
+            .wake.signal()
+        }
+    }
+
+    mtd status()->Vulkan.VkResult => .failed.isRaised() ? .failure : .VK_SUCCESS
+}
+
+private func notifyReadbacks(thread: *const Threading.Thread)
+{
+    discard Swag.setCurrentThreadName("Prism Readback")
+    let notifier = cast(*ReadbackNotifier, unwrap thread.userParam)
+    let view     = unwrap notifier.view
+    let device   = unwrap notifier.device
+    var signaled = 0_u64
+    while not thread.requestEnd.isRaised()
+    {
+        var next = Swag.U64.Max
+        for index in TargetReadback.Slots
+        {
+            let ticket = Swag.atomicLoad(ref notifier.tickets[index])
+            if ticket > signaled
+            {
+                next = Math.min(next, ticket)
+            }
+        }
+
+        if next == Swag.U64.Max
+        {
+            notifier.wake.wait()
+            continue
+        }
+
+        let status = device.waitReadbackSignal(next)
+        if status != .VK_TIMEOUT
+        {
+            if status != .VK_SUCCESS
+            {
+                notifier.failure = status
+                notifier.failed.raise()
+            }
+
+            signaled = next
+            Swag.atomicStore(ref notifier.signaled, signaled)
+            view.wake.signal()
+            if status != .VK_SUCCESS
+            {
+                return
+            }
+        }
     }
 }

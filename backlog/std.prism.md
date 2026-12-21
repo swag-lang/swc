@@ -989,10 +989,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   With up to two requests pending, one frame still spent 52.9 ms in two readback waits
   on the device thread before the next submission. Scope's Vulkan/OpenGL path also waits
   on the CPU for the ownership transfer, and needs its own capture.
-- Next: use the copy ticket to publish completed readbacks without holding the device thread
-  while another slot is available. Preserve the last completed image and its picking pose
-  until a newer image is ready. Test both CPU readback and Vulkan/OpenGL ownership transfer,
-  including a slow frame, a saturated ring and a view that receives no further requests.
+- Evidence: a dedicated timeline waiter now wakes the CPU readback path when a copy is ready.
+  The view keeps at most two pending copies and publishes the newest completed pixels and
+  their pose together. In alternating 96-request Crytek Sponza orbits at 1280x720 on Intel
+  Arc, the steady captures recorded no blocking readback job after the change, against
+  38.5 ms median per recorded wait before it. The closest runs by median GPU extent
+  (23.4 and 23.8 ms) delivered all 96 images in 2.75 and 2.47 s, respectively.
+- Next: capture Scope's Vulkan/OpenGL ownership transfer separately. Check whether a
+  completed transfer can publish from its ticket while another compatible target is
+  available for rendering. Preserve the last displayed image and pose while the next
+  transfer is pending, including when a slow frame fills the ring or requests stop.
 - Next: on a GPU that runs beside the CPU, compare the frame rate and the CPU and GPU timelines
   of the fox and the cube grid with frames overlapping and drawn one after the other. Measure
   the present-to-display interval and the input-to-photon latency through

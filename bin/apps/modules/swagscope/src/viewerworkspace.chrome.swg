@@ -669,17 +669,30 @@ impl ViewerWorkspace
         return rect
     }
 
-    // Reports whether `document` is the cell the keyboard works in, which a grid marks in Arc:
-    // a frame around the whole cell and its name in the reading line.
+    // Reports whether `document` is the cell the keyboard works in, which a grid marks with a
+    // quiet Arc frame around the whole cell and its name in Arc in the reading line.
     mtd marksActiveCell(document: *ViewerWindow)->bool
         => .isTiled() and .usesCellCaptions() and not .focusOnGrid and .activeDocument() == document
 
-    // The thickness of the Arc frame around the active cell.
+    // The thickness of the frame around the active cell.
     mtd activeCellFrameSize()->f32 => .themeMetrics().tabItem_RailSize
 
-    // Frames the active cell in Arc, just inside its edges. The frame is painted over the cell,
-    // whatever it shows, a document, a folder, a film or nothing yet, so it reads the same in
-    // every cell, and the seams between cells stay the neutral line.
+    // The ink of the frame around the active cell: Arc taken halfway to the ground, so the frame
+    // says which cell is chosen without outshining what the cells show.
+    mtd activeCellFrameColor()->Color
+    {
+        let colors = .themeColors()
+        return Color.lerpRgb(colors.ground, colors.arc, 0.5)
+    }
+
+    // The slot of the active cell: the whole cell between the seams that part it from its
+    // neighbours, from the strip down, gutter included.
+    mtd activeCellSlot(scene: *const ViewerScene)->Math.Rectangle
+        => .gridCellRect(scene, .vacancy ? .vacantCell : scene.cellOf(scene.active))
+
+    // Frames the active cell just inside its slot, flush with the seams around it. The frame is
+    // painted over the cell, whatever it shows, a document, a folder, a film or nothing yet, so it
+    // reads the same in every cell.
     mtd paintActiveCellFrame(painter: *Painter, cell: Math.Rectangle)
     {
         if cell.isEmpty()
@@ -688,7 +701,7 @@ impl ViewerWorkspace
         }
 
         let size = .activeCellFrameSize()
-        let ink  = .themeColors().arc
+        let ink  = .activeCellFrameColor()
         painter.fillRect(cell.x, cell.y, cell.width, size, ink)
         painter.fillRect(cell.x, cell.bottom() - size, cell.width, size, ink)
         painter.fillRect(cell.x, cell.y + size, size, cell.height - 2 * size, ink)
@@ -747,7 +760,7 @@ impl ViewerWorkspace
             let inset   = metrics.floating_Inset
             if .marksActiveCell(.activeDocument())
             {
-                .paintActiveCellFrame(painter, .vacancy ? .vacancy.position : .viewRect(scene, scene.active))
+                .paintActiveCellFrame(painter, .activeCellSlot(scene))
             }
 
             if scene.maximized

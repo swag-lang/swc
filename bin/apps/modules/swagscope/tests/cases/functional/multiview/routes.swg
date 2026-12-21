@@ -234,9 +234,8 @@ using Core, Gui, Audio
     Swag.require(not highlight.isLocallyVisible())
 }
 
-// The active cell is framed in Arc just inside its edges, and its name is in Arc in the reading
-// line. The other cells keep no frame and their faint name, and the gutter under the strip stays
-// bare.
+// The active cell is framed flush with the seams around it, in Arc taken halfway to the ground,
+// and its name is in Arc in the reading line. The other cells keep no frame and their faint name.
 #test
 {
     var host: Testing.HeadlessHost
@@ -255,10 +254,8 @@ using Core, Gui, Audio
         for view, index in scene.views
         {
             let document = unwrap view.document
-            let cell     = document.surfaceRect()
             let marked   = index == active
-            Swag.require(isCellFramed(ref image, workspace, cell) == marked)
-            Swag.require(image.pixelColor(cast(s32, cell.horzCenter()), cast(s32, cell.y - workspace.paneFocusGutter() * 0.5)) != arc)
+            Swag.require(isCellFramed(ref image, workspace, cellSlot(workspace, scene, scene.cellOf(index))) == marked)
             Swag.require(document.cellCaption.isVisible() and document.cellCaption.active == marked)
             Swag.require((document.cellCaption.title.themeColors().label_TextLight == arc) == marked)
         }
@@ -267,20 +264,24 @@ using Core, Gui, Audio
     // Leaving the cells for the grid itself takes the mark from every cell.
     workspace.releaseCellFocus()
     let image = host.renderSettled(ref host.surfaceWnd)
-    for view in scene.views
+    for view, index in scene.views
     {
         let document = unwrap view.document
-        Swag.require(not isCellFramed(ref image, workspace, document.surfaceRect()))
+        Swag.require(not isCellFramed(ref image, workspace, cellSlot(workspace, scene, scene.cellOf(index))))
         Swag.require(not document.cellCaption.active)
         Swag.require(document.cellCaption.title.themeColors().label_TextLight != arc)
     }
 }
 
-// Reports whether `cell` is framed in Arc on its four sides, just inside its edges, with the
+// The slot of a grid cell on the surface, between the seams around it.
+func cellSlot(workspace: *ViewerWorkspace, scene: *const ViewerScene, cell: u64)->Math.Rectangle
+    => workspace.localToSurface(workspace.gridCellRect(scene, cell))
+
+// Reports whether the slot `cell` is framed on its four sides, flush with its edges, with the
 // inside of the frame left to what the cell shows.
 func isCellFramed(image: *const Pixel.Image, workspace: *ViewerWorkspace, cell: Math.Rectangle)->bool
 {
-    let arc    = workspace.themeColors().arc
+    let arc    = workspace.activeCellFrameColor()
     let size   = workspace.activeCellFrameSize()
     let left   = cast(s32, cell.x)
     let top    = cast(s32, cell.y)
@@ -315,14 +316,17 @@ func isCellFramed(image: *const Pixel.Image, workspace: *ViewerWorkspace, cell: 
     Swag.require(workspace.vacancy and workspace.activeDocument() == workspace.vacancy)
     Swag.require(workspace.vacantCell == 8 and scene.views.count == 2)
     let image = host.renderSettled(ref host.surfaceWnd)
-    let cell  = workspace.vacancy.surfaceRect()
 
-    // The chosen hole is framed in Arc like any active cell; the cell it left is not.
-    Swag.require(isCellFramed(ref image, workspace, cell))
-    let previous = original.surfaceRect()
-    Swag.require(not isCellFramed(ref image, workspace, previous))
-    let seam = Math.Point{previous.right(), previous.bottom()}
+    // The chosen hole is framed like any active cell, flush with the seams above and beside it;
+    // the cell it left is not.
+    let slot = cellSlot(workspace, scene, 8)
     let line = workspace.themeColors().line
+    Swag.require(isCellFramed(ref image, workspace, slot))
+    Swag.require(image.pixelColor(cast(s32, slot.x - 1), cast(s32, slot.vertCenter())) == line)
+    Swag.require(image.pixelColor(cast(s32, slot.horzCenter()), cast(s32, slot.y - 1)) == line)
+    let previous = original.surfaceRect()
+    Swag.require(not isCellFramed(ref image, workspace, cellSlot(workspace, scene, scene.cellOf(0))))
+    let seam = Math.Point{previous.right(), previous.bottom()}
     Swag.require(image.pixelColor(cast(s32, seam.x), cast(s32, previous.y + 10)) == line)
     Swag.require(image.pixelColor(cast(s32, previous.x + 10), cast(s32, seam.y)) == line)
     let aboveGrid = workspace.localToSurface(Math.Point{0, workspace.gridBody().y - 2}).y

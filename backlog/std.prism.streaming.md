@@ -2456,24 +2456,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   produce an early milestone.
 - Related: std.prism.streaming.003, std.prism.streaming.104
 
-### std.prism.streaming.141 — Keep shared assets active across world streaming controllers
-
-- Evidence: controllers on the same renderer track mesh and image
-  references independently. Removing the last local reference
-  calls the renderer's deactivation methods even when another
-  controller still has a visible cell using those assets. A Release
-  test using a mounted pack and two controllers reproduced both
-  cancellation before the first frame and retirement of already
-  resident assets. The remaining cell never became ready across
-  subsequent draws with empty loader queues. Prefetching the first
-  cell again restored the mesh and texture.
-- Next: give cell registrations shared ownership of renderer
-  residency, and exercise two controllers using the same mesh
-  and BaseColor image before and after the resources arrive.
-- Done when: removing one cell leaves the remaining cell ready
-  or still loading, and removing the final user releases both
-  resources.
-
 ### std.prism.streaming.142 — Recover a failed mesh level without deleting cache files on the frame thread
 
 - Evidence: a failed packed level reaches

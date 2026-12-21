@@ -109,6 +109,8 @@ struct Renderer
     environments:                        Array!{CachedEnvironment}
     frameEnvironment:                    maybe *Environment         // Panorama or solar sky selected for the current frame.
     primitives:                          Array!{GpuPrimitive}       // Every primitive, mesh by mesh.
+    cellMeshRefs:                        Array!{u64}                // Per-mesh references held by registered streaming cells.
+    cellImageRefs:                       Array!{u64}                // Per-image references held by registered streaming cells.
     meshFirst:                           Array!{u32}                // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}        // Each scene material, then the default material.
     materialTable:                       Array!{MaterialRecord}     // Shader parameters of each material, indexed like `materials`.

@@ -222,10 +222,10 @@ impl Streaming.ISource for CatalogReadSource
     // Count each shared resource once even when both the first and later meshes recur.
     let repeated: [5] StreamCellPlacement = [{1, origin}, {0, origin}, {0, origin}, {1, origin}, {0, origin}]
     expect cells.prefetch(30, repeated)
-    Swag.require(cells.meshRefs[0] == 1 and cells.meshRefs[1] == 1 and cells.imageRefs[0] == 1)
+    Swag.require(renderer.cellMeshRefs[0] == 1 and renderer.cellMeshRefs[1] == 1 and renderer.cellImageRefs[0] == 1)
     Swag.require(cells.setVisible(30, true) and world.instanceCount() == repeated.count)
     Swag.require(cells.remove(30) and not world.instanceCount())
-    Swag.require(not cells.meshRefs[0] and not cells.meshRefs[1] and not cells.imageRefs[0])
+    Swag.require(not renderer.cellMeshRefs[0] and not renderer.cellMeshRefs[1] and not renderer.cellImageRefs[0])
 
     expect cells.prefetch(10, second)
     Swag.require(cells.setVisible(10, true))

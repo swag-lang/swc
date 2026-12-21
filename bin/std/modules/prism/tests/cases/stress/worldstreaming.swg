@@ -246,5 +246,5 @@ using Core, Core.Math
     Swag.require(cells.trySetDetail(0, children, true) and world.instanceCount() == Count)
 
     cells.clear()
-    Swag.require(not world.instanceCount() and not cells.meshRefs[0])
+    Swag.require(not world.instanceCount() and not renderer.cellMeshRefs[0])
 }

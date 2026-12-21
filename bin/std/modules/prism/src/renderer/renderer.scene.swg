@@ -693,6 +693,8 @@ internal impl Renderer
         .rayScene.release(.device)
         .primitives.clear()
         .meshFirst.clear()
+        .cellMeshRefs.clear()
+        .cellImageRefs.clear()
         .colorTextures.clear()
         .dataTextures.clear()
         .samplers.clear()

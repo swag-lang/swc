@@ -101,24 +101,23 @@ private impl StreamCell
 // The engine chooses cells from its spatial index and supplies placements by mesh index. A cell
 // holds each mesh and each streamed image its materials read once, even when repeated across
 // placements. Prefetched cells hold resources without adding instances. Resources shared by
-// several cells stay active until the last cell leaves.
+// several cells stay active until the last cell leaves, including across controllers of the
+// same renderer.
 //
-// Use one controller per [[Prism.Renderer]] created with
-// [[Prism.RendererOptions.streamOnUpload]] disabled. The renderer and [[Prism.RenderWorld]]
-// must outlive the controller and use the same scene catalog for its lifetime. Clear or drop
-// the controller before replacing that catalog. Call from the renderer's thread between frames.
+// Use a [[Prism.Renderer]] created with [[Prism.RendererOptions.streamOnUpload]] disabled.
+// The renderer and each controller's [[Prism.RenderWorld]] must use the same scene catalog
+// and outlive the controller. Clear or drop every controller before replacing that catalog.
+// Call from the renderer's thread between frames.
 #[Swag.NoCopy, Swag.Opaque]
 struct WorldStreaming
 {
-    renderer:  maybe *Renderer
-    world:     maybe *RenderWorld
-    mountId:   u64
-    cells:     HashTable!{u64, StreamCell}
-    fades:     HashTable!{u64, DetailFade}
-    meshRefs:  Array!{u64}
-    imageRefs: Array!{u64}
-    origin:    WorldCell
-    cellSize:  u32 = 1
+    renderer: maybe *Renderer
+    world:    maybe *RenderWorld
+    mountId:  u64
+    cells:    HashTable!{u64, StreamCell}
+    fades:    HashTable!{u64, DetailFade}
+    origin:   WorldCell
+    cellSize: u32 = 1
 }
 
 impl WorldStreaming
@@ -158,14 +157,8 @@ impl WorldStreaming
             fail Errors.BadParameterError{"world streaming needs a matching catalog with explicit streaming activation"}
         }
 
-        var result = WorldStreaming{renderer, world, Atomic.add(ref g_MountId, 1)}
-        result.meshRefs.resize(world.meshBoxes.count)
-        if let images = renderer.imageStreaming
-        {
-            result.imageRefs.resize(images.images.count)
-        }
-
-        return result
+        renderer.resizeCellAssetRefs()
+        return {renderer, world, Atomic.add(ref g_MountId, 1)}
     }
 
     // Releases the registered cells and their instances when the controller is dropped.
@@ -238,11 +231,7 @@ impl WorldStreaming
         let first    = cast(u32, world.meshBoxes.count)
         try renderer.mountWorldPack(pack)
         world.appendMeshCatalog(ref pack.scene)
-        .meshRefs.resize(world.meshBoxes.count)
-        if let images = renderer.imageStreaming
-        {
-            .imageRefs.resize(images.images.count)
-        }
+        renderer.resizeCellAssetRefs()
 
         return {first, cast(u32, pack.scene.meshes.count)}
     }
@@ -344,13 +333,14 @@ impl WorldStreaming
         }
 
         let renderer = unwrap .renderer
+        let world    = unwrap .world
         var cell     = StreamCell{onGrid: onGrid, coordinate: coordinate}
         var meshes: HashSet!{u32}
         var images: HashTable!{u32, u32}
         for placement in placements
         {
             let mesh = placement.mesh
-            if mesh >= .meshRefs.count
+            if mesh >= world.meshBoxes.count or mesh >= renderer.cellMeshRefs.count
             {
                 fail Errors.BadParameterError{"a streaming cell places an unknown mesh"}
             }
@@ -393,8 +383,8 @@ impl WorldStreaming
         cell.placements.add(placements)
         for mesh in cell.meshes
         {
-            .meshRefs[mesh] += 1
-            if .meshRefs[mesh] == 1
+            renderer.cellMeshRefs[mesh] += 1
+            if renderer.cellMeshRefs[mesh] == 1
             {
                 renderer.setMeshStreamingActive(mesh, true)
             }
@@ -403,8 +393,8 @@ impl WorldStreaming
         for use in cell.images
         {
             let image = use.index
-            .imageRefs[image] += 1
-            if .imageRefs[image] == 1
+            renderer.cellImageRefs[image] += 1
+            if renderer.cellImageRefs[image] == 1
             {
                 renderer.setImageStreamingActive(image, true)
             }
@@ -803,8 +793,8 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         for mesh in cell.meshes
         {
-            .meshRefs[mesh] -= 1
-            if .meshRefs[mesh] == 0
+            renderer.cellMeshRefs[mesh] -= 1
+            if renderer.cellMeshRefs[mesh] == 0
             {
                 renderer.setMeshStreamingActive(mesh, false)
             }
@@ -813,11 +803,21 @@ impl WorldStreaming
         for use in cell.images
         {
             let image = use.index
-            .imageRefs[image] -= 1
-            if .imageRefs[image] == 0
+            renderer.cellImageRefs[image] -= 1
+            if renderer.cellImageRefs[image] == 0
             {
                 renderer.setImageStreamingActive(image, false)
             }
         }
+    }
+}
+
+internal impl Renderer
+{
+    // Grows ownership tables to match the renderer catalog without resetting existing cells.
+    mtd resizeCellAssetRefs()
+    {
+        .cellMeshRefs.resize(.meshFirst.count - 1)
+        .cellImageRefs.resize(.imageStreaming?.images.count orelse 0)
     }
 }

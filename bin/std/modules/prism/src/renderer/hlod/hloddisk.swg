@@ -685,7 +685,7 @@ impl WorldStreaming
         reserveBatch(ref world.meshBoxes, meshes)
         reserveBatch(ref world.meshFirst, meshes)
         reserveBatch(ref world.targetFirst, meshes)
-        reserveBatch(ref .meshRefs, meshes)
+        reserveBatch(ref renderer.cellMeshRefs, meshes)
         if renderer.rayScene.uploaded
         {
             reserveBatch(ref renderer.rayScene.primitives, primitives)
@@ -713,7 +713,7 @@ impl WorldStreaming
         // Capture bounds before transferring the deferred ranges to the renderer.
         world.appendMeshCatalog(scene)
         renderer.appendStreamedMeshes(scene, 0, renderer.defaultMaterial, null, scene.meshes.toSlice())
-        .meshRefs.resize(world.meshBoxes.count)
+        renderer.resizeCellAssetRefs()
     }
 
     // Attaches a prepared region immediately, completing any steps already taken on this

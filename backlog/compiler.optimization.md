@@ -682,7 +682,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   runtime symbols. This measures the opportunity in the archive; the resulting
   PE is only a sizing fixture. Validate init and TLS roots, unwind associations,
   and Vulkan shader compilation in the full static-runtime Scope link before
-  enabling this removal in the Swag linker.
+  enabling this removal in the Swag linker. A section graph of the 250 selected
+  members, using Swag's duplicate selection and first-definition rule, estimates
+  2,431,708 bytes after pruning only unreachable `ANY` code and read-only sections
+  with their associations. Including all ordinary COMDAT selection modes raises
+  the estimate to 3,857,967 bytes. These counts exclude references from the rest
+  of the Scope image and the CRT. LLD's identical folding, after `/OPT:REF`, saves
+  a further 685,056 bytes in the sizing fixture.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
   its effects permit; recover granularity where unrelated writable globals share an object.
   Evaluate semantic merging of specialized/generic bodies beyond byte equality while preserving

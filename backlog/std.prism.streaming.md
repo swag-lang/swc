@@ -894,17 +894,3 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: no frame of the Bistro opening spends more than 5 ms of the frame thread on
   streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
 - Related: std.prism.streaming.001, std.prism.141
-
-### std.prism.streaming.005 — Include the full extent of odd-sized cooked texture levels
-
-- Evidence: `TextureCook.halve` floors the destination dimensions but
-  `filterRows` reads fixed pairs starting at the first row and column. An odd
-  dimension greater than one loses its last texel. A 5-by-1 linear data texture
-  with codes (0, 0, 0, 0, 255) cooks to (0, 0) and then 0, while the normalized
-  area average is 51. The filter feeds both raw and compressed packs.
-- Next: use the area-weighted transmission downsample as a reference for odd
-  extents. Check raw and compressed texture packs, including single-axis extents,
-  sRGB color, normal channels and cutout alpha, and account for existing cooked packs.
-- Done when: every source texel contributes to the coarse levels, and even-sized
-  inputs retain their expected output and fast path.
-- Related: std.prism.materials.002, std.prism.streaming.001

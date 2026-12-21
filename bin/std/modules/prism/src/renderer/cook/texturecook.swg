@@ -44,7 +44,7 @@ struct CookedLevels
 impl TextureCook
 {
     // Raw packs keep each upload range contiguous so a cache hit can read straight into its upload buffer.
-    const LayoutVersion = 3_u32
+    const LayoutVersion = 4_u32
 
     // Name of the resource of a cooked texture in its pack.
     const Resource = "texture"
@@ -427,8 +427,8 @@ impl SrgbCurve
 
 private var g_SrgbTransfer = #run SrgbCurve.create()
 
-// Returns half the size of an RGBA8 image, at least one texel. The box filter starts at the
-// top of the source and repeats the single row or column when a dimension is already one.
+// Returns half the size of an RGBA8 image, at least one texel. Each box covers its full
+// normalized area, including fractional edge texels on odd levels.
 // Both buffers use the same row order, top first for raw packs and bottom first for encoders.
 func halve(image: *const Pixel.Image, curve: maybe *const SrgbCurve, topDown = false)->Pixel.Image
 {
@@ -467,8 +467,70 @@ private func filteredChannel(curve: *const SrgbCurve, a, b, c, d, shift: u32)->u
     return cast(u32, curve.toCode[cast(u32, sum * 1024 + 0.5)]) << shift
 }
 
+// Measure overlaps in integer units of the destination extent. Each box has
+// width * height units of area and intersects at most three rows and columns.
+private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve, target: [*] u32, targetW, targetH, begin, end: u64)
+{
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    let area   = width * height
+    let source = image.pixels.toSlice().buffer
+    for y in begin until end
+    {
+        let top = y * height
+        let bottom = top + height
+        for x in targetW
+        {
+            let left = x * width
+            let right = left + width
+            var codes: [4] u64
+            var light: [3] f64
+            for row in top / targetH until (bottom + targetH - 1) / targetH
+            {
+                let pixels = source + row * cast(u64, image.rowStride)
+                let dy = Math.min(bottom, (row + 1) * targetH) - Math.max(top, row * targetH)
+                for col in left / targetW until (right + targetW - 1) / targetW
+                {
+                    let dx = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
+                    let weight = dx * dy
+                    for channel in 3
+                    {
+                        let code = pixels[col * 4 + channel]
+                        if curve
+                        {
+                            light[channel] += cast(f64, curve.toLinear[code]) * cast(f64, weight)
+                        }
+                        else
+                        {
+                            codes[channel] += cast(u64, code) * weight
+                        }
+                    }
+
+                    codes[3] += cast(u64, pixels[col * 4 + 3]) * weight
+                }
+            }
+
+            var pixel = cast(u32, (codes[3] + area / 2) / area) << 24
+            for channel in 3
+            {
+                let code = curve ? cast(u32, curve.toCode[cast(u64, light[channel] * 4096 / cast(f64, area) + 0.5)]) :
+                                   cast(u32, (codes[channel] + area / 2) / area)
+                pixel |= code << cast(u32, channel * 8)
+            }
+
+            target[y * targetW + x] = pixel
+        }
+    }
+}
+
 private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve, topDown: bool, target: [*] u32, targetW, targetH, begin, end: u64)
 {
+    if (image.width > 1 and image.width & 1) or (image.height > 1 and image.height & 1)
+    {
+        filterOddRows(image, curve, target, targetW, targetH, begin, end)
+        return
+    }
+
     const EvenBytes = 0x00FF_00FF_u32
     const Rounding  = 0x0002_0002_u32
     let height  = cast(u64, image.height)

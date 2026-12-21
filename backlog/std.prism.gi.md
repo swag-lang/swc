@@ -2862,21 +2862,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   in both traversal modes.
 - Related: std.prism.geometry.055
 
-### std.prism.gi.119 — Keep static punctual lights resident across traced views
-
-- Evidence: every traced view rebuilds the punctual-light list,
-  sorts the directional lights and uploads the buffer even
-  when the world lighting and sun are unchanged. A static
-  world with 1,024 punctual lights uploads 64 KiB for every
-  such view, in addition to the per-view trace constants.
-- Next: profile light-list preparation and uploaded bytes
-  with fixed lights and a moving camera. Reuse the published
-  list when its inputs match and include the view-dependent
-  headlight only when the world uses it.
-- Done when: camera motion over fixed authored lights reuses
-  the light upload, while an edited light, solar state or
-  active headlight reaches the next relevant trace.
-
 ### std.prism.gi.121 — Distinguish parallel surfaces in the final gather cache
 
 - Evidence: the surface cache groups hits by a world cell and

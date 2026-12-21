@@ -289,6 +289,34 @@ struct TracedLight
     padding:    [2] f32
 }
 
+impl TracedLight
+{
+    func from(light: RenderLight)->TracedLight
+    {
+        return {light.position, light.range, light.direction, cast(u32, light.kind),
+                light.radiance, 0, light.spotScale, light.spotOffset}
+    }
+}
+
+// The inputs of the shared punctual table. The sun may replace an authored directional light.
+struct TracedPunctualInput
+{
+    revision:  u64
+    sun:       TracedLight
+    headlight: TracedLight
+    hasSun:    bool
+}
+
+impl TracedPunctualInput
+{
+    mtd const matches(other: *const TracedPunctualInput)->bool
+    {
+        return .revision == other.revision and .hasSun == other.hasSun and
+               Memory.compare(ref .sun, ref other.sun, #sizeof(TracedLight)) == 0 and
+               Memory.compare(ref .headlight, ref other.headlight, #sizeof(TracedLight)) == 0
+    }
+}
+
 // A directional light with the world slot used to break brightness ties like the raster grid.
 struct TracedDirectionalLight
 {
@@ -643,6 +671,9 @@ struct RayScene
     lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
+    punctualInput:      TracedPunctualInput   // Inputs of the punctual records last uploaded.
+    punctualCounts:     [2] u32              // Total and directional light counts, excluding the empty-table placeholder.
+    punctualReady:      bool
     frameDirectionals:  Array!{TracedDirectionalLight}
     frameLocalLights:   Array!{TracedLight}
     frame:              TraceFrameData
@@ -762,6 +793,7 @@ impl RayScene
         .lightArray.release(device)
         .lightTableArray.release(device)
         .punctualArray.release(device)
+        .punctualReady = false
         .frameArray.release(device)
         device.destroyDescriptor(.environmentCube)
         device.destroyDescriptor(.environmentSampler)
@@ -899,7 +931,35 @@ impl RayScene
 
         try .preparePlacements(device, world)
 
-        // Punctual lights as the world places them.
+        try .preparePunctualLights(device, world, headlight, sun)
+        .frame.counts = [cast(u32, .lightWeights.count), .punctualCounts[0], .punctualCounts[1], frame.counts[3]]
+
+        try .prepareEnvironment(device, environment, cubeSampler)
+        if .brdfTexture.id != brdfTable.id
+        {
+            let descriptor = brdfTable.isValid() ? try device.createTextureDescriptor(brdfTable) : Descriptor{}
+            device.destroyDescriptor(.brdfDescriptor)
+            .brdfTexture    = brdfTable
+            .brdfDescriptor = descriptor
+        }
+
+        .frame.environmentRotation = environment.uniforms().rotation
+        .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, .brdfDescriptor.index)}
+    }
+
+    // Camera motion affects the shared light table only when the view supplies its headlight.
+    private mtd preparePunctualLights(device: IDevice, world: *const RenderWorld, headlight: TracedLight, sun: RenderLight) fail
+    {
+        let input = TracedPunctualInput{revision: world.lightingRevision,
+                                       hasSun: sun.live,
+                                       sun: sun.live ? TracedLight.from(sun) : TracedLight{},
+                                       headlight: not world.lightCount() and not sun.live and not headlight.radiance.isZero() ? headlight : TracedLight{}}
+        if .punctualReady and .punctualInput.matches(ref input)
+        {
+            return
+        }
+
+        .punctualReady = false
         .punctual.clear()
         .frameDirectionals.clear()
         .frameLocalLights.clear()
@@ -911,8 +971,7 @@ impl RayScene
             let light = slot == sunSlot ? sun : lights[slot]
             if light.live
             {
-                let traced = TracedLight{light.position, light.range, light.direction, cast(u32, light.kind),
-                                         light.radiance, 0, light.spotScale, light.spotOffset}
+                let traced = TracedLight.from(light)
                 if light.kind == .Directional
                 {
                     .frameDirectionals.add({slot, traced})
@@ -942,30 +1001,22 @@ impl RayScene
             .punctual.add(light)
         }
 
-        if .punctual.isEmpty() and not headlight.radiance.isZero()
+        if not input.headlight.radiance.isZero()
         {
-            .punctual.add(headlight)
+            .punctual.add(input.headlight)
             directionals = 1
         }
 
-        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, frame.counts[3]]
-        if .punctual.isEmpty()
+        let count = cast(u32, .punctual.count)
+        if not count
         {
             .punctual.add(TracedLight{})
         }
 
-        try .prepareEnvironment(device, environment, cubeSampler)
-        if .brdfTexture.id != brdfTable.id
-        {
-            let descriptor = brdfTable.isValid() ? try device.createTextureDescriptor(brdfTable) : Descriptor{}
-            device.destroyDescriptor(.brdfDescriptor)
-            .brdfTexture    = brdfTable
-            .brdfDescriptor = descriptor
-        }
-
-        .frame.environmentRotation = environment.uniforms().rotation
-        .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, .brdfDescriptor.index)}
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
+        .punctualInput  = input
+        .punctualCounts = [count, directionals]
+        .punctualReady  = true
     }
 
     // Publishes the constants after selecting the traversal. A zero address selects the

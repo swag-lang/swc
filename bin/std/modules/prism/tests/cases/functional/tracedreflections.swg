@@ -143,6 +143,70 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     }
 }
 
+// Traced views share the same static punctual table. An authored light edit, a change to the
+// sun, or a headlight change in an unlit world needs a new upload.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    renderTracedCube(ref device, ref renderer, 1)
+
+    func punctualUploadBytes(device: *RecordingDevice, renderer: *Renderer, world: *const RenderWorld,
+                            headlight: TracedLight, sun: RenderLight)->u64
+    {
+        let gpu: IDevice = device
+        let first = device.bufferWrites.count
+        expect renderer.rayScene.prepareFrame(gpu, world, {}, unwrap renderer.frameEnvironment,
+                                              renderer.clampSampler, renderer.baker.brdfTable, headlight, sun)
+        let buffer = renderer.rayScene.punctualArray.buffer.id
+        var bytes = 0_u64
+        for write in device.bufferWrites[first until device.bufferWrites.count] where write.buffer == buffer
+        {
+            bytes += write.size
+        }
+
+        return bytes
+    }
+
+    const Count = 1024
+    var world: RenderWorld
+    var last: LightHandle
+    for index in Count
+    {
+        last = world.addLight({kind: .Point, color: {1, 1, 1}, intensity: 1},
+                              Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+    }
+
+    var headlight = TracedLight{direction: {0, 0, -1}, radiance: {1, 1, 1}}
+    discard punctualUploadBytes(ref device, ref renderer, ref world, headlight, {})
+    headlight.direction = {1, 0, 0}
+    Swag.require(punctualUploadBytes(ref device, ref renderer, ref world, headlight, {}) == 0,
+                 "camera motion uploaded the static punctual table")
+    Swag.require(renderer.rayScene.frame.counts[1] == Count and renderer.rayScene.frame.counts[2] == 0)
+
+    world.setLight(last, {kind: .Point, color: {1, 1, 1}, intensity: 3})
+    Swag.require(punctualUploadBytes(ref device, ref renderer, ref world, headlight, {}) == Count * #sizeof(TracedLight))
+    Swag.require(renderer.rayScene.punctual.back().radiance.x == 3)
+
+    var sun = RenderLight{live: true, kind: .Directional, direction: {0, -1, 0}, radiance: {1, 1, 1}}
+    discard punctualUploadBytes(ref device, ref renderer, ref world, headlight, sun)
+    Swag.require(renderer.rayScene.frame.counts[1] == Count + 1 and renderer.rayScene.frame.counts[2] == 1)
+    Swag.require(punctualUploadBytes(ref device, ref renderer, ref world, headlight, sun) == 0)
+    sun.radiance = {2, 1, 1}
+    Swag.require(punctualUploadBytes(ref device, ref renderer, ref world, headlight, sun) == (Count + 1) * #sizeof(TracedLight))
+    Swag.require(renderer.rayScene.punctual[0].radiance.x == 2)
+
+    var empty: RenderWorld
+    discard punctualUploadBytes(ref device, ref renderer, ref empty, headlight, {})
+    headlight.direction = {-1, 0, 0}
+    Swag.require(punctualUploadBytes(ref device, ref renderer, ref empty, headlight, {}) == #sizeof(TracedLight))
+    Swag.require(renderer.rayScene.frame.counts[1] == 1 and renderer.rayScene.frame.counts[2] == 1)
+    Swag.require(renderer.rayScene.punctual[0].direction.x == -1)
+}
+
 // An abandoned graph must not consume pending builds. The next graph builds both levels,
 // and a third graph can import the top level without adding any passes.
 #test

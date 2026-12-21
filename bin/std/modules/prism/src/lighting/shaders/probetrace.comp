@@ -141,7 +141,7 @@ vec3 probeMeshSample(vec3 origin, vec3 geometric, uvec2 draws, inout TraceRandom
     traceThroughGlass = false;
     if (hit.instance == TraceNone || probeEmitter(hit) != light)
         return vec3(0.0);
-    return traceEmissiveRadiance(light, weights) * traceThinGlassTransmission(hit.t, direction) / (density.x + density.y);
+    return traceEmissiveRadiance(light, weights, false) * traceThinGlassTransmission(hit.t, direction) / (density.x + density.y);
 }
 
 uvec4 probeSampleEmitter(vec3 origin, uint probe, uint ray, uvec4 rays)

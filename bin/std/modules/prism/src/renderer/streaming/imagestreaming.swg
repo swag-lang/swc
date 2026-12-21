@@ -481,38 +481,42 @@ internal impl ImageStreaming
             .source.reopen(image.path.toString())
         }
 
-        var decode: func||(*Streaming.DecodeContext) fail = func(context: *Streaming.DecodeContext) fail
+        var desc = .fileRead(image)
+        desc.priority = .headPriority(image)
+        desc.decode   = func(context: *Streaming.DecodeContext) fail
         {
             try decodeWhole(context)
         }
 
         if image.cook.enabled
         {
-            // A failed read never started the cook already counted in the queue.
-            if not retry
-            {
-                reportViewCook(.activity, .Textures, .Queued)
-            }
-
             // ImageStreaming waits for its decodes before releasing their shared encoder.
             let cook      = image.cook
             let streaming = me
-            decode = func|cook, streaming|(context: *Streaming.DecodeContext) fail
+            if not cook.key.isEmpty() and not image.backing
+            {
+                let settings: [5] u64 = [image.offset, image.size, cast(u64, cook.format), cast(u64, cook.candidate), cook.linearLight ? 1 : 0]
+                var key = Hash.xxHash64(image.path.toString(), 0xC93D_8F02_7406_AB1E)
+                key      = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, settings.buffer), #sizeof(settings)), key)
+                key      = Hash.xxHash64(cook.key.digest, key)
+                key      = Hash.xxHash64(cook.cpuKey.digest, key)
+                desc.key = key ? key : 1
+            }
+
+            trackViewCook(ref desc, .activity, .Textures, retry)
+            desc.decode = func|cook, streaming|(context: *Streaming.DecodeContext) fail
             {
                 let activity = streaming.activity
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
                 reportViewActivity(activity, .Textures)
                 reportViewCook(activity, .Textures, .Started)
-                defer #fail reportViewCook(activity, .Textures, .Failed)
+                defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed)
                 let format = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
-                reportViewCook(activity, .Textures, .Finished, format)
+                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format)
             }
         }
 
-        var desc = .fileRead(image)
-        desc.priority = .headPriority(image)
-        desc.decode   = decode
-        image.whole   = .loader.request(desc)
+        image.whole = retry ? .loader.retryRead(desc) : .loader.request(desc)
     }
 
     // Parses the header an image read, then requests its levels; reads more of the header when

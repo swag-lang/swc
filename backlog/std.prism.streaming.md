@@ -1374,19 +1374,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   demand while shared classic-cut consumers keep their own priority.
 - Related: std.prism.streaming.001, std.prism.geometry.006
 
-### std.prism.streaming.043 — Share streamed texture cooks that miss the same cache entry
-
-- Evidence: two active image indices can resolve to the same
-  source and miss on the same texture cook key. `requestWhole`
-  submits unkeyed loader jobs, so both jobs decode the image,
-  build the mip chain and try to write the same pack.
-- Next: coalesce keyed whole-image cooks when the full cook
-  configuration matches. Gate the workers until two image
-  indices referencing the same external PNG observe a cold miss.
-- Done when: both consumers share one decode, encode and pack
-  publication, and cancelling one ticket leaves the other usable.
-- Related: std.prism.streaming.001, std.assets.001
-
 ### std.prism.streaming.044 — Honor disabled on-demand cooking after a cached pack fails
 
 - Evidence: the texture and mesh paths respect `onDemand` after
@@ -1510,7 +1497,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a cancelled cook stops at the next safe boundary,
   writes no partial pack and leaves a shared cook running when
   another ticket still needs it.
-- Related: std.prism.streaming.003, std.prism.streaming.043
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.055 — Service unsampled texture demand and priority edits
 
@@ -1595,25 +1582,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   deactivate it and reactivate it while the Vulkan pack remains.
 - Done when: reactivation finds the Vulkan pack without
   recooking, and only the CPU encoder fills the CPU recipe entry.
-- Related: std.prism.streaming.043, std.prism.streaming.044
+- Related: std.prism.streaming.044
 
-### std.prism.streaming.061 — Publish streamed cooks under the key of the bytes they consumed
+### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
-- Evidence: a cache miss carries the key of the source inspected
-  during lookup, but the texture and mesh cook paths read their
-  source again. If a valid file is replaced between those events,
-  the newly read data can be published under the earlier key
-  even when the file source opens a fresh handle.
-- Next: bind publication to the same source generation as
-  lookup, or retry when the source changes. Replace a same-size
-  source after a miss and verify both source versions through
-  independent cache lookups. With an unchanged source and an
-  empty source index, also count the identical ranges read first
-  to compute the key and again to cook. Reuse the read data
-  under a bounded lease where practical.
-- Done when: one source generation never populates the other
-  version's recipe entry, and the cold miss avoids a second
-  logical read of unchanged ranges it already holds.
+- Evidence: when the source index has no digest, the lookup
+  reads the range to compute the key. A subsequent miss reads
+  that range again for cooking and verifies it before publishing.
+- Next: count repeated logical reads for cold mesh and texture
+  cooks. Reuse unchanged input data from the lookup under a
+  bounded lease, and test replacement while a cook is queued.
+- Done when: a cold miss reuses verified ranges within the
+  staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
 
 ### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
@@ -1642,7 +1622,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   deactivate, publish a matching pack and reactivate.
 - Done when: the new activation can use the pack without a
   local cook or a scene reload.
-- Related: std.prism.streaming.043, std.prism.streaming.044
+- Related: std.prism.streaming.044
 
 ### std.prism.streaming.064 — Share source verification across texture cook variant lookups
 
@@ -2231,22 +2211,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   oversized mesh's recoverability, and retained CPU data is
   reclaimed or remains within its budget.
 - Related: std.prism.streaming.038, std.prism.streaming.099
-
-### std.prism.streaming.124 — Share cold mesh cooks across equivalent geometry recipes
-
-- Evidence: two deferred primitives can share the same accessors
-  and cook recipe while using different materials. Their source
-  reads coalesce, but `loadWhole` submits unkeyed cook jobs.
-  If both lookups miss, both build the same hierarchy and
-  classic levels and try to write the same pack.
-- Next: use two primitives with identical dense geometry and
-  different materials that use the same vertex inputs. Hold
-  their cooks until both lookups miss. Share the work for the
-  same recipe and source generation.
-- Done when: both primitives become drawable from one cook
-  and one pack publication, and cancelling one consumer leaves
-  the other able to finish.
-- Related: std.prism.streaming.043, std.prism.streaming.061
 
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 

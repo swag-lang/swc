@@ -284,4 +284,4 @@ acting on an entry that proposes a boundary change.
 - Done when: attachment and retirement no longer scale
   quadratically, and a priority change reaches every queued
   dependency that needs it.
-- Related: std.prism.streaming.050, std.prism.streaming.124
+- Related: std.prism.streaming.050

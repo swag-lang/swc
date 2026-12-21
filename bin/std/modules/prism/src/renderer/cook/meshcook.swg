@@ -460,17 +460,38 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
 // level, coarsest first, each starting on a multiple of 16 bytes. A paged primitive cooks its
 // cluster hierarchy, whose cuts are its levels, and publishes the hierarchy alone.
 // Returns false when abandoned or when a usable source's hierarchy could not be cooked.
-func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache)->bool fail
+func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache, encodedDigests = false)->bool fail
 {
     if context.isCancelled()
     {
         return false
     }
 
-    var ranges: Array!{[..] const u8}
+    let cacheable = cook.enabled and not cook.key.isEmpty()
+    var ranges:  Array!{[..] const u8}
+    var digests: Array!{Hash.Md5.Digest}
     for index in context.dependencyCount()
     {
-        ranges.add(context.dependency(index))
+        let bytes   = context.dependency(index)
+        let encoded = file.ranges[index].isEncoded()
+        if encoded and encodedDigests
+        {
+            // The range decode preserves the digest of the stored bytes after its decoded data.
+            let end = bytes.count - #sizeof(Hash.Md5.Digest)
+            var digest: Hash.Md5.Digest
+            Memory.copy(digest.buffer, bytes.buffer + end, #sizeof(Hash.Md5.Digest))
+            digests.add(digest)
+            ranges.add(bytes[0 until end])
+        }
+        else
+        {
+            if cacheable and not encoded
+            {
+                digests.add(Hash.Md5.compute(bytes))
+            }
+
+            ranges.add(bytes)
+        }
     }
 
     let primitive = try file.decode(ranges.toSlice())
@@ -506,7 +527,10 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     }
 
     var published = false
-    if complete and cook.enabled and not cook.key.isEmpty()
+    if complete and
+       cacheable and
+       digests.count == ranges.count and
+       MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
     {
         published = cook.write(cooked, dag, cache, context)
     }

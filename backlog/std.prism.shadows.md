@@ -564,3 +564,49 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: the history follows edits to reach or radius
   promptly and unchanged settings retain temporal convergence.
 - Related: std.prism.shadows.001, std.prism.gi.006
+
+### std.prism.shadows.009 — Redraw virtual shadow filters after a moving caster changes position
+
+- Evidence: `invalidateChanges` schedules a moving-only update
+  for a slot that was already moving. Only opaque draws enter
+  that layer. The filter pass draws full slots and
+  `CopyFilters` preserves existing tints for a moving-only
+  update. A later move of a filtering caster therefore leaves
+  the old tint on the cached page.
+- Next: move a red filtering caster twice across the same
+  requested page with the light and camera fixed. Check its
+  old and new footprints. Schedule full filter redraws for
+  affected pages or give moving filters their own layer.
+- Done when: each move clears the old tint and draws the
+  new tint while opaque-only moves keep their partial updates.
+- Related: std.prism.streaming.115
+
+### std.prism.shadows.010 — Reclaim virtual shadow caster storage after a transient burst
+
+- Evidence: `readCounters` grows the slot pool to
+  `PoolUsed`, rounding up by doubling. `prepareSlotDraws`
+  keeps the resulting buffer when later frames need fewer
+  words. A burst of casters across many pages can keep the
+  large indirect and caster-list allocation after the
+  instances leave the same world.
+- Next: measure native allocation after a large caster burst
+  subsides at fixed atlas settings. Shrink after sustained
+  low use with enough headroom for an ordinary redraw and
+  keep the live buffer if its replacement cannot be allocated.
+- Done when: native memory drops after stable low use,
+  page draws stay correct and ordinary load changes do not
+  cause repeated reallocations.
+
+### std.prism.shadows.011 — Maintain the moving caster count from world changes
+
+- Evidence: `invalidateChanges` reads the world's change
+  cursor and caches the previous moving bits, but recomputes
+  `movingCount` by scanning every slot each frame, even when
+  the world is unchanged.
+- Next: profile a large stable world with a moving camera and
+  one slot already marked as moving. Update the count from
+  old and new flags in the existing delta pass and rebuild
+  only when the cursor can no longer supply a delta.
+- Done when: the empty-delta case does no slot scan and the
+  count and layer state stay correct across additions,
+  removals, slot reuse and transitions to or from zero.

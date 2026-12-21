@@ -3277,3 +3277,34 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: an edit to trace reach invalidates the affected traced
   contribution and preserves independent screen-space history.
 - Related: std.prism.gi.133, std.prism.shadows.008
+
+### std.prism.gi.145 — Preserve dim samples in the radiance cache
+
+- Evidence: `radianceCachePublish` rounds each channel to an
+  integer at scale 256 before it accumulates samples. A cell
+  receiving only the positive value 0.001 keeps a zero sum
+  with a positive count. The probe trace treats that as a cache
+  hit and skips probe irradiance and any uncovered sky lighting.
+- Next: exercise repeated dim samples and a low-light diffuse
+  bounce with exposure raised after shading. Choose an
+  accumulation representation or fallback that preserves
+  the dim signal and retains enough headroom for bright samples.
+- Done when: repeatable sub-step radiance is preserved or the
+  probe falls back to a valid estimate, and bright samples still
+  accumulate within the declared bounds.
+
+### std.prism.gi.146 — Cache probe hits before filtering the ray through glass
+
+- Evidence: `probetrace.comp` applies thin-glass transmission
+  to the returned RGB. `probecache.comp` then stores that same
+  RGB in the cell at the surface hit. An unobstructed ray can
+  reuse the tint from another ray's path even if both hit the
+  same diffuse patch. The reflection producer already caches
+  before applying the path's glass transmission.
+- Next: observe one white diffuse patch through a red pane
+  and along a clear path. Track the values written at the hit
+  and keep the path filter in the probe observation without
+  including it in the reusable value.
+- Done when: the clear ray keeps the patch's local color and
+  the ray through glass applies its path's tint once.
+- Related: std.prism.gi.099

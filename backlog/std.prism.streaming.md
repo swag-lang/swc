@@ -1171,19 +1171,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   still follows the normal split.
 - Related: std.prism.streaming.001, std.prism.streaming.010
 
-### std.prism.streaming.025 — Locate world-pack chunks without scanning their whole resource
-
-- Evidence: `Streaming.Pack.Source.submit` trims a resource's chunk
-  range from both ends for every logical read. A small request touching
-  one chunk of a 1 GiB world catalog with 64 KiB chunks checks 16,383
-  other chunk boundaries before submitting its read.
-- Next: binary-search the resource's ordered `chunkStarts` span.
-  Compare payloads and checksum results for boundary, single-chunk
-  and multi-chunk reads and time sparse requests in a large world pack.
-- Done when: range lookup scales logarithmically and returns exactly
-  the same chunks and bytes as the existing source.
-- Related: std.prism.streaming.001, std.assets.002
-
 ### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
 
 - Evidence: a pack source submits one physical read per logical
@@ -1196,7 +1183,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cancellations and compare delivered bytes and check failures.
 - Done when: overlapping chunk work decreases without changing
   any request's bytes, cancellation or error result.
-- Related: std.prism.streaming.025, std.assets.002
+- Related: std.assets.002
 
 ### std.prism.streaming.027 — Bound idle staging memory across mounted packs
 

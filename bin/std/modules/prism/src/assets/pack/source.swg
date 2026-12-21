@@ -161,17 +161,8 @@ impl ISource for Source
             }
 
             // The chunks that hold the range, read as one span of the file.
-            var first = entry.firstChunk
-            var last  = entry.firstChunk + entry.chunkCount - 1
-            while first < last and .index.chunkStarts[first + 1] <= read.offset
-            {
-                first += 1
-            }
-
-            while last > first and .index.chunkStarts[last] >= read.offset + read.size
-            {
-                last -= 1
-            }
+            let first = .index.chunkAt(entry, read.offset)
+            let last  = .index.chunkAt(entry, read.offset + read.size - 1)
 
             let start = .index.chunks[first].fileOffset
             let end   = .index.chunks[last].fileOffset + .index.chunks[last].storedSize

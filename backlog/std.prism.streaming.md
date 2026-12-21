@@ -1898,3 +1898,50 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the small tail starts using the available space
   and higher-priority tails resume when their leases fit.
 - Related: std.prism.streaming.038, std.prism.streaming.070
+
+### std.prism.streaming.083 — Avoid ordering uploads to disjoint cluster page ranges
+
+- Evidence: a second copy into the same Vulkan buffer in one
+  stream batch is ordered with a global memory barrier even
+  if its range is disjoint. The cluster page pool packs many
+  such writes into one 8 MiB buffer, so N disjoint writes can
+  insert N minus one internal barriers.
+- Next: count barriers and time a batch of disjoint page writes.
+  Use range dependencies and retain ordering for overlapping
+  writes, reused slots and reads of the copied prefix.
+- Done when: disjoint copies use fewer barriers and the
+  overlapping and prefix-copy controls still publish identical
+  geometry with synchronization validation enabled.
+- Related: std.prism.streaming.074, std.prism.streaming.079
+
+### std.prism.streaming.084 — Move cook source metadata reads off cell activation
+
+- Evidence: activating a deferred asset can start a cache lookup
+  that obtains a file stamp for each recipe range on the caller's
+  thread. Multiple streams in one GLB repeat metadata reads on
+  the same path. A slow file server can stall cell activation
+  before the lookup enters the queue with its timeout.
+- Next: hold the metadata read of a multi-range mesh source,
+  activate the cell and measure activation latency and per-path
+  stat calls. Move source generation capture into queued work
+  and share it across compatible inputs.
+- Done when: independent cell changes progress while metadata is
+  pending, and stale source generations cannot produce cache hits
+  for different input bytes.
+- Related: std.prism.streaming.020, std.prism.streaming.064
+
+### std.prism.streaming.085 — Cancel paged mesh reads in one loader batch
+
+- Evidence: pausing or deactivating a paged mesh stops every
+  cluster's request, including empty handles. Releasing each
+  handle locks the loader and attempts to advance its queue.
+  A mesh with 50,000 clusters and eight live reads can perform
+  50,000 such calls while changing cells.
+- Next: instrument this deactivation and batch only valid
+  tickets, using the active page list where possible. Check
+  that cancelling the mesh submits no additional read still
+  waiting in the same cancellation set.
+- Done when: cancellation work tracks live tickets and the
+  loader releases their resources without delaying unrelated
+  meshes.
+- Related: std.prism.streaming.013, std.prism.streaming.073

@@ -1405,3 +1405,43 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   a usable paged cut is published, while a genuinely occluded object
   can still produce no draw.
 - Related: std.prism.geometry.021, std.prism.streaming.126
+
+### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
+
+- Evidence: cluster view, output and visibility buffers grow by
+  fifty percent and expose the entire allocation through their
+  storage descriptors. A 96 MiB cut can consequently declare a
+  144 MiB range on a device with a 128 MiB limit, although the
+  data needed for this frame fits.
+- Next: exercise each growth path with a test storage range limit.
+  Bound the descriptor for a fitting cut and select a segmented or
+  classic path before a cut whose working data exceeds the limit.
+- Done when: fitting cuts keep their full data and no path issues
+  a descriptor beyond the device's supported range.
+- Related: std.prism.geometry.001, std.prism.geometry.055
+
+### std.prism.geometry.079 — Bound mesh task draws to the device workgroup limits
+
+- Evidence: direct cluster runs and indirect cluster or visibility
+  buckets submit one mesh task command for the entire draw count.
+  At 32 clusters per group, a bucket with 2,097,121 clusters needs
+  65,536 groups along X, exceeding a device limit of 65,535.
+- Next: exercise a lowered task group limit with a direct run, a
+  seeded cut and a software visibility tail. Split large commands
+  or use indexed draws, preserving coverage and draw addressing.
+- Done when: all paths respect the device workgroup limits and
+  every accepted cluster still contributes exactly once.
+- Related: std.prism.geometry.006, std.prism.geometry.078
+
+### std.prism.geometry.080 — Render legal planar meshes under an axis-collapsing transform
+
+- Evidence: a transform with scale (1, 1, 0) on an XY mesh keeps
+  triangle area but makes the matrix singular. Placement inverts
+  that matrix and can assert. Paged cone tests also assume an inverse.
+- Next: compare indexed and paged drawing of a plane as animation
+  takes its perpendicular scale through zero. Choose a defined
+  normal transform for surviving triangles and skip inverse-based
+  culling proofs when the transform cannot be inverted.
+- Done when: surviving triangles still draw with finite shading
+  across the zero scale and fully collapsed geometry remains safe.
+- Related: std.prism.geometry.026, std.prism.geometry.057

@@ -3175,3 +3175,49 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   either order, a single sheet keeps its current tint and an opaque
   blocker still stops all channels.
 - Related: std.prism.gi.111, std.prism.shadows.001
+
+### std.prism.gi.138 — Preserve compatible transparent visibility history across grid resize
+
+- Evidence: the transparent visibility pass recreates its signal
+  and placement histories when the grid dimensions change. The
+  filter also uses the current grid dimensions to locate previous
+  samples. A stationary blended surface restarts accumulation after
+  a resolution change despite having compatible history.
+- Next: alternate transparent visibility grid sizes on a fixed
+  translucent receiver and inspect its moment and reflected
+  visibility. Reproject using the previous grid size and retain
+  receiver identity and disocclusion tests.
+- Done when: valid history survives a size change and newly
+  exposed or incompatible receivers still start from current data.
+- Related: std.prism.gi.110, std.prism.shaders.079
+
+### std.prism.gi.139 — Use the reconstructed hit when composing traced and screen reflections
+
+- Evidence: the full-resolution compose suppresses SSR using the
+  transmission marker of a raw traced cell. A reduced cell holds
+  one selected receiver. Its marker can come from an adjacent
+  surface whose ray passed through glass even when the current
+  pixel's traced signal was reconstructed from compatible neighbors.
+- Next: put two reflectors across one reduced cell, one reflecting
+  through a tinted pane and the other reflecting a screen-visible
+  pattern directly. Cycle the cell's sample phase and follow the
+  transmission decision through reconstruction.
+- Done when: the direct reflector retains its valid screen
+  reflection in every phase and the glass path still suppresses
+  an incompatible screen result.
+- Related: std.prism.gi.133, std.prism.gi.138
+
+### std.prism.gi.140 — Use the previous focal length when filtering previous lit color
+
+- Evidence: SSR and SSGI reproject hits into the previous lit image
+  and read its height, but derive the lookup footprint from the
+  current projection. When history survives a field-of-view edit
+  from 60 to 30 degrees, the focal length alone adds about 1.1 mip
+  levels of blur to those historical samples.
+- Next: change only the field of view of a stationary camera and
+  measure the raw resolve of a reflected high-frequency pattern.
+  Use the previous projection for the historical lookup and include
+  a resolution-only change as a control.
+- Done when: prior color is filtered in the projection that wrote
+  it and the same footprint rule works for SSR and diffuse resolve.
+- Related: std.prism.gi.130, std.prism.gi.138

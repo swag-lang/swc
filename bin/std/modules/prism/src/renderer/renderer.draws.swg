@@ -80,8 +80,40 @@ internal impl Renderer
         }
     }
 
+    // Resolves the coverage and color passes shared by classic and paged camera draws.
+    mtd cameraPipelines(gpu: *GpuPrimitive, mirrored, deformed, cellFade, screenSpace, paged: bool)->CameraPipelines fail
+    {
+        let transparent = .materials[gpu.material].transparent
+        let shading     = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade, paged)
+        return {shading: shading,
+                depth: transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade, paged),
+                gbuffer: not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged) : PipelineCache.Missing,
+                visibility: not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged) : PipelineCache.Missing}
+    }
+
+    mtd cameraPipelinesReady(pipelines: CameraPipelines, optional = false)->bool fail
+    {
+        return try .materialPipelineReady(pipelines.shading, ref .pipelines, optional) and
+               try .materialPipelineReady(pipelines.depth, ref .pipelines, optional) and
+               try .materialPipelineReady(pipelines.gbuffer, ref .pipelines, optional) and
+               try .materialPipelineReady(pipelines.visibility, ref .pipelines, optional)
+    }
+
+    // When a classic level can draw, all the paged coverage passes must be usable before it leaves.
+    mtd pagedCameraReady(gpu: *GpuPrimitive, mirrored, deformed, cellFade, screenSpace: bool)->bool fail
+    {
+        if not .deferredPipelines or not gpu.indexCount
+        {
+            return true
+        }
+
+        let pipelines = try .cameraPipelines(gpu, mirrored, deformed, cellFade, screenSpace, paged: true)
+        return try .cameraPipelinesReady(pipelines, optional: true)
+    }
+
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, width, height: u32, picking: bool, screenSpace: bool, advanceLevels: bool = true) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool,
+                     screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample     = .settings.samples > 1
@@ -126,6 +158,7 @@ internal impl Renderer
 
         let softwareRaster = .visibilityFrame and not .visibilityInGBuffer and .softwareRasterFor(ref .settings)
         .meshFrame = .meshClustersFor(ref .settings)
+        try .expandClusterDraws(world, viewProjection, screenSpace, frame)
 
         .drawKeys.clear()
         .transparentKeys.clear()
@@ -156,19 +189,17 @@ internal impl Renderer
             let transparent = .materials[material].transparent
 
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
-            let paged      = pageLevel != NoLevel and .meshLevels[pageLevel].packed
-            let shading    = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0, paged)
-            let depth      = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0, paged)
-            let gbuffer    = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
-            let visibility = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
-
-            if not try .materialPipelineReady(shading, ref .pipelines) or
-               not try .materialPipelineReady(depth, ref .pipelines) or
-               not try .materialPipelineReady(gbuffer, ref .pipelines) or
-               not try .materialPipelineReady(visibility, ref .pipelines)
+            let paged     = pageLevel != NoLevel and .meshLevels[pageLevel].packed
+            let pipelines = try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
+            if not try .cameraPipelinesReady(pipelines)
             {
                 continue
             }
+
+            let shading    = pipelines.shading
+            let depth      = pipelines.depth
+            let gbuffer    = pipelines.gbuffer
+            let visibility = pipelines.visibility
 
             // The resolve shades the draws whose triangles it can fetch: those of an undeformed
             // primitive, out of a cell fade, whatever level of detail draws them. It is asked for

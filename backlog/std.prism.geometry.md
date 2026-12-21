@@ -1330,25 +1330,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and the dedicated access reduces measured shader work.
 - Related: std.prism.shaders.059
 
-### std.prism.geometry.083 — Keep a classic draw while the paged pipeline cooks
-
-- Evidence: a newly resident root can take a drawable classic
-  primitive out of the CPU list before the paged material's
-  pipeline is ready. GPU seeding can then produce only a
-  measurement without a classic fallback. With CPU cut
-  selection, `expandClusterDraws` replaces the classic item
-  with paged items that draw preparation drops when their
-  pipelines are still pending. No root eviction is necessary.
-- Next: draw a classic mesh, publish its cluster root and hold
-  the required paged pipeline pending with the classic pipeline
-  ready. Repeat with GPU and CPU cut selection. Keep the
-  classic draw until all passes needed by the paged replacement
-  can submit.
-- Done when: coverage stays continuous on both routes and the
-  paged draw takes over without waiting for compilation on the
-  frame thread.
-- Related: std.prism.geometry.021, std.prism.streaming.147
-
 ### std.prism.geometry.084 — Keep the outgoing HLOD draw until transition pipelines are ready
 
 - Evidence: `WorldStreaming.canFade` checks resource residency.

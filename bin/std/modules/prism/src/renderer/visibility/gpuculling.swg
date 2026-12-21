@@ -368,6 +368,7 @@ struct GpuCulling
     cutOcclusion:  ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
     clusterViews:  Array!{ClusterCutView}               // The views the current frame cuts,
     clusterItems:  Array!{ClusterCutItem}               // and the draw of each.
+    classicCameraPages: Array!{u8}                      // Mirroring bits for the seeded draws kept classic while their paged passes cook.
     cutsOnGpu:     bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
     cutDeclared:   bool                                 // Whether the graph of the current frame declared the cut.
     shadowBuckets: Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
@@ -455,6 +456,11 @@ struct GpuCullBuffer
 
 impl GpuCulling
 {
+    mtd const keepsClassicCamera(primitive: u32, mirrors: u8)->bool
+    {
+        return primitive < .classicCameraPages.count and (.classicCameraPages[primitive] & mirrors) != 0
+    }
+
     // Words of the indirect arguments of one bucket: index count, instance count, first index,
     // vertex offset, first instance.
     const ArgumentWords = 5_u64

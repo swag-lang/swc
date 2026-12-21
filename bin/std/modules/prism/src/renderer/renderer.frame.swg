@@ -108,8 +108,7 @@ impl Renderer
         .lodEye    = eye
         .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, height)
-        .expandClusterDraws(world, projection)
-        try .prepareDraws(world, eye, (camera.target - eye).normalized(), TileSize, TileSize,
+        try .prepareDraws(world, eye, (camera.target - eye).normalized(), projection, TileSize, TileSize,
                           picking: true, screenSpace: false, advanceLevels: false)
         try .preparePickingTarget(TileSize, TileSize)
         try .uploadDrawTable(world)

@@ -2424,8 +2424,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: under the same cold camera route, each already
   drawn, still-visible primitive keeps coverage while its
   replacement streams or cooks, without a frame-path wait.
-- Related: std.prism.geometry.021, std.prism.geometry.083,
-  std.prism.geometry.084, std.prism.streaming.151
+- Related: std.prism.geometry.021, std.prism.geometry.084,
+  std.prism.streaming.151
 
 ### std.prism.streaming.148 — Deliver cooked assets before slow cache persistence completes
 

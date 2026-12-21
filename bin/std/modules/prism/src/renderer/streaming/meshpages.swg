@@ -765,16 +765,17 @@ private impl Renderer
     // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
     // A view whose frame cuts on the GPU submits its pages only after publishing residency
     // ([[GpuClusterCut]]). If publication fails, keep the resident classic draws for that view.
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, frame: maybe *const CameraFrame = null)
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, screenSpace: bool, frame: maybe *const CameraFrame) fail
     {
         .meshPageDrawLevels.clear()
+        .gpuCulling.classicCameraPages.clear()
         .gpuCulling.clusterViews.clear()
         .gpuCulling.clusterItems.clear()
         .gpuCulling.cutsOnGpu = false
         if let requested = frame where requested.gpuClusters
         {
             .gpuCulling.cutsOnGpu = catch .refreshClusterResidency() orelse false
-            .restoreSeedDraws(world, requested, .gpuCulling.cutsOnGpu)
+            try .restoreSeedDraws(world, requested, .gpuCulling.cutsOnGpu)
             if not .gpuCulling.cutsOnGpu
             {
                 return
@@ -791,28 +792,57 @@ private impl Renderer
         .meshPageDraws.clear()
         for item in .drawItems
         {
-            if item.primitive < streaming.byPrimitive.count
+            let mirrored = world.mirrored[item.instance]
+            if item.primitive >= streaming.byPrimitive.count or .gpuCulling.keepsClassicCamera(item.primitive, mirrored ? 2 : 1)
             {
-                let index = streaming.byPrimitive[item.primitive]
-                if index != MeshStreaming.NotStreamed
+                .addMeshPageDraw(deref item)
+                continue
+            }
+
+            let index = streaming.byPrimitive[item.primitive]
+            if index == MeshStreaming.NotStreamed
+            {
+                .addMeshPageDraw(deref item)
+                continue
+            }
+
+            let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodDepth, .lodPixels, 1)
+            if not view.seen
+            {
+                .addMeshPageDraw(deref item)
+                continue
+            }
+
+            let gpu      = ref .primitives[item.primitive]
+            let cellFade = world.cellFades[item.instance] != 0
+            let deformed = world.isDeformed(item.instance)
+            if onGpu and not cellFade and not deformed
+            {
+                if .queueClusterCut(world, deref item, viewProjection, index, view.scale)
                 {
-                    let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodDepth, .lodPixels, 1)
-
-                    // The GPU cuts for the undeformed instances; the others draw their cut here.
-                    if view.seen and onGpu and world.cellFades[item.instance] == 0 and not world.isDeformed(item.instance)
-                    {
-                        if not .queueClusterCut(world, deref item, viewProjection, index, view.scale)
-                        {
-                            .addMeshPageDraw(deref item)
-                        }
-
-                        continue
-                    }
-
-                    if view.seen and .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
+                    if try .pagedCameraReady(gpu, mirrored, false, false, screenSpace)
                     {
                         continue
                     }
+
+                    // Measure demand while the classic draw supplies coverage.
+                    let cut = .gpuCulling.clusterViews.backPtr()
+                    cut.flags = (cut.flags & ~ClusterCutView.Draw) | ClusterCutView.Measure
+                }
+            }
+            else
+            {
+                let first = .meshPageDraws.count
+                if .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
+                {
+                    if first == .meshPageDraws.count or
+                       try .pagedCameraReady(gpu, mirrored, deformed and .deformation.deforms(item.primitive), cellFade, screenSpace)
+                    {
+                        continue
+                    }
+
+                    .meshPageDraws.resize(first)
+                    .meshPageDrawLevels.resize(first)
                 }
             }
 

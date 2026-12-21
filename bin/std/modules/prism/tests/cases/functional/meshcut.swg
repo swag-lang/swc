@@ -11,7 +11,7 @@ private impl Renderer
         .lodEye    = view.eye
         .lodDepth  = view.depth
         .lodPixels = view.pixels
-        .expandClusterDraws(world, viewProjection)
+        expect .expandClusterDraws(world, viewProjection, screenSpace: false, frame: null)
     }
 }
 
@@ -109,10 +109,10 @@ private impl Renderer
     seeds.seeds.add(true)
     let frame = CameraFrame{clusterSeeds: ref seeds}
     Swag.require(renderer.seedsClusterCut(0))
-    renderer.restoreSeedDraws(ref world, ref frame, published: true)
+    expect renderer.restoreSeedDraws(ref world, ref frame, published: true)
     Swag.require(renderer.drawItems.isEmpty())
 
     mesh.clusters.clusters[0].resident = false
-    renderer.restoreSeedDraws(ref world, ref frame, published: true)
+    expect renderer.restoreSeedDraws(ref world, ref frame, published: true)
     Swag.require(renderer.drawItems.count == 1 and renderer.drawItems[0].primitive == 0)
 }

@@ -261,4 +261,4 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: enabling visibility capture preserves draw
   coverage and depth in each route without waiting for a cook
   on the frame thread.
-- Related: std.prism.geometry.083, std.prism.geometry.087
+- Related: std.prism.geometry.087

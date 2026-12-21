@@ -832,8 +832,8 @@ struct ClusterSeedCaster
     drawRoom:     u32     // Combined capacity at that first caster, zero elsewhere.
 }
 
-// The pipelines of the camera's passes that draw a classic level of a primitive.
-struct ClassicPipelines
+// Pipelines for a primitive's camera passes.
+struct CameraPipelines
 {
     depth:      u32 = PipelineCache.Missing
     shading:    u32 = PipelineCache.Missing
@@ -851,7 +851,7 @@ struct ClusterCameraGate
     primitive: u32
     ready:     bool
     slots:     [2] u64
-    pipelines: [2] ClassicPipelines
+    pipelines: [2] CameraPipelines
     room:      u64
 }
 
@@ -2086,41 +2086,77 @@ impl Renderer
         return true
     }
 
-    // Restore classic draws excluded by the camera seed filter when their root was evicted
-    // or when the view could not publish the residency table.
-    mtd restoreSeedDraws(world: *const RenderWorld, frame: *const CameraFrame, published: bool)
+    // Restore classic draws excluded by the seed filter if the root or any required paged
+    // camera pass is unavailable. The cut may still measure that primitive for streaming.
+    mtd restoreSeedDraws(world: *const RenderWorld, frame: *const CameraFrame, published: bool) fail
     {
         if not .meshStreaming or not frame.clusterSeeds or not frame.clusterSeeds.count
         {
             return
         }
 
-        let seeds = frame.clusterSeeds.seeds.toSlice()
-        var skip: Array!{bool}
-        for seeded, index in seeds where seeded and index < .primitives.count and
-                                         not .cullPrimitives[index] and .primitives[index].indexCount and
-                                         (not published or not .seedsClusterCut(cast(u32, index)))
+        let seeds  = frame.clusterSeeds.seeds.toSlice()
+        let counts = .drawTable().meshCounts.toSlice()
+        var skips: [2] Array!{bool}
+        for mesh in .meshFirst.count - 1
         {
-            if skip.isEmpty()
+            for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where primitive < seeds.count and
+                  seeds[primitive] and not .cullPrimitives[primitive] and .primitives[primitive].indexCount
             {
-                skip.resize(.primitives.count)
-                for ref value in skip
+                var restore = 3_u8
+                if published and .seedsClusterCut(primitive)
                 {
-                    deref value = true
+                    restore = 0
+                    if .deferredPipelines
+                    {
+                        let gpu = ref .primitives[primitive]
+                        for mirror in 2
+                        {
+                            let at = mesh * 2 + mirror
+                            if at < counts.count and counts[at] and
+                               not try .pagedCameraReady(gpu, mirror != 0, false, false, frame.screenSpace)
+                            {
+                                restore |= 1_u8 << mirror
+                            }
+                        }
+                    }
+
+                    if restore
+                    {
+                        if .gpuCulling.classicCameraPages.isEmpty()
+                        {
+                            .gpuCulling.classicCameraPages.resize(.primitives.count)
+                        }
+
+                        .gpuCulling.classicCameraPages[primitive] = restore
+                    }
+                }
+
+                for ref skip, mirror in skips where restore & (1_u8 << mirror)
+                {
+                    if skip.isEmpty()
+                    {
+                        skip.resize(.primitives.count)
+                        skip.fill(true)
+                    }
+
+                    skip[primitive] = false
                 }
             }
-
-            skip[index] = false
         }
 
-        if skip.isEmpty()
+        if skips[0].isEmpty() and skips[1].isEmpty()
         {
             return
         }
 
         for slot in world.slotCount() where not world.isDeformed(slot) and world.cellFades[slot] == 0
         {
-            world.cullSlot(frame.planes, slot, ref .drawItems, skip.toSlice())
+            let skip = ref skips[world.mirrored[slot] ? 1 : 0]
+            if not skip.isEmpty()
+            {
+                world.cullSlot(frame.planes, slot, ref .drawItems, skip.toSlice())
+            }
         }
     }
 
@@ -2290,9 +2326,8 @@ impl Renderer
     // Returns how the camera's views of seeded primitive `primitive`, of mesh `mesh`, decide in the
     // frame between its clusters and its classic level (std.prism.098): not ready when the
     // primitive's classic levels are not those of its stream or none is resident, or when the
-    // pipelines of its clusters or of its classic levels are not ready for a mirroring that
-    // `table` places it with. Its views then always draw their clusters, with room for every
-    // cluster of every instance.
+    // classic pipelines are not ready for a mirroring that `table` places it with.
+    // [[restoreSeedDraws]] already checked the paged camera passes for these primitives.
     //
     // In a frame drawn through the visibility buffer, a classic bucket enters the buffer as a CPU
     // draw of a level does: the visibility pass names each of its instances, and the forward pass
@@ -2319,45 +2354,23 @@ impl Renderer
                 continue
             }
 
-            for paged in [true, false]
+            var pipelines = try .cameraPipelines(gpu, mirrored == 1, false, false, screenSpace, paged: false)
+            if not try .cameraPipelinesReady(pipelines)
             {
-                var pipelines: ClassicPipelines
-                pipelines.shading = try .pipelineFor(gpu, .Opaque, mirrored == 1, false, paged: paged)
-                pipelines.depth   = try .pipelineFor(gpu, .Depth, mirrored == 1, false, paged: paged)
-                if screenSpace
-                {
-                    pipelines.gbuffer = try .pipelineFor(gpu, .GBuffer, mirrored == 1, false, paged: paged)
-                }
+                return {}
+            }
 
-                if .visibilityFrame
+            // The forward pass shades the level until its visibility resolve is ready.
+            if pipelines.visibility != PipelineCache.Missing
+            {
+                let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
+                if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
                 {
-                    pipelines.visibility = try .pipelineFor(gpu, .Visibility, mirrored == 1, false, paged: paged)
-                }
-
-                if not try .materialPipelineReady(pipelines.shading, ref .pipelines) or
-                   not try .materialPipelineReady(pipelines.depth, ref .pipelines) or
-                   not try .materialPipelineReady(pipelines.gbuffer, ref .pipelines) or
-                   not try .materialPipelineReady(pipelines.visibility, ref .pipelines)
-                {
-                    return {}
-                }
-
-                // The resolve shades a classic level as it shades a CPU draw of it; until its
-                // pipeline is ready, the forward pass does.
-                if not paged
-                {
-                    if pipelines.visibility != PipelineCache.Missing
-                    {
-                        let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
-                        if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
-                        {
-                            pipelines.resolve = resolve
-                        }
-                    }
-
-                    result.pipelines[mirrored] = pipelines
+                    pipelines.resolve = resolve
                 }
             }
+
+            result.pipelines[mirrored] = pipelines
         }
 
         let clusters = cast(u64, .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount)
@@ -2538,6 +2551,11 @@ impl Renderer
             {
                 for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where primitive < seedFlags.count and seedFlags[primitive] and .seedsClusterCut(primitive)
                 {
+                    if culling.keepsClassicCamera(primitive, 3)
+                    {
+                        continue
+                    }
+
                     let gate = try .cameraGateOf(table, cast(u32, mesh), primitive, screenSpace)
                     if gate.ready
                     {
@@ -2593,19 +2611,22 @@ impl Renderer
         var buckets: Array!{ClusterCutBucket}
         for head, run in heads
         {
-            let gpu        = ref .primitives[head.item.primitive]
-            let shading    = try .pipelineFor(gpu, .Opaque, head.mirrored, false, paged: true)
-            let depth      = try .pipelineFor(gpu, .Depth, head.mirrored, false, paged: true)
-            let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false, paged: true) : PipelineCache.Missing
-            let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false, paged: true) : PipelineCache.Missing
-
-            if not try .materialPipelineReady(shading, ref .pipelines) or
-               not try .materialPipelineReady(depth, ref .pipelines) or
-               not try .materialPipelineReady(gbuffer, ref .pipelines) or
-               not try .materialPipelineReady(visibility, ref .pipelines)
+            if culling.keepsClassicCamera(head.item.primitive, head.mirrored ? 2 : 1)
             {
                 continue
             }
+
+            let gpu       = ref .primitives[head.item.primitive]
+            let pipelines = try .cameraPipelines(gpu, head.mirrored, false, false, screenSpace, paged: true)
+            if not try .cameraPipelinesReady(pipelines, optional: gpu.indexCount != 0)
+            {
+                continue
+            }
+
+            let shading    = pipelines.shading
+            let depth      = pipelines.depth
+            let gbuffer    = pipelines.gbuffer
+            let visibility = pipelines.visibility
 
             // The resolve shades the clusters of a chunk, whose pages it decodes from its storage
             // entry.
@@ -2674,8 +2695,7 @@ impl Renderer
             }
         }
 
-        // The views of a primitive whose pipelines are not ready only measure, as the CPU skips
-        // its draws.
+        // A pending bucket measures demand while its conventional draw can supply coverage.
         for ref view, index in culling.clusterViews where culling.clusterItems[index].shadow == ClusterCutItem.NoShadow
         {
             let first = firsts[view.bucket]

@@ -6,9 +6,9 @@ using Core, Core.Math
 // `directory`, culls on the GPU when `gpuCulling` is set, draws its opaque surfaces through the
 // visibility buffer when `visibility` is set, and draws without the screen-space passes or
 // shadows, with a linear output.
-func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, levelError: f32, visibility = false)->Renderer
+func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCulling: bool, levelError: f32, visibility = false, deferMaterialPipelines = false)->Renderer
 {
-    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    var result = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}, deferMaterialPipelines: deferMaterialPipelines})
     result.settings.toneMapper       = .Clamp
     result.settings.solarSky.enabled = false
     result.settings.shadows.enabled  = false
@@ -158,6 +158,122 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     Swag.require(renderer.primitives[0].indexCount == 0)
     Swag.require(renderer.meshStreamingStats().shadowTriangles > 0, "shadow views dropped all resident page casters")
     Swag.require(device.stats().validationMessages == 0)
+}
+
+// Hold publication of a paged depth pipeline while the classic level is drawable.
+// The adjacent mirrored placement has a separate ready pipeline and keeps drawing pages.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    let clear  = Vector4{0, 0, 0, 1}
+    let camera = OrbitCamera{target: {1, 0, 0}, distance: 0.25, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let mirror = Matrix4x4.createScale({-1, 1, 1}).multiplied(Matrix4x4.createTranslation({2, 0, 0}))
+    discard world.add(0, mirror)
+
+    for route in 3
+    {
+        let onGpu = route != 0
+        if onGpu and not gpu.features().indirectCount
+        {
+            continue
+        }
+
+        var renderer = clusterRenderer(gpu, ref scene, directory.toString(), onGpu, 0, deferMaterialPipelines: true)
+        renderer.settings.meshShaders = false
+        renderer.settings.gpuOcclusion = false
+        device.waitForShaderCooks()
+        device.swapCooked()
+        let expected = drawClusters(gpu, ref renderer, ref world, camera, target, 4,
+                                   func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0 and
+                                                                      (renderer.meshStreamingStats().drawnRegions > 0 or renderer.viewState.gpuCulling.seeded))
+        let covered = coveredPixels(expected)
+        Swag.require(covered > 0)
+        if onGpu
+        {
+            Swag.require(cameraDrawsOf(ref renderer, 0) == 0 and cameraCutDraws(gpu, ref renderer).clusters > 0)
+        }
+
+        let primitive = ref renderer.primitives[0]
+        discard expect renderer.pipelineFor(primitive, .Opaque, false, false)
+        discard expect renderer.pipelineFor(primitive, .Depth, false, false)
+        let paged = expect renderer.pipelineFor(primitive, .Depth, false, false, paged: true)
+        device.waitForShaderCooks()
+        device.swapCooked()
+        renderer.finishFrames()
+        if route == 2
+        {
+            // With no seed snapshot, the normal camera list queues its cuts on the GPU.
+            for ref slot in renderer.frameSlots
+            {
+                slot.seeds.count = 0
+            }
+        }
+
+        let handle = renderer.pipelines.handle(paged)
+        scope
+        {
+            let pipeline = expect device.pipeline(handle)
+            let layout   = pipeline.layout
+            Swag.require(expect renderer.materialPipelineReady(paged, ref renderer.pipelines))
+            pipeline.layout = cast(Prism.Vulkan.VkPipelineLayout, 0)
+            defer (expect device.pipeline(handle)).layout = layout
+
+            let before = device.stats()
+            expect renderer.render(ref world, camera, target, clear)
+            let fallback = expect gpu.readTarget(target)
+            let frame = ref renderer.frameSlots[renderer.frameSlot]
+            var classic = 0_u32
+            for key in frame.keys
+            {
+                let row   = key & Renderer.DrawIndexMask
+                let level = frame.pipelines[row].level
+                if level == NoLevel or not renderer.meshLevels[level].packed
+                {
+                    Swag.require(not world.mirrored[frame.items[row].instance], "the ready mirrored draw stopped drawing pages")
+                    classic += 1
+                }
+            }
+
+            Swag.require(classic == 1, "the pending paged pipeline removed the classic draw")
+            if onGpu
+            {
+                Swag.require(renderer.viewState.gpuCulling.seeded == (route == 1))
+                Swag.require(cameraCutDraws(gpu, ref renderer).clusters > 0, "the ready mirrored GPU draw stopped drawing pages")
+            }
+            else
+            {
+                Swag.require(renderer.meshStreamingStats().drawnRegions > 0)
+            }
+
+            Swag.require(coveredPixels(fallback) == covered, "the pending paged pipeline changed coverage")
+            let after = device.stats()
+            Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+        }
+
+        expect renderer.render(ref world, camera, target, clear)
+        let recovered = expect gpu.readTarget(target)
+        Swag.require(recovered.pixels.toSlice() == expected.pixels.toSlice())
+        if onGpu
+        {
+            Swag.require(cameraDrawsOf(ref renderer, 0) == 0 and cameraCutDraws(gpu, ref renderer).clusters > 0)
+        }
+        else
+        {
+            Swag.require(renderer.meshStreamingStats().drawnRegions > 0)
+        }
+    }
 }
 
 // The camera's clusters cut on the GPU and drawn by indirect draws from the page pool cover the

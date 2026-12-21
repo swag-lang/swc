@@ -229,6 +229,76 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireVector(mirror.lightPosition(light), position)
 }
 
+// Moving a light leaves identical skin matrices out of the hand-off. A joint rotation
+// changes a skinned pose even if its symmetric local box stays the same.
+#test
+{
+    var scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    const NodeIndex = 0_u32
+    let joint = scene.skins[scene.nodes[NodeIndex].skin].joints[0]
+    scene.nodes[NodeIndex].instances.add([Transform3.Identity, Transform3.Identity])
+    let lightNode = cast(u32, scene.nodes.count)
+    scene.lights.add(Light{})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(lightNode)
+
+    var world, mirror: RenderWorld
+    world.extract(ref scene)
+    let instances: [2] InstanceHandle = [world.instancesOf(NodeIndex)[0], world.instancesOf(NodeIndex)[1]]
+    let rest = world.localBoxes[instances[0].slot]
+    var handoff:   WorldHandoff
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+
+    let before = world.changeCursor()
+    scene.nodes[lightNode].translation = {0, 3, 0}
+    world.refresh(ref scene, [lightNode])
+    let lightPacket = handoff.writer
+    Swag.require(handoff.publish(ref world))
+    Swag.require(handoff.packets[lightPacket].deformation.isEmpty())
+    Swag.require(handoff.receive(ref mirror) == 1)
+    Swag.require(world.changeCursor().serial == before.serial)
+
+    scene.nodes[joint].rotation = {1, 0, 0, 0}
+    world.refresh(ref scene, [joint])
+    var slots: Array!{u32}
+    Swag.require(world.changedSlots(before, ref slots) and slots.count == 2)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    for instance in instances
+    {
+        let local = mirror.localBoxes[instance.slot]
+        Swag.require(local.center == rest.center and local.extent == rest.extent)
+        Swag.require(mirror.isMoving(instance.slot))
+    }
+
+    let rig  = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.evaluate(ref world)
+    let evaluated = world.changeCursor()
+    pose.evaluate(ref world)
+    Swag.require(world.changeCursor().serial == evaluated.serial)
+}
+
+// Reapplying weights and local bounds leaves the change log at the same slot revision.
+#test
+{
+    let scene = rowScene(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let instance = world.addDeformed(0, Matrix4x4.createIdentity(), 0, 5)
+    let bounds   = scene.meshes[0].bounds()
+    world.setMorphWeights(instance, [0.25_f32])
+    world.setLocalBounds(instance, bounds)
+    let cursor = world.changeCursor()
+    world.setMorphWeights(instance, [0.25_f32, 0, 0, 0, 0])
+    world.setLocalBounds(instance, bounds)
+    Swag.require(world.changeCursor().serial == cursor.serial)
+
+    world.setMorphWeights(instance, [])
+    Swag.require(world.changeCursor().serial == cursor.serial + 1)
+    Swag.require(world.deformationData()[world.deformationOf(instance.slot).weights].x == 0)
+}
+
 // A mirror continues the change log of its source, and so does a mirror of that mirror: the
 // frame slots of a view, each fed by its own hand-off relaying the world a program hands over,
 // share that log. A renderer alternating between the slots then reads the slots changed since
@@ -312,7 +382,7 @@ func requireMirror(mirror, source: *const RenderWorld)
         for index in writes
         {
             source.setTransform(moving, Matrix4x4.createTranslation({0, 3 + cast(f32, index), 0}))
-            source.setMorphWeights(reused, [cast(f32, index)])
+            source.setMorphWeights(reused, [cast(f32, index + 1)])
             Swag.require(not handoff.publish(ref source))
         }
 
@@ -336,7 +406,7 @@ func requireMirror(mirror, source: *const RenderWorld)
         requireMirror(ref mirror, ref source)
         Swag.require(not mirror.contains(old) and mirror.contains(reused))
         let weights = mirror.deformFirst[reused.slot]
-        Swag.require(mirror.deformation[weights].x == cast(f32, writes - 1))
+        Swag.require(mirror.deformation[weights].x == cast(f32, writes))
         Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
         var changes: Array!{u32}
         Swag.require(mirror.changedSlots(cursor, ref changes) == (not overflow))

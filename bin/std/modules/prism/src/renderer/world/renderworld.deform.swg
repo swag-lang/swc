@@ -32,8 +32,7 @@ impl RenderWorld
     mtd setJointMatrices(instance: InstanceHandle, matrices: [..] const Matrix4x4)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        .writeJoints(instance.slot, matrices)
-        .jointSkins[instance.slot] = NoSkin
+        .writeJoints(instance.slot, NoSkin, matrices)
     }
 
     // Sets the joint poses that skin the instance `instance` with skin `skin` of the scene the
@@ -46,8 +45,7 @@ impl RenderWorld
     {
         Swag.assert(.contains(instance), "the instance was removed")
         Swag.assert(skin != NoSkin, "joint poses need the skin of their inverse bind matrices")
-        .writeJoints(instance.slot, poses)
-        .jointSkins[instance.slot] = skin
+        .writeJoints(instance.slot, skin, poses)
     }
 
     // Sets the morph target weights of the instance `instance`.
@@ -64,15 +62,24 @@ impl RenderWorld
             return
         }
 
-        let first  = .deformFirst[instance.slot] + .jointCounts[instance.slot] * 3
-        let values = cast([*] f32, ref .deformation[first])
+        let first   = .deformFirst[instance.slot] + .jointCounts[instance.slot] * 3
+        let values  = cast([*] f32, ref .deformation[first])
+        var changed = false
         for index in count
         {
-            values[index] = index < weights.count ? weights[index] : 0
+            let weight = index < weights.count ? weights[index] : 0
+            if values[index] != weight
+            {
+                values[index] = weight
+                changed       = true
+            }
         }
 
-        .noteMotion(instance.slot)
-        .logChange(instance.slot)
+        if changed
+        {
+            .noteMotion(instance.slot)
+            .logChange(instance.slot)
+        }
     }
 
     // Sets the box that holds the instance `instance` in its own space, before its transform.
@@ -82,9 +89,15 @@ impl RenderWorld
     mtd setLocalBounds(instance: InstanceHandle, bounds: Bounds)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        let slot = instance.slot
-        .localBoxes[slot] = WorldBox.from(bounds)
-        .boxes[slot]      = .localBoxes[slot].transformed(.transforms[slot])
+        let slot  = instance.slot
+        let local = WorldBox.from(bounds)
+        if .localBoxes[slot].center == local.center and .localBoxes[slot].extent == local.extent
+        {
+            return
+        }
+
+        .localBoxes[slot] = local
+        .boxes[slot]      = local.transformed(.transforms[slot])
         .logChange(slot)
     }
 
@@ -194,21 +207,38 @@ internal impl RenderWorld
     mtd const deformationData()->[..] const Vector4 => .deformation.toSlice()
 
     // Writes `matrices` into the joint range of `slot`, three columns each.
-    mtd writeJoints(slot: u32, matrices: [..] const Matrix4x4)
+    mtd writeJoints(slot, skin: u32, matrices: [..] const Matrix4x4)
     {
         Swag.assert(matrices.count == .jointCounts[slot], "one matrix per joint")
+        var changed = .jointSkins[slot] != skin
+        .jointSkins[slot] = skin
         var element = .deformFirst[slot]
         for matrix in matrices
         {
             let columns = jointColumns(matrix)
-            .deformation[element]     = columns[0]
-            .deformation[element + 1] = columns[1]
-            .deformation[element + 2] = columns[2]
+            changed = .writeDeformation(element, columns) or changed
             element += 3
         }
 
-        .noteMotion(slot)
-        .logChange(slot)
+        if changed
+        {
+            .noteMotion(slot)
+            .logChange(slot)
+        }
+    }
+
+    // Copies the packed joint columns when the destination differs.
+    private mtd writeDeformation(first: u32, columns: [..] const Vector4)->bool
+    {
+        let target = ref .deformation[first]
+        let bytes  = columns.count * #sizeof(Vector4)
+        if Memory.compare(target, columns.buffer, bytes) == 0
+        {
+            return false
+        }
+
+        Memory.copy(target, columns.buffer, bytes)
+        return true
     }
 }
 
@@ -263,6 +293,7 @@ private impl RenderWorld
         let source      = first.slot
         let skinned     = .jointCounts[source] != 0
         var bounds      = morphed
+        var poseChanged = false
         if skinned
         {
             // A joint matrix takes bind space to the joint's world, then back to the node's space.
@@ -284,10 +315,8 @@ private impl RenderWorld
                 let jointWorld = joint < .nodeWorlds.count ? .nodeWorlds[joint] : Matrix4x4.createIdentity()
                 let matrix     = skin.inverseBindMatrices[position].multiplied(jointWorld).multiplied(inverse)
                 let columns    = jointColumns(matrix)
-                .deformation[element]     = columns[0]
-                .deformation[element + 1] = columns[1]
-                .deformation[element + 2] = columns[2]
-                element += 3
+                poseChanged = .writeDeformation(element, columns) or poseChanged
+                element     += 3
                 bounds.add(morphed.transformed(matrix))
             }
         }
@@ -297,18 +326,26 @@ private impl RenderWorld
             .setMorphWeights(instance, weights)
             if skinned
             {
-                if instance.slot != source
+                let slot    = instance.slot
+                var changed = .jointSkins[slot] != NoSkin
+                .jointSkins[slot] = NoSkin
+                if slot == source
                 {
-                    let count       = cast(u64, .jointCounts[source]) * 3
-                    let fromElement = cast(u64, .deformFirst[source])
-                    let toElement   = cast(u64, .deformFirst[instance.slot])
-                    for element in count
-                    {
-                        .deformation[toElement + element] = .deformation[fromElement + element]
-                    }
+                    changed = poseChanged or changed
+                }
+                else
+                {
+                    let first   = .deformFirst[source]
+                    let count   = .jointCounts[source] * 3
+                    let columns = .deformation.toSlice()[first until first + count]
+                    changed = .writeDeformation(.deformFirst[slot], columns) or changed
                 }
 
-                .jointSkins[instance.slot] = NoSkin
+                if changed
+                {
+                    .noteMotion(slot)
+                    .logChange(slot)
+                }
             }
 
             .setLocalBounds(instance, bounds)

@@ -2034,24 +2034,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cap remains enforced.
 - Related: std.prism.streaming.052, std.prism.streaming.059, std.prism.streaming.074
 
-### std.prism.streaming.100 — Recover a cold mesh after a transient source failure
-
-- Evidence: a failed first whole-mesh request stops its
-  requests and enters `Failed`. Later demand and priority
-  changes leave that state alone. A one-time source failure
-  can leave the mesh absent beside healthy siblings until
-  it is deactivated or the scene is reloaded. A dependency
-  failure before the decode starts also bypasses the cook HUD
-  failure event, leaving only the visible mesh waiting count.
-- Next: fail a single source dependency for one uncached
-  visible mesh and restore the source. Give transient failures
-  a bounded retry and retain the source failure for the viewer
-  before releasing the request.
-- Done when: the mesh becomes drawable within the same
-  activation after a one-time failure. A permanent failure is
-  shown with its cause and never keeps retrying indefinitely.
-- Related: std.prism.streaming.034, std.prism.streaming.092
-
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
 - Evidence: when a mesh delivery becomes drawable, Vulkan
@@ -2284,7 +2266,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: late successes and failures stay attached to
   the scene that issued them, and current-scene counters
   still report its own results.
-- Related: std.prism.streaming.100
 
 ### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
 
@@ -2332,7 +2313,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   detail with material fallbacks where appropriate.
 - Done when: callers can retain strict readiness or display the
   drawable child with its placeholder without waiting forever.
-- Related: std.prism.streaming.065, std.prism.streaming.100
+- Related: std.prism.streaming.065
 
 ### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
 
@@ -2361,7 +2342,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   operation, including descriptors returned by a disk cook.
 - Done when: deferred ranges still read from the opened pack after
   a directory change and an actually missing pack reports its failure.
-- Related: std.prism.streaming.047, std.prism.streaming.100
+- Related: std.prism.streaming.047
 
 ### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
 

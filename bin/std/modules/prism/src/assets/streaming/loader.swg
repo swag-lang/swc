@@ -254,6 +254,15 @@ struct LoaderStats
     }
 }
 
+internal enum RequestFailureKind
+{
+    None
+    Read
+    Decode
+    Dependency
+    DependencyRead
+}
+
 // One load, shared by the handles of its holders.
 #[Swag.NoDoc]
 #[Swag.NoCopy]
@@ -273,7 +282,8 @@ struct LoadEntry
     cancelled:          AtomicFlag     // Raised once no holder remains.
     sourceSubmitted:    bool           // Whether this selected read reached its source.
     live:               bool
-    failOnRead:         bool               // A dependency failed while the read was with the source.
+    failOnRead:         bool     // A dependency failed while the read was with the source.
+    failureKind:        RequestFailureKind
     staged:             StagingBlock       // Staging memory the read lands in.
     resultStaged:       bool               // The data delivered stays in staging or in the caller's destination.
     releaseDestination: maybe func||()     // Gives a borrowed destination back to its owner.
@@ -422,7 +432,10 @@ impl Loader
         return .startRequest(desc, destination, released)
     }
 
-    private mtd startRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||())->Request
+    // Shares a read except for an earlier failed attempt, whose existing tickets keep their failure.
+    internal mtd retryRead(desc: RequestDesc)->Request => .startRequest(desc, [], null, retryFailed: true)
+
+    private mtd startRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||(), retryFailed = false)->Request
     {
         Swag.assert(desc.size == 0 or desc.source != null, "a request that reads bytes names its source")
         var batch:  ScheduledLoads
@@ -431,7 +444,7 @@ impl Loader
         {
             .lock()
             defer .unlock()
-            result = .addRequest(desc, destination, released)
+            result = .addRequest(desc, destination, released, retryFailed)
             .advance(ref batch)
         }
 
@@ -596,13 +609,27 @@ impl Loader
         return resultOf(entry)
     }
 
-    // Returns why a load failed, empty otherwise. It stays valid until the handle is released.
+    // Returns why a load failed, including the cause of a failed dependency, or empty otherwise.
+    // The message stays valid until the handle is released.
     mtd error(request: Request)->string
     {
         .lock()
         defer .unlock()
         let entry = .entryOf(request)
         return entry ? entry.error.toString() : ""
+    }
+
+    // The failed request keeps the message alive until released.
+    internal mtd requestFailure(request: Request)->{kind: RequestFailureKind, message: string}
+    {
+        .lock()
+        defer .unlock()
+        if let entry = .entryOf(request) where entry.state == .Failed
+        {
+            return {entry.failureKind, entry.error.toString()}
+        }
+
+        return {.None, ""}
     }
 
     // Returns the counters of the loader.
@@ -802,22 +829,30 @@ private impl Loader
     }
 
     // Joins the load of the same key, or creates one; the lock is held.
-    mtd addRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||())->Request
+    mtd addRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||(), retryFailed: bool)->Request
     {
         if desc.key
         {
             if let found = .keys.tryFind(desc.key)
             {
                 let entry = found.value
-                .statistics.coalesced += 1
-                let result = .addTicket(entry, desc.priority, false)
-                if entry.state == .Ready or entry.state == .Failed
+                if retryFailed and entry.state == .Failed and entry.failureKind == .Read
                 {
-                    .delivery.add(result)
+                    .keys.remove(entry.key)
+                    entry.key = 0
                 }
+                else
+                {
+                    .statistics.coalesced += 1
+                    let result = .addTicket(entry, desc.priority, false)
+                    if entry.state == .Ready or entry.state == .Failed
+                    {
+                        .delivery.add(result)
+                    }
 
-                .updatePriority(entry)
-                return result
+                    .updatePriority(entry)
+                    return result
+                }
             }
         }
 
@@ -847,8 +882,9 @@ private impl Loader
             .keys.add(desc.key, entry)
         }
 
-        let result = .addTicket(entry, desc.priority, false)
-        var broken = false
+        let result  = .addTicket(entry, desc.priority, false)
+        var failure: RequestFailureKind
+        var message = "a request it depends on failed or was released"
         for dependency in desc.after
         {
             let slot   = .reserveTicket()
@@ -856,16 +892,24 @@ private impl Loader
             if not target
             {
                 .freeTickets.add(slot)
-                broken = true
+                if failure == .None
+                {
+                    failure = .Dependency
+                }
+
                 continue
             }
 
             let ticket = .bindTicket(slot, target, desc.priority, true)
             entry.dependencies.add(ticket.index)
             target.dependents.add(entry)
-            if target.state == .Failed
+            if target.state == .Failed and failure == .None
             {
-                broken = true
+                failure = dependencyFailure(target.failureKind)
+                if not target.error.isEmpty()
+                {
+                    message = target.error.toString()
+                }
             }
 
             .updatePriority(target)
@@ -882,15 +926,15 @@ private impl Loader
             entry.state         = .Waiting
             entry.heapIndex     = Swag.U64.Max
             .statistics.waiting += 1
-            if not broken and .dependenciesReady(entry)
+            if failure == .None and .dependenciesReady(entry)
             {
                 .pushHeap(ref .decodeQueue, entry)
             }
         }
 
-        if broken
+        if failure != .None
         {
-            .failEntry(entry, "a request it depends on failed or was released")
+            .failEntry(entry, message, failure)
         }
 
         return result
@@ -1096,9 +1140,10 @@ private impl Loader
         entry.read.stored.free()
         entry.read.chunks.free()
         entry.error.clear()
-        entry.failOnRead = false
-        entry.decode     = null
-        entry.source     = null
+        entry.failOnRead  = false
+        entry.failureKind = .None
+        entry.decode      = null
+        entry.source      = null
         entry.dependents.clear()
         entry.live       = false
         entry.generation += 1
@@ -1178,8 +1223,11 @@ private impl Loader
         }
     }
 
+    func dependencyFailure(kind: RequestFailureKind)->RequestFailureKind
+        => kind == .Read or kind == .DependencyRead ? .DependencyRead : .Dependency
+
     // Fails an entry and the entries that depend on it.
-    mtd failEntry(entry: *LoadEntry, message: string)
+    mtd failEntry(entry: *LoadEntry, message: string, kind: RequestFailureKind)
     {
         switch entry.state
         {
@@ -1197,9 +1245,10 @@ private impl Loader
 
         case .Reading:
             entry.failOnRead = true
-            if entry.error.isEmpty()
+            if entry.failureKind == .None
             {
-                entry.error = String.from(message)
+                entry.error       = String.from(message)
+                entry.failureKind = kind
             }
 
             return
@@ -1208,15 +1257,16 @@ private impl Loader
             return
         }
 
-        .finishFailed(entry, message)
+        .finishFailed(entry, message, kind)
     }
 
     // Records the failure of an entry no stage of which is in flight.
-    mtd finishFailed(entry: *LoadEntry, message: string)
+    mtd finishFailed(entry: *LoadEntry, message: string, kind: RequestFailureKind)
     {
-        if entry.error.isEmpty()
+        if entry.failureKind == .None
         {
-            entry.error = String.from(message)
+            entry.error       = String.from(message)
+            entry.failureKind = kind
         }
 
         entry.state = .Failed
@@ -1227,10 +1277,16 @@ private impl Loader
         .statistics.ready  += 1
         .releaseDependencies(entry)
         .deliver(entry)
-        let dependents = entry.dependents
-        for dependent in dependents
+        if not entry.dependents.isEmpty()
         {
-            .failEntry(dependent, "a request it depends on failed")
+            // Failing the last dependent can release this entry and its message.
+            let dependents = entry.dependents
+            let cause      = entry.error
+            let dependency = dependencyFailure(entry.failureKind)
+            for dependent in dependents
+            {
+                .failEntry(dependent, cause.isEmpty() ? "a request it depends on failed" : cause.toString(), dependency)
+            }
         }
     }
 
@@ -1514,7 +1570,7 @@ private impl Loader
                 {
                     entry.state         = .Waiting
                     .statistics.waiting += 1
-                    .failEntry(entry, read.failed ? read.error.toString() : entry.error.toString())
+                    .failEntry(entry, read.error.toString(), .Read)
                     continue
                 }
 
@@ -1722,7 +1778,7 @@ private impl Loader
             else if not failure.isEmpty()
             {
                 .staging.give(inflated)
-                .finishFailed(entry, failure)
+                .finishFailed(entry, failure, .Decode)
             }
             else
             {

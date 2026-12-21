@@ -2559,3 +2559,59 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: a scale edit cannot mix reservoir weights expressed
   in different area measures.
 - Related: std.prism.gi.023
+
+### std.prism.gi.065 — Retain ReSTIR buffer capacity across resolution changes
+
+- Evidence: `EmissiveLighting.prepare` reallocates a history
+  bank and the scratch pair on dimension changes regardless of
+  available capacity. At 1920 × 1080 that can allocate 158 MB
+  for one bank and the scratch pair, even when existing buffers
+  can address the new logical footprint.
+- Next: track capacity separately from each bank's logical
+  dimensions. Count allocations during a three-size dynamic
+  resolution cycle and compare history reprojection.
+- Done when: a warmed cycle within capacity makes no new buffer
+  allocations and keeps using each history bank's own dimensions.
+- Related: std.prism.gi.023, std.prism.gi.040
+
+### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
+
+- Evidence: `FocusRay.trace` has 768 visits and traverses children
+  in node order. A farther branch can spend the budget before a
+  closer child is visited, and the focus estimator consumes the
+  partial depth as if it were the nearest hit.
+- Next: visit intersecting children by entry depth and distinguish
+  budget exhaustion when an unvisited branch may still win.
+  Swap the child order in a fixture with a cheap near surface
+  and a dense overlapping far branch.
+- Done when: swapping siblings does not move the probe focus
+  toward a farther hit and per-ray work remains bounded.
+- Related: std.prism.gi.031
+
+### std.prism.gi.067 — Keep directional gather entries tied to their probe lifetime
+
+- Evidence: the world directional gather stamps entries with
+  probe age. A GI layout reset restarts that age while keeping the
+  backing cache. An untouched observation saved at age 50 can
+  become fresh again when a new layout reaches age 51.
+- Next: reset or tag entries across probe lifetimes. Warm a
+  receiver, change the layout and lighting, wait elsewhere past
+  its old age, then revisit the receiver before it is refreshed.
+- Done when: a previous layout's directional guide cannot regain
+  validity as the new probe counter catches up.
+- Related: std.prism.gi.030, std.prism.gi.034
+
+### std.prism.gi.068 — Include emissive samples in the probe change noise estimate
+
+- Evidence: when direct emissive lighting is disabled,
+  `probeupdate.comp` puts stochastic emitter power samples into
+  the new irradiance but leaves them out of the half-batches used
+  to estimate noise. A rare visible sample in a dark room can
+  exceed the change threshold even under fixed lighting and
+  promote that probe ahead of ordinary updates.
+- Next: split both sampling strategies into two independently
+  weighted estimates. Exercise a fixed aperture with intermittent
+  emitter samples and compare with a deliberate light switch.
+- Done when: emitter sampling noise alone does not repeatedly raise
+  probe priority and sustained changes still receive earlier updates.
+- Related: std.prism.gi.021, std.prism.gi.033

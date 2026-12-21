@@ -834,16 +834,46 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   as previous, and continuing instances retain valid pose motion.
 - Related: std.prism.geometry.001, std.prism.gi.028
 
-### std.prism.geometry.025 — Bound perspective shadow LOD error away from the light axis
+### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
-- Evidence: the CPU and GPU cluster cuts and the classic shadow
-  LOD use clip W to convert mesh error to texels. On a
-  1024-texel cube face, an offset of (+0.014, -0.012) in
-  light-space X and depth from (9, 10) moves the projected
-  point by 1.27 texels, though a tight box yields under one texel.
-- Next: use a conservative off-axis projection bound for spot
-  and point shadows. Compare the CPU and GPU cuts and the
-  classic fallback near a cube-face edge at one texel of error.
-- Done when: both paths refine at the configured perspective
-  error limit and orthographic shadow selection stays stable.
-- Related: std.prism.geometry.006, std.prism.streaming.001
+- Evidence: `facesAway` inverts the same model matrix and
+  transforms the same eye or orthographic direction for each
+  eligible cluster. The emit dispatch visits multiple cluster
+  groups with the same resolved instance and view.
+- Next: compute the local cone input once per resolved view when
+  cone tests are active. Profile the emit dispatch on dense,
+  opaque single-sided geometry.
+- Done when: culling and draw output match for perspective,
+  orthographic, reflected and sheared instances, with a measured
+  reduction in the cone test work.
+- Related: std.prism.geometry.006, std.prism.geometry.010
+
+### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
+
+- Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
+  children visible with complementary camera coverage. Shadow
+  draws can submit both sets at full coverage. A proxy that fills
+  an opening therefore blocks light through that opening until
+  it is hidden, even when the detailed opening is already visible.
+- Next: switch the caster representation once per fade direction
+  at a defined coverage threshold. Exercise both directions with
+  a proxy covering an arch and verify retained shadows at the switch.
+- Done when: standard and cached shadow maps use the same selected
+  representation, and reversing the fade updates the caster choice.
+- Related: std.prism.geometry.003, std.prism.shadows.007
+
+### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
+
+- Evidence: the primitive-wide position grid limits precision
+  relative to the primitive's extent. At radius 512, even a grid
+  step of 0.00048828125 maps the three corners of an isolated
+  0.0001-unit triangle at the origin to the same point. Leaves
+  lose the triangle, and the same pack's classic levels are
+  decoded from those pages.
+- Next: compare a wide primitive with a small isolated triangle
+  against its synchronous or non-paged draw. Detect collapse
+  after snapping. Choose a finer common grid or preserve source
+  positions through a non-paged fallback.
+- Done when: the finest cut preserves that triangle at close
+  range and shared cluster boundaries still decode consistently.
+- Related: std.prism.geometry.010, std.prism.geometry.012

@@ -22,6 +22,25 @@ struct MediaOverlay
 private const MediaOverlayCueLimit   = 65_536_u64
 private const MediaOverlayDepthLimit = 64_u64
 
+private func readClipClock(value: string)->f64
+{
+    let text = Latin1.trim(value)
+    if not Utf8.contains(text, ":")
+    {
+        let units: [4] {suffix: string, seconds: f64} = [
+            {"min", 60}, {"ms", 0.001}, {"h", 3600}, {"s", 1}]
+        for unit in units where Utf8.endsWith(text, unit.suffix)
+        {
+            let number = text[until text.count - unit.suffix.count]
+            let limit  = Swag.F64.Max / Math.max(unit.seconds, 1)
+            let amount = Viewer.parseTimeAddress(number, 0, limit)
+            return amount < 0 ? -1 : amount * unit.seconds
+        }
+    }
+
+    return Viewer.parseTimeAddress(text, 0, Swag.F64.Max)
+}
+
 private struct MediaOverlayReader
 {
     overlay:     MediaOverlay
@@ -52,8 +71,8 @@ private impl MediaOverlayReader
             return
         }
 
-        let begin = .clipBegin.count ? Viewer.parseTimeAddress(.clipBegin.toString(), 0, Swag.F64.Max) : 0
-        let end   = Viewer.parseTimeAddress(.clipEnd.toString(), 0, Swag.F64.Max)
+        let begin = .clipBegin.count ? readClipClock(.clipBegin) : 0
+        let end   = readClipClock(.clipEnd)
         if begin < 0 or end <= begin
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}

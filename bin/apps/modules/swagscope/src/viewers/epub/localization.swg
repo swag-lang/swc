@@ -44,6 +44,7 @@ struct Texts
     ui_PauseReading:        string = "Pause Narration"
     ui_StopReading:         string = "Stop Reading"
     ui_ReadAloudTip:        string = "Play the publication's pre-recorded narration synchronized with the chapter text."
+    ui_NarrationUnavailable: string = "Narration unavailable"
     err_UnsupportedAudio:   string = "This chapter's narration has no playable audio track."
     err_AudioEngine:        string = "The audio playback engine could not be started."
 }

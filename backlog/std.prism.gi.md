@@ -2609,3 +2609,32 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: new cells obtain cache entries after a long traversal and
   obsolete radiance cannot replace refreshed probes after an edit.
 - Related: std.prism.gi.004, std.prism.gi.029, std.prism.gi.030
+
+### std.prism.gi.054 — Reset the surface gather claim count when a pass is skipped
+
+- Evidence: screen-space frames advance the parity used by the
+  gather claim queue, but only the refresh dispatch clears the
+  opposite parity. If the gather writes 20,000 claims in frame 10,
+  skips frame 11 and resumes in frame 12, stale claims occupy the
+  start of the queue. Their frame check rejects them, leaving only
+  12,768 of the 32,768 slots available for new work.
+- Next: exercise an active, disabled and active gather sequence
+  while screen-space lighting stays on. Reset the live count before
+  tracing or track claim parity independently of screen-frame age.
+- Done when: the first new claim starts at zero and the full refresh
+  budget is available on resume and during repeated toggles.
+- Related: std.prism.gi.029, std.prism.gi.049
+
+### std.prism.gi.055 — Initialize gather cells before publishing their keys
+
+- Evidence: `gatherCellFind` publishes a new key before initializing
+  the cell's age and count. Another ray can see that key and claim
+  the cell using the old state. The initializer can then overwrite
+  its claim stamp and append a second claim. Both records pass the
+  refresh shader's frame and key checks.
+- Next: stress simultaneous first hits on one cell, including reuse
+  of an expired slot. Give the initializer exclusive ownership until
+  the key and metadata are ready for claims.
+- Done when: at most one claim per cell and frame reaches the refresh
+  pass and recycled cells cannot expose metadata from their old keys.
+- Related: std.prism.gi.029, std.prism.gi.054

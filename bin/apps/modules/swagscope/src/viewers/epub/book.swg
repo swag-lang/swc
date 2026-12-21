@@ -256,6 +256,12 @@ struct BookMetadata
 
 alias ReportOpenProgress = func||(Viewer.LoadingProgress)
 
+private struct DeferredAudio
+{
+    member: Archive.ZipEntry
+    output: String
+}
+
 // An EPUB package extracted to a bounded disposable folder for the HTML reader.
 struct Book
 {
@@ -270,6 +276,12 @@ struct Book
     pageProgressionDirection: PageProgressionDirection = .Default
     renditionSpread:          RenditionSpread          = .Auto
     renditionOrientation:     RenditionOrientation     = .Auto
+
+    private
+    {
+        deferredAudio: Array!{DeferredAudio}
+        sourceVersion: File.Version
+    }
 }
 
 impl Book
@@ -279,6 +291,73 @@ impl Book
         if not .root.isEmpty()
         {
             discard catch Directory.delete(.root, recurse: true)
+        }
+    }
+
+    // Audio entries retain the ordering imposed by the archive reader.
+    private mtd const findAudio(path: string)->maybe *const DeferredAudio
+    {
+        var first = 0_u64
+        var end   = .deferredAudio.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if Text.compareNames(.deferredAudio[middle].member.path, path, {natural: false}) < 0
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        for index in first until .deferredAudio.count
+        {
+            let audio = ref .deferredAudio[index]
+            if audio.member.path == path
+            {
+                return audio
+            }
+
+            if Text.compareNames(audio.member.path, path, {natural: false}) != 0
+            {
+                break
+            }
+        }
+
+        return null
+    }
+
+    // Returns the local playback path. Deferred audio lives apart from authored resources.
+    mtd const audioFile(path: string)->String
+    {
+        if let deferred = .findAudio(path)
+        {
+            return deferred.output
+        }
+
+        return Path.combine(.root, path)
+    }
+
+    mtd const needsAudio(path: string)->bool
+    {
+        let deferred = .findAudio(path)
+        return deferred and not File.exists(deferred.output)
+    }
+
+    // Expands a single narration track from the opened revision. Only the playback worker writes
+    // to this cache, and the archive extractor removes incomplete output on failure.
+    mtd const materializeAudio(fileName, path: string) fail
+    {
+        if let audio = .findAudio(path)
+        {
+            if not File.exists(audio.output)
+            {
+                try Directory.create(unwrap Path.directoryName(audio.output), recurse: true)
+                try Archive.Zip.extractEntry(fileName, ref audio.member, audio.output,
+                                             expectedVersion: .sourceVersion)
+            }
         }
     }
 
@@ -310,6 +389,33 @@ impl Book
         result.pageProgressionDirection = index.pageProgressionDirection
         result.renditionSpread          = index.renditionSpread
         result.renditionOrientation     = index.renditionOrientation
+        result.sourceVersion            = archive.sourceVersion
+        var deferAudio = false
+        for ref chapter in result.chapters where chapter.mediaOverlayPath.count
+        {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
+            chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive,
+                                                        chapter.mediaOverlayPath, chapter.path)
+            if result.sourceVersion.sameFile(result.sourceVersion)
+            {
+                for ref cue in chapter.mediaOverlay.cues
+                {
+                    if let audio = index.audioPaths.tryFind(cue.audioPath)
+                    {
+                        if audio.value == .Declared
+                        {
+                            audio.value = .Deferred
+                            deferAudio  = true
+                        }
+                    }
+                }
+            }
+        }
+
         if report
         {
             report({phase: .ExtractingResources, percent: 0})
@@ -318,6 +424,32 @@ impl Book
         let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
         try Directory.create(root)
         result.root = #move root
+        var eagerBytes = archive.uncompressedSize
+        if deferAudio
+        {
+            let audioCache = Path.combine(result.root, Format.toString("narration-%", Guid64.random()))
+            for entry in archive.entries where not entry.isDirectory and not entry.isLink()
+            {
+                let audio = index.audioPaths.tryFind(entry.path)
+                if not audio or audio.value == .Eager or audio.value == .Declared
+                {
+                    continue
+                }
+
+                if audio.value == .Indexed
+                {
+                    fail Errors.InvalidFormatError{texts().err_Invalid}
+                }
+
+                audio.value = .Indexed
+                var name    = Format.toString("%", result.deferredAudio.count)
+                name        += Path.extension(entry.path) orelse ""
+                let path    = Path.combine(audioCache, name)
+                result.deferredAudio.add(DeferredAudio{deref entry, path})
+                eagerBytes -= entry.uncompressedSize
+            }
+        }
+
         var completed = 0_u64
         var percent   = 0_s32
         for ref entry in archive.entries where not entry.isDirectory
@@ -333,6 +465,15 @@ impl Book
                 fail Errors.InvalidFormatError{texts().err_Invalid}
             }
 
+            if deferAudio and not entry.isLink()
+            {
+                let audio = index.audioPaths.tryFind(entry.path)
+                if audio and audio.value == .Indexed
+                {
+                    continue
+                }
+            }
+
             let output = Path.combine(result.root, safe)
             let parent = unwrap Path.directoryName(output)
             try Directory.create(parent, recurse: true)
@@ -341,7 +482,7 @@ impl Book
             if report
             {
                 // Every valid package contains a nonempty mimetype entry.
-                let current = cast(s32, completed * 100 / archive.uncompressedSize)
+                let current = cast(s32, completed * 100 / eagerBytes)
                 if current != percent and current < 100
                 {
                     percent = current
@@ -406,16 +547,6 @@ impl Book
                     result.footnotes.append(scanned.references.toSlice())
                 }
             }
-        }
-
-        for ref chapter in result.chapters where chapter.mediaOverlayPath.count
-        {
-            if Swag.isCancelled()
-            {
-                return {}
-            }
-
-            chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive, chapter.mediaOverlayPath.toString(), chapter.path.toString())
         }
 
         if Swag.isCancelled()
@@ -549,10 +680,19 @@ private func rootFile(fileName: string, entry: *const Archive.ZipEntry)->String 
     return result
 }
 
+private enum AudioExtraction
+{
+    Eager
+    Declared
+    Deferred
+    Indexed
+}
+
 private struct PackageIndex
 {
     chapters:                 Array!{Chapter}
     htmlPaths:                Array!{String}
+    audioPaths:               HashTable!{String, AudioExtraction}
     navPath:                  String
     ncxPath:                  String
     coverPath:                String     // Picture the package names as its cover, or empty.
@@ -897,6 +1037,13 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             result.htmlPaths.add(item.path)
         }
 
+        if Utf8.startsWith(item.mediaType, "audio/") and
+           item.path != "mimetype" and item.path != entry.path and
+           not Utf8.startsWith(item.path, "META-INF/")
+        {
+            result.audioPaths.add(item.path, .Declared, updateValue: false)
+        }
+
         for property in Tokenize.split(item.properties, ' '_u8)
         {
             if property == "nav"
@@ -921,6 +1068,19 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
            (tocId.isEmpty() and item.mediaType == "application/x-dtbncx+xml")
         {
             result.ncxPath = item.path
+        }
+    }
+
+    // A conflicting manifest declaration keeps the resource on the ordinary extraction path.
+    if not result.audioPaths.isEmpty()
+    {
+        for ref item in items where not Utf8.startsWith(item.mediaType, "audio/") or
+                                    item.path == result.navPath or item.path == result.coverPath
+        {
+            if let audio = result.audioPaths.tryFind(item.path)
+            {
+                audio.value = .Eager
+            }
         }
     }
 

@@ -510,13 +510,19 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     gpu.init()
     var shown = gpu.createRenderTarget(64, 48)
     defer gpu.deleteRenderTarget(ref shown)
-    var textures:  [2] Pixel.Texture
+    var textures:  [View.SharedFrameSlots] Pixel.Texture
     var displayed: u32
+    var held:      u32
     defer
     {
         if displayed
         {
             expect gpu.releaseExternalImage(textures[displayed - 1])
+        }
+
+        if held
+        {
+            expect gpu.releaseExternalImage(textures[held - 1])
         }
 
         for ref texture in textures
@@ -526,11 +532,11 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     }
 
     var imports = 0_u32
-    for index in 8
+    for index in 10
     {
-        let width = index < 4 ? 64_u32 : 48_u32
-        let color = index % 2 ? Vector4{1, 0, 0, 1} : Vector4{0, 0, 1, 1}
-        view.request(camera, width, 48, color)
+        let width  = index < 4 ? 64_u32 : 48_u32
+        let color  = index % 2 ? Vector4{1, 0, 0, 1} : Vector4{0, 0, 1, 1}
+        let serial = view.request(camera, width, 48, color)
         var frame:   SharedViewFrame
         var waiting: Time.Stopwatch
         waiting.restart()
@@ -554,7 +560,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
             Threading.Thread.sleep(1_ms)
         }
 
-        Swag.require(frame.slot and frame.slot != displayed)
+        Swag.require(frame.slot and frame.slot != displayed and frame.slot != held and frame.serial == serial)
         let texture = ref textures[frame.slot - 1]
         if frame.image.memoryHandle
         {
@@ -573,6 +579,21 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         }
 
         expect gpu.acquireExternalImage(deref texture, hold: true)
+        if index == 8
+        {
+            // Hold a ready replacement while OpenGL still owns the displayed image.
+            // The final request must use a third slot without reclaiming either.
+            held = frame.slot
+            continue
+        }
+
+        if held
+        {
+            expect gpu.releaseExternalImage(textures[held - 1])
+            view.releaseSharedFrame(held)
+            held = 0
+        }
+
         if displayed
         {
             expect gpu.releaseExternalImage(textures[displayed - 1])
@@ -620,5 +641,5 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         }
     }
 
-    Swag.require(imports == 4)
+    Swag.require(imports == 5)
 }

@@ -653,7 +653,7 @@ struct ModelView
     flyVelocity:     Math.Vector3
     navigationClock: Time.Stopwatch
     texture:         Texture
-    sharedTextures:  [2] Texture
+    sharedTextures:  [Prism.View.SharedFrameSlots] Texture
     sharedSlot:      u32     // Texture held by OpenGL until its replacement arrives.
     frameWidth:      u32
     frameHeight:     u32
@@ -1003,8 +1003,8 @@ impl ModelView
 
         let playing = .isAnimationPlaying()
         let moving  = playing or .cameraRevision != .requestedCamera
-        let limit   = playing ? cast(u64, .frameCameras.count) : 2_u64
-        if .inFlight and (not moving or not .cpuFrames or .requestedFrame >= .collectedFrame + limit or .preparing)
+        let limit   = playing and .cpuFrames ? cast(u64, .frameCameras.count) : 2_u64
+        if .inFlight and (not moving or .requestedFrame >= .collectedFrame + limit or .preparing)
         {
             return
         }
@@ -1027,7 +1027,7 @@ impl ModelView
             {
                 try .showSharedFrame(shared)
                 .cpuFrames      = false
-                .collectedFrame = .requestedFrame
+                .collectedFrame = shared.serial
                 return true
             }
             {

@@ -101,7 +101,7 @@ struct View
     sharedFrames:     bool
     fallbacks:        bool     // Whether the device draws with fallback shaders while others cook.
     sharedFrame:      SharedViewFrame
-    sharedBusy:       [2] bool
+    sharedBusy:       [View.SharedFrameSlots] bool
     frame:            Pixel.Image
     picking:          PickingBuffer
     presentedFrame:   u64
@@ -132,6 +132,9 @@ struct View
 
 impl View
 {
+    // Shared textures needed by a presenter that holds an image while two frames are in flight.
+    const SharedFrameSlots = 3_u32
+
     // Returns and clears the kinds of work that started since the last call.
     //
     // Several jobs of the same kind are reported together. Poll independently of frame
@@ -704,10 +707,10 @@ internal impl View
         {
             return
         }
-
         discard Swag.setCurrentThreadName("Prism View")
         let view     = cast(*View, unwrap thread.userParam)
         let activity = ref view.activity
+
         // The HUD may need text on the first frame. Build its CPU atlas while Vulkan opens.
         var hudFont: Swag.Work
         if Swag.workerCount()
@@ -784,14 +787,6 @@ internal impl View
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
-        var shared: [2] VulkanSharedTarget
-        defer
-        {
-            for ref slot in shared
-            {
-                vulkan.destroySharedTarget(slot)
-            }
-        }
 
         // Overlays drawn by the frames, and every overlay given since the view opened, so that each
         // one is released on this thread once.
@@ -824,6 +819,7 @@ internal impl View
             output.presenting.wait()
             output.published.notifier.close()
             output.published.readback.release(device)
+            output.published.closeSharedTargets(view, vulkan)
         }
 
         // A completed shader cook can replace a mask fallback between submissions. Redraw its depth
@@ -871,6 +867,13 @@ internal impl View
                 output.presenting.wait()
                 output.published.publishReady(view, device, renderer.profiler())
                 observed = signaled
+            }
+
+            // Taking an offered image also wakes the view, even when the next
+            // transfer has already signaled.
+            if not renderer.hasFrameInFlight()
+            {
+                output.published.publishSharedReady(view, vulkan)
             }
 
             if not woke
@@ -947,13 +950,11 @@ internal impl View
 
                 if requested and view.sharedFrames
                 {
-                    if not view.sharedFrame.slot
+                    for busy, index in view.sharedBusy where not busy
                     {
-                        for busy, index in view.sharedBusy where not busy
-                        {
-                            sharedSlot = cast(u32, index + 1)
-                            break
-                        }
+                        view.sharedBusy[index] = true
+                        sharedSlot = cast(u32, index + 1)
+                        break
                     }
 
                     requested = sharedSlot != 0
@@ -1069,6 +1070,7 @@ internal impl View
             if newScene
             {
                 output.published.forgetReadbacks()
+                output.published.forgetSharedFrames()
                 for ref rendered in output.published.recent
                 {
                     rendered.request.serial = 0
@@ -1127,7 +1129,7 @@ internal impl View
             var overlapped = false
             if failure.isEmpty() and sharedSlot
             {
-                let slot = ref shared[sharedSlot - 1]
+                let slot = ref output.published.targets[sharedSlot - 1]
                 var export: Pixel.ExternalImage
                 let desc = slot.target.isValid() ? expect device.targetDesc(slot.target) : TargetDesc{}
                 if desc.width != request.width or desc.height != request.height
@@ -1140,6 +1142,7 @@ internal impl View
                     }
                     {
                         vulkan.destroySharedTarget(slot)
+                        view.releaseSharedFrame(sharedSlot)
                         view.useCpuFrames()
                         sharedSlot = 0
                     }
@@ -1148,6 +1151,7 @@ internal impl View
                 {
                     catch vulkan.transferSharedTarget(slot, false) as error
                     {
+                        vulkan.destroySharedTarget(slot)
                         failure = Format.toString("cannot reclaim the scene image: %", Errors.message(error))
                     }
                 }
@@ -1156,6 +1160,7 @@ internal impl View
                 {
                     catch
                     {
+                        try output.published.notifier.start(view, vulkan)
                         try renderViewRequest(ref renderer,
                                               ref worlds,
                                               mirrored,
@@ -1169,28 +1174,18 @@ internal impl View
                                               vulkan,
                                               ref output)
                         try vulkan.transferSharedTarget(slot, true)
-                        defer #fail vulkan.destroySharedTarget(slot)
-
-                        // Keep the presenter's command stream free to draw the previous image
-                        // until the Vulkan ownership transfer finishes on the view's thread.
-                        var pending    = renderer.streamScheduler != null
-                        let intervalNs = StreamingScheduler.PollIntervalMs * 1_000_000
-                        while pending and not try vulkan.waitQueueFor(0, slot.ticket.value, intervalNs)
-                        {
-                            pending = try renderer.serviceStreaming(viewDemandOnly: true)
-                            if not pending
-                            {
-                                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
-                            }
-                        }
-
-                        try device.wait(slot.ticket)
-                        sharedFrame = {sharedSlot, export}
+                        sharedFrame = {sharedSlot, export, request.serial}
                     } as error
                     {
                         export.close()
+                        vulkan.destroySharedTarget(slot)
                         failure = Format.toString("cannot render the scene: %", Errors.message(error))
                     }
+                }
+
+                if sharedSlot and not sharedFrame.slot
+                {
+                    view.releaseSharedFrame(sharedSlot)
                 }
             }
 
@@ -1261,6 +1256,12 @@ internal impl View
             frame.worldHandoffs = worlds.received
             frame.sharedFrame   = sharedFrame
             servicing           = renderer.streamScheduler != null
+            if sharedSlot and servicing and not renderer.streamingNeedsService()
+            {
+                servicing = false
+                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
+            }
+
             if not overlapped
             {
                 // The frames before complete first, in order.

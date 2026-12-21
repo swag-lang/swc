@@ -29,11 +29,13 @@ private struct ViewPublisher
     recent:   [3] RenderedViewFrame
     latest:   u32
     frames:   [TargetReadback.Slots] ViewFrameRecord
+    shared:   [View.SharedFrameSlots] ViewFrameRecord
+    targets:  [View.SharedFrameSlots] VulkanSharedTarget
     current:  ViewFrameRecord
     first:    u32     // Oldest submitted copy that has not been consumed.
     reserved: s32     // Atomic. From render admission to consumption of the copy.
     readback: TargetReadback
-    notifier: ReadbackNotifier
+    notifier: ViewFrameNotifier
 }
 
 internal impl ViewPublisher
@@ -62,6 +64,112 @@ internal impl ViewPublisher
         for ref record in .frames
         {
             record.request.serial = 0
+        }
+    }
+
+    mtd forgetSharedFrames()
+    {
+        for ref record in .shared
+        {
+            record.request.serial = 0
+        }
+    }
+
+    // Queues a shared image for publication after Vulkan releases its ownership.
+    mtd stageShared()
+    {
+        let index = .current.sharedFrame.slot - 1
+        Swag.assert(not .shared[index].sharedFrame.slot, "a shared frame is still pending")
+        swap(ref .current, ref .shared[index])
+        .notifier.watch(TargetReadback.Slots + index, .targets[index].ticket)
+    }
+
+    // Offers the oldest completed transfer once the presenter has taken the preceding one.
+    // A transfer abandoned on scene change or CPU fallback is retired after completion.
+    mtd publishSharedReady(view: *View, device: *VulkanDevice)
+    {
+        for View.SharedFrameSlots
+        {
+            var next: maybe *ViewFrameRecord
+            var ticket = Swag.U64.Max
+            for ref record, index in .shared where record.sharedFrame.slot and .targets[index].ticket.value < ticket
+            {
+                next   = record
+                ticket = .targets[index].ticket.value
+            }
+
+            if not next
+            {
+                return
+            }
+
+            var offer  = false
+            var retire = false
+            scope
+            {
+                Sync.scopedLock(ref view.mutex)
+                retire = not view.sharedFrames or view.scene != null or not next.request.serial
+                offer  = not retire and not view.sharedFrame.slot
+            }
+
+            if not (offer or retire)
+            {
+                return
+            }
+
+            let slot = next.sharedFrame.slot
+            catch
+            {
+                let status = .notifier.status()
+                if status != .VK_SUCCESS
+                {
+                    device.observeStatus(status, "wait for shared image ownership", 0, ticket)
+                    try Vulkan.check(status, "wait for shared image ownership")
+                }
+
+                if not try device.waitQueueFor(0, ticket, 0)
+                {
+                    return
+                }
+
+                if offer
+                {
+                    .publish(view, next)
+                    if not next.sharedFrame.slot
+                    {
+                        return
+                    }
+                }
+            } as error
+            {
+                next.failure = Format.toString("cannot render the scene: %", Errors.message(error))
+                next.drawnMeshRegions = 0
+            }
+
+            next.sharedFrame.image.close()
+            next.sharedFrame = {}
+            device.destroySharedTarget(ref .targets[slot - 1])
+            view.releaseSharedFrame(slot)
+            if offer and not next.failure.isEmpty()
+            {
+                .publish(view, next)
+                return
+            }
+        }
+    }
+
+    mtd closeSharedTargets(view: *View, device: *VulkanDevice)
+    {
+        scope
+        {
+            Sync.scopedLock(ref view.mutex)
+            view.sharedFrame.image.close()
+        }
+
+        for ref record, index in .shared
+        {
+            record.sharedFrame.image.close()
+            device.destroySharedTarget(ref .targets[index])
         }
     }
 
@@ -180,7 +288,8 @@ internal impl ViewPublisher
     mtd publish(view: *View, record: *ViewFrameRecord)
     {
         Sync.scopedLock(ref view.mutex)
-        if record.request.serial <= view.frameSerial
+        if record.request.serial <= view.frameSerial or
+           (record.sharedFrame.slot and (not view.sharedFrames or view.sharedFrame.slot))
         {
             return
         }
@@ -207,16 +316,7 @@ internal impl ViewPublisher
 
         if record.sharedFrame.slot
         {
-            if view.sharedFrames
-            {
-                view.sharedBusy[record.sharedFrame.slot - 1] = true
-                view.sharedFrame = record.sharedFrame
-            }
-            else
-            {
-                record.sharedFrame.image.close()
-            }
-
+            view.sharedFrame   = record.sharedFrame
             record.sharedFrame = {}
         }
 
@@ -340,6 +440,12 @@ internal impl ViewOutput
         if record.failure.isEmpty()
         {
             view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, .imageLoads, .meshLoads)
+        }
+
+        if record.sharedFrame.slot
+        {
+            .published.stageShared()
+            return
         }
 
         // Check older tickets before submitting this copy. The device executor is free for

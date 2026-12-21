@@ -1165,9 +1165,9 @@ impl VulkanDevice
         return true
     }
 
-    // Waits on the graphics timeline from a readback notifier. The device owner checks
+    // Waits on the graphics timeline from a frame notifier. The device owner checks
     // completion and handles errors, so this call never reads or changes queue bookkeeping.
-    mtd waitReadbackSignal(value: u64)->VkResult
+    mtd waitFrameSignal(value: u64)->VkResult
     {
         let timeline = ref .queues[0].timeline
         with var info: VkSemaphoreWaitInfo

@@ -987,18 +987,21 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: on Intel Arc at 1280x720, a Release Crytek Sponza orbit through a headless
   `Prism.View` measured a 26.0 ms median readback wait and a 25.7 ms median GPU extent.
   With up to two requests pending, one frame still spent 52.9 ms in two readback waits
-  on the device thread before the next submission. Scope's Vulkan/OpenGL path also waits
-  on the CPU for the ownership transfer, and needs its own capture.
+  on the device thread before the next submission.
 - Evidence: a dedicated timeline waiter now wakes the CPU readback path when a copy is ready.
   The view keeps at most two pending copies and publishes the newest completed pixels and
   their pose together. In alternating 96-request Crytek Sponza orbits at 1280x720 on Intel
   Arc, the steady captures recorded no blocking readback job after the change, against
   38.5 ms median per recorded wait before it. The closest runs by median GPU extent
   (23.4 and 23.8 ms) delivered all 96 images in 2.75 and 2.47 s, respectively.
-- Next: capture Scope's Vulkan/OpenGL ownership transfer separately. Check whether a
-  completed transfer can publish from its ticket while another compatible target is
-  available for rendering. Preserve the last displayed image and pose while the next
-  transfer is pending, including when a slow frame fills the ring or requests stop.
+- Evidence: Scope retains its displayed OpenGL texture while up to two Vulkan targets
+  progress. The view publishes a shared image and its pose after the graphics timeline
+  reaches the ownership transfer. In nine High Crytek Sponza orbits per variant at
+  1317x599 on Intel Arc, the median interval between the last GPU pass of one frame
+  and the first pass of the next fell from 12.0 to 0.37 ms. Pass declaration began
+  before the previous GPU frame finished in 755 of 777 calibrated adjacent frames,
+  against zero of 497 before. GPU render time varied between captures, so use the
+  timeline intervals to assess the overlap separately from the displayed frame rate.
 - Next: on a GPU that runs beside the CPU, compare the frame rate and the CPU and GPU timelines
   of the fox and the cube grid with frames overlapping and drawn one after the other. Measure
   the present-to-display interval and the input-to-photon latency through

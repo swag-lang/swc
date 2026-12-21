@@ -117,22 +117,24 @@ impl TargetReadback
     }
 }
 
-// Waits only on the native copy timeline. Buffer mapping, error reporting and slot
+// Waits only on the graphics timeline. Buffer mapping, error reporting and slot
 // retirement remain with the device owner.
 #[Swag.NoCopy]
-struct ReadbackNotifier
+struct ViewFrameNotifier
 {
+    const Slots = TargetReadback.Slots + View.SharedFrameSlots
+
     thread:   Threading.Thread
     wake:     Sync.Event
     device:   maybe *VulkanDevice
     view:     maybe *View
-    tickets:  [TargetReadback.Slots] u64     // Atomic. Last copy submitted into each slot.
-    signaled: u64     // Atomic. Largest ticket that has woken the view.
+    tickets:  [Slots] u64     // Atomic. Last copy or transfer submitted for each slot.
+    signaled: u64             // Atomic. Largest ticket that has woken the view.
     failure:  Vulkan.VkResult
     failed:   Swag.AtomicFlag     // Publishes the native error from the wait.
 }
 
-impl ReadbackNotifier
+impl ViewFrameNotifier
 {
     mtd start(view: *View, device: *VulkanDevice) fail
     {
@@ -146,7 +148,7 @@ impl ReadbackNotifier
         .view   = view
         .device = device
         defer #fail .device = null
-        try .thread.init(ref notifyReadbacks, me)
+        try .thread.init(ref notifyFrames, me)
         try .thread.start()
     }
 
@@ -164,7 +166,7 @@ impl ReadbackNotifier
     {
         if .device
         {
-            Swag.assert(ticket.queue == .Graphics, "view readbacks use the graphics queue")
+            Swag.assert(ticket.queue == .Graphics, "view output uses the graphics queue")
             Swag.atomicStore(ref .tickets[slot], ticket.value)
             .wake.signal()
         }
@@ -173,17 +175,17 @@ impl ReadbackNotifier
     mtd status()->Vulkan.VkResult => .failed.isRaised() ? .failure : .VK_SUCCESS
 }
 
-private func notifyReadbacks(thread: *const Threading.Thread)
+private func notifyFrames(thread: *const Threading.Thread)
 {
-    discard Swag.setCurrentThreadName("Prism Readback")
-    let notifier = cast(*ReadbackNotifier, unwrap thread.userParam)
+    discard Swag.setCurrentThreadName("Prism Presentation")
+    let notifier = cast(*ViewFrameNotifier, unwrap thread.userParam)
     let view     = unwrap notifier.view
     let device   = unwrap notifier.device
     var signaled = 0_u64
     while not thread.requestEnd.isRaised()
     {
         var next = Swag.U64.Max
-        for index in TargetReadback.Slots
+        for index in ViewFrameNotifier.Slots
         {
             let ticket = Swag.atomicLoad(ref notifier.tickets[index])
             if ticket > signaled
@@ -198,7 +200,7 @@ private func notifyReadbacks(thread: *const Threading.Thread)
             continue
         }
 
-        let status = device.waitReadbackSignal(next)
+        let status = device.waitFrameSignal(next)
         if status != .VK_TIMEOUT
         {
             if status != .VK_SUCCESS

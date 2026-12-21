@@ -1390,3 +1390,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: each retired pack is reclaimed after its own work
   drains and stays alive across delayed submission.
 - Related: std.prism.streaming.003, std.prism.streaming.027
+
+### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
+
+- Evidence: `Loader.startReads` admits both ordinary and dependency
+  reads by stored byte count. A source that decompresses charges
+  its larger destination in `startRead`. For CPU decompression,
+  `decodeEntry` acquires an inflation block before accounting
+  for it. World-pack reads can also allocate an extra stored span
+  in `Pack.Source.submit` and charge it to the loader only in `harvest`.
+- Next: use the known destination and temporary storage costs
+  at read and decode admission. Exercise an inflating custom
+  source, CPU Zstd, and a mounted pack with a held ready result.
+- Done when: measured peak staging includes concurrent compressed
+  inputs and destinations, with the budget exceeded only for
+  documented progress cases.
+- Related: std.prism.streaming.001, std.prism.streaming.027, std.prism.streaming.038

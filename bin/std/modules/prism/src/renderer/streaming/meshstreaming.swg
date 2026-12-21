@@ -2240,8 +2240,8 @@ internal impl Renderer
         streamed.resident = streamed.target
     }
 
-    // Releases the levels of primitive `primitive`; it draws nothing until a level arrives again,
-    // and leaves the traced scene at its next update.
+    // Releases the classic levels of the primitive and withdraws it from the traced scene.
+    // The packed pages have their own residency.
     mtd releaseLevels(primitive: u32)
     {
         if .rayScene.uploaded and primitive < .rayScene.spans.count

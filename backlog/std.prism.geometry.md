@@ -1167,23 +1167,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.064 — Draw resident CPU-selected pages before the classic mesh arrives
-
-- Evidence: the CPU cluster cut can replace a draw with
-  resident page draws. Camera and shadow preparation check
-  the classic primitive's index count first and drop these
-  draws or casters even when their pages have indices.
-  A warm pack can reach this state while the loader merges
-  its first classic level from those same pages.
-- Next: use a dense opaque mesh with a profitable page cut.
-  Hold its classic merge after the page reads and let the
-  pages become resident. Compare camera, picking and shadow
-  coverage with CPU selection before and after the merge.
-- Done when: accepted resident pages draw and pick before the
-  classic merge completes, cast shadows where eligible, and
-  classic draws still wait for their own data.
-- Related: std.prism.geometry.021
-
 ### std.prism.geometry.066 — Preserve two-sided cluster coverage under neutral mesh shaders
 
 - Evidence: the neutral pipeline keeps two-sided raster

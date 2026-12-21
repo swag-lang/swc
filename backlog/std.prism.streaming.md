@@ -2227,7 +2227,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   base and include a pending exact pipeline as a control.
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
-- Related: std.prism.geometry.064
 
 ### std.prism.streaming.127 — Drain automatic decode batches iteratively when the pool runs inline
 

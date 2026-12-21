@@ -140,9 +140,15 @@ internal impl Renderer
         .drawnRegions    = 0
         .shadowTriangles = 0
         var kept = 0_u64
-        for item, index in .drawItems where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
+        for item, index in .drawItems where item.primitive < .primitives.count
         {
-            let gpu         = ref .primitives[item.primitive]
+            let gpu       = ref .primitives[item.primitive]
+            let pageLevel = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            if pageLevel == NoLevel and not gpu.indexCount
+            {
+                continue
+            }
+
             let material    = gpu.material
             let mirrored    = world.mirrored[item.instance]
             let deformed    = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
@@ -150,7 +156,6 @@ internal impl Renderer
             let transparent = .materials[material].transparent
 
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
-            let pageLevel  = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
             let paged      = pageLevel != NoLevel and .meshLevels[pageLevel].packed
             let shading    = try .pipelineFor(gpu, transparent ? .Transparent : .Opaque, mirrored, deformed, cellFade != 0, paged)
             let depth      = transparent ? PipelineCache.Missing : try .pipelineFor(gpu, .Depth, mirrored, deformed, cellFade != 0, paged)

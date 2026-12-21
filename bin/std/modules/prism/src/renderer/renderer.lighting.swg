@@ -433,7 +433,7 @@ private impl Renderer
         }
 
         view.filtered = false
-        for item in view.items where item.primitive < .primitives.count and .primitives[item.primitive].indexCount
+        for item in view.items where item.primitive < .primitives.count
         {
             let gpu      = ref .primitives[item.primitive]
             let material = ref .materials[gpu.material]
@@ -451,24 +451,13 @@ private impl Renderer
                 continue
             }
 
-            let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
-            let cache    = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
-            if not try .materialPipelineReady(pipeline, cache)
-            {
-                continue
-            }
-
-            if view.paged and not filters and world.isMoving(item.instance)
-            {
-                let level = .shadowLevel(world, view, item.instance, item.primitive)
-                .addShadowCaster(view, deref item, pipeline, level.level, level.offset, false, moving: true)
-                continue
-            }
+            let cache  = not filters and .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+            let moving = view.paged and not filters and world.isMoving(item.instance)
 
             // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper,
             // cut on the GPU when the frame cuts there, through the paged pipeline that decodes
             // their packed pages.
-            let paged = not filters and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
+            let paged = not moving and not filters and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
             if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache)
             {
                 if .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, paged)
@@ -490,8 +479,17 @@ private impl Renderer
                 }
             }
 
-            let level = .shadowLevel(world, view, item.instance, item.primitive)
-            .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters)
+            if not gpu.indexCount
+            {
+                continue
+            }
+
+            let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
+            if try .materialPipelineReady(pipeline, cache)
+            {
+                let level = .shadowLevel(world, view, item.instance, item.primitive)
+                .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters, moving: moving)
+            }
         }
     }
 

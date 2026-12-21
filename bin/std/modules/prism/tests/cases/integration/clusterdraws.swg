@@ -104,6 +104,62 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     Swag.require(device.stats().validationMessages == 0)
 }
 
+// A warm pack can already draw its CPU-selected pages while the first classic level is
+// still merging. Exercise the camera, picking and the shadow passes in that interval.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    let clear  = Vector4{0, 0, 0, 1}
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(60)}
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.06)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, intensity: 2},
+                           Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), false, 1)
+    let expected = drawClusters(gpu, ref renderer, ref world, camera, target, 4,
+                               func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0 and
+                                                                  renderer.primitives[0].indexCount != 0)
+    Swag.require(coveredPixels(expected) > 0)
+    let hit = expect renderer.pickPixel(ref world, camera, 96, 96, 48, 48)
+    Swag.require(hit.isValid(), "the settled cut has no surface at the pick pixel")
+
+    // Keep the resident pages and suspend conventional residency at its pre-merge state.
+    let streaming = unwrap renderer.meshStreaming
+    let mesh      = ref streaming.meshes[streaming.byPrimitive[0]]
+    renderer.releaseLevels(0)
+    mesh.resident = cast(u32, mesh.levels.count)
+    mesh.stage    = .Whole
+    expect renderer.render(ref world, camera, target, clear)
+    let early = expect gpu.readTarget(target)
+    Swag.require(renderer.primitives[0].indexCount == 0)
+    Swag.require(renderer.meshStreamingStats().drawnRegions > 0, "camera dropped the resident CPU cut")
+    Swag.require(early.pixels.toSlice() == expected.pixels.toSlice(), "early pages changed camera coverage or shading")
+    let earlyHit = expect renderer.pickPixel(ref world, camera, 96, 96, 48, 48)
+    Swag.require(earlyHit.instance == hit.instance and earlyHit.depth == hit.depth, "picking dropped the resident CPU cut")
+
+    renderer.settings.shadows.enabled = true
+    renderer.setMeshShadowLevelError(1)
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, clear)
+    }
+
+    Swag.require(renderer.primitives[0].indexCount == 0)
+    Swag.require(renderer.meshStreamingStats().shadowTriangles > 0, "shadow views dropped all resident page casters")
+    Swag.require(device.stats().validationMessages == 0)
+}
+
 // The camera's clusters cut on the GPU and drawn by indirect draws from the page pool cover the
 // same pixels as those the CPU cuts and draws one by one, from up close at full detail and from
 // afar, where the cut mixes levels and the GPU decides against the classic level from the

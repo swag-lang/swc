@@ -2646,3 +2646,93 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the selected representation while raster coverage still
   progresses across the fade.
 - Related: std.prism.geometry.027, std.prism.gi.030
+
+### std.prism.gi.090 — Keep the ReSTIR receiver behind alpha-blended surfaces without a G-buffer
+
+- Evidence: the primary receiver ray skips alpha-blended
+  geometry only when ReSTIR has a G-buffer. ReSTIR can also
+  run without screen-space lighting. Its ray can then stop at
+  a blended panel, and the opaque receiver behind it rejects
+  the resulting emissive lighting on depth mismatch.
+- Next: use a translucent panel in front of a wall lit by an
+  off-camera emitter. Compare the opaque contribution with
+  and without a G-buffer and account for the panel's opacity
+  in the final composite.
+- Done when: both configurations retain the same emissive
+  lighting on the wall under the panel.
+- Related: std.prism.gi.023
+
+### std.prism.gi.091 — Preserve emissive lighting when ReSTIR exceeds a device's buffer range
+
+- Evidence: the renderer disables the entire emissive pass
+  when a 16-byte-per-pixel plane exceeds the storage descriptor
+  range. A device with a 128 MiB range can render the pass at
+  3840 × 2160 but loses it at 4096 × 2160. The expected fallback
+  needs probe GI, which is independently optional.
+- Next: cross the descriptor boundary in a scene lit only by
+  an off-camera emissive panel with probe GI disabled. Keep
+  a supported ReSTIR path using smaller ranges or a reduced
+  sampling grid and compare with the probe-enabled control.
+- Done when: lighting survives the resolution change, every
+  descriptor stays in range and emissive light is counted once.
+- Related: std.prism.gi.023, std.prism.gi.045
+
+### std.prism.gi.092 — Respond to emissive color changes with sparse ReSTIR support
+
+- Evidence: the color-change clamp requires four observations
+  in one filter pass. At an image corner all nonzero taps
+  fail the opposite-pixel extent check. The pixel gets only
+  its own sample every other frame, so the 32-sample history
+  can retain about half its old color after 44 displayed frames.
+  Thin receivers can also fall below the support threshold.
+- Next: change the uniform lighting to an equal-luminance
+  color and compare a rough wall at the corner and center
+  and a thin strip. Combine sparse observations across time
+  or give sparse histories an appropriate limit.
+- Done when: sparse receivers lose the outgoing color promptly
+  and retain effective denoising when lighting is steady.
+- Related: std.prism.gi.023, std.prism.gi.044
+
+### std.prism.gi.093 — Keep unlit hits out of final-gather mirror transport
+
+- Evidence: final-gather cache refresh can follow a mirror ray
+  before checking if the first hit is unlit. An unlit green
+  panel with metallic factor one and roughness zero can reflect
+  a black sky into the cache instead of contributing green.
+  The uncached first hit uses the unlit base color directly.
+- Next: compare otherwise identical unlit panels of roughness
+  zero and 0.3 in a black environment. Handle the first unlit
+  hit before choosing a reflection and retain the unlit check
+  for the material hit by a valid reflection.
+- Done when: unlit color reaches the cache independently of
+  metallic and roughness parameters and lit metals still reflect.
+- Related: std.prism.gi.026, std.prism.gi.029
+
+### std.prism.gi.094 — Reproject glossy-glass history across crop size changes
+
+- Evidence: glossy-glass reflection history tracks the crop's
+  old origin, but creates history textures with the current
+  crop extent. Crossing an eight-cell alignment boundary can
+  resize the crop on a smooth camera move and discard all
+  history, even on a large overlap with the previous pane.
+- Next: pan slowly past a stationary rough pane so its crop
+  repeatedly gains or loses a workgroup. Keep the previous
+  extent available and validate reprojected taps against it.
+- Done when: overlapping cells retain compatible history
+  while newly exposed cells start with the current signal.
+- Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.095 — Keep glossy-glass history through unrelated placement changes
+
+- Evidence: any world placement revision disables the entire
+  glossy-glass history for the frame. A moving off-camera
+  object with no influence on the pane or its reflected
+  content can disable denoising every frame, even when the
+  traced receiver and target stay fixed.
+- Next: animate a placement outside the reflected directions
+  of a static glossy pane and compare history use to the same
+  scene at rest. Limit invalidation to moving panes and
+  targets, with a moved-target control for stale reflections.
+- Done when: unrelated placements preserve useful accumulation
+  and true reflected motion continues to reject stale history.
+- Related: std.prism.gi.006, std.prism.gi.024

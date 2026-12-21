@@ -700,20 +700,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   still rejects ordinary clusters whose decoded faces all point away.
 - Related: std.prism.geometry.005, std.prism.geometry.009
 
-### std.prism.geometry.011 — Reuse the desired camera cut for CPU cluster draws
-
-- Evidence: `wantedMeshClusters` computes the visible cut to check its
-  index count against the classic level. On the drawing path,
-  `residentMeshClusters` then recomputes the same projected errors and
-  parent propagation before applying the residency filter. The demand
-  path already derives the resident cut from the computed desired cut.
-- Next: filter the existing camera cut for residency before generating the
-  draw list. Compare cluster IDs, index counts and the classic fallback
-  through partial residency, with GPU cluster culling disabled.
-- Done when: both camera cuts and fallback decisions match and the CPU
-  performs projection and error propagation once per accepted instance.
-- Related: std.prism.geometry.001, std.prism.geometry.006
-
 ### std.prism.geometry.012 — Keep closed components intact during mesh simplification
 
 - Evidence: `MeshSimplifier.keepsTopology` checks the number of incident
@@ -801,7 +787,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   between presentation and a deferred pick of the old serial.
 - Done when: picks use the selected frame's placements, or report
   unavailable when that snapshot can no longer be replayed.
-- Related: std.prism.geometry.006, std.prism.streaming.012
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
 
@@ -877,3 +863,133 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the finest cut preserves that triangle at close
   range and shared cluster boundaries still decode consistently.
 - Related: std.prism.geometry.010, std.prism.geometry.012
+
+### std.prism.geometry.029 — Select the finest resident geometry when the LOD tolerance is zero
+
+- Evidence: the zero tolerance promises the finest level.
+  The CPU and GPU cluster cuts require positive projected
+  error to refine. The classic CPU chooser also accepts coarser
+  resident levels whose projected error is zero. A coplanar
+  simplification can therefore remove distinct vertex colors
+  or UVs at zero measured position error.
+- Next: use a coplanar fan with non-affine vertex color and two
+  resident zero-error levels. Give zero tolerance an explicit
+  finest-resident rule for both classic draws and visible cluster
+  cuts, with positive request priority for missing refinement.
+- Done when: classic and cluster paths draw the original at
+  zero tolerance when resident, including with HZB occlusion.
+- Related: std.prism.geometry.006, std.prism.geometry.028
+
+### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
+
+- Evidence: `recordOcclusion` dispatches over test capacity on
+  X alone. At 9,000 placements of a 480-cluster mesh, capacity
+  alone requests 67,500 groups, past Vulkan's guaranteed 65,535.
+  The reset and GPU-generated traversal and convergence dispatches
+  also use one axis.
+- Next: split long dispatches across dimensions and linearize
+  shader indices. Cover direct and indirect passes at and above
+  the device limit, including a large post-occlusion convergence.
+- Done when: dispatches respect the device limits and visit each
+  entry once with the same cut and visibility results.
+- Related: std.prism.geometry.006, std.prism.gi.048
+
+### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
+
+- Evidence: the HLOD builder normalizes transformed normals
+  and tangents before storing them. Instance rendering interpolates
+  those transformed vectors before normalization. At the midpoint
+  between +X and +Z normals with an X scale of four, the two
+  paths give normals about 31 degrees apart even at ratio one.
+- Next: compare an instanced smooth triangle with its ratio-one
+  proxy under nonuniform scale and shear. Preserve the same
+  interpolation through proxy cooking and publication.
+- Done when: equivalent proxy and detailed surfaces produce matching
+  normals and normal-mapped shading within the encoding tolerance.
+- Related: std.prism.geometry.003, std.prism.geometry.027
+
+### std.prism.geometry.032 — Match visibility-resolve roughness to the shaded normal derivatives
+
+- Evidence: the visibility resolve differentiates smoothed
+  vertex normals even when the fragment shades a flat face.
+  For normal maps it samples the adjoining pixel's UV in the
+  center pixel's tangent frame, so it misses variance when the
+  frame rotates and the texel stays the same. Both affect
+  roughness filtering, including the clearcoat lobe.
+- Next: reconstruct the neighboring shaded normal with the
+  face and tangent frame that apply there. Compare an untextured
+  flat face and a uniform tilted normal map over varying tangents
+  with the ordinary forward path.
+- Done when: both paths give matching roughness in face interiors,
+  including base and clearcoat normal maps.
+- Related: std.prism.geometry.001, std.prism.geometry.008
+
+### std.prism.geometry.033 — Preserve deformation motion across cameras in a view batch
+
+- Evidence: `renderViews` uploads deformation for each camera.
+  Each upload advances the renderer-wide current and previous
+  palettes, even though all cameras read the same world pose.
+  The second view can compare the current joints or morph
+  weights to themselves and emit zero deformation motion.
+- Next: draw two static cameras across consecutive poses,
+  then swap camera order. Share the right palette pair across
+  the batch and account for views with different histories.
+- Done when: both cameras report the expected deformation motion
+  independent of drawing order.
+- Related: std.prism.geometry.023, std.prism.geometry.024
+
+### std.prism.geometry.034 — Consume cluster-cut readback once per submitted cut
+
+- Evidence: a slot with only seeded views can pass the feedback
+  length check after its pending view and caster arrays are
+  cleared. When the slot records no new cut, its feedback lengths
+  remain valid and later frames can invalidate and traverse the
+  same global cluster demand buffer again.
+- Next: mark each submitted result consumed after copying.
+  Disable cuts after a seed-only cut in a scene with GPU
+  instance culling still active and count readbacks per slot.
+- Done when: each submitted cut contributes feedback at most
+  once and frames without a cut do no repeated demand readback.
+- Related: std.prism.geometry.006, std.prism.streaming.017
+
+### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
+
+- Evidence: a tiled pick of a retained frame restores its camera
+  and pose. The classic LOD path still reuses the latest transition
+  for that instance generation. A later distant view can therefore
+  remove a fine protrusion from a pick of an earlier close view,
+  even while both levels remain resident.
+- Next: retain or identify the level and fade drawn by that
+  presented frame. Compare delayed tiled picks with the frame's
+  actual IDs while changing the camera with both levels resident.
+- Done when: picking an older close or distant frame preserves
+  its original hit coverage, with an explicit residency fallback.
+- Related: std.prism.geometry.022, std.prism.geometry.023
+
+### std.prism.geometry.036 — Draw only the outgoing LOD at zero fade progress
+
+- Evidence: switching a settled renderer from frame-based to
+  time-based LOD fades can give the next transition a zero step.
+  The draw path emits both levels with signed zero masks, which
+  the shader treats as full coverage. Two coincident half-alpha
+  draws then produce opacity 0.75 instead of 0.5.
+- Next: keep the pending transition and emit only the outgoing
+  level at progress zero. Cross a LOD threshold on the first
+  time-based frame with a translucent fixture.
+- Done when: the first frame keeps the outgoing coverage and
+  the next frames use complementary masks.
+- Related: std.prism.streaming.001
+
+### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
+
+- Evidence: the GPU cluster gate's classic draw uses one error
+  threshold each frame. With the default hysteresis, a CPU draw
+  that just switched to fine holds it until the coarse error
+  falls below 0.75 pixels. The GPU fallback can alternate levels
+  as the coarse error moves between 0.99 and 1.01 pixels.
+- Next: exercise that oscillation with all levels resident and
+  the gate consistently choosing classic draws. Preserve the
+  previous drawable level for the view and instance generation.
+- Done when: the fallback follows the configured hysteresis
+  and still switches after crossing the actual exit threshold.
+- Related: std.prism.geometry.001, std.prism.geometry.036

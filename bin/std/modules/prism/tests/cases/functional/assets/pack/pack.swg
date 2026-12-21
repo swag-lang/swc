@@ -198,7 +198,9 @@ func parses(bytes: [..] const u8)->bool
     let pack    = testPack()
     let index   = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
     let texture = index.find("texture")
-    let last    = index.chunks[index.resources[texture].firstChunk + index.resources[texture].chunkCount - 1]
+    let entry   = index.resources[texture]
+    let lastId  = entry.firstChunk + entry.chunkCount - 1
+    let last    = index.chunks[lastId]
 
     var damaged: Array!{u8}
     damaged.add(pack.bytes.toSlice())
@@ -209,7 +211,11 @@ func parses(bytes: [..] const u8)->bool
     source.open(index, "pack", ref memory)
     let size = index.resourceSize(texture)
     Swag.require(not loadRange(ref source, "texture", size - 10, 10).ok)
-    Swag.require(loadRange(ref source, "texture", 0, 100).ok)
+    let boundary = index.chunkStarts[lastId]
+    let before   = loadRange(ref source, "texture", boundary - 1, 1)
+    Swag.require(before.ok and before.bytes.toSlice() == expected(pack.levels.toSlice(), boundary - 1, 1).toSlice())
+    Swag.require(not loadRange(ref source, "texture", boundary, 1).ok)
+    Swag.require(not loadRange(ref source, "texture", boundary - 1, 2).ok)
 
     var cut: Array!{u8}
     cut.add(pack.bytes.toSlice()[0 until last.fileOffset + 10])

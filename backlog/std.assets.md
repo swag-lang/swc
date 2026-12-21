@@ -194,3 +194,30 @@ acting on an entry that proposes a boundary change.
 - Done when: every desktop target reads through a batched kernel queue, and direct reads are on
   for packs wherever they measure faster.
 - Related: std.assets.001, std.prism.streaming.001
+
+### std.assets.003 — Repair unreadable packs in writable shared cook tiers
+
+- Evidence: a shared lookup rejects an incomplete pack and
+  a recook can publish a valid local replacement. The shared
+  write job skips the existing path without checking the pack,
+  so each machine with a cold local tier repeats the cook.
+- Next: replace a rejected result atomically in a writable
+  shared tier. Test a truncated pack, publish a valid replacement
+  and open the same tier from a second cold local cache.
+- Done when: the second cache gets a verified shared hit and
+  read-only tiers preserve their current behavior.
+- Related: std.assets.001, std.prism.streaming.044
+
+### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
+
+- Evidence: the shared tier can yield a valid pack larger
+  than the local cache budget. Installing it invokes eviction
+  immediately, but the lookup still returns the deleted local
+  path. A failed local write can likewise discard the usable hit.
+- Next: look up a shared pack larger than a cold local tier's
+  budget. Keep the remote result when local placement fails
+  and report the actual placement to readers.
+- Done when: the returned path stays readable, oversized packs
+  are not repeatedly copied and evicted, and remote hits keep
+  their verification policy.
+- Related: std.assets.001, std.assets.003

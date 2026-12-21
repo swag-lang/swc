@@ -117,11 +117,17 @@ private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const BvhNod
     let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
     var ray       = FocusRay{closest: limit}
     ray.trace(scene, tlas, blas, 0, origin, direction, true)
+    if ray.truncated
+    {
+        return {limit, 0}
+    }
+
     return {ray.closest, origin.y + direction.y * ray.closest}
 }
 
 private struct FocusRay
 {
+    truncated: bool
     closest:  f32
     budget:   u32 = 768
     oneSided: bool     // The instance being traced draws no back faces.
@@ -131,17 +137,8 @@ private struct FocusRay
 
 private impl FocusRay
 {
-    // Both hierarchies have bounded depth. Keep the ray parameter in view
-    // units even in scaled instances, and cap work for coincident geometry.
-    mtd trace(scene: *const RayScene, nodes, blas: [..] const BvhNode, index: u32, origin, direction: Vector3, top: bool)
+    mtd const entry(node: *const BvhNode, origin, direction: Vector3)->f32
     {
-        if not .budget
-        {
-            return
-        }
-
-        .budget -= 1
-        let node  = ref nodes[index]
         var first = 0_f32
         var last  = .closest
         for axis in 3
@@ -153,7 +150,7 @@ private impl FocusRay
             {
                 if lo > 0 or hi < 0
                 {
-                    return
+                    return Swag.F32.Max
                 }
 
                 continue
@@ -165,14 +162,39 @@ private impl FocusRay
             last  = Math.min(last, Math.max(a, b))
             if first > last
             {
-                return
+                return Swag.F32.Max
             }
         }
 
+        return first
+    }
+
+    // Keep the ray parameter in view units even in scaled instances. Visit nearer
+    // boxes first and reject a partial result only if a live branch was skipped.
+    mtd trace(scene: *const RayScene, nodes, blas: [..] const BvhNode, index: u32, origin, direction: Vector3, top: bool, distance: f32 = -1)
+    {
+        let node = ref nodes[index]
+        let near = distance < 0 ? .entry(node, origin, direction) : distance
+        if near >= .closest
+        {
+            return
+        }
+
+        if not .budget
+        {
+            .truncated = true
+            return
+        }
+
+        .budget -= 1
         if not node.count
         {
-            .trace(scene, nodes, blas, node.first, origin, direction, top)
-            .trace(scene, nodes, blas, node.first + 1, origin, direction, top)
+            let a = .entry(ref nodes[node.first], origin, direction)
+            let b = .entry(ref nodes[node.first + 1], origin, direction)
+            let first = a <= b ? node.first : node.first + 1
+            let last  = a <= b ? node.first + 1 : node.first
+            .trace(scene, nodes, blas, first, origin, direction, top, Math.min(a, b))
+            .trace(scene, nodes, blas, last, origin, direction, top, Math.max(a, b))
             return
         }
 
@@ -180,6 +202,7 @@ private impl FocusRay
         {
             if not .budget
             {
+                .truncated = true
                 return
             }
 
@@ -226,20 +249,14 @@ private impl FocusRay
             let vb       = ref scene.vertices[triangle.b]
             let vc       = ref scene.vertices[triangle.c]
 
-            // The raster culls the back of a one-sided surface, so a camera that has just passed
-            // through one sees beyond it. Judge the side by the shading normal as the probe traces
-            // do. Object space keeps its sign under any instance transform.
-            if .oneSided and direction.dot(va.normal + vb.normal + vc.normal) > 0
-            {
-                continue
-            }
-
+            // The raster reverses its front winding for a mirrored instance.
+            // In object space the triangle order always gives that front.
             let a = va.position
             let b = vb.position - a
             let c = vc.position - a
             let p = direction.cross(c)
             let determinant = b.dot(p)
-            if determinant == 0
+            if determinant == 0 or (.oneSided and determinant < 0)
             {
                 continue
             }

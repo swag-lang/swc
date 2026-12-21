@@ -3,12 +3,17 @@ using Core, Pixel, Gui
 // The name of the file a view shows, followed by the cross that closes it.
 //
 // A single view sets it in the strip, centred, as a quiet chip holding the name and its cross; a
-// grid cell sets it bare at the start of its reading line. Either way the cross follows the name
-// it closes. The name keeps its colour in the active cell: the frame alone tells which cell it is.
+// grid cell sets it at the start of its foot, the reading line or the Explorer's, in the shape of
+// the same chip without its ground. Either way the cross follows the name it closes.
+//
+// In a grid the chip of the active cell is outlined, as the current tab is in the strip, only
+// lighter: an outline with no raised ground. It is the one mark of the cell the keyboard works in.
 struct ViewerFileCaption
 {
     using wnd:  Wnd
     framed:     bool
+    cell:       bool
+    active:     bool
     icon:       Icon
     late title: *Label
     late close: *IconButton
@@ -25,6 +30,10 @@ impl IWnd for ViewerFileCaption
             let corner = .themeMetrics().corner_Chip
             painter.setAntialiased(true)
             painter.fillRoundRect(area, corner, corner, .themeColors().raised)
+        }
+        else if .cell and .active
+        {
+            paintActiveCellOutline(painter, me, area)
         }
 
         if .icon.isValid()
@@ -73,6 +82,26 @@ impl ViewerFileCaption
         }
 
         .title.toolTip = path
+    }
+
+    // Sets the chip of a grid cell: the shape of the strip's chip, without its ground.
+    mtd setCell(cell: bool)
+    {
+        if .cell != cell
+        {
+            .cell = cell
+            .invalidate()
+        }
+    }
+
+    // Outlines the chip of the active cell of a grid, or takes the outline away.
+    mtd markActive(active: bool)
+    {
+        if .active != active
+        {
+            .active = active
+            .invalidate()
+        }
     }
 
     // Sets the name on its chip in label ink, or bare in the faint ink of the line around it.
@@ -127,10 +156,31 @@ impl ViewerFileCaption
     }
 
     // The chip keeps as much air after the cross as above and under it.
-    private mtd frameTrailing()->f32 => .framed ? (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5 : 0
-    private mtd frameLeading()->f32  => .framed ? FrameLeading : 0
+    private mtd frameTrailing()->f32 => .framed or .cell ? (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5 : 0
+    private mtd frameLeading()->f32  => .framed or .cell ? FrameLeading : 0
     private mtd leadingRoom()->f32   => .frameLeading() + (.icon.isValid() ? .icon.sizeX + .themeMetrics().action_Gap : 0)
     private mtd trailingRoom()->f32  => .frameTrailing() + (.close.isLocallyVisible() ? CloseGap + CloseSize : 0)
+}
+
+// The ink that outlines what names the active cell of a grid: the ink of the current tab's
+// outline in the strip, here without the tab's raised ground.
+func activeCellOutline(wnd: *Wnd)->Color
+{
+    let colors = wnd.themeColors()
+    return Color.lerp(colors.raised, colors.arc, 0.72)
+}
+
+// Outlines `area` of `wnd` as the mark of the active cell: a rounded line drawn wholly inside the
+// area, so that no edge of it is cut by the bounds of the window.
+func paintActiveCellOutline(painter: *Painter, wnd: *Wnd, area: Math.Rectangle)
+{
+    let metrics = wnd.themeMetrics()
+    let stroke  = metrics.wnd_BorderSize
+    let corner  = metrics.corner_Chip
+    var rect    = area
+    rect.inflate(-stroke * 0.5)
+    painter.setAntialiased(true)
+    painter.drawRoundRect(rect, corner, corner, activeCellOutline(wnd), stroke)
 }
 
 func createViewCloseButton(parent: *Wnd)->*IconButton

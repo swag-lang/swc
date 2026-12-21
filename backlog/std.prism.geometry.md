@@ -1399,7 +1399,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   state, without changing which faces are culled.
 - Done when: both CPU and GPU culling routes preserve the
   silhouette through the change without blocking the frame.
-- Related: std.prism.shaders.082
 
 ### std.prism.geometry.088 — Keep exposed LOD coverage when a finer level arrives during a fade
 

@@ -198,6 +198,7 @@ struct Renderer
     drawnRegions:                        u32
     meshPageDraws:                       Array!{DrawItem}
     meshPageDrawLevels:                  Array!{u32}
+    visibilityChecks:                    Array!{u32}     // Capture variants checked per primitive during draw preparation.
     meshClusterRefine:                   Array!{f32}
     meshClusterDraws:                    Array!{u32}
     meshClusterResident:                 Array!{f32}

@@ -172,6 +172,95 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     }
 }
 
+// A late visibility pipeline must preserve the already drawable forward frame, including its
+// depth. Hold both the standalone capture and the capture integrated into the G-buffer.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().primitiveIds
+    {
+        return
+    }
+
+    let scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    let clear = Vector4{0, 0, 1, 1}
+
+    for screenSpace in [false, true]
+    {
+        if screenSpace and (gpu.features().maxColorImages < 4 or not Prism.ScreenSpaceLighting.supports(gpu.features()))
+        {
+            continue
+        }
+
+        for onGpu in [false, true]
+        {
+            if onGpu and not Prism.Renderer.supportsInstanceCulling(gpu.features())
+            {
+                continue
+            }
+
+            var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+            renderer.settings.samples = 1
+            renderer.settings.screenSpace.enabled = screenSpace
+            renderer.settings.screenSpace.occlusion.enabled = false
+            renderer.settings.screenSpace.reflections.enabled = false
+            renderer.settings.screenSpace.diffuse.enabled = false
+            renderer.settings.gpuCulling = onGpu
+            renderer.settings.gpuOcclusion = false
+            renderer.settings.visibilityBuffer = false
+            expect renderer.upload(ref scene)
+            for 4
+            {
+                device.waitForShaderCooks()
+                device.swapCooked()
+                expect renderer.render(ref world, camera, target, clear)
+            }
+
+            let forward = expect gpu.readTarget(target)
+            Swag.require(forward.pixelColor(48, 32).argb != forward.pixelColor(0, 0).argb)
+            Swag.require((livePasses(ref renderer, "instance culling") == 1) == onGpu)
+
+            renderer.visibilityInGBuffer = screenSpace
+            let capture = expect renderer.pipelineFor(ref renderer.primitives[0], .Visibility, false, false)
+            device.waitForShaderCooks()
+            device.swapCooked()
+            let handle = renderer.pipelines.handle(capture)
+            renderer.settings.visibilityBuffer = true
+            scope
+            {
+                let pipeline = expect device.pipeline(handle)
+                let layout   = pipeline.layout
+                Swag.require(expect renderer.materialPipelineReady(capture, ref renderer.pipelines))
+                pipeline.layout = cast(Prism.Vulkan.VkPipelineLayout, 0)
+                defer (expect device.pipeline(handle)).layout = layout
+
+                let before = device.stats()
+                expect renderer.render(ref world, camera, target, clear)
+                let pending = expect gpu.readTarget(target)
+                Swag.require(pending.pixels.toSlice() == forward.pixels.toSlice(), "pending visibility changed forward coverage or shading")
+                Swag.require(not renderer.visibilityFrame)
+                Swag.require(livePasses(ref renderer, screenSpace ? "depth copy" : "depth prepass") == 1)
+                let after = device.stats()
+                Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+            }
+
+            expect renderer.render(ref world, camera, target, clear)
+            let captured = expect gpu.readTarget(target)
+            Swag.require(renderer.visibilityFrame and renderer.visibilityInGBuffer == screenSpace)
+            Swag.require(captured.pixelColor(48, 32).argb != captured.pixelColor(0, 0).argb)
+        }
+    }
+}
+
 // A storage range can hold the decoded pixels of a view while its software tail needs more.
 // A larger view exceeds the range even for the hardware resolve. Both still draw every surface.
 #[Swag.TestTag("integration.renderer.vulkan")]

@@ -708,6 +708,11 @@ private impl Renderer
         {
             jobs.precede(begin, handover)
             jobs.precede(begin, table)
+            if filter.active and input.settings.visibilityBuffer and .deferredPipelines
+            {
+                jobs.precede(table, prepared.draws)
+            }
+
             jobs.precede(prepared.lists, view)
             jobs.precede(prepared.sort, view)
         }

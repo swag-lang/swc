@@ -151,13 +151,17 @@ internal impl Renderer
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
     // page of the page pool ([[ClusterPagePool]]).
-    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false)->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false,
+                    baseOnly = false, plainGBuffer = false)->u32 fail
     {
         // A joint capture has a single pipeline and readiness state for both consumers.
         let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
+        let integratedCapture = pass == .GBuffer and .visibilityInGBuffer and not plainGBuffer
 
+        // Integrated capture and the ordinary G-buffer keep separate cached indices.
         // A paged primitive is never deformed: its paged pipelines take the deformed slots.
-        let slot     = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed or paged ? 1 : 0)
+        let family   = integratedCapture ? ShadingPass.Visibility : pass
+        let slot     = (cast(u64, family) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed or paged ? 1 : 0)
         let textures = .materials[gpu.material].viewTextures
         var bits     = gpu.key | textures
         if cellFade
@@ -171,7 +175,7 @@ internal impl Renderer
         }
 
         var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
-        if pass == .GBuffer and .visibilityInGBuffer
+        if integratedCapture
         {
             key.bits |= ShaderKey.VisibilityBit
         }

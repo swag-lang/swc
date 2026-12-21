@@ -111,6 +111,97 @@ internal impl Renderer
         return try .cameraPipelinesReady(pipelines, optional: true)
     }
 
+    // Request each active capture variant once. An integrated capture also keeps the ordinary
+    // G-buffer pipeline ready, so a later fallback still writes the depth and material guides.
+    private mtd checkVisibilityDraw(primitive: u32, mirrored, deformed, cellFade, paged: bool)->bool fail
+    {
+        let gpu = ref .primitives[primitive]
+        if .materials[gpu.material].transparent
+        {
+            return true
+        }
+
+        let variant = (mirrored ? 1_u32 : 0) | (deformed ? 2_u32 : 0) |
+                      (cellFade ? 4_u32 : 0) | (paged ? 8_u32 : 0)
+        let bit = 1_u32 << variant
+        if .visibilityChecks[primitive] & bit
+        {
+            return true
+        }
+
+        .visibilityChecks[primitive] |= bit
+        let capture = try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade, paged)
+        var ready   = try .materialPipelineReady(capture, ref .pipelines, optional: true)
+        if .visibilityInGBuffer
+        {
+            let base = try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade, paged, plainGBuffer: true)
+            ready = (try .materialPipelineReady(base, ref .pipelines)) and ready
+        }
+
+        return ready
+    }
+
+    // The visibility buffer can replace camera depth only after every opaque draw can capture.
+    // Cover the CPU draw list, queued cluster cuts, and the buckets generated from GPU instances.
+    private mtd visibilityDrawsReady(world: *const RenderWorld, frame: maybe *const CameraFrame)->bool fail
+    {
+        .visibilityChecks.resize(.primitives.count)
+        .visibilityChecks.fill(0)
+        var ready = true
+        for item, index in .drawItems where item.primitive < .primitives.count
+        {
+            let level = .meshPageDrawLevels.isEmpty() ? NoLevel : .meshPageDrawLevels[index]
+            if level == NoLevel and not .primitives[item.primitive].indexCount
+            {
+                continue
+            }
+
+            let paged    = level != NoLevel and .meshLevels[level].packed
+            let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
+            ready = (try .checkVisibilityDraw(item.primitive, world.mirrored[item.instance], deformed, world.cellFades[item.instance] != 0, paged)) and ready
+        }
+
+        for entry, index in .gpuCulling.clusterItems where .gpuCulling.clusterViews[index].flags & ClusterCutView.Draw
+        {
+            ready = (try .checkVisibilityDraw(entry.item.primitive, entry.mirrored, false, false, true)) and ready
+        }
+
+        if let requested = frame where requested.gpuCulling
+        {
+            let counts = .drawTable().meshCounts.toSlice()
+            let seeds  = .gpuCulling.cutsOnGpu ? requested.clusterSeeds : null
+            for mesh in .meshFirst.count - 1
+            {
+                for mirror in 2
+                {
+                    let at = mesh * 2 + mirror
+                    if at >= counts.count or not counts[at]
+                    {
+                        continue
+                    }
+
+                    for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1]
+                    {
+                        let seeded = seeds and primitive < seeds.seeds.count and seeds.seeds[primitive] and
+                                     not .gpuCulling.keepsClassicCamera(primitive, mirror ? 2 : 1) and .seedsClusterCut(primitive)
+                        if seeded
+                        {
+                            ready = (try .checkVisibilityDraw(primitive, mirror != 0, false, false, true)) and ready
+                        }
+
+                        if .cullPrimitives[primitive] or
+                           (seeded and .gpuCulling.cut.cameraGates and .primitives[primitive].levelCount)
+                        {
+                            ready = (try .checkVisibilityDraw(primitive, mirror != 0, false, false, false)) and ready
+                        }
+                    }
+                }
+            }
+        }
+
+        return ready
+    }
+
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
     mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool,
                      screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null) fail
@@ -139,17 +230,28 @@ internal impl Renderer
         .multisample         = multisample
         .punctualOnly        = punctualOnly
         .pointLightsOnly     = pointLightsOnly
+        .visibilityFrame     = false
+        .visibilityInGBuffer = false
+        .meshFrame           = .meshClustersFor(ref .settings)
+        try .expandClusterDraws(world, viewProjection, screenSpace, frame)
+
         .visibilityFrame     = .supportsVisibilityBuffer() and
                                VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
         .visibilityInGBuffer = screenSpace and .visibilityFrame and .device.features().maxColorImages >= 4
         if let device = .deferredPipelines where .visibilityFrame
         {
-            if device.caps.compute and not .visibilityTiles.ready()
+            if not try .visibilityDrawsReady(world, frame)
+            {
+                .visibilityFrame     = false
+                .visibilityInGBuffer = false
+            }
+
+            if .visibilityFrame and device.caps.compute and not .visibilityTiles.ready()
             {
                 .visibilityTiles.adoptPipelines(device)
             }
 
-            if not .visibilityInGBuffer and .settings.softwareRaster and device.caps.compute and
+            if .visibilityFrame and not .visibilityInGBuffer and .settings.softwareRaster and device.caps.compute and
                device.caps.indirect and device.caps.fragmentInt64Atomics and not .visibilityRaster.ready()
             {
                 .visibilityRaster.adoptPipelines(device)
@@ -157,9 +259,6 @@ internal impl Renderer
         }
 
         let softwareRaster = .visibilityFrame and not .visibilityInGBuffer and .softwareRasterFor(ref .settings)
-        .meshFrame = .meshClustersFor(ref .settings)
-        try .expandClusterDraws(world, viewProjection, screenSpace, frame)
-
         .drawKeys.clear()
         .transparentKeys.clear()
         .drawPipelines.clear()

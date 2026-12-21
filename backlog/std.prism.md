@@ -840,8 +840,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
   compute queue when available. Independent graphics passes can submit ahead of the first pass
   that waits on compute. A consumer waits for its latest required producer on each queue,
-  allowing later independent producer work to overlap. Ray scene builds, probe updates and
-  the G-buffer run on graphics. In a multi-view batch, ray builds read uploads and reuse
+  allowing later independent producer work to overlap. Ray scene builds, probe scheduling
+  and tracing, and the G-buffer run on graphics. In a multi-view batch, ray builds read uploads and reuse
   acceleration structures read by earlier views on that queue. On Sponza's atrium at 640x360 High, lavapipe spends
   about 60 ms tracing probes and 51 ms drawing the G-buffer. It exposes one queue.
   On first use of an imported resource the graph starts on the consuming queue. Its wait list
@@ -857,27 +857,31 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   31.5 to 23.1 MB on the vitrine at High, from 13.7 to 12.5 MB on Sponza at Medium and from 26.6 to
   22.7 MB on Sponza at High (busiest pass 21.4 MB), with no state mismatch, no validation or
   synchronization message and no allocation in a steady frame.
-- Evidence: an Intel Arc prototype overlapped the G-buffer with probe relocation and atlas blends
-  by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
-  between compute runs while the graphics controls matched.
-  [Queue experiment](../bench/render-benchmark/reports/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
-- Evidence: the built-in passes use the graphics queue. In a Release Vulkan camera orbit at
-  1280x720 on Intel Arc, every timed Crytek Sponza pass ran on graphics and the median GPU
+- Evidence: on Intel Arc, the render graph releases probe relocation
+  and atlas blending after culling and returns their inputs and volume to graphics before
+  shading. On the fixed Bistro Scooter view at 1328x747 High, the G-buffer overlaps the blends
+  by 0.93 ms at the median across 210 frames. GPU frame extent rises from 55.67 to 57.77 ms
+  and display rate falls from 17.39 to 16.98 FPS. The Vulkan queue comparison matches pixels
+  over repeated probe updates and passes synchronization validation. The asynchronous path
+  provides the cross-queue handoff needed to investigate the rest of the probe update.
+- Baseline: before moving the blends, every timed pass of a Release Vulkan Crytek Sponza
+  camera orbit at 1280x720 on Intel Arc ran on graphics and the median GPU
   extent was 25.7 ms. The pool reuses lifetimes in declaration order, and the first use of a
   resource assumes the queue of that pass. Moving probe updates beside geometry requires
   dependencies for pool reuse, histories across frames and graphics uploads. Measure the
   full GPU extent to account for barriers and contention.
 - On the fixed Bistro Scooter view at 1328x747 High, the probe update is 2.27 ms
   and the independent camera geometry is 6.49 ms, summed per frame before taking
-  their medians. Both run on graphics. The final gather reads this frame's G-buffer
+  their medians on graphics. The final gather reads this frame's G-buffer
   and its result is needed by opaque shading. Its cell and world-cache refreshes
   write data for later frames and take 2.73 ms together.
 - Next: carry the queue and completion ticket of imported resources across uploads
   and frames, including separate color and depth ownership for targets. Validate
   upload-to-build and previous-frame read-to-rebuild dependencies for the ray scene
-  on distinct queue families. Isolate the probe blend mismatch before moving probe
-  updates beside camera geometry. Then measure total frame time and compare the
-  converged images. Keep the gather cache refreshes outside this frame's shading
+  on distinct queue families. Trace inputs that the G-buffer also reads need shared
+  queue access to overlap the probe trace with geometry. Measure the submission cost
+  and total GPU extent to establish a frame-time gain. Keep the
+  gather cache refreshes outside this frame's shading
   dependencies by waiting at their first reader in the next frame.
   Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not
   placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.

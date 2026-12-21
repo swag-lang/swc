@@ -79,14 +79,8 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.017 — Share cube texel work across the irradiance coefficients
 
-- Evidence: `irradiance.frag` projects one spherical harmonic coefficient per fragment
-  in a nine-pixel row. Each fragment independently walks the cube, fetches radiance,
-  reconstructs the direction and computes the exact texel solid angle. At face size 32,
-  the nine fragments issue 55,296 source sample calls for 6,144 distinct texels.
-- Next: compare a tiled projection that shares radiance, direction and solid angle
-  across all nine coefficients, then reduces the partial sums. Keep the existing draw
-  available for devices without the required compute support. Measure cold environment
-  bakes and compare coefficients against the existing projection.
+- Next: time cold environment bakes with the shared compute projection and the
+  fragment fallback on the same adapter, including a small bright emitter.
 - Done when: the cold irradiance bake is faster and preserves the response to a uniform
   environment and a small bright emitter.
 - Related: std.prism.materials.001, std.prism.validation.008

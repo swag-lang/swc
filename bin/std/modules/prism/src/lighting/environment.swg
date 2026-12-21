@@ -237,8 +237,8 @@ private struct FilterConstants
 // every environment, [[Prism.EnvironmentBaker.brdfTable]]. [[Prism.EnvironmentBaker.bake]] turns
 // an equirectangular radiance image into an [[Prism.Environment]]. The `record` methods put each
 // step in a command list, so that a reflection or lighting probe that draws its own radiance cube
-// prefilters it with the same passes, inside its frame. Every pass draws through the device
-// contract, without compute shaders.
+// prefilters it with the same passes, inside its frame. Baking projects the diffuse light in
+// compute when storage textures are supported. The recording methods also work without compute.
 //
 // With [[Prism.EnvironmentBakerOptions.cache]], the baker publishes the BRDF table and each
 // environment it bakes to that cook cache, and reads them back instead of computing them
@@ -258,6 +258,7 @@ struct EnvironmentBaker
     equirectPipeline:   PipelineHandle
     specularPipeline:   PipelineHandle
     irradiancePipeline: PipelineHandle
+    internal projection: PipelineHandle
     sheenPipeline:      PipelineHandle
     equirectSampler:    SamplerHandle     // Wraps around the horizon, clamps at the poles.
     cubeSampler:        SamplerHandle     // Trilinear, clamped.
@@ -336,6 +337,13 @@ impl EnvironmentBaker
         result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false, name: "equirect.frag")
         result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false, name: "specular.frag")
         result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true, name: "irradiance.frag")
+        if features.compute and features.storageTextures
+        {
+            let projection = passSource(cast(string, IrradianceShader), true, true)
+            result.projection = try device.createComputePipeline({shaders: {glslCompute: projection, name: "irradiance.comp"},
+                                                                  pushConstantBytes: cast(u32, #sizeof(FilterConstants))})
+        }
+
         result.sheenPipeline      = try result.createPass(cast(string, SheenShader), withIbl: false, name: "charlie.frag")
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
@@ -361,6 +369,10 @@ impl EnvironmentBaker
         .device.destroyPipeline(.equirectPipeline)
         .device.destroyPipeline(.specularPipeline)
         .device.destroyPipeline(.irradiancePipeline)
+        if .projection.id
+        {
+            .device.destroyPipeline(.projection)
+        }
         .device.destroyPipeline(.sheenPipeline)
         .device.destroyDescriptor(.equirectEntry)
         .device.destroyDescriptor(.cubeEntry)
@@ -449,7 +461,18 @@ internal impl EnvironmentBaker
         .recordEquirect(ref .commands, equirectEntry, result.radiance, maxValue)
         .recordSpecular(ref .commands, result.radiance, result.specular, options.specularSamples)
         .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
-        .recordIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize)
+        var output: Descriptor
+        defer if output.index
+        {
+            .device.destroyDescriptor(output)
+        }
+
+        if .projection.id
+        {
+            output = try .device.createStorageTextureDescriptor(result.irradiance, 0)
+        }
+
+        .projectIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize, output)
         let lists: [1] *const CommandList = [ref .commands]
         discard try .device.submit(SubmitDesc{lists: lists})
         if cache
@@ -572,17 +595,35 @@ impl EnvironmentBaker
     // [[Prism.EnvironmentBaker.recordSpecular]].
     mtd recordIrradiance(commands: *CommandList, source: CubeMap, destination: TextureHandle, sampleSize: u32)
     {
-        drawInto(commands, destination)
+        .projectIrradiance(commands, source, destination, sampleSize, {})
+    }
+
+    private mtd projectIrradiance(commands: *CommandList, source: CubeMap, destination: TextureHandle, sampleSize: u32, output: Descriptor)
+    {
         var level = 0_u32
         while level + 1 < source.levels and (source.size >> level) > Math.max(sampleSize, 1)
         {
             level += 1
         }
 
+        let constants = FilterConstants{[0, 0, cast(s32, Math.max(source.size >> level, 1)), cast(s32, output.index)],
+                                        {0, cast(f32, level), 9, Swag.F32.Max}, [source.entry.index, .cubeEntry.index]}
+        if output.index
+        {
+            var barrier = Barrier.ofTexture(destination, .ShaderRead, .ShaderWrite)
+            barrier.discardContent = true
+            commands.barrier(barrier)
+            commands.setPipeline(.projection)
+            commands.setPushConstants(constants)
+            commands.dispatch(1)
+            rest(commands, destination, .ShaderWrite)
+            return
+        }
+
+        drawInto(commands, destination)
         commands.beginTexturePass({destination}, {})
         commands.setPipeline(.irradiancePipeline)
-        commands.setPushConstants(FilterConstants{[0, 0, cast(s32, Math.max(source.size >> level, 1)), 0], {0, cast(f32, level), 9, Swag.F32.Max},
-                                                  [source.entry.index, .cubeEntry.index]})
+        commands.setPushConstants(constants)
         commands.draw(3)
         commands.endPass()
         rest(commands, destination, .ColorTarget)
@@ -632,7 +673,7 @@ impl EnvironmentBaker
     // Creates the 9 by 1 texture that receives spherical-harmonic coefficients.
     func createIrradiance(device: IDevice)->TextureHandle fail
     {
-        return try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+        return try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true, storage: device.features().compute and device.features().storageTextures}, [])
     }
 }
 
@@ -839,9 +880,14 @@ private impl EnvironmentBaker
 
     // Returns the fragment stage of a filter pass: the BRDF and filter code, the environment
     // functions that need no environment with `withIbl`, then `fragment`.
-    func passSource(fragment: string, withIbl: bool)->String
+    func passSource(fragment: string, withIbl: bool, project = false)->String
     {
         var result = String.from("#version 450\n")
+        if project
+        {
+            result += "#define PRISM_PROJECT_CUBE\n"
+        }
+
         result += cast(string, BrdfSource)
         result += cast(string, FilterSource)
         if withIbl

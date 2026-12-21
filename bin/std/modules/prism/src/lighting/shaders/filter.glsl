@@ -29,10 +29,12 @@ vec3 cubeDirection(int face, vec2 uv)
 
 // Returns the position of the fragment on the face or table drawn, from -1 to 1. The first row of
 // the level is the row of `t` zero on every backend.
+#ifndef PRISM_PROJECT_CUBE
 vec2 faceCoordinate()
 {
     return gl_FragCoord.xy / filterParams.z * 2.0 - 1.0;
 }
+#endif
 
 // Returns the base-two radical inverse of `bits`, the second Hammersley coordinate.
 float radicalInverse(uint bits)

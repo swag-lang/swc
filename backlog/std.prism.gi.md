@@ -3006,3 +3006,51 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: history responds promptly on both transitions
   and settled frames in the same mode keep their accumulation.
 - Related: std.prism.gi.034, std.prism.gi.114
+
+### std.prism.gi.127 — Keep zero-coverage emissive triangles out of light proposals
+
+- Evidence: the proposal table scores emissive triangles
+  by nominal power, area and sidedness. A quad with constant
+  zero alpha can therefore receive 100 shares against one
+  share for a visible emitter of the same area, although
+  shader evaluation rejects the transparent quad's light.
+- Next: compare identical receivers with and without a
+  zero-coverage emissive quad. Measure the accepted proposal
+  count and noise. Give known invisible emission zero weight
+  while retaining support for regions with unknown coverage.
+- Done when: adding an invisible emitter does not consume
+  the visible lights' proposal budget, and partially covered
+  emitters remain sampleable.
+- Related: std.prism.gi.045
+
+### std.prism.gi.128 — Respect emissive texture addressing in light proposal weights
+
+- Evidence: the CPU power estimate always wraps emissive
+  UVs and reads a nearest texel. Rays sample the authored
+  texture sampler. A clamp-to-edge panel mapped to U=2.1 can
+  emit the white right edge while the proposal estimate reads
+  black near the left edge and uses its one-percent floor.
+- Next: compare two equal-power panels, one using that map
+  and one with constant white emission. Compare weights with
+  clamp, repeat and mirrored repeat and use the relevant
+  sampling rules when estimating power.
+- Done when: equal emitted power produces comparable weights
+  and clamped or mirrored coordinates no longer skew the
+  proposal budget away from the visible emitter.
+- Related: std.prism.gi.127
+
+### std.prism.gi.129 — Reproject glossy glass using its sampled reflection plane
+
+- Evidence: a glossy glass ray reflects around its sampled
+  microfacet normal, but temporal motion mirrors the recorded
+  hit around the receiver's unsampled normal. At a 15-degree
+  tilt, a central ray can get a laterally shifted virtual
+  point and import neighboring history even on an axial dolly.
+- Next: freeze a glossy sample on a flat pane reflecting a
+  high-contrast edge, and dolly along the camera axis. Mirror
+  its finite hit and sky direction consistently with the
+  sampled plane and compare with a smooth pane.
+- Done when: motion follows the sampled reflection without
+  sliding along a stationary pane, and matching history
+  still accumulates for both smooth and glossy finishes.
+- Related: std.prism.gi.106, std.prism.gi.110

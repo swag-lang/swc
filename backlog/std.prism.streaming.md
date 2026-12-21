@@ -1928,3 +1928,67 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   loader releases their resources without delaying unrelated
   meshes.
 - Related: std.prism.streaming.013, std.prism.streaming.073
+
+### std.prism.streaming.086 — Consume final GPU demand while servicing without draws
+
+- Evidence: a completed instance-demand or cluster-cut readback
+  is consumed when a later draw reuses the frame slot. Streaming
+  service alone uses earlier CPU and cached GPU samples. Assets
+  first selected by the final GPU-culling pass can therefore
+  stay below the requested residency while the camera is idle.
+- Next: render a last view containing a newly visible GPU-seeded
+  mesh, finish its GPU work and then call only streaming service.
+  Collect its completed feedback once and associate it with the
+  view batch that produced it.
+- Done when: textures and cluster pages from the last view
+  advance without another draw and service reaches idle after
+  consuming its final feedback.
+- Related: std.prism.streaming.055, std.prism.geometry.034
+
+### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity
+
+- Evidence: instance demand readbacks check the primitive count
+  and culling revision. Cluster readbacks check the table
+  generation. Neither separates the previous camera from the
+  new one after a cut in the same view. Old coverage can enter
+  the new batch with the view's current weighting and take
+  priority over the newly visible geometry or textures.
+- Next: teleport one of two named GPU-culled cameras from one
+  asset set to another, leaving the other camera fixed. Repeat
+  with a sharp resolution change and preserve the producing
+  view's extent and demand generation in each readback.
+- Done when: obsolete feedback cannot raise demand after the
+  discontinuity and valid feedback from the fixed view survives.
+- Related: std.prism.streaming.023, std.prism.streaming.086
+
+### std.prism.streaming.088 — Finish retiring idle pack sources during deferred service
+
+- Evidence: a mesh plan can retire one pack per service pass
+  while the loader is idle. The service predicate omits the
+  retirement queue and worker, so further idle packs can remain
+  allocated after all deliveries settle. A cancelled image read
+  can also free a lease without increasing the delivery count
+  used to schedule another collection.
+- Next: queue two mesh pack retirements and complete a cancelled
+  image read while continuing only service calls. Track eligible
+  retirements as pending service work until their source leases
+  and staging memory are released.
+- Done when: every eligible pack retires before service reports
+  settled with no new render or asset requests.
+- Related: std.prism.streaming.028, std.prism.streaming.039
+
+### std.prism.streaming.089 — Acknowledge image deliveries only after the planner drains them
+
+- Evidence: publication updates the scheduler's image delivery
+  watermark before acquiring the image plan and loader. If
+  admission skips images while their planner is in flight,
+  a header completed after the planner's harvest can already
+  be counted without installation. An empty finished plan then
+  leaves service with no wake signal for that ready result.
+- Next: pause the planner after it pumps the loader, complete
+  an outstanding header and run a mesh-only service step.
+  Resume the empty plan and service again. Acknowledge only
+  the deliveries drained by an accepted image pass.
+- Done when: the header installs and its initial mip is
+  requested using service calls alone.
+- Related: std.prism.streaming.050, std.prism.streaming.055

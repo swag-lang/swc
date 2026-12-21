@@ -121,7 +121,7 @@ private struct ReadDispatcher
 {
     executor: Executor
     decoders: [8] Executor
-    nextDecoder: AtomicValue!{u32}
+    decoderBusy: u32      // Slots reserved by the loader under its mutex.
     decoderCount: u32
     work:     Work
     mutex:    Mutex
@@ -272,6 +272,7 @@ internal enum RequestFailureKind
 #[Swag.NoCopy]
 struct LoadEntry
 {
+    decodeWorker: u32 = Swag.U32.Max
     profileStage:       string = ""
     read:               Read
     work:               Work
@@ -1659,8 +1660,7 @@ private impl Loader
             var executor: maybe *Executor
             if let dispatcher = .dispatcher where dispatcher.decoderCount
             {
-                let index = dispatcher.nextDecoder.add(1) % dispatcher.decoderCount
-                executor = ref dispatcher.decoders[index]
+                executor = ref dispatcher.decoders[entry.decodeWorker]
             }
 
             entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority, executor)
@@ -1676,6 +1676,14 @@ private impl Loader
         .statistics.waiting  -= 1
         .statistics.decoding += 1
         .decodesInFlight     += 1
+        if let dispatcher = .dispatcher where dispatcher.decoderCount
+        {
+            let open = ((1_u32 << dispatcher.decoderCount) - 1) & ~dispatcher.decoderBusy
+            Swag.assert(open != 0, "a reserved decode needs a free worker")
+            entry.decodeWorker = Math.trailingZeros(open)
+            dispatcher.decoderBusy |= 1_u32 << entry.decodeWorker
+        }
+
         return entry
     }
 
@@ -1798,6 +1806,12 @@ private impl Loader
             let publishing = profile.now()
             .decodesInFlight     -= 1
             .statistics.decoding -= 1
+            if let dispatcher = .dispatcher where entry.decodeWorker < dispatcher.decoderCount
+            {
+                dispatcher.decoderBusy &= ~(1_u32 << entry.decodeWorker)
+                entry.decodeWorker = Swag.U32.Max
+            }
+
             if entry.cancelled.isRaised()
             {
                 .staging.give(inflated)

@@ -972,3 +972,36 @@ impl Streaming.ISource for ManualWaitSource
     loader.release(small)
     Swag.require(loader.stats().stagingBytes == 0 and loader.stats().stagingCapacity == 8 * 1024)
 }
+
+// A second worker takes the next decode while the first is still occupied.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Test Loader", decodeWorkers: 2)
+    var started = Core.Sync.Event.create()
+    var release = Core.Sync.Event.create()
+    defer release.signal()
+
+    let long = loader.request({decode: func|ref started, ref release|(_: *Streaming.DecodeContext) fail
+    {
+        started.signal()
+        Swag.require(try release.waitFor(Core.Time.Duration.fromMilliseconds(10_000)))
+    }})
+    Swag.require(expect started.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+    let short = loader.request({decode: func||(_: *Streaming.DecodeContext) fail {}})
+    loader.waitFor(short)
+    var next = Core.Sync.Event.create()
+    let third = loader.request({decode: func|ref next|(_: *Streaming.DecodeContext) fail { next.signal() }})
+    let completed = expect next.waitFor(Core.Time.Duration.fromMilliseconds(2_000))
+    release.signal()
+    loader.waitFor(long)
+    loader.waitFor(third)
+    Swag.require(completed)
+    loader.release(long)
+    loader.release(short)
+    loader.release(third)
+}

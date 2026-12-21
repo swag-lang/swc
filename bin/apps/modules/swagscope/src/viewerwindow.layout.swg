@@ -222,12 +222,16 @@ impl ViewerWindow
             path = explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
         }
 
+        // A folder cell of a grid names its folder at the start of the Explorer's foot, with the
+        // cross that closes it, as a file cell does on its reading line. A single folder view
+        // shows its path in its own header and names nothing.
         let name = path.count == 0 ? path : (Path.fileName(path) orelse path)
-        if not .hasViewCaption() or exploring or name.count == 0
+        if not .hasViewCaption() or (exploring and not footer) or name.count == 0
         {
             caption.hide()
             caption.close.hide()
             .readingLine.computeLayout()
+            .explorer?.layoutFoot()
             return
         }
 
@@ -236,18 +240,27 @@ impl ViewerWindow
         caption.close.toolTip = viewCloseHint(name, action, shortcut)
         caption.close.show()
 
-        let parent = footer ? cast(*Wnd, .readingLine) : cast(*Wnd, me)
+        var parent = footer ? cast(*Wnd, .readingLine) : cast(*Wnd, me)
+        if exploring
+        {
+            parent = (unwrap .explorer).foot
+        }
+
         if caption.parent != parent
         {
             caption.setParent(parent)
         }
 
         let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
+        let size  = themeRowIconSize(.themeMetrics())
         .refreshFollowLink(footer)
-        caption.setFile(path, label, .fileNameIcon(name, themeRowIconSize(.themeMetrics())))
+        caption.setFile(path, label, exploring ? .theme().icon(.Folder, size) : .fileNameIcon(name, size))
         caption.setFramed(not footer)
+        caption.setCell(footer)
+        caption.markActive(footer and .workspace!.marksActiveCell(me))
         caption.show()
         .readingLine.computeLayout()
+        .explorer?.layoutFoot()
         if footer
         {
             return

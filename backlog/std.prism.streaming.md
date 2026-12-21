@@ -1012,19 +1012,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   residency is published.
 - Related: std.prism.streaming.001, std.prism.streaming.003
 
-### std.prism.streaming.016 — Choose a consistent upload format for streamed KTX2 mips
+### std.prism.streaming.016 — Use one planned and decoded format for streamed KTX2 mips
 
-- Evidence: `appendLevel` selects native blocks or RGBA8 separately for
-  each mip. A bottom-up BC1 texture with heights 8, 4, 2 and 1 can
-  turn the first two levels in block form only. The tail decode then
-  sees both formats and rejects the texture even though every level
-  can be decoded.
-- Next: choose the representation for the entire chain before publishing
-  its tail, as the eager importer does. Compare eager and deferred loads
-  of an asymmetric, bottom-up texture at each mip, and retain a
-  top-down native-block control.
-- Done when: the whole streamed chain uploads with one format and
-  renders the same orientation as eager loading at every mip.
+- Evidence: `appendLevel` selects native blocks or RGBA8 separately
+  for each mip. A bottom-up BC1 tail can mix block-compatible and
+  decoded levels and reject the combined result. Before publication,
+  `expectedFormat` can also budget a BC4 image used as color at
+  eight bytes per block even when the decode must deliver RGBA8.
+- Next: choose the representation for the entire chain before
+  requesting levels and use it to estimate residency. Compare eager
+  and deferred loading of bottom-up BC1, native top-down BC1 and a
+  BC4 color binding that requires decoding.
+- Done when: all streamed mips agree with eager orientation and
+  the pre-admission byte costs match the delivered format.
 - Related: std.prism.streaming.001
 
 ### std.prism.streaming.017 — Read back only measured instance demand
@@ -1599,3 +1599,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: service returns false after both settle, then
   resumes for new requests, budget changes or pending deliveries.
 - Related: std.prism.streaming.003, std.prism.streaming.011
+
+### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
+
+- Evidence: a streamed mesh can retain its source ticket and
+  open a transfer draft before allocating the first GPU buffer.
+  When that allocation is denied, sealing the draft still
+  records barriers and submits it without a copy. The draft
+  occupies one of the four in-flight slots until the GPU
+  releases its ticket.
+- Next: reject the first allocation with no other transfer work,
+  then test a refusal after another delivery recorded a copy.
+  Release copyless drafts without a GPU submission and handle
+  their retirement bookkeeping.
+- Done when: failed empty drafts release their claims promptly
+  and batches with recorded copies still complete in order.
+- Related: std.prism.streaming.003, std.prism.streaming.056
+
+### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
+
+- Evidence: an unchunked delivery debits the frame's upload
+  budget before allocating geometry. If the first allocation
+  fails, admission retains the debit even though no data was
+  written. With 16 MiB of upload room, a rejected 12 MiB
+  delivery can defer a separate 6 MiB base that fits on the device.
+- Next: inject a budget refusal before the first copy and
+  attempt the fitting base on the same pass. Account for bytes
+  actually recorded, including an error after a partial write.
+- Done when: failed first allocations leave room for other
+  deliveries and recorded copies still count against the budget.
+- Related: std.prism.streaming.052, std.prism.streaming.058

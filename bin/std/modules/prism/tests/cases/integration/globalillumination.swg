@@ -1160,6 +1160,73 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     return result
 }
 
+// Small injected limits let the real scheduler cross its dispatch boundaries on an ordinary
+// device. Full updates and fixed rays have independent limits and advance through the grid.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    const GroupsX = 5_u32
+    const GroupsY = 7_u32
+    const Counts  = [4_u32, 4, 4]
+    const Probes  = Counts[0] * Counts[1] * Counts[2]
+    device.limits.maxComputeWorkGroupCount[0] = GroupsX
+    device.limits.maxComputeWorkGroupCount[1] = GroupsY
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    let scene    = redWallYard()
+    var renderer = expect giRenderer(gpu, Counts, 1)
+    renderer.settings.globalIllumination.raysPerProbe = 64
+    renderer.settings.globalIllumination.rayBudget    = Probes * 64
+    renderer.settings.globalIllumination.useRadianceCache = false
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let camera = giCamera({0.5, 0, 0}, 3)
+
+    var served: Array!{bool}
+    served.resize(Probes)
+    var remaining = Probes
+    for frame in (Probes + GroupsX - 1) / GroupsX
+    {
+        let batch = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+        for probe in batch.full where not batch.status[probe].current
+        {
+            Swag.require(not served[probe])
+            served[probe] = true
+            remaining -= 1
+        }
+
+        Swag.require(batch.full.count <= GroupsX, "the blend dispatch exceeded its group limit")
+        if frame == 0
+        {
+            Swag.require(batch.full.count == GroupsX, "the first blend dispatch left available room unused")
+        }
+    }
+
+    Swag.require(remaining == 0, "the group limit starved a fresh probe")
+    fillProbes(gpu, ref renderer, .Inactive, 0)
+    let dormant = scheduledFrame(gpu, ref renderer, ref world, camera, target)
+    Swag.require(dormant.full.isEmpty() and dormant.partial.count == GroupsY, "the fixed-ray trace exceeded its group limit")
+
+    var cacheRenderer = expect giRenderer(gpu, Counts, 1)
+    cacheRenderer.settings.globalIllumination.raysPerProbe = 64
+    cacheRenderer.settings.globalIllumination.rayBudget    = Probes * 64
+    cacheRenderer.settings.globalIllumination.useRadianceCache = true
+    expect cacheRenderer.upload(scene)
+    let cached = scheduledFrame(gpu, ref cacheRenderer, ref world, camera, target)
+    Swag.require(cacheRenderer.globalIllumination.volume.rayCapacity() == GroupsX * 64,
+                 "the cache dispatch exceeded its group limit")
+    Swag.require(cached.full.count == GroupsX)
+}
+
 // The schedule pass lists the probes of each frame by priority within the ray budget, as the CPU
 // statement of the rule does from the same probe data. Every probe starts fresh and is served once
 // in the first round; then the inactive probes, high above the yard and under its ground, trace

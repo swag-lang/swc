@@ -2535,22 +2535,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   retaining probe lighting, positions and scheduling progress.
 - Related: std.prism.gi.001, std.prism.gi.033
 
-### std.prism.gi.048 — Fit probe trace and update dispatches within device limits
-
-- Evidence: `probeschedule.comp` writes one trace group row and one
-  irradiance or visibility update group per fully scheduled probe.
-  A legal 32 by 16 by 64 grid with two cascades, 64 rays per probe
-  and a budget of 4,194,304 rays can schedule 65,536 full updates.
-  Its atlas fits a 16K device, but those dispatch dimensions exceed
-  a 65,535 group limit. The optional cache also dispatches one X
-  group per 64 ray slots.
-- Next: validate dispatch arguments at, below and above the device
-  limit. Split or reshape large dispatches, or cap per-frame work
-  while advancing the schedule for the remaining probes.
-- Done when: trace, cache and blend dispatches respect the device
-  limits and every scheduled probe completes without starvation.
-- Related: std.prism.gi.033, std.prism.gi.046
-
 ### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
 
 - Next: factor-only and vertex-alpha holes are rejected by the CPU

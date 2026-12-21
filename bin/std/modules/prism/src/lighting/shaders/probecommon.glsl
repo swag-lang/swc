@@ -40,6 +40,9 @@ PRISM_PUSH_CONSTANTS
     uint data;         // Probe data (buffer), written by the relocation pass.
     uint target;       // Storage image the pass writes, Rgba16Float or Rg16Float.
     uint cache;        // Persistent world-space radiance cache.
+    uint maxFull;      // Full trace rows and atlas blend groups.
+    uint maxPartial;   // Fixed-ray trace rows.
+    uint maxListed;    // Probe slots covered by the relocation groups.
 } push;
 #define probePushVolume push.volume
 #define probePushRays   push.rays

@@ -79,11 +79,14 @@ enum ProbeStage
 // Push constants of the probe passes: see `shaders/probecommon.glsl`.
 struct ProbePushConstants
 {
-    volume: u32
-    rays:   u32
-    data:   u32
-    target: u32
-    cache:  u32
+    volume:     u32
+    rays:       u32
+    data:       u32
+    target:     u32
+    cache:      u32
+    maxFull:    u32
+    maxPartial: u32
+    maxListed:  u32
 }
 
 // Records one stage of the update of the probes.
@@ -106,6 +109,9 @@ impl IRenderPass for ProbePass
         switch .stage
         {
         case .Schedule:
+            push.maxFull    = probes.volume.dispatchLimits.full
+            push.maxPartial = probes.volume.dispatchLimits.partial
+            push.maxListed  = probes.volume.dispatchLimits.listed
             commands.setPushConstants(push)
             commands.dispatch(1)
 
@@ -273,17 +279,32 @@ impl GlobalIllumination
             layout.rayBudget = cast(u32, Math.min(cast(u64, settings.rayBudget), limit / 32))
         }
 
+        var dispatchLimits: ProbeDispatchLimits
+        if device is VulkanDevice as vulkan
+        {
+            let groups = vulkan.limits.maxComputeWorkGroupCount
+            dispatchLimits.full    = Math.min(groups[0], groups[1])
+            dispatchLimits.partial = groups[1]
+            dispatchLimits.listed  = cast(u32, Math.min(cast(u64, groups[0]) * 32, cast(u64, Swag.U32.Max)))
+            if layout.useRadianceCache
+            {
+                layout.rayBudget = cast(u32, Math.min(cast(u64, layout.rayBudget), cast(u64, groups[0]) * 64))
+            }
+        }
+
         if .data.isValid() and
            .volume.automatic == automatic and
            .cache.buffer.isValid() == settings.useRadianceCache and
            not .volume.needsLayout(layout)
         {
+            .volume.dispatchLimits = dispatchLimits
             return
         }
 
         .release(device)
         defer #fail .release(device)
         .volume.setLayout(layout, automatic)
+        .volume.dispatchLimits = dispatchLimits
 
         if .volume.storageCount() > .volume.probeCount()
         {

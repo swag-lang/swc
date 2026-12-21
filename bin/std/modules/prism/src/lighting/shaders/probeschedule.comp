@@ -54,6 +54,15 @@ void writeSchedule(uint index, uvec4 value)
     prismBuffer(probeBuffers, probeScheduleBuffer()).texels[index] = value;
 }
 
+// The budget and each dispatch limit apply to the whole accepted prefix of the list.
+bool fitsSchedule(uint full, uint partial, uint cost, uint left)
+{
+    uint fullCount = sharedFull + full;
+    uint fixedCount = sharedFixed + partial;
+    return cost <= left && fullCount <= push.maxFull && fixedCount <= push.maxPartial &&
+           fullCount + fixedCount <= push.maxListed;
+}
+
 void main()
 {
     uvec4 rays   = probeRays();
@@ -201,15 +210,16 @@ void main()
             uint fixedCount = prefix >> 16u;
             uint cost = full * rays.x + fixedCount * rays.y;
             uint left = sharedBudget;
-            if (item != 0u && cost <= left)
+            if (item != 0u && fitsSchedule(full, fixedCount, cost, left))
             {
                 uint entry = fixedOnly ? probes - sharedFixed - fixedCount : sharedFull + full - 1u;
                 prismBuffer(probeBuffers, probeScheduleBuffer()).texels[ProbeScheduleHeader + entry / 4u][entry % 4u] = slot;
             }
-            else if (item != 0u && cost - (fixedOnly ? rays.y : rays.x) <= left)
+            else if (item != 0u &&
+                     fitsSchedule(full - uint(!fixedOnly), fixedCount - uint(fixedOnly),
+                                  cost - (fixedOnly ? rays.y : rays.x), left))
             {
-                // Exactly one prefix crosses the budget. Stop even if a cheaper
-                // probe later in this group would fit.
+                // Exactly one prefix crosses a bound. Resume at the rejected probe next frame.
                 sharedRejected = local;
             }
 

@@ -106,6 +106,14 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
     return Math.clamp(spacing, 0.01, 1)
 }
 
+// Largest probe lists that fit one dispatch of each stage.
+internal struct ProbeDispatchLimits
+{
+    full:    u32 = Swag.U32.Max    // Rows of the full trace and groups of the atlas blends.
+    partial: u32 = Swag.U32.Max    // Rows of the fixed-ray trace.
+    listed:  u32 = Swag.U32.Max    // Probes relocated in groups of 32.
+}
+
 // The layout of the probe volume of a frame: cascades of probes around a point, the rays each
 // frame traces, and how their maps are laid out in the atlases.
 //
@@ -126,6 +134,7 @@ internal struct ProbeVolume
     cascadeCount:         u32
     raysPerProbe:         u32
     rayBudget:            u32         // Rays a frame traces at most.
+    dispatchLimits:       ProbeDispatchLimits
     spacing:              [4] f32     // Distance between neighbor probes of each cascade.
     baseSpacing:          f32         // Initial spacing of the scene before adapting to the view.
     focus:                ProbeFocus
@@ -527,8 +536,8 @@ internal impl ProbeVolume
     // entered the volume or never got blended there; the probes whose last update lay at least
     // [[Prism.ProbeVolume.ChangePriority]] times beyond its noise; every other probe. An inactive
     // probe costs the [[Prism.ProbeVolume.FixedRays]] of its trace, any other the rays per probe.
-    // The first probe the budget left no longer covers ends the schedule, and becomes the cursor
-    // of its sweep.
+    // The first probe excluded by the remaining budget or a dispatch limit ends the schedule
+    // and becomes the cursor of its sweep.
     mtd const scheduled(probes: [..] const ProbeStatus, cursors: [3] u32)->ProbeBatch
     {
         var result: #returntype
@@ -547,7 +556,8 @@ internal impl ProbeVolume
                 }
 
                 let cost = place.fixedOnly ? FixedRays : .raysPerProbe
-                if cost > left
+                let room = place.fixedOnly ? result.partial.count < .dispatchLimits.partial : result.full.count < .dispatchLimits.full
+                if cost > left or not room or result.full.count + result.partial.count >= .dispatchLimits.listed
                 {
                     result.cursors[sweep] = probe
                     return result

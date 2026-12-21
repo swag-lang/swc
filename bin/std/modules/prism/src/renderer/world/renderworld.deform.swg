@@ -269,7 +269,16 @@ private impl RenderWorld
             let skin    = ref scene.skins[node.skin]
             let inverse = .nodeWorlds[index].inverted()
             var element = .deformFirst[source]
-            bounds = {}
+
+            // Rigid primitives stay in mesh space, including any morph offsets.
+            let firstPrimitive = .meshFirst[mesh]
+            var rigid: Bounds
+            for primitive, part in scene.meshes[mesh].primitives where primitive.influences.isEmpty()
+            {
+                rigid.add(.primitiveBoxes[firstPrimitive + part].toBounds())
+            }
+
+            bounds = morphedBounds(rigid, targets, weights)
             for joint, position in skin.joints
             {
                 let jointWorld = joint < .nodeWorlds.count ? .nodeWorlds[joint] : Matrix4x4.createIdentity()

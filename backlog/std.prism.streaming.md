@@ -1435,13 +1435,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   before the mesh planner's clock can bound delivery processing.
   A shared load can finish thousands of tickets together. The
   planner then waits for that batch to drain before pumping
-  again, delaying a later, more urgent visible base.
+  again, delaying a later, more urgent visible base. The delivery
+  loop also stops when 64 headers await validation, even if a
+  whole mesh or a decoded level is ready later in the same batch.
 - Next: complete a burst of tickets from one shared load and make
-  a visible base ready during its drain. Measure the initial sort
-  and admit new ready tickets through a bounded merge or an
-  urgent allowance.
-- Done when: the burst respects the preparation budget, the new
-  base can advance promptly and older deliveries still progress.
+  a visible base ready during its drain. Also hold header validation
+  while a full header queue precedes a ready whole mesh. Measure
+  the initial sort and route deliveries through a bounded merge
+  that only applies header capacity to tickets needing that work.
+- Done when: a visible base can advance promptly in either
+  scenario, the preparation budget holds and older work progresses.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
@@ -2477,3 +2480,55 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   promptly in both presentation paths and pending work does not
   produce an early milestone.
 - Related: std.prism.streaming.003, std.prism.streaming.104
+
+### std.prism.streaming.141 — Keep shared assets active across world streaming controllers
+
+- Evidence: controllers on the same renderer track mesh and image
+  references independently. Removing the last local reference
+  calls the renderer's deactivation methods even when another
+  controller still has a visible cell using those assets. A Release
+  test using a mounted pack and two controllers reproduced both
+  cancellation before the first frame and retirement of already
+  resident assets. The remaining cell never became ready across
+  subsequent draws with empty loader queues. Prefetching the first
+  cell again restored the mesh and texture.
+- Next: give cell registrations shared ownership of renderer
+  residency, and exercise two controllers using the same mesh
+  and BaseColor image before and after the resources arrive.
+- Done when: removing one cell leaves the remaining cell ready
+  or still loading, and removing the final user releases both
+  resources.
+
+### std.prism.streaming.142 — Recover a failed mesh level without deleting cache files on the frame thread
+
+- Evidence: a failed packed level reaches
+  `MeshStreaming.levelsFailed` while the planner holds the loader
+  batch. It calls `Cache.remove` before restarting the load. That
+  performs synchronous filesystem deletions in the writable local
+  tiers and takes the cache mutex. The preparation clock is only
+  checked between deliveries.
+- Next: inject a level read failure and delay cache deletion while
+  another visible mesh is ready to publish. Move invalidation and
+  any conditional file removal off the frame thread and out of
+  the loader batch, preserving a replacement published meanwhile.
+- Done when: slow cache cleanup no longer delays presentation or
+  unrelated delivery, and the recovered level replaces the
+  failed result without removing a newer pack.
+- Related: std.assets.008, std.prism.streaming.034
+
+### std.prism.streaming.143 — Skip traced material uploads for geometry-only HLOD mounts
+
+- Evidence: `appendHlodBatch` reuses existing material indices,
+  but `RayScene.appendStreamedCatalog` calls
+  `materialsDirty.markAll` even for a batch containing no material
+  records. The next `publishStreaming` rewrites the entire traced
+  material array after timed transfer admission, once per frame
+  with a mounted batch.
+- Next: mount a region in small steps beside a large resident
+  material table and measure the bytes in `stream traced materials`.
+  Preserve new and edited material updates while skipping the
+  rewrite for a geometry-only append.
+- Done when: an HLOD append that reuses materials uploads no
+  traced material bytes, and mounts with new materials and streamed
+  texture updates still publish their records.
+- Related: std.prism.streaming.078, std.prism.streaming.114

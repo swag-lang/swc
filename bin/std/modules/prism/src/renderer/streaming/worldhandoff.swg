@@ -33,8 +33,8 @@ internal struct SlotRecord
 }
 
 // The changes of a world that one hand-off carries: a whole copy to start from when the reader
-// cannot follow the source's change log, then the slots that changed, in order, with the entries
-// of the source's log that name them, so that the reader continues that log.
+// cannot follow the source's change log, or the latest records for its changed slots with the
+// original log entries in order, so that the reader continues that log.
 internal struct WorldChanges
 {
     serial:            u64      // Order of the hand-off.
@@ -51,6 +51,7 @@ internal struct WorldChanges
     fogVolumes:        WorldFogVolumes
     placementRevision: u64     // Revisions of the source once the packet is applied.
     depthRevision:     u64
+    lightingRevision:  u64
     logOrigin:         u64             // Change log of the source the entries belong to.
     logStart:          u64             // First serial the log of `world` answers for, when `full`.
     logFirst:          u64             // Serial of the first of `log`.
@@ -67,9 +68,6 @@ internal impl WorldChanges
         .deformation.clear()
         .log.clear()
     }
-
-    // Reports whether the packet changes nothing.
-    mtd const isEmpty()->bool => not .full and .records.isEmpty()
 
     // Appends the record of slot `slot` of `source`.
     mtd addSlot(source: *const RenderWorld, slot: u32)
@@ -102,6 +100,7 @@ internal impl WorldChanges
         .fogVolumes        = source.fogVolumes
         .placementRevision = source.placementRevision
         .depthRevision     = source.depthRevision
+        .lightingRevision  = source.lightingRevision
     }
 
     // Brings `target` to the state the packet describes, and its change log to the point of the
@@ -136,6 +135,7 @@ internal impl WorldChanges
         target.fogVolumes        = .fogVolumes
         target.placementRevision = .placementRevision
         target.depthRevision     = .depthRevision
+        target.lightingRevision  = .lightingRevision
         target.continueChanges(.logOrigin, .logFirst, .log.toSlice())
     }
 }
@@ -254,34 +254,30 @@ internal impl RenderWorld
     }
 }
 
-// Carries the changes of a [[Prism.RenderWorld]] from the thread that changes it to a thread
-// that renders a mirror of it, without a lock, so that simulation of a frame can run while the
-// renderer draws the previous one.
+// Carries changes of a [[Prism.RenderWorld]] to a render thread without a lock.
 //
-// The thread that changes the source world calls [[Prism.WorldHandoff.publish]] between frames
-// of changes; the thread that renders calls [[Prism.WorldHandoff.receive]] before drawing its own
-// world. A hand-off carries the slots the source's change log names since the last one, so its
-// cost follows the number of changed instances, not the size of the world. The first hand-off,
-// and the one after the source was cleared, extracted again, grew its mesh catalog or changed
-// more instances than its log keeps, carries a whole copy. Lights and fog volumes go whole every
-// time.
+// The thread that updates the source world calls [[Prism.WorldHandoff.publish]] between frames.
+// The render thread calls [[Prism.WorldHandoff.receive]] before drawing its mirror. The hand-off
+// copies the current state of slots named in the source's change log. The first hand-off and
+// any hand-off that can no longer follow that log carry a whole copy. Each publication carries
+// all lights and fog volumes.
 //
-// Three packets circulate: the writer fills one while the reader applies the others in the
-// order they were published. When the reader still holds both, the writer keeps adding to its
-// own, and hands it over with a later publish; nothing is dropped. The receiving world mirrors
-// the instances, lights and fog volumes for drawing: edit the source, never the mirror, and
-// query nodes and placements on the source.
+// Three packets circulate. The writer collects changes when a packet is free, while the reader
+// applies published packets in order. When the reader holds both available packets, a later
+// publish collects the changes still needed by the mirror. Edit and query node placements on
+// the source world.
 #[Swag.Opaque, Swag.NoCopy]
 struct WorldHandoff
 {
-    packets:   [3] WorldChanges
-    states:    [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
-    writer:    u32              // Packet the writer fills.
-    published: u64              // Hand-offs so far.
-    revision:  u64              // Placement revision of the source at the last publish.
-    cursor:    ChangeCursor     // Where the writer read the source's change log up to.
-    changed:   Array!{u32}      // Slots changed since `cursor`.
-    holding:   bool             // Whether the writer's packet holds changes not handed over.
+    packets:          [3] WorldChanges
+    states:           [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
+    writer:           u32               // Packet the writer fills.
+    published:        u64               // Next serial the writer publishes.
+    received:         u64               // Next serial the reader applies.
+    revision:         u64               // Placement revision of the source at the last publish.
+    lightingRevision: u64               // Light and fog state of the source at the last publish.
+    cursor:           ChangeCursor      // Where the writer read the source's change log up to.
+    captured:         HashSet!{u32}     // Slots already recorded in the packet being filled.
 }
 
 impl WorldHandoff
@@ -294,54 +290,61 @@ impl WorldHandoff
     // Call it on the thread that changes `source`, while nothing else changes it.
     mtd publish(source: *const RenderWorld)->bool
     {
-        let packet = ref .packets[.writer]
-        .changed.clear()
-        if not source.changedSlots(.cursor, ref .changed)
+        let cursor = source.changeCursor()
+        if cursor.origin == .cursor.origin and
+           cursor.serial == .cursor.serial and
+           source.placementRevision == .revision and
+           source.lightingRevision == .lightingRevision
         {
-            packet.reset()
-            packet.full      = true
-            packet.world     = deref source
-            packet.logOrigin = source.changeOrigin
-            packet.logStart  = source.changeStart
-            packet.logFirst  = source.changeEnd
+            return true
+        }
+
+        // The source ring can supply a bounded delta when the reader frees a packet.
+        var next = 0_u32
+        while next < 3 and (next == .writer or Swag.atomicLoad(ref .states[next]) != PacketFree)
+        {
+            next += 1
+        }
+
+        if next == 3
+        {
+            return false
+        }
+
+        let packet = ref .packets[.writer]
+        packet.logOrigin = cursor.origin
+        if source.changedSlots(.cursor, ref packet.log)
+        {
+            packet.logFirst = .cursor.serial
+            .captured.clear()
+            for slot in packet.log where slot < source.slotCount()
+            {
+                let count = .captured.count
+                discard .captured.add(slot)
+                if .captured.count != count
+                {
+                    packet.addSlot(source, slot)
+                }
+            }
         }
         else
         {
-            if packet.isEmpty() and packet.log.isEmpty()
-            {
-                packet.logOrigin = source.changeOrigin
-                packet.logFirst  = .cursor.serial
-            }
-
-            packet.log.add(.changed.toSlice())
-            for slot in .changed where slot < source.slotCount()
-            {
-                packet.addSlot(source, slot)
-            }
-        }
-
-        let revision = source.placementRevision
-        if packet.isEmpty() and revision == .revision and not .holding
-        {
-            return true
+            packet.full     = true
+            packet.world    = deref source
+            packet.logStart = source.changeStart
+            packet.logFirst = cursor.serial
         }
 
         packet.addTotals(source)
-        .cursor   = source.changeCursor()
-        .revision = revision
-        .holding  = true
-        for index in 3_u32 where index != .writer and Swag.atomicLoad(ref .states[index]) == PacketFree
-        {
-            packet.serial = .published
-            .published    += 1
-            Swag.atomicStore(ref .states[.writer], PacketReady)
-            .writer  = index
-            .holding = false
-            Swag.atomicStore(ref .states[index], PacketWriting)
-            return true
-        }
-
-        return false
+        .cursor           = cursor
+        .revision         = source.placementRevision
+        .lightingRevision = source.lightingRevision
+        packet.serial     = .published
+        .published        += 1
+        Swag.atomicStore(ref .states[.writer], PacketReady)
+        .writer = next
+        Swag.atomicStore(ref .states[next], PacketWriting)
+        return true
     }
 
     // Applies to `target` every packet published since the last call, in the order they were
@@ -357,9 +360,11 @@ impl WorldHandoff
             var next = 3_u32
             for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady
             {
-                if next == 3 or .packets[index].serial < .packets[next].serial
+                // A flag read earlier in the scan may have missed the preceding publish.
+                if .packets[index].serial == .received
                 {
                     next = index
+                    break
                 }
             }
 
@@ -372,7 +377,8 @@ impl WorldHandoff
             packet.apply(target)
             packet.reset()
             Swag.atomicStore(ref .states[next], PacketFree)
-            result += 1
+            .received += 1
+            result    += 1
         }
     }
 }

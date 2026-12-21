@@ -70,7 +70,7 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receive(ref mirror) == 0)
 
-    // A reader holding every packet makes the writer keep adding to its own, then hand it over.
+    // The writer retries when the reader frees a packet.
     source.setTransform(moved, Matrix4x4.createTranslation({0, 8, 0}))
     Swag.require(handoff.publish(ref source))
     source.remove(source.instanceOf(63))
@@ -92,6 +92,106 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receive(ref mirror) == 1)
     requireMirror(ref mirror, ref source)
+}
+
+// A successor can be seen after a scan missed its predecessor's readiness flag.
+#test
+{
+    var scene = rowScene(1)
+    var source, mirror: RenderWorld
+    var handoff:        WorldHandoff
+    source.extract(ref scene)
+    let first = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    let moved = source.instanceOf(0)
+    source.setTransform(moved, Matrix4x4.createTranslation({0, 3, 0}))
+    Swag.require(handoff.publish(ref source))
+
+    // Model the stale flag observed when the full snapshot became ready during the scan.
+    let ready = handoff.states[first]
+    handoff.states[first] = handoff.states[handoff.writer]
+    let applied = handoff.receive(ref mirror)
+    handoff.states[first] = ready
+    Swag.require(applied == 0 and mirror.instanceCount() == 0)
+    Swag.require(handoff.receive(ref mirror) == 2)
+    requireMirror(ref mirror, ref source)
+    Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
+}
+
+// Light and fog edits reach the mirror even when geometry has stopped changing.
+#test
+{
+    var source, mirror, relayed: RenderWorld
+    var handoff, relay: WorldHandoff
+    let identity = Matrix4x4.createIdentity()
+    let position = Vector3{1, 2, 3}
+    let moved    = Matrix4x4.createTranslation(position)
+    let cursor   = source.changeCursor()
+
+    let light = source.addLight(Light{}, identity)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and mirror.containsLight(light))
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.receive(ref relayed) == 1 and relayed.containsLight(light))
+
+    let fog = source.addFogVolume(FogVolume{}, identity)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and mirror.containsFogVolume(fog))
+    source.setLightTransform(light, moved)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireVector(mirror.lightPosition(light), position)
+
+    source.setFogVolumeTransform(fog, moved)
+    Swag.require(handoff.publish(ref source))
+    source.setLight(light, Light{range: 8})
+    Swag.require(handoff.publish(ref source))
+    source.setFogVolume(fog, FogVolume{shape: .Sphere, density: 0.25})
+    source.setLight(light, Light{range: 12})
+    Swag.require(not handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 2)
+    requireVector(mirror.fogVolumes.records[fog.slot].center, position)
+    Swag.require(mirror.lights.records[light.slot].range == 8)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.fogVolumes.records[fog.slot].volume.shape == .Sphere)
+    Swag.require(mirror.fogVolumes.records[fog.slot].volume.density == 0.25)
+    Swag.require(mirror.lights.records[light.slot].range == 12)
+    requireVector(mirror.lightPosition(light), position)
+
+    source.removeFogVolume(fog)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and not mirror.containsFogVolume(fog))
+    source.removeLight(light)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and not mirror.containsLight(light))
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.receive(ref relayed) == 1 and not relayed.containsLight(light))
+    Swag.require(mirror.changeOrigin == cursor.origin and mirror.changeEnd == cursor.serial)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+}
+
+// A node carrying just a light can move without advancing the placement revision.
+#test
+{
+    var scene: Scene
+    scene.lights.add(Light{})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(0)
+    var source, mirror: RenderWorld
+    var handoff:        WorldHandoff
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let light    = source.lightOf(0)
+    let revision = source.placementRevision
+    let position = Vector3{2, 0, 0}
+    scene.nodes[0].translation = position
+    discard source.refresh(ref scene, [0_u32])
+    Swag.require(source.placementRevision == revision)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireVector(mirror.lightPosition(light), position)
 }
 
 // A mirror continues the change log of its source, and so does a mirror of that mirror: the
@@ -145,6 +245,81 @@ func requireMirror(mirror, source: *const RenderWorld)
         {
             requireMatrix(renderer.drawTable().records[index].model, world.transforms[index], 0)
         }
+    }
+}
+
+// A stalled reader retains no extra slot snapshots. Recovery deduplicates a retained delta
+// and falls back to a full snapshot when the source's finite change log has wrapped.
+#test
+{
+    var scene = rowScene(64)
+    for overflow in [false, true]
+    {
+        var source, mirror: RenderWorld
+        var handoff:        WorldHandoff
+        source.extract(ref scene)
+        let identity = Matrix4x4.createIdentity()
+        let moving   = source.instanceOf(1)
+        let old      = source.addDeformed(0, identity, jointCount: 0, weightCount: 1)
+        Swag.require(handoff.publish(ref source))
+        Swag.require(handoff.receive(ref mirror) == 1)
+        for frame in 2
+        {
+            source.setTransform(moving, Matrix4x4.createTranslation({0, cast(f32, frame + 1), 0}))
+            Swag.require(handoff.publish(ref source))
+        }
+
+        source.remove(old)
+        let reused = source.addDeformed(0, identity, jointCount: 0, weightCount: 4)
+        Swag.require(reused.slot == old.slot and reused.generation != old.generation)
+        let writes = overflow ? source.changeRing.count : 64
+        let writer = handoff.writer
+        for index in writes
+        {
+            source.setTransform(moving, Matrix4x4.createTranslation({0, 3 + cast(f32, index), 0}))
+            source.setMorphWeights(reused, [cast(f32, index)])
+            Swag.require(not handoff.publish(ref source))
+        }
+
+        with handoff.packets[writer]
+        {
+            Swag.require(.records.isEmpty() and .deformation.isEmpty() and .log.isEmpty())
+        }
+
+        Swag.require(handoff.receive(ref mirror) == 2)
+        let cursor = mirror.changeCursor()
+        Swag.require(handoff.publish(ref source))
+        let packet = ref handoff.packets[writer]
+        Swag.require(packet.full == overflow)
+        if not overflow
+        {
+            Swag.require(packet.records.count == 2 and packet.deformation.count == 1)
+            Swag.require(packet.log.count == 2 * writes + 2)
+        }
+
+        Swag.require(handoff.receive(ref mirror) == 1)
+        requireMirror(ref mirror, ref source)
+        Swag.require(not mirror.contains(old) and mirror.contains(reused))
+        let weights = mirror.deformFirst[reused.slot]
+        Swag.require(mirror.deformation[weights].x == cast(f32, writes - 1))
+        Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
+        var changes: Array!{u32}
+        Swag.require(mirror.changedSlots(cursor, ref changes) == (not overflow))
+        if not overflow
+        {
+            Swag.require(changes.count == 2 * writes + 2)
+        }
+
+        // Further packets must continue the recovered log.
+        let recovered = mirror.changeCursor()
+        source.setMorphWeights(reused, [0.5_f32])
+        Swag.require(handoff.publish(ref source))
+        Swag.require(handoff.receive(ref mirror) == 1)
+        changes.clear()
+        Swag.require(mirror.changedSlots(recovered, ref changes) and
+                     changes.count == 1 and
+                     changes[0] == reused.slot)
+        Swag.require(mirror.deformation[weights].x == 0.5)
     }
 }
 

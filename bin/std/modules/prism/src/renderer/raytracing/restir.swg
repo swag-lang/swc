@@ -28,6 +28,7 @@ impl EmissiveBuffer
 struct EmissiveHistory
 {
     size:       [2] u32
+    capacity:   u64
     surfaces:   EmissiveBuffer
     reservoirs: EmissiveBuffer
     filtered:   EmissiveBuffer
@@ -41,6 +42,7 @@ impl EmissiveHistory
         .reservoirs.release(device)
         .filtered.release(device)
         .size = [0, 0]
+        .capacity = 0
     }
 }
 
@@ -62,8 +64,8 @@ struct EmissiveLighting
     history:                [2] EmissiveHistory
     light:                  EmissiveBuffer     // Packed light before the filter. Receiver geometry stays in the surface table.
     radiance:               EmissiveBuffer     // Light and distance read by the forward pass.
-    scratchSize:            [2] u32
-    lightRevision:          u64     // Identity of the triangle indices in the reservoirs.
+    scratchCapacity:        u64
+    lightRevision:          u64     // Identity and area of the triangles in the reservoirs.
     frame:                  u32     // Frames since the history restarted.
     current:                u32     // Surface and reservoir buffers of this frame.
     previousViewProjection: Matrix4x4
@@ -118,7 +120,7 @@ impl EmissiveLighting
 
         .light.release(device)
         .radiance.release(device)
-        .scratchSize = [0, 0]
+        .scratchCapacity = 0
         .restart()
     }
 
@@ -128,9 +130,9 @@ impl EmissiveLighting
         let size: [2] u32 = [width, height]
         let pixels        = cast(u64, width) * height
         let next          = ref .history[1 - .current]
-        if next.size != size
+        if pixels > next.capacity
         {
-            var bank = EmissiveHistory{size: size}
+            var bank = EmissiveHistory{capacity: pixels}
             defer #fail bank.release(device)
             bank.surfaces   = try EmissiveBuffer.create(device, pixels * SurfaceBytes)
             bank.reservoirs = try EmissiveBuffer.create(device, pixels * ReservoirBytes)
@@ -139,16 +141,17 @@ impl EmissiveLighting
             deref next = bank
         }
 
-        if .scratchSize != size
+        next.size = size
+        if pixels > .scratchCapacity
         {
             var light = try EmissiveBuffer.create(device, pixels * LightBytes)
             defer #fail light.release(device)
             let radiance = try EmissiveBuffer.create(device, pixels * #sizeof(Vector4))
             .light.release(device)
             .radiance.release(device)
-            .light       = light
-            .radiance    = radiance
-            .scratchSize = size
+            .light           = light
+            .radiance        = radiance
+            .scratchCapacity = pixels
         }
     }
 

@@ -129,6 +129,7 @@ void main()
     handedness *= deformVertex(range, position, normal, tangent);
 #endif
     vec4 world    = draw.model * vec4(position, 1.0);
+    precise vec4 clip = viewProjection * world;
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     // A caster drawn at a coarser level of detail than the camera's may lie in front of the
     // surface it stands for by the error of its level: it moves that far away from the light, the
@@ -140,12 +141,7 @@ void main()
     if (casterOffset < 0.0)
         casterOffset = uintBitsToFloat(prismBuffer(prismDrawSlots, prismPush.drawSlots).slots[prismPush.drawIndex + uint(-casterOffset) + uint(gl_InstanceIndex)]);
     if (casterOffset != 0.0)
-    {
-        vec3 away = vec3(viewProjection[0][3], viewProjection[1][3], viewProjection[2][3]);
-        if (dot(away, away) == 0.0)
-            away = vec3(viewProjection[0][2], viewProjection[1][2], viewProjection[2][2]);
-        world.xyz += normalize(away) * casterOffset;
-    }
+        clip.z = shadowCasterDepth(clip, casterOffset);
 #endif
 #ifndef PRISM_DEPTH_ONLY
     worldPosition = world.xyz;
@@ -169,7 +165,7 @@ void main()
     vertexColor = inColor;
 #endif
 #endif
-    gl_Position = viewProjection * world;
+    gl_Position = clip;
 #if defined(GBUFFER_VISIBILITY) && defined(CLUSTER_PAGES)
     // The indexed page stream counts corners consecutively. Any provoking
     // vertex identifies its triangle, without a primitive ID from the rasterizer.

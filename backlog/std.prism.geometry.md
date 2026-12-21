@@ -801,7 +801,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   between presentation and a deferred pick of the old serial.
 - Done when: picks use the selected frame's placements, or report
   unavailable when that snapshot can no longer be replayed.
-- Related: std.prism.geometry.006, std.prism.streaming.012
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
 
@@ -833,3 +833,105 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: a replacement starts with its current deformation
   as previous, and continuing instances retain valid pose motion.
 - Related: std.prism.geometry.001, std.prism.gi.028
+
+### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
+
+- Evidence: `facesAway` inverts the same model matrix and
+  transforms the same eye or orthographic direction for each
+  eligible cluster. The emit dispatch visits multiple cluster
+  groups with the same resolved instance and view.
+- Next: compute the local cone input once per resolved view when
+  cone tests are active. Profile the emit dispatch on dense,
+  opaque single-sided geometry.
+- Done when: culling and draw output match for perspective,
+  orthographic, reflected and sheared instances, with a measured
+  reduction in the cone test work.
+- Related: std.prism.geometry.006, std.prism.geometry.010
+
+### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
+
+- Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
+  children visible with complementary camera coverage. Shadow
+  draws can submit both sets at full coverage. A proxy that fills
+  an opening therefore blocks light through that opening until
+  it is hidden, even when the detailed opening is already visible.
+- Next: switch the caster representation once per fade direction
+  at a defined coverage threshold. Exercise both directions with
+  a proxy covering an arch and verify retained shadows at the switch.
+- Done when: standard and cached shadow maps use the same selected
+  representation, and reversing the fade updates the caster choice.
+- Related: std.prism.geometry.003, std.prism.shadows.007
+
+### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
+
+- Evidence: the primitive-wide position grid limits precision
+  relative to the primitive's extent. At radius 512, even a grid
+  step of 0.00048828125 maps the three corners of an isolated
+  0.0001-unit triangle at the origin to the same point. Leaves
+  lose the triangle, and the same pack's classic levels are
+  decoded from those pages.
+- Next: compare a wide primitive with a small isolated triangle
+  against its synchronous or non-paged draw. Detect collapse
+  after snapping. Choose a finer common grid or preserve source
+  positions through a non-paged fallback.
+- Done when: the finest cut preserves that triangle at close
+  range and shared cluster boundaries still decode consistently.
+- Related: std.prism.geometry.010, std.prism.geometry.012
+
+### std.prism.geometry.029 — Select the finest cluster cut when the LOD tolerance is zero
+
+- Evidence: the zero tolerance promises the finest level.
+  The CPU cut and GPU traversal still require projected error
+  greater than zero to refine. A coplanar simplification can
+  remove an interior vertex with distinct color or UVs at zero
+  position error, even when the finest pages are resident.
+- Next: use a coplanar fan with non-affine vertex color as a
+  fixture. Give zero tolerance an explicit finest-cut rule for
+  visible groups and keep request priority independent of that error.
+- Done when: CPU and GPU cuts match the original level at zero
+  tolerance, including when HZB occlusion is enabled.
+- Related: std.prism.geometry.006, std.prism.geometry.028
+
+### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
+
+- Evidence: `recordOcclusion` dispatches over test capacity on
+  X alone. At 9,000 placements of a 480-cluster mesh, capacity
+  alone requests 67,500 groups, past Vulkan's guaranteed 65,535.
+  The reset and GPU-generated traversal and convergence dispatches
+  also use one axis.
+- Next: split long dispatches across dimensions and linearize
+  shader indices. Cover direct and indirect passes at and above
+  the device limit, including a large post-occlusion convergence.
+- Done when: dispatches respect the device limits and visit each
+  entry once with the same cut and visibility results.
+- Related: std.prism.geometry.006, std.prism.gi.048
+
+### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
+
+- Evidence: the HLOD builder normalizes transformed normals
+  and tangents before storing them. Instance rendering interpolates
+  those transformed vectors before normalization. At the midpoint
+  between +X and +Z normals with an X scale of four, the two
+  paths give normals about 31 degrees apart even at ratio one.
+- Next: compare an instanced smooth triangle with its ratio-one
+  proxy under nonuniform scale and shear. Preserve the same
+  interpolation through proxy cooking and publication.
+- Done when: equivalent proxy and detailed surfaces produce matching
+  normals and normal-mapped shading within the encoding tolerance.
+- Related: std.prism.geometry.003, std.prism.geometry.027
+
+### std.prism.geometry.032 — Match visibility-resolve roughness to the shaded normal derivatives
+
+- Evidence: the visibility resolve differentiates smoothed
+  vertex normals even when the fragment shades a flat face.
+  For normal maps it samples the adjoining pixel's UV in the
+  center pixel's tangent frame, so it misses variance when the
+  frame rotates and the texel stays the same. Both affect
+  roughness filtering, including the clearcoat lobe.
+- Next: reconstruct the neighboring shaded normal with the
+  face and tangent frame that apply there. Compare an untextured
+  flat face and a uniform tilted normal map over varying tangents
+  with the ordinary forward path.
+- Done when: both paths give matching roughness in face interiors,
+  including base and clearcoat normal maps.
+- Related: std.prism.geometry.001, std.prism.geometry.008

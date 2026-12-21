@@ -2545,3 +2545,117 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: a fully clipped quad does not change the focus or fine
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
+
+### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
+
+- Evidence: `FocusRay.trace` has 768 visits and traverses children
+  in node order. A farther branch can spend the budget before a
+  closer child is visited, and the focus estimator consumes the
+  partial depth as if it were the nearest hit.
+- Next: visit intersecting children by entry depth and distinguish
+  budget exhaustion when an unvisited branch may still win.
+  Swap the child order in a fixture with a cheap near surface
+  and a dense overlapping far branch.
+- Done when: swapping siblings does not move the probe focus
+  toward a farther hit and per-ray work remains bounded.
+- Related: std.prism.gi.031
+
+### std.prism.gi.067 — Keep directional gather entries tied to their probe lifetime
+
+- Evidence: the world directional gather stamps entries with
+  probe age. A GI layout reset restarts that age while keeping the
+  backing cache. An untouched observation saved at age 50 can
+  become fresh again when a new layout reaches age 51.
+- Next: reset or tag entries across probe lifetimes. Warm a
+  receiver, change the layout and lighting, wait elsewhere past
+  its old age, then revisit the receiver before it is refreshed.
+- Done when: a previous layout's directional guide cannot regain
+  validity as the new probe counter catches up.
+- Related: std.prism.gi.030, std.prism.gi.034
+
+### std.prism.gi.068 — Include emissive samples in the probe change noise estimate
+
+- Evidence: when direct emissive lighting is disabled,
+  `probeupdate.comp` puts stochastic emitter power samples into
+  the new irradiance but leaves them out of the half-batches used
+  to estimate noise. A rare visible sample in a dark room can
+  exceed the change threshold even under fixed lighting and
+  promote that probe ahead of ordinary updates.
+- Next: split both sampling strategies into two independently
+  weighted estimates. Exercise a fixed aperture with intermittent
+  emitter samples and compare with a deliberate light switch.
+- Done when: emitter sampling noise alone does not repeatedly raise
+  probe priority and sustained changes still receive earlier updates.
+- Related: std.prism.gi.021, std.prism.gi.033
+
+### std.prism.gi.069 — Center final-gather variance control within each sampled sector
+
+- Evidence: `finalgather.comp` samples conditional directional
+  sectors and centers their control term on the mean of the
+  whole cosine hemisphere. A tangent lighting moment then shifts
+  opposite sectors in opposite directions. The raw sum cancels
+  those shifts, but visibility-weighted sector filtering and
+  subsequent directional guidance consume the shifted values.
+- Next: center the correction on each sector's conditional mean
+  direction. Compare per-sector averages for constant incoming
+  light with an injected tangent moment, then apply unequal
+  visibility weights across sectors.
+- Done when: the control reduces variance without shifting the
+  mean of individual sectors or their visibility-weighted result.
+- Related: std.prism.gi.034, std.prism.gi.035
+
+### std.prism.gi.070 — Keep software ray hits invariant under instance scale
+
+- Evidence: the software BVH transforms rays into object space
+  and applies a fixed determinant cutoff of 1e-12. Scaling local
+  vertices by 2^-16 and scaling the instance by 2^16 leaves the
+  world triangle unchanged. A perpendicular ray's determinant
+  falls from one to 2^-48 and the intersection is rejected.
+- Next: compare a unit triangle with the rescaled equivalent
+  in software probe and visibility traces. Use a robust
+  intersection test that preserves the world-space ray parameter.
+- Done when: equivalent representations keep the same hit and
+  distance, and parallel and degenerate cases still reject.
+- Related: std.prism.gi.013, std.prism.gi.027
+
+### std.prism.gi.071 — Choose the bounce hemisphere from the geometric normal
+
+- Evidence: probe bounce and final gather use the shading normal
+  to select reflected point-light contributions. A tilted normal
+  can give a lamp behind an opaque sheet positive reflected
+  weight. The visibility ray starts on the lamp's side of the
+  sheet, so the sheet itself cannot reject that contribution.
+- Next: choose the side from the geometric frame and evaluate
+  the lobe with the shading frame. Compare front and rear lamps
+  on a matte sheet with tilted normals and on a diffuse transmitter.
+- Done when: rear lights contribute only through a supported
+  transmission lobe and the front-side reflection keeps its shape.
+- Related: std.prism.gi.027, std.prism.gi.038
+
+### std.prism.gi.072 — Keep other folds of a diffuse transmitter in probe visibility
+
+- Evidence: probe visibility excludes the whole hit instance
+  when avoiding self-intersection on a diffuse transmitter.
+  Both software and hardware rays then skip a second fold of
+  the same primitive. Splitting identical faces into two
+  primitives restores attenuation from the second face.
+- Next: exclude the source triangle or its contact only. Compare
+  two parallel 50-percent transmitting faces as one primitive
+  and as two primitives, with a single-sheet control.
+- Done when: the rear face contributes its attenuation in both
+  trace modes regardless of how the mesh groups the faces.
+- Related: std.prism.gi.019, std.prism.gi.071
+
+### std.prism.gi.073 — Use triangle facing when selecting probe focus receivers
+
+- Evidence: `FocusRay.trace` culls a one-sided triangle by the
+  sum of its vertex normals. A grazing ray can hit the front
+  face in the raster and miss it in the focus calculation when
+  those shading normals lean toward the ray.
+- Next: select the side using triangle winding, including the
+  renderer's convention on mirrored instances. Place a grazing
+  face before a distant wall and vary only the vertex normals.
+- Done when: the focus depth agrees with raster facing for
+  one-sided and double-sided fixtures and is invariant to changes
+  in shading normals.
+- Related: std.prism.gi.031, std.prism.gi.066

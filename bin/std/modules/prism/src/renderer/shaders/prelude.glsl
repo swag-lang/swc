@@ -166,6 +166,21 @@ uint drawInstance()
 }
 #endif
 
+// Bias only depth. Changing clip w would pull coarse silhouettes away from
+// cube-face joins and change the perspective interpolation of cutout UVs.
+float shadowCasterDepth(vec4 clip, float offset)
+{
+    vec3 depth = vec3(viewProjection[0][2], viewProjection[1][2], viewProjection[2][2]);
+    vec3 axis = vec3(viewProjection[0][3], viewProjection[1][3], viewProjection[2][3]);
+    float scale = length(axis);
+    if (scale == 0.0)
+        return clip.z + offset * length(depth);
+    if (clip.w <= 0.0)
+        return clip.z;
+    float biased = clip.z + offset * dot(depth, axis) / scale;
+    return biased * (clip.w / (clip.w + offset * scale));
+}
+
 // Returns the transforms of the draw.
 DrawRecord drawRecord()
 {

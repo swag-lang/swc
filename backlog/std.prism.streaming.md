@@ -924,20 +924,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   image keeps the same coverage and budget priority as the one-slot control.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.008 — Publish light and fog edits without a placement change
-
-- Evidence: `WorldHandoff.publish` returns success on an empty slot packet
-  and an unchanged placement revision, before it copies lights and fog.
-  Direct edits to a light or fog volume update neither signal. A paused
-  placement stream can leave the mirrored world showing the old light
-  indefinitely, even when publication reports success.
-- Next: include light and fog changes in publication dirtiness. Test add,
-  move, replace and remove with no instance changes, with free packets
-  and with a receiver that temporarily holds every available packet.
-- Done when: successful publication delivers the light and fog state
-  independently of geometry, and a blocked publish keeps the latest edits.
-- Related: std.prism.geometry.001, std.prism.streaming.003
-
 ### std.prism.streaming.009 — Capture mesh residency plans from the active catalog entries
 
 - Evidence: `MeshPlanner.capture` inspects up to 256 catalog positions per
@@ -982,20 +968,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the applicable budgets, retains mandatory bases and reaches
   idle after settling.
 - Related: std.prism.streaming.003
-
-### std.prism.streaming.012 — Bound slot snapshots while the world handoff is blocked
-
-- Evidence: while the reader holds every ready packet, `WorldHandoff`
-  advances its capture cursor and appends complete slot and deformation
-  snapshots to its held packet. Updating the same 64 slots for 1,200
-  blocked ticks can retain 76,800 snapshots, which the reader then
-  replays before reaching the 64 final slot states.
-- Next: coalesce held payloads by slot and bound the preserved serial range
-  using the existing full-snapshot fallback. Test a stalled receiver,
-  slot reuse, deformation and a subsequent handoff from the recovered mirror.
-- Done when: retained payload and apply work follow distinct changed slots,
-  and the recovered world and its change cursor match the source.
-- Related: std.prism.geometry.001, std.prism.streaming.003
 
 ### std.prism.streaming.013 — Retire paged geometry when its last cell deactivates
 
@@ -1171,19 +1143,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   still follows the normal split.
 - Related: std.prism.streaming.001, std.prism.streaming.010
 
-### std.prism.streaming.025 — Locate world-pack chunks without scanning their whole resource
-
-- Evidence: `Streaming.Pack.Source.submit` trims a resource's chunk
-  range from both ends for every logical read. A small request touching
-  one chunk of a 1 GiB world catalog with 64 KiB chunks checks 16,383
-  other chunk boundaries before submitting its read.
-- Next: binary-search the resource's ordered `chunkStarts` span.
-  Compare payloads and checksum results for boundary, single-chunk
-  and multi-chunk reads and time sparse requests in a large world pack.
-- Done when: range lookup scales logarithmically and returns exactly
-  the same chunks and bytes as the existing source.
-- Related: std.prism.streaming.001, std.assets.002
-
 ### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
 
 - Evidence: a pack source submits one physical read per logical
@@ -1196,7 +1155,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cancellations and compare delivered bytes and check failures.
 - Done when: overlapping chunk work decreases without changing
   any request's bytes, cancellation or error result.
-- Related: std.prism.streaming.025, std.assets.002
+- Related: std.assets.002
 
 ### std.prism.streaming.027 — Bound idle staging memory across mounted packs
 
@@ -1262,18 +1221,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retirements complete.
 - Related: std.prism.streaming.003, std.prism.streaming.021
 
-### std.prism.streaming.031 — Validate the demand policy on completed image plans
+### std.prism.streaming.031 — Validate the current admission settings on completed image plans
 
-- Evidence: an image plan built by `serviceStreaming` with
-  `viewDemandOnly` disabled can select detail for images that no
-  view samples. `takeImagePlan` accepts the result by budget
-  alone. When the next service call or draw enables view-only
-  demand, that earlier off-screen detail can still be uploaded.
-- Next: switch from background prefetch to view-only service while
-  a plan is in flight. Validate the plan's policy before admitting
-  raises and requests, and keep the visible tail as a control.
-- Done when: view-only admission uses the current policy and still
-  publishes eligible data from a matching plan.
+- Evidence: `takeImagePlan` only compares the residency budget.
+  A plan built with background prefetch enabled can still
+  upload off-screen detail after switching to view-only demand.
+  A plan built with a larger upload budget can also admit
+  several transfers after that budget is lowered.
+- Next: switch to view-only service or lower the upload budget
+  while a plan is in flight. Validate the settings when taking
+  the plan or rerank under the new constraints.
+- Done when: admission follows the current demand policy and
+  upload budget, including the first-upload progress exception.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
@@ -1333,3 +1292,269 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   eligible until its own age or budget pressure, and retention
   alone does not reread an already evicted level.
 - Related: std.prism.streaming.001, std.prism.streaming.022
+
+### std.prism.streaming.037 — Restore mapped uploads when evicted texture levels return
+
+- Evidence: reaching mip zero clears both level requests and
+  mapped upload slots. Dropping residency reopens requests
+  without restoring the mapped slots. `requestCookedRange` sends
+  compatible cooked mips through CPU staging on reacquisition.
+  The low-memory path that releases the whole texture does the same.
+- Next: restore mapped slots with requests when reopening level
+  streaming. Load a cooked block-compressed image to mip zero,
+  evict its fine levels and request them again on Vulkan.
+- Done when: reacquired levels are identical and the mapped byte
+  counter increases again for compatible mips.
+- Related: std.prism.streaming.003, std.prism.streaming.015
+
+### std.prism.streaming.038 — Admit smaller independent reads when the staging head cannot fit
+
+- Evidence: `Loader.startReads` stops at the first priority-queue
+  entry that exceeds the remaining staging budget. Its fallback
+  only considers dependency chains. With 60 MiB retained out
+  of 64, a queued 8 MiB read can leave an independent 1 MiB
+  texture tail waiting despite free read slots and staging room.
+- Next: test a retained ready result with a blocked large read
+  and smaller queued requests. Admit fitting work within a
+  bounded search and preserve progress for the blocked head.
+- Done when: the texture tail can finish during the hold and
+  the highest-priority read still starts once its staging fits.
+- Related: std.prism.streaming.001
+
+### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
+
+- Evidence: the image and mesh pack collectors require the whole
+  loader to be idle. Requests from other packs can indefinitely
+  retain a retired pack whose reads and callbacks are complete.
+  The source's own idle flag currently cannot see reads selected
+  by the loader that have yet to reach it.
+- Next: track outstanding work per source from selection through
+  completion. Stress repeated retirements while another source
+  stays busy, including a pause between selection and submission.
+- Done when: each retired pack is reclaimed after its own work
+  drains and stays alive across delayed submission.
+- Related: std.prism.streaming.003, std.prism.streaming.027
+
+### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
+
+- Evidence: `Loader.startReads` admits both ordinary and dependency
+  reads by stored byte count. A source that decompresses charges
+  its larger destination in `startRead`. For CPU decompression,
+  `decodeEntry` acquires an inflation block before accounting
+  for it. World-pack reads can also allocate an extra stored span
+  in `Pack.Source.submit` and charge it to the loader only in `harvest`.
+- Next: use the known destination and temporary storage costs
+  at read and decode admission. Exercise an inflating custom
+  source, CPU Zstd, and a mounted pack with a held ready result.
+- Done when: measured peak staging includes concurrent compressed
+  inputs and destinations, with the budget exceeded only for
+  documented progress cases.
+- Related: std.prism.streaming.001, std.prism.streaming.027, std.prism.streaming.038
+
+### std.prism.streaming.041 — Let cluster admissions skip pages with nothing to retire
+
+- Evidence: `ClusterPlanner.select` leaves every out-of-budget
+  candidate in its drop list. `pumpClusterPlan` visits at most
+  32 entries per pass and waits for that list to finish before
+  issuing or publishing selected loads. With 32,000 unrequested
+  and nonresident rejected pages, a fitting cold root can wait
+  at least 1,000 passes even if there is no memory to reclaim.
+- Next: build a retirement list from rejected pages with a
+  residency, read or upload to release. Compare first-root
+  latency in a cold scene with a large rejected set.
+- Done when: admission waits only for outstanding retirement work
+  and retains the current budget and cancellation behavior.
+- Related: std.prism.streaming.003, std.prism.streaming.014
+
+### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
+
+- Evidence: `pumpMeshCluster` passes the projected priority when
+  creating a request. It polls an existing request without
+  updating that priority, even when the next cut raises it.
+  Under I/O contention a newly important page can wait behind
+  pages whose current demand is lower.
+- Next: hold read slots busy, keep two sets of pages in the
+  residency plan and invert their demand. Apply the same
+  priority-change threshold used for classic mesh reads.
+- Done when: the loader reorders queued cluster reads for the new
+  demand while shared classic-cut consumers keep their own priority.
+- Related: std.prism.streaming.001, std.prism.geometry.006
+
+### std.prism.streaming.043 — Share streamed texture cooks that miss the same cache entry
+
+- Evidence: two active image indices can resolve to the same
+  source and miss on the same texture cook key. `requestWhole`
+  submits unkeyed loader jobs, so both jobs decode the image,
+  build the mip chain and try to write the same pack.
+- Next: coalesce keyed whole-image cooks when the full cook
+  configuration matches. Gate the workers until two image
+  indices referencing the same external PNG observe a cold miss.
+- Done when: both consumers share one decode, encode and pack
+  publication, and cancelling one ticket leaves the other usable.
+- Related: std.prism.streaming.001, std.assets.001
+
+### std.prism.streaming.044 — Honor disabled on-demand cooking after a cached pack fails
+
+- Evidence: the texture and mesh paths respect `onDemand` after
+  a lookup miss. If a pack reported as a hit is removed before
+  its header read or fails during a level read, the recovery
+  can still cook and publish a replacement.
+- Next: use the same source fallback policy at pack rejection
+  as at lookup miss. Remove a previously valid pack between lookup
+  and open, and separately fail a fine-level read, with on-demand
+  cooking disabled and enabled.
+- Done when: disabled on-demand cooking loads the source without
+  invoking an encoder or publishing a replacement pack.
+- Related: std.prism.streaming.034, std.assets.001
+
+### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
+
+- Evidence: the asynchronous cluster plan snapshots the space
+  left for pages, but validates only the hierarchy revision before
+  applying retirements. A zero-room trim plan can drop usable
+  pages after room has returned. An earlier permissive plan can
+  also publish a finished page after admission switches to zero
+  room, because publication precedes the room check.
+- Next: keep a cluster plan in flight while switching into and
+  out of trim. Revalidate its budget before retirement and
+  publication, and reclaim superseded transfers after their fence.
+- Done when: budget changes take effect at application, retained
+  pages survive an abandoned trim and already queued transfers
+  preserve correct ownership until they finish.
+- Related: std.prism.streaming.030, std.prism.streaming.031, std.prism.streaming.041
+
+### std.prism.streaming.046 — Skip cancelled mesh header jobs before worker dispatch
+
+- Evidence: a ready mesh prefix moves to `MeshHeaderQueue.waiting`.
+  Deactivating its cell clears the mesh's request identity,
+  but dispatch still sends the obsolete prefix to the worker.
+  The worker parses the index and hierarchy, and publication
+  discards the result only after the whole batch has run.
+- Next: remove obsolete waiting items and release their prefix
+  tickets before submitting a batch. Deactivate a set of meshes
+  with prepared prefixes while a header worker is occupied,
+  then queue one still-visible mesh.
+- Done when: cancelled prefixes release their staging without
+  parsing and the visible mesh installs normally.
+- Related: std.prism.streaming.003, std.prism.streaming.039
+
+### std.prism.streaming.047 — Read replaced source files through current file handles
+
+- Evidence: a scene reload clears streamed entries and retains
+  the file source, whose ring and worker lanes reuse open files
+  by path. After an atomic file replacement, that handle can
+  still read the old file. The cooking lookup compares two
+  stable path stamps for the new file and can associate its
+  stamp with bytes from the old handle.
+- Next: keep a renderer alive across replacement of an external
+  image with an equal-length file. Compare the reloaded pixels,
+  with and without cooking, through the ring and threaded paths.
+  Tie the read and its recorded source stamp to the same file.
+- Done when: reloading reads the replacement and the source index
+  cannot record one file's content under another file's stamp.
+- Related: std.prism.streaming.001, std.assets.001
+
+### std.prism.streaming.048 — Release dependency tickets when a loader result fails
+
+- Evidence: the loader drops its own staging when an entry becomes
+  failed. It retains the entry's dependency tickets until the
+  caller releases that failed result. Ready siblings can consume
+  staging and queued siblings can still receive the failed entry's
+  priority, even though its decode will never run.
+- Next: release dependency claims when failure becomes terminal.
+  Hold a failed result while one sibling is ready and another is
+  queued. Include a sibling with a separate live consumer.
+- Done when: the error stays queryable, unrelated reads can use the
+  released staging and independent dependency consumers keep working.
+- Related: std.prism.streaming.001, std.prism.streaming.038
+
+### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
+
+- Evidence: the Vulkan and CPU samplers with mipmapping disabled
+  sample the first mip of the bound texture. Image streaming ranks
+  finer levels by screen footprint without the sampler mode.
+  A minified draw can settle with a tail as its first mip even
+  when enough residency budget exists for the authored base mip.
+- Next: include base-level-only use when deriving demand. Draw a
+  texture with distinct authored mips under a non-mipmapped sampler
+  and a trilinear control, using view-only demand and spare budget.
+- Done when: the base-level-only binding can reach the same
+  sampled level as the resident image while normal mipmapped
+  bindings retain their footprint-based residency policy.
+- Related: std.prism.streaming.006, std.prism.streaming.031
+
+### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
+
+- Evidence: the loader sorts ready tickets when pumped.
+  The asynchronous mesh planner advances only a bounded part
+  of that batch each frame and waits for it to drain before
+  pumping again. A new visible proxy or header can wait behind
+  older work even after its loader ticket becomes ready at
+  higher priority.
+- Next: make a visible base request ready after a large
+  background batch is captured. Admit new deliveries through
+  a bounded merge or an urgent allowance.
+- Done when: the newly visible base can advance before the old
+  batch drains and background deliveries still make progress.
+- Related: std.prism.streaming.003, std.prism.streaming.046
+
+### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
+
+- Evidence: image demand collapses a slot's texture transform
+  to the square root of its area scale. A transform of (16, 1/16)
+  therefore leaves demand unchanged. On a head-on quad under
+  isotropic mip filtering it increases the largest texture
+  derivative by sixteen and shifts sampling by four mip levels.
+- Next: compare two such bindings with identical projected
+  coverage and an isotropic mip sampler. Use directional texture
+  footprint and the actual sampler when ranking detail, or
+  use measured mip feedback where available.
+- Done when: the residency plan can drop unused fine mips for
+  the stretched binding while preserving detail required by
+  anisotropic sampling.
+- Related: std.prism.streaming.001, std.prism.streaming.006
+
+### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
+
+- Evidence: a classic mesh larger than one frame's upload
+  budget occupies the single incremental transfer slot. A
+  newly ready base mesh that also needs multiple slices cannot
+  start while the optional detail owns the slot, even when it
+  ranks first in the upload queue.
+- Next: start a large fine LOD under a small per-frame budget
+  and make a smaller visible base mesh ready. Allow bounded
+  progress for the base while preserving the partial detail
+  transfer's ownership and retirement rules.
+- Done when: the base becomes drawable before the optional
+  detail finishes, and the renderer publishes only complete levels.
+- Related: std.prism.streaming.003, std.prism.streaming.050
+
+### std.prism.streaming.053 — Skip cancelled reads before native submission
+
+- Evidence: the loader reserves staging and a read slot when
+  selecting a request. Its dispatcher can submit that read even
+  after the caller has released its last ticket. Harvest then
+  discards the result once the source has completed unnecessary I/O.
+- Next: hold the dispatcher on one source submission, cancel a
+  second batch before it reaches its source and queue another
+  useful request. Skip cancelled entries before submission and
+  release their reservations through completion accounting.
+- Done when: cancelled selected reads issue no native I/O, and
+  slots and staging are returned exactly once, including borrowed
+  destinations and the separate case of already submitted reads.
+- Related: std.prism.streaming.001, std.prism.streaming.039
+
+### std.prism.streaming.054 — Stop cancelled texture cooks between mip levels
+
+- Evidence: a texture cook can finish filtering and encoding
+  its entire mip chain after its last ticket is released.
+  `decodeCooked` checks cancellation before pack publication,
+  then still assembles the output the loader will discard.
+- Next: check cancellation at mip boundaries and before
+  assembling the delivery. Deactivate the last user during a
+  cold cook and use a new texture to measure how soon worker
+  capacity becomes available.
+- Done when: a cancelled cook stops at the next safe boundary,
+  writes no partial pack and leaves a shared cook running when
+  another ticket still needs it.
+- Related: std.prism.streaming.003, std.prism.streaming.043

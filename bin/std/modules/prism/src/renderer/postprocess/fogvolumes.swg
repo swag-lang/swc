@@ -117,6 +117,7 @@ impl RenderWorld
         record.place(transform)
         .fogVolumes.generations[slot] += 1
         .fogVolumes.liveCount         += 1
+        .noteLightingChange()
         return {slot, .fogVolumes.generations[slot]}
     }
 
@@ -125,6 +126,7 @@ impl RenderWorld
     {
         Swag.assert(.fogVolumes.contains(volume), "the fog volume was removed")
         .fogVolumes.records[volume.slot].place(transform)
+        .noteLightingChange()
     }
 
     // Replaces the shape, density and edge of the live fog volume `volume` with those of `value`,
@@ -136,6 +138,7 @@ impl RenderWorld
         let toWorld = record.toLocal.inverted()
         record.volume = value
         record.place(toWorld)
+        .noteLightingChange()
     }
 
     // Removes the fog volume `volume`; its handle no longer names anything.
@@ -145,6 +148,7 @@ impl RenderWorld
         .fogVolumes.records[volume.slot].live = false
         .fogVolumes.freeSlots.add(volume.slot)
         .fogVolumes.liveCount -= 1
+        .noteLightingChange()
     }
 
     // Reports whether `volume` names a live fog volume of this world.

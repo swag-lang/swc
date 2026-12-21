@@ -757,6 +757,30 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
         Swag.require(covered > 64 * 64 / 8, "the waves are not in view: the test shows nothing")
         Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the culled clusters change the frame")
         Swag.require((backFaces > 0) == not doubleSided, "the normal cones cull the wrong clusters")
+
+        // Select the neutral variants deterministically while keeping the same draw records.
+        meshed.finishFrames()
+        for index in meshed.meshPipelines.count()
+        {
+            let pipeline = cast(u32, index)
+            let key      = meshed.meshPipelines.key(pipeline)
+            let neutral  = expect meshed.compile(ShaderKey{key.bits | ShaderKey.NeutralBit}, mesh: true)
+            gpu.destroyPipeline(meshed.meshPipelines.replace(pipeline, neutral))
+        }
+
+        let neutral = clusterFrame(device, ref meshed, ref world, camera, target)
+        let cones   = meshCounts(gpu, ref meshed).backFaces - after.backFaces
+        Swag.require((cones > 0) == not doubleSided, "neutral task stages culled the wrong clusters")
+        for y in 64
+        {
+            for x in 64
+            {
+                let exact = expected.image.pixelColor(x, y)
+                let rough = neutral.image.pixelColor(x, y)
+                Swag.require((exact.r or exact.g or exact.b) == (rough.r or rough.g or rough.b),
+                             "neutral mesh stages changed coverage from behind")
+            }
+        }
     }
 
     Swag.require(device.stats().validationMessages == 0)

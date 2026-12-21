@@ -1167,22 +1167,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.066 — Preserve two-sided cluster coverage under neutral mesh shaders
-
-- Evidence: the neutral pipeline keeps two-sided raster
-  state, but strips the two-sided flag again when assembling
-  the mesh shader stages. The task shader can consequently
-  reject the back-facing cluster of a double-sided surface
-  before the rasterizer has a chance to draw it.
-- Next: hold the exact pipeline cook for a paged two-sided
-  plane. Compare views of its rear side with mesh shaders
-  on and off, and include a single-sided plane as a control.
-  Preserve the culling flag when generating the neutral stage.
-- Done when: the rear side draws in both neutral and exact
-  pipelines, and the task stage still rejects it when the
-  material is single-sided.
-- Related: std.prism.geometry.026, std.prism.021
-
 ### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
 
 - Evidence: a tiled pick submits only the picking pass, but

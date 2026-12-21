@@ -310,7 +310,8 @@ internal impl Renderer
         let fallbackOnly  = key.has(ShaderKey.NeutralBit) or
                             (mesh and neutralLayout and (.deferredPipelines?.options.shaderFallbacks orelse false))
         let queue          = deferredSamples != 0
-        let shaders        = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh)
+        let shaders        = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh,
+                                             doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
         var neutral: ShaderTexts
         if not mesh and not fallbackOnly and key.fallback().bits != key.bits
         {
@@ -555,8 +556,8 @@ private impl Renderer
 internal impl Renderer
 {
     // Returns the forward shaders of `key`, with task and mesh stages instead of the vertex stage
-    // when `mesh` is set.
-    mtd forwardShaders(key: ShaderKey, mesh = false)->ShaderTexts
+    // when `mesh` is set. The neutral task still needs the two-sided raster state for cone culling.
+    mtd forwardShaders(key: ShaderKey, mesh = false, doubleSidedTask = false)->ShaderTexts
     {
         // The shading passes read the light grid from a storage buffer of the bindless table.
         let pass   = key.pass()
@@ -642,6 +643,11 @@ internal impl Renderer
             stage           += cast(string, MeshClustersSource)
             result.task     = String.from(header)
             result.task     += "#define PRISM_FORWARD_TASK\n"
+            if doubleSidedTask
+            {
+                result.task += "#define DOUBLE_SIDED\n"
+            }
+
             result.task     += stage
             result.task     += cast(string, TaskShader)
             result.mesh     = String.from(header)

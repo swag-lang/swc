@@ -799,6 +799,38 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: derive extents from both endpoints and the stored center.
   Compare an offset thin card with an equivalent origin-based card
   as a frustum plane moves between the reported and actual edge.
+  Include a non-unit scale with a cancelling translation and bound
+  the rounding of the transformed vertices.
 - Done when: packed bounds contain their source geometry and CPU,
   GPU and caster culling preserve the visible part of either card.
 - Related: std.prism.geometry.007, std.prism.geometry.009
+
+### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
+
+- Evidence: `InstanceTree` measures refit quality only by the sum of
+  leaf areas. Moving a compact leaf to the other side of a scene
+  need not enlarge that leaf, but its parent can now span the view.
+  The GPU then descends an otherwise irrelevant branch without
+  triggering the rebuild threshold.
+- Next: move a 64-slot leaf across a scene with two large branches.
+  Compare a rebuild metric that includes internal area or overlap
+  against the existing metric using the GPU node-test counters.
+- Done when: visibility agrees with the refit-only path and traversal
+  plus rebuild work drops on the moved-leaf case without regressing
+  ordinary clustered motion.
+- Related: std.prism.geometry.007
+
+### std.prism.geometry.019 — Preserve world-cell fades through GPU cluster draws
+
+- Evidence: draw preparation carries the signed cell fade into
+  indexed draw state but lets cell-fading draws onto the mesh-task
+  path, which sets `levelFade` to zero. The GPU cluster cut likewise
+  queues those draws without a cell-fade check. During a proxy-to-
+  detail transition, both sides can render full coverage.
+- Next: compare indexed, mesh-shader and GPU-cut paths at half
+  progress with a resident packed cut. Keep fading draws on a
+  route that honors the mask or carry the signed fade into GPU
+  draw records.
+- Done when: proxy and detailed draws retain complementary coverage
+  throughout the transition in all supported routes.
+- Related: std.prism.geometry.003, std.prism.geometry.006

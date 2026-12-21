@@ -2430,6 +2430,15 @@ internal impl Renderer
             let cooked = try cookedLevelsOf(data)
             if streamed.cookedDelivery != delivery.request
             {
+                // Keep the old level layout drawable while the replacement base is in flight.
+                let base     = cast(u32, cooked.levels.count - 1)
+                let geometry = try geometryOf(cooked.parts[0])
+                let buffers  = try .uploadMeshGeometry(streaming, delivery, base, geometry.view, spent)
+                if not buffers.vertices.isValid()
+                {
+                    return
+                }
+
                 var levels: Array!{StreamedMeshLevel}
                 for part in cooked.levels.count
                 {
@@ -2443,6 +2452,7 @@ internal impl Renderer
                 streamed.levels         = #move levels
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
+                .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers)
             }
 
             streamed.awaitingClusters = cooked.published and not streamed.packless

@@ -224,14 +224,16 @@ internal impl Renderer
                     fail error
                 }
 
-                // A warm pack can replace the fallback of its cold cook with a different
-                // level layout. The trim pass cannot evict this incompatible layout.
+                // Retire the fallback if the device cannot allocate its replacement alongside it.
                 let gpu = ref .primitives[mesh.primitive]
-                if delivery.level != MeshStreaming.Whole and
-                   gpu.levelCount and
-                   gpu.levelCount != mesh.levels.count
+                let replacingCook = delivery.level == MeshStreaming.Whole and
+                                    mesh.cook.enabled and
+                                    mesh.cookedDelivery != delivery.request
+                let replacingLayout = delivery.level != MeshStreaming.Whole and gpu.levelCount != mesh.levels.count
+                if gpu.levelCount and (replacingCook or replacingLayout)
                 {
                     .releaseLevels(mesh.primitive)
+                    mesh.resident = cast(u32, mesh.levels.count)
                 }
 
                 blockedBase = blockedBase or upload.urgent

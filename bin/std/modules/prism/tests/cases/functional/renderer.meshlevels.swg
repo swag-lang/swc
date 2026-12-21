@@ -420,6 +420,103 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(streaming.ready.isEmpty() and not mesh.levels[0].request.isValid())
 }
 
+// Beginning an incremental recook upload keeps the previous classic draw until the new base is complete.
+#test
+{
+    var files    = documentFiles()
+    let path     = writeSpheresDocument(ref files, 1, 0)
+    let scene    = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var source: Streaming.MemorySource
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    const UploadBudget = 128 * 1024_u64
+    renderer.setMeshUploadBudget(UploadBudget)
+    expect renderer.upload(ref scene)
+
+    let streaming  = unwrap renderer.meshStreaming
+    let mesh       = ref streaming.meshes[0]
+    let fallback   = spherePrimitive(0)
+    let oldStreams = GeometryStreams.build(ref fallback)
+    let oldView    = oldStreams.view(fallback.indices.toSlice())
+    mesh.levels.add({bytes: oldView.byteCount(), indexCount: cast(u32, oldView.indices.count)})
+    mesh.resident = 1
+    let buffers = expect renderer.createGeometry(oldView)
+    renderer.publishMeshLevel(mesh, 0, oldView, geometryHead(ref fallback, oldStreams), buffers)
+
+    let replacement = spherePrimitive(4)
+    let streams     = GeometryStreams.build(ref replacement)
+    let view        = streams.view(replacement.indices.toSlice())
+    Swag.require(view.byteCount() > UploadBudget)
+
+    var level: Array!{u8}
+    encodeGeometry(ref level, geometryHead(ref replacement, streams), view)
+    var cooked: CookedMesh
+    cooked.infos.add({bytes: level.count, indexCount: cast(u32, view.indices.count)})
+    cooked.levels.add(#move level)
+    var bytes: Array!{u8}
+    appendCookedMesh(ref bytes, cooked, published: false)
+    source.add("recooked", bytes.toSlice())
+    let request = streaming.loader.request({source: ref source, resource: "recooked", size: bytes.count})
+    mesh.request      = request
+    mesh.stage        = .Whole
+    mesh.cook.enabled = true
+    streaming.owners.add(request.id(), 0)
+    streaming.loader.waitFor(request)
+
+    let delivery = MeshDelivery{0, MeshStreaming.Whole, request}
+    var spent    = 0_u64
+    expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: true)
+    Swag.check(streaming.transfer.request == request and spent == UploadBudget)
+    Swag.check(renderer.primitives[0].indexCount == oldView.indices.count and mesh.resident == 0)
+    Swag.check(renderer.meshStreamingStats().residentBytes == oldView.byteCount())
+
+    for 16
+    {
+        if not mesh.request.isValid()
+        {
+            break
+        }
+
+        spent = 0
+        expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: true)
+        if mesh.request.isValid()
+        {
+            Swag.check(renderer.primitives[0].indexCount == oldView.indices.count)
+        }
+    }
+
+    Swag.check(not mesh.request.isValid() and not streaming.transfer.request.isValid())
+    Swag.check(renderer.primitives[0].indexCount == view.indices.count and mesh.resident == 0)
+    Swag.check(renderer.meshStreamingStats().residentBytes == view.byteCount())
+
+    // An actual allocation refusal still lets the next attempt reclaim the fallback's space.
+    let retry = streaming.loader.request({source: ref source, resource: "recooked", size: bytes.count})
+    mesh.request = retry
+    mesh.stage   = .Whole
+    mesh.seen    = true
+    streaming.owners.add(retry.id(), 0)
+    streaming.loader.waitFor(retry)
+    device.bufferBudgetDenial = true
+    device.bufferQuota        = 0
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.check(renderer.primitives[0].levelCount == 0 and renderer.meshStreamingStats().residentBytes == 0)
+    Swag.check(mesh.request == retry and not streaming.transfer.request.isValid())
+
+    device.bufferQuota = Swag.U32.Max
+    for 16
+    {
+        if not mesh.request.isValid()
+        {
+            break
+        }
+
+        expect renderer.pumpStreaming(null, streaming, capped: true)
+    }
+
+    Swag.check(not mesh.request.isValid() and renderer.primitives[0].indexCount == view.indices.count)
+    Swag.check(renderer.meshStreamingStats().residentBytes == view.byteCount())
+}
+
 // Nonconsecutive source vertices carry a UV set and a color. Check the
 // complete record against separately assembled streams, including padding.
 #test

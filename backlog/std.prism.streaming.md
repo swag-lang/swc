@@ -1794,22 +1794,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the blocked encode finishes and the cook queue stays bounded.
 - Related: std.prism.streaming.054, std.prism.streaming.064
 
-### std.prism.streaming.081 — Keep classic geometry drawable through a successful recook
+### std.prism.streaming.081 — Keep the traced proxy drawable during classic mesh recooking
 
-- Evidence: a failed read leaves the existing coarse resident
-  level in use during the recook. On the first cooked delivery,
-  the renderer releases the old indexed levels and tracing
-  proxy before a replacement upload has completed. A partial
-  transfer or pending fence can leave the mesh absent. The
-  traced scene also schedules withdrawal when a replacement
-  proxy starts building, so rays can lose the old proxy
-  before the replacement is ready even after raster recovers.
-- Next: fail a fine-level read with a drawable coarse level,
-  then hold the first replacement transfer and the traced
-  proxy build separately. Keep the old stores referenced
-  until the matching replacement can be published.
-- Done when: both the raster draw and tracing proxy remain
-  usable throughout replacement and old storage retires safely.
+- Evidence: a completed replacement raster base can publish before
+  its traced proxy is ready. Releasing the old levels schedules a
+  proxy withdrawal, and staging a replacement can also schedule
+  that withdrawal while the proxy worker is still building.
+- Next: fail a fine-level read with a drawable traced proxy,
+  let the replacement raster base publish, then hold the new
+  proxy build. Preserve the old traced store until the matching
+  replacement is ready to publish.
+- Done when: rays keep the previous proxy throughout the rebuild,
+  the replacement takes over when ready, and old storage retires safely.
 - Related: std.prism.streaming.034, std.prism.streaming.074
 
 ### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail

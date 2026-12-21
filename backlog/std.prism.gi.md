@@ -2956,3 +2956,53 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the light, ignores the one behind it and preserves the
   directional-light result.
 - Related: std.prism.gi.037
+
+### std.prism.gi.124 — Make shared ray proxy detail independent of view order
+
+- Evidence: scene upload computes auto spacing for each traced
+  view as it walks the view settings. The scene bounds are
+  populated only when the first GI-enabled view is reached.
+  A reflection-only view preceding it therefore uses the
+  one-unit empty-bounds default when contributing its error
+  limit to the shared proxy.
+- Next: upload a compact scene that fits at spacing 0.1 with
+  two views, one with traced reflections and proxy error 0.1,
+  the other with probes and proxy error 0.5. Reverse their
+  order and compare cuts between error limits 0.01 and 0.05.
+  Resolve scene bounds before aggregating proxy requirements.
+- Done when: permuting equivalent view settings preserves the
+  selected proxy, its ray hits and its storage requirements.
+- Related: std.prism.gi.037
+
+### std.prism.gi.125 — Discard final gather surface cells when replacing a scene
+
+- Evidence: replacing a scene keeps the surface cache buffer
+  on a named view while resetting its image histories. The
+  cache can serve a matching world position and normal once
+  the new scene has valid previous depth. A surface skipped on
+  the first new frame can reuse old irradiance before a refresh
+  checks its lighting stamps.
+- Next: settle a named view with a red-lit receiver, replace
+  the scene with a blue-lit receiver at the same position,
+  draw one frame away from it and reveal it. Clear or tag the
+  surface cache at scene replacement and check the first hit.
+- Done when: a reused view cannot return incident light from
+  its previous scene, and frames within one scene still reuse
+  valid cells.
+- Related: std.prism.gi.034, std.prism.gi.121
+
+### std.prism.gi.126 — Date traced reflection history when its probe input changes
+
+- Evidence: changing the GI setting replaces the probe term
+  of traced reflection lighting with its alternate input
+  while the reflection history keeps the same name and
+  previous depth. The lighting age includes scene lights, sun
+  and environment, so a mode switch can retain old reflected
+  indirect light even with all those inputs unchanged.
+- Next: settle a static rough reflection of an indirectly
+  lit wall under a black environment, then turn probes off
+  and back on without changing the trace settings. Compare
+  raw reflection light with the denoised result.
+- Done when: history responds promptly on both transitions
+  and settled frames in the same mode keep their accumulation.
+- Related: std.prism.gi.034, std.prism.gi.114

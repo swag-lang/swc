@@ -193,3 +193,19 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: Release images shrink with identical shader input bytes, cache
   hits and diagnostics, and no measurable model-open or frame-time regression.
 - Related: std.prism.streaming.001
+
+### std.prism.shaders.073 — Keep drawing with forward shading after an optional resolve cook fails
+
+- Evidence: the renderer draws through forward shading while
+  an optional visibility resolve pipeline is pending. When
+  the deferred cook records an error, the readiness check
+  raises during draw preparation and can fail the frame
+  despite the already usable forward pipeline.
+- Next: inject a failure in only the optional visibility
+  resolve after its geometry and forward pipeline draw.
+  Preserve the forward selection and report the resolve error
+  through the shader cook diagnostics.
+- Done when: the same mesh continues drawing while the failing
+  permutation is reported, and a successful resolve still
+  takes over normally.
+- Related: std.prism.021

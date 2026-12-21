@@ -49,6 +49,47 @@ const float MinAlpha = 0.005;
 const vec2 Pattern[8] = vec2[8](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
                                 vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0));
 
+// The base level's bilinear footprint can straddle two unrelated depth layers.
+// Keep its compatible color premultiplied by support. Rougher mips intentionally
+// integrate across a cone and retain the nearest receiver's depth test.
+vec4 hitHistory(ScreenView view, vec2 uv, float expected, float lod)
+{
+    if (expected <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+        return vec4(0.0);
+    float tolerance = pc.depthTolerance * expected;
+    if (lod >= 1.0)
+    {
+        float depth = sampleTexture(pc.previousDepth, view.samplers.x, uv, 0.0).x;
+        return abs(depth - expected) <= tolerance ? vec4(sampleTexture(pc.lit, view.samplers.y, uv, lod).rgb, 1.0) : vec4(0.0);
+    }
+
+    vec4 depths = textureGather(prismTexture2D(historyDepth, pc.previousDepth, view.samplers.x), uv).wzxy;
+    bvec4 valid = lessThanEqual(abs(depths - expected), vec4(tolerance));
+    if (all(valid))
+        return vec4(sampleTexture(pc.lit, view.samplers.y, uv, lod).rgb, 1.0);
+    if (!any(valid))
+        return vec4(0.0);
+
+    ivec2 size = textureExtent(pc.previousDepth, 0);
+    vec2 pixel = uv * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(pixel));
+    vec2 f = fract(pixel);
+    vec4 result = vec4(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (!valid[i])
+            continue;
+        ivec2 delta = ivec2(i & 1, i >> 1);
+        vec2 weights = mix(1.0 - f, f, vec2(delta));
+        ivec2 tap = clamp(base + delta, ivec2(0), size - 1);
+        result += vec4(fetchTexel(pc.lit, tap, 0).rgb, 1.0) * (weights.x * weights.y);
+    }
+
+    int nearest = (f.x >= 0.5 ? 1 : 0) + (f.y >= 0.5 ? 2 : 0);
+    vec4 coarse = valid[nearest] ? vec4(sampleTexture(pc.lit, view.samplers.y, uv, 1.0).rgb, 1.0) : vec4(0.0);
+    return mix(result, coarse, lod);
+}
+
 void main()
 {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
@@ -178,17 +219,13 @@ void main()
         {
             ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
             vec3 hitMotion = fetchTexel(pc.motion, hitTexel, 0).xyz;
-            vec2 previous = previousRasterUV(view, ray.xy, hitMotion.xy);
+            vec2 previous = previousRasterUV(view, ray.xy, hitMotion.xy, pc.previousDepth);
             float expectedDepth = exp2(hitMotion.z);
-            if (historyDepthMatches(view, pc.previousDepth, previous, expectedDepth, pc.depthTolerance))
-            {
-                float historyShare = (1.0 - support) * borderFade(previous, 0.05);
-                // Even a ray along the view axis has a finite footprint at the hit.
-                float footprint = distanceToHit * coneTan * focalPixels / max(expectedDepth, 1e-4);
-                float lod = log2(max(footprint, 1.0));
-                light += sampleTexture(pc.lit, view.samplers.y, previous, lod).rgb * (historyShare / max(view.exposure.y, 1e-8));
-                support += historyShare;
-            }
+            float historyShare = (1.0 - support) * borderFade(previous, 0.05);
+            float footprint = distanceToHit * coneTan * focalPixels / max(expectedDepth, 1e-4);
+            vec4 prior = hitHistory(view, previous, expectedDepth, log2(max(footprint, 1.0)));
+            light += prior.rgb * (historyShare / max(view.exposure.y, 1e-8));
+            support += prior.a * historyShare;
         }
 
         if (support <= 0.0)

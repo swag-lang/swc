@@ -223,7 +223,7 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         float confidence = 0.0;
         if ((pc.flags & HistoryValid) != 0u)
         {
-            vec2 uv = previousRasterUV(view, texelCenter(pixel, view.viewport.xy), motion.xy);
+            vec2 uv = previousRasterUV(view, texelCenter(pixel, view.viewport.xy), motion.xy, pc.previousDepth);
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
             {
                 ivec2 previous = ivec2(uv * vec2(textureExtent(pc.previousDepth, 0)));
@@ -455,7 +455,7 @@ void main()
     float reflectionWidth = 2.0 * lobePixels;
     clipWeight = max(clipWeight, smoothstep(0.5, 3.0 + reflectionWidth, parallax));
 #endif
-    vec2  previous = previousRasterUV(view, uv, motion.xy);
+    vec2  previous = previousRasterUV(view, uv, motion.xy, pc.previousDepth);
     float alpha    = 1.0;
     float historyLength = sampled ? 1.0 : 0.0;
     float outsideBefore = 0.0;

@@ -91,7 +91,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
   folded glass. Check the filtered signal against the direct path.
 - Done when: the filter preserves its edge and layer rejection and runs faster in the
   dense case without increasing the cost of the sparse case.
-- Related: std.prism.materials.003, std.prism.shaders.015
+- Related: std.prism.materials.003
 
 ### std.prism.shaders.023 — Mark each virtual shadow page once per guard rectangle
 
@@ -109,75 +109,13 @@ Correctness and performance work centered on GLSL, including material sampling, 
   format's precision, and the combined transmission copy takes less GPU time.
 - Related: std.prism.materials.002, std.prism.materials.003, std.prism.shaders.002
 
-### std.prism.shaders.029 — Reject hierarchical depth hits outside the viewport
-
-- Evidence: `traceHierarchicalDepth` in `screenspace.glsl` checks the viewport at the
-  beginning of a step. At the finest level it can then advance to the depth plane of a
-  padded edge cell and read full-resolution depth without checking the new coordinates.
-  On a five-column viewport, a last cell spanning normalized X from 0.8 to 1.2 can
-  accept a plane at X=1.06 and pass column 5 to `texelFetch`.
-- Next: exercise an odd-sized depth pyramid with a ray advancing from its last
-  visible column to a plane in the padding. Cover both viewport axes, and verify
-  the final texel before the full-resolution depth and normal fetches.
-- Done when: padding cannot produce a hit or an out-of-range fetch, while the
-  last visible row and column can still contribute reflections and diffuse light.
-- Related: std.prism.gi.001, std.prism.geometry.008
-
-### std.prism.shaders.030 — Advance screen rays by a pixel-bounded amount at cell exits
-
-- Evidence: `traceHierarchicalDepth` skips the first cell with a fixed 1e-4 advance
-  in segment parameter and later cells with 1e-5. `projectRay` clips toward the near
-  plane, so the endpoint can still project far outside the viewport. For a ray
-  from normalized X=0.25 to X=250 on a 1,024-wide viewport, those advances move
-  about 25.57 and 2.56 pixels beyond the corresponding boundaries.
-- Next: place a thin reflector or occluder just after a cell boundary and project
-  a ray far beyond the viewport. Compare clipping the projected segment and using
-  the smallest representable crossing consistent with the texel grid.
-- Done when: a long projection cannot skip an on-screen depth sample at a cell
-  boundary, and rays going in either direction still make progress.
-- Related: std.prism.shaders.029, std.prism.gi.024
-
-### std.prism.shaders.031 — Validate the lit history footprint of screen-ray hits
-
-- Evidence: `resolve.comp` accepts reprojected lit color using
-  `historyDepthMatches`, which tests one nearest depth sample. The subsequent
-  lit-color lookup is bilinear even at mip zero. In a four-column history at
-  U=0.49, column 1 can match the hit depth while an incompatible column 2
-  supplies 46% of the color weight.
-- Next: reflect a dark target beside a bright foreground edge. Move the view so
-  the lookup crosses the edge at mip zero and compare against a depth-aware
-  color gather. Check a broad lobe separately so valid rough blur is preserved.
-- Done when: a foreground texel cannot tint a smooth reflection whose hit is on
-  the background, and disocclusion fades retain their valid contribution.
-- Related: std.prism.gi.008, std.prism.gi.024
-
-### std.prism.shaders.032 — Snap reprojected borders on the previous render grid
-
-- Evidence: `previousRasterUV` in `screenspace.glsl` clamps near-border history
-  coordinates using the current viewport's texel size. The render graph retains
-  previous depth at its original size for screen-space reprojection and temporal
-  upscaling. At current width 256 and previous width 1,024, a valid previous
-  U=0.0007 belongs to the first texel. The clamp moves it to U=0.001953125,
-  at the far edge of the second previous texel.
-- Next: alternate render scales without changing the output size. Put a high-contrast
-  depth boundary in the first few columns and check depth rejection, reflection
-  history and upscaler coverage against the previous grid.
-- Done when: a scale change does not shift valid border reprojections, and the
-  one-pixel jitter allowance still works on a steady grid.
-- Related: std.prism.postprocess.002, std.prism.gi.008
-
 ### std.prism.shaders.033 — Carry the accepted depth out of the screen-ray trace
 
-- Evidence: at an accepted hit, `traceHierarchicalDepth` has already loaded the
-  winning full-resolution G-buffer depth. It returns the position on the ray,
-  so `trace.comp` recomputes the texel address and reads the same depth to validate
-  the surface and reconstruct its world position.
-- Next: carry the accepted texel and its stored depth with the ray result.
-  Compare hits, confidence and sampled radiance, and measure the trace pass on
-  scenes with both frequent hits and mostly misses.
+- Next: time the trace pass on hit-heavy and miss-heavy views with and without
+  returning the accepted texel and stored depth.
 - Done when: hit outputs agree and carrying the accepted sample reduces GPU time
   on the hit-heavy path without regressing misses.
-- Related: std.prism.shaders.029, std.prism.gi.040
+- Related: std.prism.gi.040
 
 ### std.prism.shaders.034 — Reproject fog into the previous depth grid
 
@@ -191,7 +129,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
   history, then compare the depth and extinction of a thin illuminated layer.
 - Done when: changing the depth bounds neither moves a layer's history to another
   world depth nor affects steady-grid accumulation.
-- Related: std.prism.032, std.prism.shaders.032
+- Related: std.prism.032, std.prism.postprocess.002
 
 ### std.prism.shaders.035 — Apply distant height fog to blended surfaces
 

@@ -215,21 +215,12 @@ float previousDepth(ScreenView view, vec3 world)
 // The jitter alone moves the pixels along the border of a still view up to a pixel out of the
 // previous raster, which held their surface on its border: they stay on it. Without this, these
 // pixels lose their history on the frames whose jitter points outward, and the border flickers.
-vec2 previousRasterUV(ScreenView view, vec2 uv, vec2 motion)
+vec2 previousRasterUV(ScreenView view, vec2 uv, vec2 motion, uint depthTexture)
 {
     vec2 previous = uv - motion + (view.jitter.zw - view.jitter.xy) * 0.5;
-    vec2 edge     = 0.5 * view.viewport.zw;
+    vec2 edge = depthTexture != 0u ? 0.5 / vec2(textureExtent(depthTexture, 0)) : 0.5 * view.viewport.zw;
     vec2 inside   = clamp(previous, edge, 1.0 - edge);
     return all(lessThanEqual(abs(previous - inside), 2.0 * edge)) ? inside : previous;
-}
-
-// Rejects history from outside the viewport or from a different surface.
-bool historyDepthMatches(ScreenView view, uint depthTexture, vec2 uv, float expected, float tolerance)
-{
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
-        return false;
-    float stored = sampleTexture(depthTexture, view.samplers.x, uv, 0.0).x;
-    return expected > 0.0 && abs(stored - expected) <= tolerance * expected;
 }
 
 // A single previous depth tap alternates between foreground and background
@@ -475,6 +466,8 @@ struct TraceResult
 {
     bool  hit;
     vec3  position;     // Texture coordinates and stored depth where the ray stopped.
+    ivec2 texel;
+    float storedDepth;
     float roughness;
     float metallic;
 };
@@ -504,13 +497,17 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
 
     // Cells of level l span 2^(l+1) texels of the image.
     vec2  texelUv = view.viewport.zw;
+    // Cross by a small fraction of a pixel, even for near-plane projections
+    // thousands of pixels beyond the viewport. Allow for rounding in normalized UV.
+    vec2 travel = abs(direction.xy) * size;
+    float advance = max(0.001, max(size.x, size.y) * 4.76837158e-7) / max(max(travel.x, travel.y), 1e-8);
     float t       = 0.0;
     {
         // Leave the starting texel, so the ray does not hit the surface it starts on. Then begin
         // at the coarsest level: empty regions are skipped in large steps, and the walk descends
         // only where the ray can meet geometry.
         vec2 startCell = floor(origin.xy * size);
-        t = cellExit(origin.xy, direction.xy, startCell, texelUv) + 1e-4;
+        t = cellExit(origin.xy, direction.xy, startCell, texelUv) + advance;
     }
 
     int level = levels - 1;
@@ -539,7 +536,7 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
             }
             else
             {
-                t     = exitT + 1e-5;
+                t     = exitT + advance;
                 level = min(level + 1, levels - 1);
             }
         }
@@ -558,8 +555,13 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
             // On the finest texel: a hit when the ray is behind the surface by less than its
             // thickness, else continue past the texel.
             position         = origin + direction * t;
-            ivec2 texel      = ivec2(position.xy * size);
-            float sceneDepth = linearDepth(view, fetchTexel(depthIndex, texel, 0).x);
+            // The final cell may extend beyond the real viewport into HZB padding.
+            vec2 pixel = position.xy * size;
+            if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, size)))
+                return result;
+            ivec2 texel      = ivec2(pixel);
+            float stored     = fetchTexel(depthIndex, texel, 0).x;
+            float sceneDepth = linearDepth(view, stored);
             float rayDepth   = linearDepth(view, position.z);
             if (rayDepth >= sceneDepth - 1e-4 * sceneDepth && rayDepth <= sceneDepth * (1.0 + thickness))
             {
@@ -572,6 +574,8 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
                 if (normalsIndex == 0u || dot(surface.normal, worldDirection) < 0.0)
                 {
                     result.hit       = true;
+                    result.texel     = texel;
+                    result.storedDepth = stored;
                     result.position  = position;
                     result.roughness = surface.roughness;
                     result.metallic  = surface.metallic;
@@ -579,7 +583,7 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
                 }
             }
 
-            t     = cellExit(origin.xy, direction.xy, floor(position.xy * size), texelUv) + 1e-5;
+            t     = cellExit(origin.xy, direction.xy, floor(position.xy * size), texelUv) + advance;
             level = 0;
         }
     }

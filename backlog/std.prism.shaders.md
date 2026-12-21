@@ -141,20 +141,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   positions, triangle identities and visibility.
 - Related: std.prism.geometry.006, std.prism.geometry.008
 
-### std.prism.shaders.049 — Keep diagonal debug line caps at the viewport edge
-
-- Evidence: `debug/draw/shaders/cull.comp` expands block bounds by the stored
-  half-width plus one pixel. `debug.glsl` also extends square caps along the
-  line tangent, so a diagonal can cover beyond that margin. A 10-pixel line
-  at 45 degrees whose nearest endpoint is 6.5 pixels outside the viewport
-  can still cover the center of the last pixel column, yet the block is culled.
-- Next: compare culling on and off for diagonal and axis-aligned lines and
-  wireframes at each edge. Bound the combined longitudinal and lateral
-  expansion in pixels, including the antialiasing fringe.
-- Done when: GPU block culling preserves every covered line pixel while still
-  dropping blocks wholly outside the viewport.
-- Related: std.prism.027
-
 ### std.prism.shaders.050 — Bound projected mesh error under sheared placements
 
 - Evidence: `clustercut.comp` and `instancecull.comp` use the longest linear
@@ -183,19 +169,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: cuts and streaming requests cover the projected error in-center
   and off-axis for the same pixel budget.
 - Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
-
-### std.prism.shaders.052 — Keep caster bins tight when their first shadow slot is empty
-
-- Evidence: `virtualpages.comp` uses the first slot's projection axes for
-  both the coarse bucket and fine caster overlap tests. When the first slot
-  has no pages, both tests are bypassed even if a later slot has pages and
-  usable axes. On those jobs, casters wholly outside the live projection can
-  be emitted to its bin.
-- Next: select the shared axes from a live slot and compare bin contents,
-  shadow readbacks and GPU time for empty, partially populated and full jobs.
-- Done when: a live slot rejects spatially disjoint casters regardless of its
-  position in the job and renders the same shadows.
-- Related: std.prism.shadows.006, std.prism.geometry.006
 
 ### std.prism.shaders.053 — Match transparency along screen and traced reflection paths
 
@@ -298,20 +271,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   the masked compute pass costs less on dense quads.
 - Related: std.prism.geometry.008, std.prism.materials.003
 
-### std.prism.shaders.060 — Keep sized directional light specular finite at opposite directions
-
-- Evidence: `lightSunDirection` in `lights.glsl` normalizes a zero vector
-  when the mirror direction points directly away from the disk center.
-  `sunIncidence` uses that result for both base and coat reflection. With
-  a +Z shading normal and both view and light along +X, the directions are
-  exactly opposite while the disk still extends above the shading horizon.
-- Next: sweep a finite-radius directional light across the opposite
-  direction on a grazing, normal-mapped receiver. Check base and coat
-  lobes and use a defined limit where the disk rim direction is ambiguous.
-- Done when: both lobes remain finite through the alignment and the disk
-  retains its expected diffuse light at the horizon.
-- Related: std.prism.shadows.001
-
 ### std.prism.shaders.061 — Apply the traced reflection facing rule to unlit hits
 
 - Evidence: `tracedreflections.trace.comp` and
@@ -325,20 +284,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: back-facing single-sided hits follow the same reflection
   policy for lit and unlit materials, with front and double-sided hits intact.
 - Related: std.prism.gi.024, std.prism.gi.027
-
-### std.prism.shaders.062 — Remove unused solar disk work from the background shader
-
-- Evidence: `background.frag` still computes a derivative and evaluates
-  `solarDiskRadiance` for every environment-background fragment.
-  `ForwardPass.shadingRecord` copies the default-zero `Environment.sunDisk`,
-  which has no producer since the procedural sky intentionally stopped
-  drawing a disk. Its directional sun still lights surfaces independently.
-- Next: remove the unused disk evaluation and its radiance field from the
-  frame layout. Compare procedural and panorama backgrounds and rerun the
-  solar sky fixture with its directional light.
-- Done when: background output and direct sunlight agree with the current
-  behavior and the compiled background shader has no disk calculation.
-- Related: std.prism.032
 
 ### std.prism.shaders.063 — Reuse complete depth reductions for streaming feedback
 

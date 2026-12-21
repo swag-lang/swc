@@ -91,8 +91,6 @@ struct EnvironmentRecord
 struct Environment
 {
     device:           maybe IDevice     // Null for an environment that holds nothing.
-    internal sun:     Vector4
-    internal sunDisk: Vector4
 
     public
     {

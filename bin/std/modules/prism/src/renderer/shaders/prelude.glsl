@@ -33,8 +33,6 @@ struct FrameRecord
     vec4  environmentParams;
     uvec4 environmentMaps;
     uvec4 environmentSamplers;
-    vec4  environmentSun;           // Direction toward the sun and its disk (sundisk.glsl).
-    vec4  environmentSunDisk;
     uvec4 transmissionSource;       // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     uvec4 previousTransforms;       // Previous model transform of each instance slot, for the G-buffer pass.
     vec4 fogProfile;
@@ -110,8 +108,6 @@ PRISM_PUSH_CONSTANTS
 #define environmentParams prismFrame.environmentParams
 #define environmentMaps prismFrame.environmentMaps
 #define environmentSamplers prismFrame.environmentSamplers
-#define environmentSun prismFrame.environmentSun
-#define environmentSunDisk prismFrame.environmentSunDisk
 
 // The transforms and deformation range of one draw, as Prism.DrawRecord packs them.
 struct DrawRecord

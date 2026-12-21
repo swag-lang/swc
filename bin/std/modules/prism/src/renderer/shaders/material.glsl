@@ -1445,7 +1445,7 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     li.irradiance = illuminance * lightSphereFormFactor(sin2, dot(m.n, l)) / sin2;
 
     vec3  r      = reflect(-v, m.n);
-    vec3  toward = lightSunDirection(l, r, sinRadius, cosRadius);
+    vec3  toward = lightSunDirection(l, r, m.n, sinRadius, cosRadius);
     vec3  h       = halfDirection(v, toward);
     float alpha   = max(m.alphaRoughness, DirectMinAlpha);
     float widened = min(alpha + 0.5 * sinRadius, 1.0);
@@ -1454,7 +1454,7 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
     li.fresnel  = schlickWeight(dot(v, h));
     li.coat     = vec3(0.0);
 #ifdef MATERIAL_CLEARCOAT
-    vec3  coatToward  = lightSunDirection(l, reflect(-v, m.clearcoatNormal), sinRadius, cosRadius);
+    vec3  coatToward  = lightSunDirection(l, reflect(-v, m.clearcoatNormal), m.clearcoatNormal, sinRadius, cosRadius);
     float coatAlpha   = max(m.clearcoatRoughness * m.clearcoatRoughness, DirectMinAlpha);
     float coatWidened = min(coatAlpha + 0.5 * sinRadius, 1.0);
     float coatEnergy  = coatAlpha / coatWidened;

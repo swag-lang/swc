@@ -657,12 +657,13 @@ void vsmBinRun(uint job)
     }
     barrier();
 
-    uint origin = first * VSM_RECORD_WORDS;
+    uint live = 0u;
+    while (live < span && vsmLive[live] == 0u)
+        ++live;
+    uint origin = (first + (live < span ? live : 0u)) * VSM_RECORD_WORDS;
     vec3 x = vec3(uintBitsToFloat(vsmRecords[origin]), uintBitsToFloat(vsmRecords[origin + 4u]), uintBitsToFloat(vsmRecords[origin + 8u]));
     vec3 y = vec3(uintBitsToFloat(vsmRecords[origin + 1u]), uintBitsToFloat(vsmRecords[origin + 5u]), uintBitsToFloat(vsmRecords[origin + 9u]));
-    bool hasPages = false;
-    for (uint i = 0u; i < span && !hasPages; ++i)
-        hasPages = vsmLive[i] != 0u;
+    bool hasPages = live < span;
     for (uint draw = thread; hasPages && draw < count; draw += 64u)
     {
         vec2 middle = vec2(0.0), radius = vec2(1.0);
@@ -710,7 +711,7 @@ void vsmBinRun(uint job)
 
         for (uint i = 0u; i < span; ++i)
         {
-            if (vsmLive[i] != 0u && (vsmLive[0] == 0u || all(lessThanEqual(abs(middle + vsmShift[i]), radius))))
+            if (vsmLive[i] != 0u && all(lessThanEqual(abs(middle + vsmShift[i]), radius)))
             {
                 uint rank = atomicAdd(vsmKept[i], 1u);
                 // Preserve firstInstance: the vertex stage still uses the original
@@ -843,7 +844,10 @@ void main()
         uint span = vsmTable[at + 13u];
         uint counts = vsmTable[5] + vsmTable[at + 6u] * 5u;
         uint base = VSM_CULL_HEADER + buckets + first * VSM_CULL_SLOT_WORDS;
-        uint origin = first * VSM_RECORD_WORDS;
+        uint live = first;
+        while (live < first + span && vsmState[VSM_SLOTS + live * 4u] == 0u)
+            ++live;
+        uint origin = (live < first + span ? live : first) * VSM_RECORD_WORDS;
         vec3 axisX = vec3(uintBitsToFloat(vsmRecords[origin]), uintBitsToFloat(vsmRecords[origin + 4u]), uintBitsToFloat(vsmRecords[origin + 8u]));
         vec3 axisY = vec3(uintBitsToFloat(vsmRecords[origin + 1u]), uintBitsToFloat(vsmRecords[origin + 5u]), uintBitsToFloat(vsmRecords[origin + 9u]));
         uint seen = 0u, accepted = 0u;
@@ -854,7 +858,7 @@ void main()
                 continue;
             uint n = min(vsmCut[vsmTable[info]], vsmTable[info + 1u]);
             uint list = vsmTable[info + 2u];
-            bool bounded = prismPush.params.y != 0u && n != 0u && n <= 128u && vsmState[VSM_SLOTS + first * 4u] != 0u;
+            bool bounded = prismPush.params.y != 0u && n != 0u && n <= 128u && live < first + span;
             vec2 lo = vec2(3.4e38), hi = -lo;
             if (bounded)
             {

@@ -97,7 +97,6 @@ internal impl Renderer
         var result = String.from("#version 450\n")
         result += cast(string, PreludeSource)
         result += Environment.glslSource()
-        result += cast(string, #include("../lighting/shaders/sundisk.glsl"))
         result += cast(string, BackgroundShader)
         return result
     }

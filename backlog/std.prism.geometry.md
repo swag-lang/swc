@@ -801,7 +801,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   between presentation and a deferred pick of the old serial.
 - Done when: picks use the selected frame's placements, or report
   unavailable when that snapshot can no longer be replayed.
-- Related: std.prism.geometry.006, std.prism.streaming.012
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
 

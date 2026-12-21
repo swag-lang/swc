@@ -969,20 +969,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   idle after settling.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.012 — Bound slot snapshots while the world handoff is blocked
-
-- Evidence: while the reader holds every ready packet, `WorldHandoff`
-  advances its capture cursor and appends complete slot and deformation
-  snapshots to its held packet. Updating the same 64 slots for 1,200
-  blocked ticks can retain 76,800 snapshots, which the reader then
-  replays before reaching the 64 final slot states.
-- Next: coalesce held payloads by slot and bound the preserved serial range
-  using the existing full-snapshot fallback. Test a stalled receiver,
-  slot reuse, deformation and a subsequent handoff from the recovered mirror.
-- Done when: retained payload and apply work follow distinct changed slots,
-  and the recovered world and its change cursor match the source.
-- Related: std.prism.geometry.001, std.prism.streaming.003
-
 ### std.prism.streaming.013 — Retire paged geometry when its last cell deactivates
 
 - Evidence: `setMeshStreamingActive(false)` cancels reads and releases

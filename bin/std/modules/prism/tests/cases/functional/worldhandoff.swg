@@ -70,7 +70,7 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(handoff.publish(ref source))
     Swag.require(handoff.receive(ref mirror) == 0)
 
-    // A reader holding every packet makes the writer keep adding to its own, then hand it over.
+    // The writer retries when the reader frees a packet.
     source.setTransform(moved, Matrix4x4.createTranslation({0, 8, 0}))
     Swag.require(handoff.publish(ref source))
     source.remove(source.instanceOf(63))
@@ -245,6 +245,81 @@ func requireMirror(mirror, source: *const RenderWorld)
         {
             requireMatrix(renderer.drawTable().records[index].model, world.transforms[index], 0)
         }
+    }
+}
+
+// A stalled reader retains no extra slot snapshots. Recovery deduplicates a retained delta
+// and falls back to a full snapshot when the source's finite change log has wrapped.
+#test
+{
+    var scene = rowScene(64)
+    for overflow in [false, true]
+    {
+        var source, mirror: RenderWorld
+        var handoff:        WorldHandoff
+        source.extract(ref scene)
+        let identity = Matrix4x4.createIdentity()
+        let moving   = source.instanceOf(1)
+        let old      = source.addDeformed(0, identity, jointCount: 0, weightCount: 1)
+        Swag.require(handoff.publish(ref source))
+        Swag.require(handoff.receive(ref mirror) == 1)
+        for frame in 2
+        {
+            source.setTransform(moving, Matrix4x4.createTranslation({0, cast(f32, frame + 1), 0}))
+            Swag.require(handoff.publish(ref source))
+        }
+
+        source.remove(old)
+        let reused = source.addDeformed(0, identity, jointCount: 0, weightCount: 4)
+        Swag.require(reused.slot == old.slot and reused.generation != old.generation)
+        let writes = overflow ? source.changeRing.count : 64
+        let writer = handoff.writer
+        for index in writes
+        {
+            source.setTransform(moving, Matrix4x4.createTranslation({0, 3 + cast(f32, index), 0}))
+            source.setMorphWeights(reused, [cast(f32, index)])
+            Swag.require(not handoff.publish(ref source))
+        }
+
+        with handoff.packets[writer]
+        {
+            Swag.require(.records.isEmpty() and .deformation.isEmpty() and .log.isEmpty())
+        }
+
+        Swag.require(handoff.receive(ref mirror) == 2)
+        let cursor = mirror.changeCursor()
+        Swag.require(handoff.publish(ref source))
+        let packet = ref handoff.packets[writer]
+        Swag.require(packet.full == overflow)
+        if not overflow
+        {
+            Swag.require(packet.records.count == 2 and packet.deformation.count == 1)
+            Swag.require(packet.log.count == 2 * writes + 2)
+        }
+
+        Swag.require(handoff.receive(ref mirror) == 1)
+        requireMirror(ref mirror, ref source)
+        Swag.require(not mirror.contains(old) and mirror.contains(reused))
+        let weights = mirror.deformFirst[reused.slot]
+        Swag.require(mirror.deformation[weights].x == cast(f32, writes - 1))
+        Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
+        var changes: Array!{u32}
+        Swag.require(mirror.changedSlots(cursor, ref changes) == (not overflow))
+        if not overflow
+        {
+            Swag.require(changes.count == 2 * writes + 2)
+        }
+
+        // Further packets must continue the recovered log.
+        let recovered = mirror.changeCursor()
+        source.setMorphWeights(reused, [0.5_f32])
+        Swag.require(handoff.publish(ref source))
+        Swag.require(handoff.receive(ref mirror) == 1)
+        changes.clear()
+        Swag.require(mirror.changedSlots(recovered, ref changes) and
+                     changes.count == 1 and
+                     changes[0] == reused.slot)
+        Swag.require(mirror.deformation[weights].x == 0.5)
     }
 }
 

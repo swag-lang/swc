@@ -788,3 +788,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: proxy and detailed draws retain complementary coverage
   throughout the transition in all supported routes.
 - Related: std.prism.geometry.003, std.prism.geometry.006
+
+### std.prism.geometry.020 — Include affine rounding in transformed culling bounds
+
+- Evidence: a conservative local box can still shrink relative to
+  the transformed vertices. `WorldBox.transformed` and GPU culling
+  transform the center and scale the extents independently. With
+  local X centered at 1,000,000 and half extent 0.0625, X scale
+  1.035 and translation -1,034,999.9375, separate FP32 products
+  give a box maximum near 0.0647 and a vertex at X=0.125.
+- Next: pass a frustum plane at X=0.1 over this card using the
+  invariant raster transform. Bound its actual rounding during
+  box transformation and compare with a card authored near the
+  origin.
+- Done when: both host and GPU culling retain every visible vertex
+  under compensation between the scaled coordinates and translation.
+- Related: std.prism.geometry.007, std.prism.geometry.009

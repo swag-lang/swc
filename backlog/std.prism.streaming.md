@@ -2192,3 +2192,21 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   classic level, while a visible primitive with no drawable
   representation counts as missing.
 - Related: std.prism.geometry.064, std.prism.streaming.108
+
+### std.prism.streaming.112 — Request only the drawable base while installing a dense mesh header
+
+- Evidence: installing a header immediately starts its level
+  requests. The target is the trace proxy, which can be level
+  zero, so this path can request every classic level. Each
+  paged level expands its hierarchy and creates dependent
+  loader requests on the device thread. The header's time
+  check runs only between headers.
+- Next: install a dense paged pack with an exact trace proxy
+  and no classic residency. Time header publication and
+  count the requests issued before the coarsest level starts.
+  Issue the base immediately and schedule other cut work in
+  bounded batches.
+- Done when: the first base request still starts without
+  another frame, and the number of finer levels no longer
+  determines the device time spent on header installation.
+- Related: std.prism.streaming.103, std.prism.streaming.110

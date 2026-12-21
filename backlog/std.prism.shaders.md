@@ -224,3 +224,37 @@ Correctness and performance work centered on GLSL, including material sampling, 
   as the camera moves, exact rendering still reports the
   failure and fatal device failures remain visible to callers.
 - Related: std.prism.shaders.073, std.prism.021
+
+### std.prism.shaders.075 — Preserve clear-glass shadows while the exact filter cooks
+
+- Evidence: the exact shadow-filter key preserves the
+  specular transmission feature for clear panes. Its neutral
+  variant drops that feature, so a clear non-blended pane
+  selects diffuse transmission. With the default zero
+  diffuse factor, the filter writes full absorption instead
+  of the pane's light transmission.
+- Next: hold the exact filter cook for a clear pane with
+  zero diffuse transmission and a lit receiver behind it.
+  Compare filtered depths and throughput before and after the
+  swap, with a diffuse filter and an opaque caster as controls.
+- Done when: a clear pane does not black out its receiver
+  during a cook, and the other two caster types keep their
+  existing coverage and filtering.
+- Related: std.prism.021, std.prism.shaders.074
+
+### std.prism.shaders.076 — Prepare mesh-stage variants before they reach a frame
+
+- Evidence: a streamed cluster bucket gets its mesh pipeline
+  from the selected material key. On a miss it loads task,
+  mesh and fragment stages and builds the pipeline on the
+  frame path. This can happen when the neutral material first
+  draws and again when the exact vertex permutation is ready,
+  even though that permutation was prepared asynchronously.
+- Next: open a paged scene with mesh shaders enabled and
+  separate native pipeline creation from geometry publication
+  in a cold-cache trace. Prepare mesh variants asynchronously
+  and retain a consistent drawable pipeline across all passes
+  until their replacements are ready.
+- Done when: geometry arrival and a material swap do not
+  synchronously build new mesh variants on the frame path.
+- Related: std.prism.021, std.prism.geometry.066

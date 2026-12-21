@@ -33,13 +33,31 @@ using Core, Pixel, Gui, Viewers
     let view = assume cast(*Table.Panel, session.view)
     var handlePreview = unwrap view.hookOnEvent
     var sawOpeningRows = false
-    view.hookOnEvent = func|ref handlePreview, view, ref sawOpeningRows|(wnd, event)->bool
+    var indexedRows = 0_u64
+    view.hookOnEvent = func|ref handlePreview, view, ref sawOpeningRows, ref indexedRows|(wnd, event)->bool
     {
         let handled = handlePreview(wnd, event)
         if handled and view.load.isPending()
         {
-            sawOpeningRows = view.document.rowCount() == 1 and
-                             view.document.cell(view.document.row(0), 1) == "ready"
+            let rows = view.document.rowCount()
+            Swag.require(rows == view.list.lineCount())
+            if rows == 1
+            {
+                sawOpeningRows = view.document.cell(view.document.row(0), 1) == "ready"
+            }
+            else if rows < 133
+            {
+                Swag.require(rows > indexedRows)
+                if not indexedRows
+                {
+                    view.revealLine(1)
+                    view.list.selectLine(1)
+                    Swag.require(Utf8.endsWith(view.document.cell(view.document.row(1), 1), "\"\nend"))
+                }
+
+                Swag.require(view.list.focusIndex == 1 and view.list.isLineSelected(1))
+                indexedRows = rows
+            }
         }
 
         return handled
@@ -49,6 +67,7 @@ using Core, Pixel, Gui, Viewers
     view.hookOnEvent = handlePreview
     Swag.require(view.failure.kind == .None, view.failure.text())
     Swag.require(sawOpeningRows)
+    Swag.require(indexedRows > 1 and view.list.focusIndex == 1 and view.list.isLineSelected(1))
     Swag.require(view.document.rowCount() == 133,
                  Format.toString("expected 133 rows, got %", view.document.rowCount()))
     Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0) == 397)
@@ -97,11 +116,28 @@ using Core, Pixel, Gui, Viewers
     var session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Table.Panel, session.view)
+    var handleProgress = unwrap view.hookOnEvent
+    var sortRequested = false
+    view.hookOnEvent = func|ref handleProgress, view, ref sortRequested|(wnd, event)->bool
+    {
+        let handled = handleProgress(wnd, event)
+        if handled and view.load.isPending() and not sortRequested and view.document.rowCount() > 2_000
+        {
+            view.revealLine(2_000)
+            view.sortBy(1)
+            Swag.require(view.order.isEmpty() and view.list.focusIndex == 2_000)
+            sortRequested = true
+        }
+
+        return handled
+    }
+
     completeViewerBackgroundLoad(ref host, ref view.load)
+    view.hookOnEvent = handleProgress
+    Swag.require(sortRequested and view.list.focusIndex == 2_000)
     Swag.require(view.document.rowCount() == 20_001 and view.list.isVirtual)
     Swag.require(view.list.lineCount() == 20_001)
 
-    view.sortBy(1)
     Swag.require(view.order[0] == 0 and view.order[20_000] == 20_000)
     view.sortBy(1)
     Swag.require(view.descending and view.order[0] == 20_000)

@@ -8,16 +8,17 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.001 — Keep navigation and analysis responsive while large tables index
 
-- Evidence: large CSV and TSV files can publish complete rows from the opening chunk. The
-  worker builds a sparse index of complete record ranges, and the viewer decodes one window
-  from the same file revision. An individual record can exceed the normal window size.
-  The source limit is 512 MiB. The initial numeric summary is collected during indexing.
-- Next: publish the growing row count during the scan and prepare distant windows on a worker.
-  Move whole-file search, sort and requested summaries to cancellable jobs, with bounded sort
-  key storage and explicit partial results. Bound the reading cost of unusually large records.
-- Done when: distant rows become addressable as soon as they are indexed, navigation stays
-  responsive during analysis, and search, sorting, copying and counts keep their exact row
-  identity across window boundaries. Closing or replacing a file retires pending work promptly.
+- Evidence: large CSV and TSV files open on complete rows from the first chunk. The worker
+  publishes batches of completed record ranges, so the row count grows and newly indexed rows
+  can be reached while focus, selection and scroll position stay in place. The viewer decodes
+  one window from the indexed revision. The source limit is 512 MiB. The initial numeric summary
+  is collected during indexing, and a sort requested during opening runs on the complete index.
+- Next: prepare distant windows on a worker and bound the reading cost of unusually large
+  records. Move whole-file search, sort and requested summaries to cancellable jobs, with
+  bounded sort key storage and explicit partial results.
+- Done when: navigation stays responsive during analysis, and search, sorting, copying and
+  counts keep their exact row identity across window boundaries. Closing or replacing a file
+  retires pending work promptly.
 - Related: app.scope.table.003, app.scope.table.006, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.table.002 — Most table import decisions cannot be corrected

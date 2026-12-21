@@ -331,7 +331,8 @@ impl Hud
         .log(.BottomRight).remove(key)
         if let group = .group(key)
         {
-            group.title = title
+            group.title      = title
+            group.finishedAt = 0
             return
         }
 
@@ -344,23 +345,37 @@ impl Hud
     mtd setProgress(group, row, label: string, progress: HudProgress)
     {
         Sync.scopedLock(ref .mutex)
-        if let open = .group(group)
+        let open = .group(group)
+        if open and not open.finishedAt
         {
             open.setRow(row, label, progress)
         }
     }
 
-    // Removes one row of an open group without disturbing its other rows.
-    internal mtd removeProgress(group, row: string)
+    // Keeps a completed row's final counts while it fades away.
+    internal mtd finishProgress(group, row: string, progress: HudProgress)
     {
         Sync.scopedLock(ref .mutex)
         if let open = .group(group)
         {
-            for entry, index in open.rows where entry.key == row
+            for ref entry in open.rows where entry.key == row
             {
-                open.rows.removeAtOrdered(index)
+                let total = Math.max(entry.progress.total, progress.total)
+                entry.progress       = progress
+                entry.progress.total = total
+                entry.finishedAt     = Time.monotonicMilliseconds()
                 return
             }
+        }
+    }
+
+    // Stops the elapsed-time reading while retaining the group's departing rows.
+    internal mtd finishGroup(key: string)
+    {
+        Sync.scopedLock(ref .mutex)
+        if let group = .group(key)
+        {
+            group.finishedAt = Time.monotonicMilliseconds()
         }
     }
 
@@ -384,7 +399,8 @@ impl Hud
     mtd hasGroup(key: string)->bool
     {
         Sync.scopedLock(ref .mutex)
-        return .group(key) != null
+        let group = .group(key)
+        return group != null and not group.finishedAt
     }
 
     // Lists `badges` at the top left, under `title`, in place of the lines of that anchor.
@@ -508,13 +524,17 @@ impl Hud
 
 impl IEmitter for Hud
 {
-    mtd impl emit(context: *const OverlayContext, writer: *Writer)
+    mtd impl emit(context: *const OverlayContext, writer: *Writer) => .emitAt(context, writer, Time.monotonicMilliseconds())
+}
+
+internal impl Hud
+{
+    mtd emitAt(context: *const OverlayContext, writer: *Writer, now: u64)
     {
         var content: HudContent
         var style:   HudStyle
         var pointer: Vector2
         var pointing = false
-        let now      = Time.monotonicMilliseconds()
         scope
         {
             Sync.scopedLock(ref .mutex)
@@ -524,6 +544,16 @@ impl IEmitter for Hud
             for ref log, index in .logs
             {
                 log.collect(ref content.lines[index], now)
+            }
+
+            for index in reversed(.groups.count)
+            {
+                let group = ref .groups[index]
+                group.advance(now)
+                if group.finishedAt and group.rows.isEmpty()
+                {
+                    .groups.removeAtOrdered(index)
+                }
             }
 
             content.groups   = .groups
@@ -556,19 +586,28 @@ struct HudContent
 #[Swag.NoDoc]
 struct HudGroupRow
 {
-    key:      String
-    label:    String
-    progress: HudProgress
+    key:        String
+    label:      String
+    progress:   HudProgress
+    shownAt:    u64
+    finishedAt: u64
+    opacity:    f32
 }
+
+// Log rows remain readable for this long after their first frame; transitions add their own time.
+internal const HudLogHoldMs = 900_u64
+internal const HudLogFadeMs = 180_u64
 
 // Lasting work in the log, under a title.
 #[Swag.NoDoc]
 struct HudGroup
 {
-    key:      String
-    title:    String
-    openedAt: u64     // Monotonic milliseconds when the group opened.
-    rows:     Array!{HudGroupRow}
+    key:        String
+    title:      String
+    openedAt:   u64     // Monotonic milliseconds when the group opened.
+    finishedAt: u64
+    updatedAt:  u64
+    rows:       Array!{HudGroupRow}
 }
 
 impl HudGroup
@@ -577,12 +616,48 @@ impl HudGroup
     {
         for ref row in .rows where row.key == key
         {
-            row.label    = label
-            row.progress = progress
+            if row.label != label
+            {
+                row.label = label
+            }
+
+            row.progress   = progress
+            row.finishedAt = 0
             return
         }
 
         .rows.add({key: String.from(key), label: String.from(label), progress: progress})
+    }
+
+    internal mtd advance(now: u64)
+    {
+        let elapsed = now - Math.min(now, .updatedAt)
+        .updatedAt = now
+        for index in reversed(.rows.count)
+        {
+            let row = ref .rows[index]
+            if not row.shownAt
+            {
+                row.shownAt = now
+                row.opacity = 0.35
+                continue
+            }
+
+            let fadeAt = Math.max(row.shownAt + HudLogFadeMs + HudLogHoldMs, row.finishedAt + HudLogFadeMs)
+            if row.finishedAt and now > fadeAt
+            {
+                let fade = Math.min(now - fadeAt, elapsed)
+                row.opacity = Math.max(0, row.opacity - cast(f32, fade) / cast(f32, HudLogFadeMs))
+                if row.opacity == 0
+                {
+                    .rows.removeAtOrdered(index)
+                }
+            }
+            else if row.opacity < 1
+            {
+                row.opacity = Math.min(1, row.opacity + cast(f32, elapsed) / cast(f32, HudLogFadeMs))
+            }
+        }
     }
 }
 

@@ -39,6 +39,10 @@ follows these rules even while the engine is small:
   (std.core.064), and the render graph of passes is part of that same graph, not a
   separate scheduler: CPU jobs such as culling or command recording and GPU passes are nodes with
   data edges. Nothing in Prism blocks a worker to wait for another job.
+- Schedule independent work where it can overlap other frame work. Batch small operations when
+  scheduling and publishing a batch costs less than scheduling each operation. Keep work
+  inline when dispatch and handoff would cost more than the overlap saves. Reuse the latest
+  valid result when the consumer can tolerate its age and a newer result is still pending.
 - Rendering never reads the authored `Prism.Scene` while it changes. An extract step copies what
   a frame needs into a render world laid out for iteration (arrays of transforms, bounds, draw
   keys), so simulation of frame N can run while frame N - 1 is recorded and frame N - 2 is on the
@@ -857,10 +861,12 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   by 0.65–0.69 ms in the recorded frames, with clean synchronization validation. Its image varied
   between compute runs while the graphics controls matched.
   [Queue experiment](../bench/render-benchmark/reports/intel-arc-ray-queries.md#queue-and-linux-capability-checks)
-- Evidence: the built-in passes use the graphics queue. The pool reuses lifetimes in declaration
-  order, and the first use of a resource assumes the queue of that pass. Moving compute to a
-  separate queue requires dependencies for pool reuse, histories across frames and graphics
-  uploads.
+- Evidence: the built-in passes use the graphics queue. In a Release Vulkan camera orbit at
+  1280x720 on Intel Arc, every timed Crytek Sponza pass ran on graphics and the median GPU
+  extent was 25.7 ms. The pool reuses lifetimes in declaration order, and the first use of a
+  resource assumes the queue of that pass. Moving probe updates beside geometry requires
+  dependencies for pool reuse, histories across frames and graphics uploads. Measure the
+  full GPU extent to account for barriers and contention.
 - Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
   scene on distinct queue families. Isolate the blend mismatch, including the previous frame's
   reads, before comparing total frame time on hardware.
@@ -978,6 +984,15 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   the animated fox take 17 ms at 64x64 against under 0.5 ms of CPU jobs, those of a 16 384-cube
   grid 177 to 200 ms against about 10 ms), and a `Prism.View` overlaps only when a request
   already waits as the frame before ends.
+- Evidence: on Intel Arc at 1280x720, a Release Crytek Sponza orbit through a headless
+  `Prism.View` measured a 26.0 ms median readback wait and a 25.7 ms median GPU extent.
+  With up to two requests pending, one frame still spent 52.9 ms in two readback waits
+  on the device thread before the next submission. Scope's Vulkan/OpenGL path also waits
+  on the CPU for the ownership transfer, and needs its own capture.
+- Next: use the copy ticket to publish completed readbacks without holding the device thread
+  while another slot is available. Preserve the last completed image and its picking pose
+  until a newer image is ready. Test both CPU readback and Vulkan/OpenGL ownership transfer,
+  including a slow frame, a saturated ring and a view that receives no further requests.
 - Next: on a GPU that runs beside the CPU, compare the frame rate and the CPU and GPU timelines
   of the fox and the cube grid with frames overlapping and drawn one after the other. Measure
   the present-to-display interval and the input-to-photon latency through
@@ -985,7 +1000,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   (FIFO, mailbox, immediate) and the number of frames in flight per use, and start CPU work for a
   frame as late as the measured GPU time allows.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
-  measured input latency is reported and lower than with the default queue depth.
+  measured input latency is reported and lower than with the default queue depth. Submission
+  can continue while an older image finishes whenever a compatible slot is available.
 - Related: std.prism.026, std.prism.postprocess.002
 
 ### std.prism.059 — Render stereo views for XR headsets
@@ -1093,6 +1109,51 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: warm openings measurably reach the first presented frame sooner with the same
   rendering features and without delaying an unrelated view or retaining resources after close.
 - Related: std.prism.streaming.001, std.prism.026
+
+### std.prism.187 — Prepare eager scene resources before device upload
+
+- Evidence: the first Crytek Sponza frame in a Release Vulkan view on Intel Arc at
+  1280x720 spent 4.69 s in `Upload scene resources` with eager import. `Renderer.uploadScene`
+  converts and flips decoded images and builds vertex streams in the same loops that
+  create device resources.
+- Next: time image conversion, geometry stream construction and native upload separately.
+  Batch independent CPU preparation on workers and let the device thread consume ready
+  batches within the upload budget. Use a valid base representation for the first frame
+  and publish the remaining resources as they become ready.
+- Done when: the first useful image arrives sooner on the eager Sponza path, full residency
+  matches the eager reference, and replacing or closing a scene safely discards pending
+  batches within the memory budget.
+- Related: std.prism.148, std.prism.streaming.001, std.prism.streaming.132
+
+### std.prism.188 — Prepare draw data in batches before device work
+
+- Evidence: `prepareDraws` compacts draws and builds sort keys on the device thread while
+  resolving pipeline variants. In a Release Crytek Sponza camera orbit on Intel Arc at
+  1280x720 the median `draw slots` job was 0.25 ms and submission was 1.48 ms. Pass
+  declaration was 0.10 ms, so splitting each declaration would target little work.
+- Next: in a draw-heavy scene, measure CPU draw preparation, command encoding and native
+  submission separately. Batch keys, level selection and draw records using an immutable
+  frame snapshot. Keep pipeline resolution and ordered publication on the device thread,
+  and compare grouped workers with the serial path including scheduling and joins.
+- Done when: independent preparation overlaps other work before submission and measurably
+  reduces the frame interval on draw-heavy scenes, with identical draw and picking results
+  and no regression on small scenes.
+- Related: std.prism.014, std.prism.058, std.prism.geometry.001
+
+### std.prism.189 — Prepare HUD draw records outside frame declaration
+
+- Evidence: `Overlay.declare` calls the HUD emitter on the device thread. The emitter copies
+  the log and statistics, lays out text and writes glyph and rectangle records before upload.
+  `Declare overlays` was 0.04 ms at the median in a Release Crytek Sponza orbit on Intel Arc
+  at 1280x720, including the other declared overlays.
+- Next: batch text formatting, layout, animation and record generation in one worker job.
+  Publish completed records and hit areas together for the matching viewport, and reuse
+  the latest ready batch when the worker is busy. Compare total CPU work, frame timing
+  and pointer response with inline generation.
+- Done when: a frame never waits for HUD layout, uploaded records and hit testing agree,
+  and publication reduces device-thread work without increasing frame time or adding
+  visible interaction lag.
+- Related: std.prism.027, std.prism.058
 
 ## Previous entry identifiers
 

@@ -106,8 +106,7 @@ using Core, Core.Math
         {640, 360, 1, true}, {344, 200, 1, true}, {760, 168, 1.5, true},
         {550, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
 
-    var hud:     DebugDraw.Hud
-    let emitter: DebugDraw.IEmitter = ref hud
+    var hud: DebugDraw.Hud
     hud.set(.TopLeft, "debug-view", "Indirect diffuse lighting", DebugDraw.Hud.Forever)
     hud.set(.TopLeft, "animation", "Animation paused", DebugDraw.Hud.Forever)
     for anchor in DebugDraw.HudAnchor where anchor != .TopLeft
@@ -116,7 +115,7 @@ using Core, Core.Math
         hud.post(anchor, "Ready", DebugDraw.Hud.Forever)
     }
 
-    for dimensions in sizes
+    for dimensions, index in sizes
     {
         let style = DebugDraw.HudStyle{}.scaled(dimensions.density)
         hud.setStyle(style)
@@ -125,7 +124,11 @@ using Core, Core.Math
         var writer  = frame.writer()
         let context = OverlayContext{width: dimensions.width / 2, height: dimensions.height / 2,
                                      outputWidth: dimensions.width, outputHeight: dimensions.height}
-        emitter.emit(ref context, ref writer)
+        let now = 1000 + index * DebugDraw.HudLogFadeMs * 2
+        hud.emitAt(ref context, ref writer, now)
+        frame.rewind()
+        writer = frame.writer()
+        hud.emitAt(ref context, ref writer, now + DebugDraw.HudLogFadeMs)
 
         if not dimensions.fits
         {
@@ -211,7 +214,7 @@ using Core, Core.Math
     Swag.require(hud.badges.items.isEmpty())
 }
 
-// Completed categories leave the active group immediately, including while another cook waits.
+// Completed categories keep their final counts while other kinds continue cooking.
 #test
 {
     var hud: DebugDraw.Hud
@@ -232,7 +235,9 @@ using Core, Core.Math
     reportViewCook(ref activity, .Environment, .Started)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
     reportViewCook(ref activity, .Environment, .Finished)
-    Swag.require(hud.groups[0].rows.count == 1 and hud.groups[0].rows[0].key == "textures")
+    let finished = ref hud.groups[0].rows[1]
+    Swag.require(hud.groups[0].rows.count == 2 and finished.key == "environment" and finished.finishedAt != 0)
+    Swag.require(finished.progress.active == 0 and finished.progress.done == 1 and finished.progress.total == 1)
     Swag.require(hud.groups[0].rows[0].progress.done == 1 and hud.groups[0].rows[0].progress.total == 2)
     Swag.require(hud.lineCount(.BottomRight) == 0)
 
@@ -244,7 +249,7 @@ using Core, Core.Math
 
     // Each category retains its total across preparation batches until a new scene starts.
     let labels: [ViewCookKinds] string = ["Compiling shaders", "Baking lighting environment", "Cooking meshes", "Cooking textures",
-                                        "Streaming visible meshes", "Streaming visible textures", "Creating pipelines"]
+                                          "Streaming visible meshes", "Streaming visible textures", "Creating pipelines"]
     for kind in ViewCook
     {
         resetViewCooks(ref activity)
@@ -262,7 +267,7 @@ using Core, Core.Math
     }
 }
 
-// Loading assets does not add a log line. The preparation group follows active cooks.
+// A cook completed before the first frame still reaches the log, holds, then fades away.
 #test
 {
     var hud: DebugDraw.Hud
@@ -274,13 +279,27 @@ using Core, Core.Math
     reportViewCook(ref activity, .Textures, .Started)
 
     settleViewCooks(ref activity, false)
-    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title == "Cooking, compiling and streaming")
+    Swag.require(lines.isEmpty() and
+                 hud.groups.count == 1 and
+                 hud.groups[0].title == "Cooking, compiling and streaming")
     reportViewCook(ref activity, .Textures, .Finished)
     settleViewCooks(ref activity, false)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
 
     settleViewCooks(ref activity, true)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
+
+    let group = ref hud.groups[0]
+    let first = group.finishedAt + 5000
+    group.advance(first)
+    let fading = first + DebugDraw.HudLogFadeMs + DebugDraw.HudLogHoldMs
+    Swag.require(group.rows[0].opacity > 0 and group.rows[0].opacity < 1)
+    group.advance(fading)
+    Swag.require(group.rows.count == 1 and group.rows[0].opacity == 1)
+    group.advance(fading + DebugDraw.HudLogFadeMs / 2)
+    Swag.require(group.rows.count == 1 and group.rows[0].opacity == 0.5)
+    group.advance(fading + DebugDraw.HudLogFadeMs)
+    Swag.require(group.rows.isEmpty())
 }
 
 // Drawable coverage follows the current view even after every mesh has cooked.
@@ -297,7 +316,7 @@ using Core, Core.Math
     reportViewResidency(ref log, {meshVisible: 100, meshMissing: 1})
     Swag.require(hud.groups[0].rows[0].progress.done == 99)
     reportViewResidency(ref log, {meshVisible: 100, imageVisible: 148, imageMissing: 113})
-    Swag.require(hud.groups[0].rows.count == 1 and hud.groups[0].rows[0].progress.done == 35)
+    Swag.require(hud.groups[0].rows.count == 2 and hud.groups[0].rows[1].progress.done == 35)
     reportViewResidency(ref log, {imageVisible: 148, imageMissing: 0})
     Swag.require(not hud.hasGroup(PrepareGroup))
 }
@@ -318,7 +337,7 @@ using Core, Core.Math
     let ticket = beginViewPipeline(log, "material.Opaque", queued: true)
     Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
     reportViewCook(log, .Shaders, .Finished)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
     endViewPipeline(log, ticket, true)
     Swag.require(not hud.hasGroup(PrepareGroup))
 }
@@ -354,7 +373,9 @@ using Core, Core.Math
                  lines[0].expires == DebugDraw.Hud.Forever)
     let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
     endViewPipeline(ref view.activity, secondFailure, false)
-    Swag.require(lines.count == 1 and lines[0].category == "Creating pipelines" and lines[0].runs[0].text == "2 failed")
+    Swag.require(lines.count == 1 and
+                 lines[0].category == "Creating pipelines" and
+                 lines[0].runs[0].text == "2 failed")
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.
@@ -441,8 +462,9 @@ using Core, Core.Math
     var hud: DebugDraw.Hud
     hud.openGroup("prepare", "Cooking, compiling and streaming")
     hud.setProgress("prepare", "textures", "Cooking textures", {done: 120, active: 1, failed: 2, total: 234})
+    hud.groups[0].advance(Time.monotonicMilliseconds() - DebugDraw.HudLogFadeMs)
     let emitter: DebugDraw.IEmitter = ref hud
-    var frame: DebugDraw.Frame
+    var frame:   DebugDraw.Frame
     frame.reset({})
     var writer  = frame.writer()
     let context = OverlayContext{width: 640, height: 360, outputWidth: 640, outputHeight: 360}
@@ -465,7 +487,7 @@ using Core, Core.Math
     Swag.require(Slice.equals(glyphs.toSlice(), [DebugDraw.glyphIndex('x'), DebugDraw.glyphIndex('1')]))
 }
 
-// The panel prioritizes recent entries and animates the rows through a change in capacity.
+// A new message waits for briefly held rows before displacing one with a fade.
 #test
 {
     var lines: Array!{DebugDraw.HudLine}
@@ -499,16 +521,22 @@ using Core, Core.Math
     lines.add({id: 8, serial: 10})
     draw.now = 1030
     panel.draw(ref draw, lines.toSlice(), [], placement)
+    Swag.require(panel.hidden == 3 and panel.rows.count == 5 and panel.rows[4].visible)
+
+    draw.now = 2070
+    panel.draw(ref draw, lines.toSlice(), [], placement)
+    draw.now = 2090
+    panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.hidden == 3 and panel.rows.count == 6)
     Swag.require(panel.rows[0].line.id == 7 and panel.rows[0].slot > 0 and panel.rows[0].slot < 1)
     Swag.require(not panel.rows[4].visible and panel.rows[4].opacity > 0 and panel.rows[4].opacity < 1)
     Swag.require(panel.rows[5].line.id == 8 and panel.rows[5].visible)
 
-    draw.now = 1300
+    draw.now = 2350
     panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.rows.count == 5)
     lines.removeAtOrdered(6)
-    draw.now = 1330
+    draw.now = 2380
     panel.draw(ref draw, lines.toSlice(), [], placement)
     Swag.require(panel.hidden == 2 and panel.rows.count == 6)
     Swag.require(not panel.rows[0].visible and panel.rows[0].opacity > 0 and panel.rows[0].opacity < 1)

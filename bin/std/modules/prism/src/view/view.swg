@@ -1063,6 +1063,8 @@ internal impl View
                 if replacingScene
                 {
                     resetViewCooks(activity)
+                    output.imageLoads = {}
+                    output.meshLoads  = {}
                     output.shaderBase = shaderCompileCount(device)
                 }
 

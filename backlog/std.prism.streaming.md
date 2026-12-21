@@ -2094,22 +2094,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   its first drawable level without requiring a new draw.
 - Related: std.prism.streaming.055, std.prism.streaming.089
 
-### std.prism.streaming.102 — Keep loader telemetry off the streaming critical path
-
-- Evidence: the idle predicate and the publication step read
-  loader statistics through its blocking mutex, even when
-  admission uses `tryBatch` to skip a busy loader. Delivery
-  publication can hold that mutex while releasing dependency
-  claims and scheduling the newly unblocked work.
-- Next: hold the publication lock while completing a cold
-  decode with dependencies. Time the statistics read on the
-  device thread and use a nonblocking progress snapshot for
-  the service predicate and admission.
-- Done when: a busy loader does not make the device thread
-  wait for telemetry and completed deliveries still keep
-  service active until they are drained.
-- Related: std.prism.streaming.003, std.prism.streaming.089
-
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
 - Evidence: when a mesh delivery becomes drawable, Vulkan

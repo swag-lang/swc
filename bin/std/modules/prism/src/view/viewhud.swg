@@ -354,6 +354,7 @@ internal enum ViewCook
     Meshes
     Textures
     Geometry
+    Images
     Pipelines
 }
 
@@ -453,7 +454,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
             }
 
             let label    = kind == .Pipelines and activePipeline.count ? activePipeline : cookName(kind)
-            let done     = kind == .Geometry ? count.cooked : count.cooked - Math.min(count.cooked, base.cooked)
+            let done     = (kind == .Geometry or kind == .Images) ? count.cooked : count.cooked - Math.min(count.cooked, base.cooked)
             let failed   = count.failed - Math.min(count.failed, base.failed)
             let progress = DebugDraw.HudProgress{done: done, active: count.cooking, failed: failed,
                                                  total: done + failed + count.cooking + count.queued}
@@ -484,6 +485,7 @@ internal func cookKey(kind: ViewCook)->string
     case .Environment: return "environment"
     case .Meshes:      return "meshes"
     case .Geometry:    return "visible-meshes"
+    case .Images:      return "visible-textures"
     case .Textures:    return "textures"
     case .Pipelines:   return "pipelines"
     }
@@ -498,6 +500,7 @@ private func cookName(kind: ViewCook)->string
     case .Environment: return "Environment"
     case .Meshes:      return "Meshes"
     case .Geometry:    return "Visible meshes"
+    case .Images:      return "Visible textures"
     case .Textures:    return "Textures"
     case .Pipelines:   return "Pipelines"
     }

@@ -591,6 +591,11 @@ impl Loader
     {
         .lock()
         defer .unlock()
+        return .lockedStats()
+    }
+
+    private mtd lockedStats()->LoaderStats
+    {
         var result = .statistics
         result.stagingCapacity = .staging.heldBytes
         result.batches         = .batchesSent.load()
@@ -598,10 +603,20 @@ impl Loader
     }
 
     // A worker can be idle with results still waiting for the owner's next pump.
-    internal mtd needsService()->bool
+    // Keep the previous sample and retry later if the worker owns the queue.
+    internal mtd needsService(sample: maybe *LoaderStats = null)->bool
     {
-        .lock()
+        if not .ownsBatch() and not .mutex.tryLock()
+        {
+            return true
+        }
+
         defer .unlock()
+        if sample
+        {
+            deref sample = .lockedStats()
+        }
+
         return .statistics.queued or .statistics.reading or .statistics.waiting or
                .statistics.decoding or not .delivery.isEmpty()
     }

@@ -243,7 +243,7 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
     // Each category retains its total across preparation batches until a new scene starts.
-    let labels: [ViewCookKinds] string = ["Shaders", "Environment", "Meshes", "Textures", "Visible meshes", "Pipelines"]
+    let labels: [ViewCookKinds] string = ["Shaders", "Environment", "Meshes", "Textures", "Visible meshes", "Visible textures", "Pipelines"]
     for kind in ViewCook
     {
         resetViewCooks(ref activity)
@@ -288,14 +288,16 @@ using Core, Core.Math
     var hud: DebugDraw.Hud
     var log: ViewActivityLog
     log.hud = ref hud
-    reportViewGeometry(ref log, 199, 77)
+    reportViewResidency(ref log, {meshVisible: 199, meshMissing: 77})
     settleViewCooks(ref log, true)
     Swag.require(hud.hasGroup(PrepareGroup))
     let row = ref hud.groups[0].rows[0]
     Swag.require(row.progress.done == 122 and row.progress.total == 199)
-    reportViewGeometry(ref log, 100, 1)
+    reportViewResidency(ref log, {meshVisible: 100, meshMissing: 1})
     Swag.require(hud.groups[0].rows[0].progress.done == 99)
-    reportViewGeometry(ref log, 100, 0)
+    reportViewResidency(ref log, {meshVisible: 100, imageVisible: 148, imageMissing: 113})
+    Swag.require(hud.groups[0].rows.count == 1 and hud.groups[0].rows[0].progress.done == 35)
+    reportViewResidency(ref log, {imageVisible: 148, imageMissing: 0})
     Swag.require(not hud.hasGroup(PrepareGroup))
 }
 

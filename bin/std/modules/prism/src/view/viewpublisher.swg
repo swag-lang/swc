@@ -171,6 +171,8 @@ internal struct ViewOutput
     presenting:       Swag.Work     // The device thread's work of the frame completed last.
     hudState:         ViewHudState
     shaderBase:       u64     // Shader compilations before the scene was set.
+    imageLoads:       Streaming.LoaderStats
+    meshLoads:        Streaming.LoaderStats
     swappedPipelines: u32
     frames:           [2] ViewPendingFrame
     held:             u64     // Frames held since the view opened.
@@ -238,23 +240,15 @@ internal impl ViewOutput
         .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds())
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
-        reportViewGeometry(ref view.activity, memory.meshVisible, memory.meshMissing)
+        reportViewResidency(ref view.activity, memory)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
-        let images = renderer.imageStreaming ? renderer.imageStreaming.loader.stats() : Streaming.LoaderStats{}
-        let meshes = renderer.meshStreaming ? renderer.meshStreaming.loader.stats() : Streaming.LoaderStats{}
-        let idle   = not (images.queued or
-                          images.reading or
-                          images.waiting or
-                          images.decoding or
-                          meshes.queued or
-                          meshes.reading or
-                          meshes.waiting or
-                          meshes.decoding)
-        settleViewCooks(ref view.activity, idle)
+        let imagesBusy = renderer.imageStreaming and renderer.imageStreaming.loader.needsService(ref .imageLoads)
+        let meshesBusy = renderer.meshStreaming and renderer.meshStreaming.loader.needsService(ref .meshLoads)
+        settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
         if record.failure.isEmpty()
         {
-            view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, images, meshes)
+            view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, .imageLoads, .meshLoads)
         }
 
         // The device thread publishes the frame before, whose copy the GPU has had the time of

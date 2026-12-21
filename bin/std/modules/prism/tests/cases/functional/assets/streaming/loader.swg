@@ -214,8 +214,11 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000)))
     let busy = expect loader.tryBatch(func||() fail { Swag.require(false) })
     Swag.require(not busy)
+    var sample = Streaming.LoaderStats{completed: 17}
+    Swag.require(loader.needsService(ref sample) and sample.completed == 17)
     leave.signal()
     worker.wait()
+    Swag.require(not loader.needsService(ref sample) and sample.completed == 0)
 
     let io       = ref source
     var request: Streaming.Request

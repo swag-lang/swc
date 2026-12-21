@@ -244,6 +244,37 @@ func drawFrames(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)
     discard expect gpu.readTarget(target)
 }
 
+// A deferred material must cover the center of the very first frame on an empty cache.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let cache = freshDirectory("first-material")
+    let empty = freshDirectory("first-baked")
+    let all: [2] String = [cache, empty]
+    defer deleteDirectories(all)
+    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
+    defer closeTestDevice(gpu)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let device: IDevice = gpu
+    let target = expect device.createTarget({width: 96, height: 64})
+    defer device.destroyTarget(target)
+    for 2
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
+        let image = expect device.readTarget(target)
+        let center = image.pixelColor(48, 32)
+        let corner = image.pixelColor(0, 0)
+        Swag.require(center.r != corner.r or center.g != corner.g or center.b != corner.b)
+        gpu.waitForShaderCooks()
+    }
+}
+
 // A renderer builds the pipelines of its fixed passes on the shared task pool as soon as it is
 // created: once they are built, frames in High quality, whose material permutations cook off the
 // frame, compile no shader on their thread and take those pipelines built, waiting for none. A

@@ -375,3 +375,89 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: the ordered cluster light lists are unchanged and end-to-end
   grid build time falls for compact lights as the tile and light counts rise.
 - Related: std.prism.shadows.001
+
+### std.prism.shaders.055 — Count unique samples in the ReSTIR light filter
+
+- Evidence: `restir.comp` rounds the rotated disk offsets and shifts them
+  onto the sampled checkerboard parity, so multiple taps can read the same
+  record. At radius 1.5 and near zero rotation, 13 contributions cover six
+  locations and the explicitly sampled center contributes four times. A
+  receiver with support only at its center can therefore meet the
+  four-sample threshold for history luminance clamping.
+- Next: deduplicate offsets after the parity adjustment, including the
+  center. Compare sample counts, variance and retained history on a thin
+  receiver as the radius settles.
+- Done when: only distinct compatible samples contribute to the mean and
+  variance and a single sample cannot activate the four-sample clamp.
+- Related: std.prism.gi.023
+
+### std.prism.shaders.056 — Reduce ReSTIR history confidence at partial reprojections
+
+- Evidence: `restir.comp` normalizes the light and history age by the
+  accepted bilinear weight. A single compatible tap with weight 0.01 and
+  age 32 then carries as much confidence as a fully compatible footprint.
+  Where the luminance clamp does not intervene, history can supply 31/32
+  of the output even though 99 percent of the reprojected footprint failed.
+- Next: move a disocclusion boundary between different equal-luminance
+  colors. Measure temporal response as accepted weight falls and use that
+  weight to bound the inherited age separately from color normalization.
+- Done when: weak support cannot retain fully aged history, while full
+  support preserves the settled filter response.
+- Related: std.prism.gi.023, std.prism.gi.044
+
+### std.prism.shaders.057 — Count blended sheets once on the glass reflection light ray
+
+- Evidence: the software intersection in `raytrace.glsl` accepts both
+  triangles on their shared edge. When a blended hit attenuates
+  `traceGlassLightTransmittance` and traversal continues, the hit distance
+  does not prevent the second triangle from attenuating the same crossing.
+  One half-opaque quad can transmit 25 percent along its diagonal and
+  50 percent away from it.
+- Next: align a glass reflection light ray with the diagonal of a blended
+  quad and compare subdivisions, software and native traversal, and two
+  genuinely separated sheets as a control.
+- Done when: attenuation is independent of triangulation and each separate
+  sheet still contributes its own opacity.
+- Related: std.prism.materials.003, std.prism.gi.024
+
+### std.prism.shaders.058 — Integrate near emissive triangles over the same region as their samples
+
+- Evidence: `traceTriangleLight` in `raytrace.glsl` averages over the part
+  of a near triangle above the shading normal. Its callers also reject
+  points below the geometric normal. With a tilted shading normal, a
+  triangle wholly above its horizon can cross the geometric horizon, so
+  accepted samples receive the average over the wrong part of the triangle.
+- Next: compare diffuse irradiance with a point-sampled reference on an
+  unoccluded receiver whose normals differ, with the emitter crossing the
+  geometric horizon. Integrate over both half-spaces or use the pointwise
+  estimator for crossings.
+- Done when: ReSTIR and secondary hit sampling agree with the reference
+  within sampling error on both sides of the near-emitter threshold.
+- Related: std.prism.gi.023, std.prism.gi.027, std.prism.gi.044
+
+### std.prism.shaders.059 — Reuse masked visibility UV gradients across each quad
+
+- Evidence: `visibilityraster.comp` reconstructs UV at each covered pixel
+  and at three fixed coordinates in its 2 by 2 quad. In a fully covered
+  quad, the same four UVs are reconstructed 16 times in source, and the
+  gradient differences are identical at all four pixels.
+- Next: compare reusing the three gradient UVs within a quad with the
+  current evaluation. Cover both sparse and dense quad coverage, and keep
+  the hardware-matched gradient convention from `visibilitydraws.glsl`.
+- Done when: alpha coverage and visibility IDs match the current path and
+  the masked compute pass costs less on dense quads.
+- Related: std.prism.geometry.008, std.prism.materials.003
+
+### std.prism.shaders.060 — Keep sized directional light specular finite at opposite directions
+
+- Evidence: `lightSunDirection` in `lights.glsl` normalizes a zero vector
+  when the mirror direction points directly away from the disk center.
+  `sunIncidence` uses that result for both base and coat reflection. With
+  a +Z shading normal and both view and light along +X, the directions are
+  exactly opposite while the disk still extends above the shading horizon.
+- Next: sweep a finite-radius directional light across the opposite
+  direction on a grazing, normal-mapped receiver. Check base and coat
+  lobes and use a defined limit where the disk rim direction is ambiguous.
+- Done when: both lobes remain finite through the alignment and the disk
+  retains its expected diffuse light at the horizon.
+- Related: std.prism.shadows.001

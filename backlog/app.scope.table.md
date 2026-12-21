@@ -10,12 +10,13 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 - Evidence: large CSV and TSV files open on complete rows from the first chunk. The worker
   publishes batches of completed record ranges, so the row count grows and newly indexed rows
-  can be reached while focus, selection and scroll position stay in place. The viewer decodes
-  one window from the indexed revision. The source limit is 512 MiB. The initial numeric summary
-  is collected during indexing, and a sort requested during opening runs on the complete index.
-- Next: prepare distant windows on a worker and bound the reading cost of unusually large
-  records. Move whole-file search, sort and requested summaries to cancellable jobs, with
-  bounded sort key storage and explicit partial results.
+  can be reached while focus, selection and scroll position stay in place. A worker prepares
+  cell previews for the viewport from the indexed revision. A jump supersedes work for the
+  previous position. The source limit is 512 MiB. The initial numeric summary is collected
+  during indexing, and a sort requested during opening runs on the complete index.
+- Next: bound the decoding cost of unusually large individual records. Move whole-file search,
+  sort and requested summaries to cancellable jobs, with bounded sort key storage and explicit
+  partial results.
 - Done when: navigation stays responsive during analysis, and search, sorting, copying and
   counts keep their exact row identity across window boundaries. Closing or replacing a file
   retires pending work promptly.

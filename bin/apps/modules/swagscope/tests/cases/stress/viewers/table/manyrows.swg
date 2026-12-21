@@ -2,6 +2,18 @@
 
 using Core, Pixel, Gui, Viewers
 
+// Replacing a request can leave its cancelled task ahead of the request for the new viewport.
+func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
+{
+    for 8 where view.windowLoad.isPending()
+    {
+        view.windowLoad.task.wait()
+        host.pump()
+    }
+
+    Swag.require(not view.windowLoad.isPending())
+}
+
 // A UTF-8 table above the old 32 MiB cap retains an escaped quote split across reads.
 #[Swag.TestTag("stress")]
 #test
@@ -81,12 +93,17 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.document.rowCount() == 134 and view.document.cell(view.document.row(0), 0) == "id")
     view.setFirstRecordAsHeader(true)
     view.revealLine(0)
+    completeTableWindow(ref host, view)
     Swag.require(view.document.cell(view.document.row(0), 1) == "ready")
 
     // A cold window must never read a replacement using the previous version's offsets.
     expect File.writeAllText(file, "id,note\n9,replacement\n")
     view.revealLine(132)
-    Swag.require(view.document.row(132).count == 0 and view.document.sourceError().count > 0)
+    Swag.require(view.windowLoad.isPending())
+    completeTableWindow(ref host, view)
+    var missing: ListLine
+    view.fillLine(ref missing, 132)
+    Swag.require(missing.items.isEmpty() and view.document.sourceError().count > 0)
 }
 
 // Open a table far larger than its viewport, sort it twice, and reveal its last row by search.
@@ -108,7 +125,9 @@ using Core, Pixel, Gui, Viewers
         expect stream.writeAll(cast([..] const u8, "\n"))
     }
 
-    expect stream.writeAll(cast([..] const u8, "target-final\t20000\tgroup0\n"))
+    expect stream.writeAll(cast([..] const u8, "target-final\t20000\tgroup0"))
+    expect stream.writeAll(padding.toSlice())
+    expect stream.writeAll(cast([..] const u8, "end-of-cell\n"))
     stream.close()
 
     var host: Testing.HeadlessHost
@@ -134,19 +153,39 @@ using Core, Pixel, Gui, Viewers
 
     completeViewerBackgroundLoad(ref host, ref view.load)
     view.hookOnEvent = handleProgress
+    completeTableWindow(ref host, view)
     Swag.require(sortRequested and view.list.focusIndex == 2_000)
     Swag.require(view.document.rowCount() == 20_001 and view.list.isVirtual)
     Swag.require(view.list.lineCount() == 20_001)
 
     Swag.require(view.order[0] == 0 and view.order[20_000] == 20_000)
+
+    view.revealLine(18_000)
+    var cold: ListLine
+    view.fillLine(ref cold, 18_000)
+    Swag.require(view.windowLoad.isPending() and cold.items.isEmpty())
+    view.revealLine(40)
+    Swag.require(view.windowLoad.task.isCancelled())
+    completeTableWindow(ref host, view)
+    var latest: ListLine
+    view.fillLine(ref latest, 40)
+    Swag.require(view.list.focusIndex == 40 and latest.itemAt(0).name.text == "row40")
+
     view.sortBy(1)
     Swag.require(view.descending and view.order[0] == 20_000)
 
     var matches: Array!{Viewer.SearchMatch}
-    collectViewerMatches(session.collectMatches, "target-final", ref matches)
-    Swag.require(matches.count == 1 and session.revealMatch(matches[0], "target-final"))
+    collectViewerMatches(session.collectMatches, "end-of-cell", ref matches)
+    Swag.require(matches.count == 1 and session.revealMatch(matches[0], "end-of-cell"))
+    completeTableWindow(ref host, view)
     Swag.require(view.searchRow == 20_000 and view.list.focusIndex == 0)
-    Swag.require(view.selectionText() == "target-final\t20000\tgroup0\n")
+    var matched: ListLine
+    view.fillLine(ref matched, 0)
+    Swag.require(matched.itemAt(0).name.text == "target-final")
+    Swag.require(Utf8.endsWith(matched.itemAt(2).name.text, "end-of-cell") and not matched.itemAt(2).name.isPlain())
+    let copied = view.selectionText()
+    Swag.require(Utf8.startsWith(copied, "target-final\t20000\tgroup0") and
+                 Utf8.endsWith(copied, "end-of-cell\n") and copied.count > Table.CellPreviewBytes)
     var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }

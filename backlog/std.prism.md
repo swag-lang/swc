@@ -7486,20 +7486,6 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   roughness sampling still avoids the upscaling bias.
 - Related: std.prism.020, std.prism.034
 
-### std.prism.183 — Include the full extent of odd-sized cooked texture levels
-
-- Evidence: `TextureCook.halve` floors the destination dimensions but
-  `filterRows` reads fixed pairs starting at the first row and column. An odd
-  dimension greater than one loses its last texel. A 5-by-1 linear data texture
-  with codes (0, 0, 0, 0, 255) cooks to (0, 0) and then 0, while the normalized
-  area average is 51. The filter feeds both raw and compressed packs.
-- Next: use the area-weighted transmission downsample as a reference for odd
-  extents. Check raw and compressed texture packs, including single-axis extents,
-  sRGB color, normal channels and cutout alpha, and account for existing cooked packs.
-- Done when: every source texel contributes to the coarse levels, and even-sized
-  inputs retain their expected output and fast path.
-- Related: std.prism.020, std.prism.024, std.prism.176
-
 ### std.prism.184 — Match the viewport-edge blend to the refracted mip footprint
 
 - Evidence: `transmissionSample` computes the share supplied by the view in base

@@ -877,3 +877,31 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the finest cut preserves that triangle at close
   range and shared cluster boundaries still decode consistently.
 - Related: std.prism.geometry.010, std.prism.geometry.012
+
+### std.prism.geometry.029 — Select the finest cluster cut when the LOD tolerance is zero
+
+- Evidence: the zero tolerance promises the finest level.
+  The CPU cut and GPU traversal still require projected error
+  greater than zero to refine. A coplanar simplification can
+  remove an interior vertex with distinct color or UVs at zero
+  position error, even when the finest pages are resident.
+- Next: use a coplanar fan with non-affine vertex color as a
+  fixture. Give zero tolerance an explicit finest-cut rule for
+  visible groups and keep request priority independent of that error.
+- Done when: CPU and GPU cuts match the original level at zero
+  tolerance, including when HZB occlusion is enabled.
+- Related: std.prism.geometry.006, std.prism.geometry.028
+
+### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
+
+- Evidence: `recordOcclusion` dispatches over test capacity on
+  X alone. At 9,000 placements of a 480-cluster mesh, capacity
+  alone requests 67,500 groups, past Vulkan's guaranteed 65,535.
+  The reset and GPU-generated traversal and convergence dispatches
+  also use one axis.
+- Next: split long dispatches across dimensions and linearize
+  shader indices. Cover direct and indirect passes at and above
+  the device limit, including a large post-occlusion convergence.
+- Done when: dispatches respect the device limits and visit each
+  entry once with the same cut and visibility results.
+- Related: std.prism.geometry.006, std.prism.gi.048

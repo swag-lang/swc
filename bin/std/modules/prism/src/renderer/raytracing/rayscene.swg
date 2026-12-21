@@ -639,6 +639,7 @@ struct RayScene
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
+    lightAreas:         Array!{f32}     // Reference area for each reservoir sample index.
     lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
@@ -1140,18 +1141,29 @@ internal impl RayScene
             .unwrittenInstances = true
         }
 
-        if reassigned or emitters != .lightKeys.count
-        {
-            .lightKeys.resize(emitters)
-            .lightRevision += 1
-        }
-
+        reassigned = reassigned or emitters != .lightKeys.count
+        .lightKeys.resize(emitters)
+        .lightAreas.resize(.lights.count)
         .lightTable.build(.lightWeights.toSlice())
         // Keep the PDF with the geometry. A sampled triangle otherwise needs
         // a second lookup in the alias table after its index becomes known.
         for ref light, index in .lights
         {
             light.probability = .lightTable.entries[index].probability
+            // A reservoir is weighted per unit area. Rigid transforms can round
+            // the cross product slightly. Keep a fixed reference so a gradual
+            // scale change cannot slip through by small steps each frame.
+            let area = .lightAreas[index]
+            if reassigned or Math.abs(light.area - area) > area * 0.00001
+            {
+                .lightAreas[index] = light.area
+                reassigned = true
+            }
+        }
+
+        if reassigned
+        {
+            .lightRevision += 1
         }
 
         if .lights.isEmpty()

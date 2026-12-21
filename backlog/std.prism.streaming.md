@@ -1422,3 +1422,46 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the loader reorders queued cluster reads for the new
   demand while shared classic-cut consumers keep their own priority.
 - Related: std.prism.streaming.001, std.prism.geometry.006
+
+### std.prism.streaming.043 — Share streamed texture cooks that miss the same cache entry
+
+- Evidence: two active image indices can resolve to the same
+  source and miss on the same texture cook key. `requestWhole`
+  submits unkeyed loader jobs, so both jobs decode the image,
+  build the mip chain and try to write the same pack.
+- Next: coalesce keyed whole-image cooks when the full cook
+  configuration matches. Gate the workers until two image
+  indices referencing the same external PNG observe a cold miss.
+- Done when: both consumers share one decode, encode and pack
+  publication, and cancelling one ticket leaves the other usable.
+- Related: std.prism.streaming.001, std.assets.001
+
+### std.prism.streaming.044 — Honor disabled on-demand cooking after a cached pack fails
+
+- Evidence: the texture and mesh paths respect `onDemand` after
+  a lookup miss. If a pack reported as a hit is removed before
+  its header read or fails during a level read, the recovery
+  can still cook and publish a replacement.
+- Next: use the same source fallback policy at pack rejection
+  as at lookup miss. Remove a previously valid pack between lookup
+  and open, and separately fail a fine-level read, with on-demand
+  cooking disabled and enabled.
+- Done when: disabled on-demand cooking loads the source without
+  invoking an encoder or publishing a replacement pack.
+- Related: std.prism.streaming.034, std.assets.001
+
+### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
+
+- Evidence: the asynchronous cluster plan snapshots the space
+  left for pages, but validates only the hierarchy revision before
+  applying retirements. A zero-room trim plan can drop usable
+  pages after room has returned. An earlier permissive plan can
+  also publish a finished page after admission switches to zero
+  room, because publication precedes the room check.
+- Next: keep a cluster plan in flight while switching into and
+  out of trim. Revalidate its budget before retirement and
+  publication, and reclaim superseded transfers after their fence.
+- Done when: budget changes take effect at application, retained
+  pages survive an abandoned trim and already queued transfers
+  preserve correct ownership until they finish.
+- Related: std.prism.streaming.030, std.prism.streaming.031, std.prism.streaming.041

@@ -2546,34 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.064 — Keep ReSTIR weights valid when emissive triangles change area
-
-- Evidence: transform edits preserve history while triangle
-  identities match. ReSTIR samples fresh candidates with a PDF per
-  unit area and reevaluates old barycentric points on the current
-  triangle, but reuses their previous area-based weights. Enlarging
-  a distant emitter can leave its stationary receiver too dim.
-- Next: scale one emitter up and down and compare raw shading
-  with cold history and a rigid-motion control. Convert old
-  weights to the current measure or discard them on area changes.
-- Done when: a scale edit cannot mix reservoir weights expressed
-  in different area measures.
-- Related: std.prism.gi.023
-
-### std.prism.gi.065 — Retain ReSTIR buffer capacity across resolution changes
-
-- Evidence: `EmissiveLighting.prepare` reallocates a history
-  bank and the scratch pair on dimension changes regardless of
-  available capacity. At 1920 × 1080 that can allocate 158 MB
-  for one bank and the scratch pair, even when existing buffers
-  can address the new logical footprint.
-- Next: track capacity separately from each bank's logical
-  dimensions. Count allocations during a three-size dynamic
-  resolution cycle and compare history reprojection.
-- Done when: a warmed cycle within capacity makes no new buffer
-  allocations and keeps using each history bank's own dimensions.
-- Related: std.prism.gi.023, std.prism.gi.040
-
 ### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
 
 - Evidence: `FocusRay.trace` has 768 visits and traverses children
@@ -2615,3 +2587,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: emitter sampling noise alone does not repeatedly raise
   probe priority and sustained changes still receive earlier updates.
 - Related: std.prism.gi.021, std.prism.gi.033
+
+### std.prism.gi.069 — Center final-gather variance control within each sampled sector
+
+- Evidence: `finalgather.comp` samples conditional directional
+  sectors and centers their control term on the mean of the
+  whole cosine hemisphere. A tangent lighting moment then shifts
+  opposite sectors in opposite directions. The raw sum cancels
+  those shifts, but visibility-weighted sector filtering and
+  subsequent directional guidance consume the shifted values.
+- Next: center the correction on each sector's conditional mean
+  direction. Compare per-sector averages for constant incoming
+  light with an injected tangent moment, then apply unequal
+  visibility weights across sectors.
+- Done when: the control reduces variance without shifting the
+  mean of individual sectors or their visibility-weighted result.
+- Related: std.prism.gi.034, std.prism.gi.035

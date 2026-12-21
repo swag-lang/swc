@@ -203,6 +203,10 @@ struct RequestDesc
     profileAsset: string = ""
     profileStage: string = "Decode streamed asset"
     profileType:  ProfileAssetType = .Unspecified
+
+    // Called once per load under the loader lock, even when several tickets share it.
+    queued:  maybe func||()
+    skipped: maybe func||(RequestFailureKind)     // The decode never ran. A cancelled load passes .None.
 }
 
 // What a decode function reads and writes.
@@ -292,9 +296,10 @@ struct LoadEntry
     staged:             StagingBlock       // Staging memory the read lands in.
     resultStaged:       bool               // The data delivered stays in staging or in the caller's destination.
     releaseDestination: maybe func||()     // Gives a borrowed destination back to its owner.
-    output:             Array!{u8}         // Data delivered by a decode.
-    parameters:         Array!{u8}         // Parameters of the decode, kept until the entry is freed.
-    charged:            u64                // Staging bytes charged to the budget.
+    skipped:            maybe func||(RequestFailureKind)
+    output:             Array!{u8}     // Data delivered by a decode.
+    parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
+    charged:            u64            // Staging bytes charged to the budget.
     error:              String
     tickets:            Array!{u32}     // Tickets that hold this entry.
     dependencies:       Array!{u32}     // Internal tickets on the entries this one depends on.
@@ -856,7 +861,9 @@ private impl Loader
             if let found = .keys.tryFind(desc.key)
             {
                 let entry = found.value
-                if retryFailed and entry.state == .Failed and entry.failureKind == .Read
+                if retryFailed and
+                   entry.state == .Failed and
+                   (entry.failureKind == .Read or entry.failureKind == .DependencyRead)
                 {
                     .keys.remove(entry.key)
                     entry.key = 0
@@ -895,7 +902,13 @@ private impl Loader
         entry.read.destination         = destination
         entry.read.borrowedDestination = destination.count != 0
         entry.releaseDestination       = released
+        entry.skipped                  = desc.skipped
         entry.parameters.add(desc.parameters)
+        if let queued = desc.queued
+        {
+            queued()
+        }
+
         .sequence += 1
         if desc.key
         {
@@ -1139,6 +1152,12 @@ private impl Loader
     // Frees the memory of an entry and its claims on its dependencies, and recycles it.
     mtd freeEntry(entry: *LoadEntry)
     {
+        if let skipped = entry.skipped
+        {
+            skipped(.None)
+        }
+
+        entry.skipped = null
         .chargeStaging(entry, 0)
         .releaseStaged(entry)
         entry.output.free()
@@ -1292,6 +1311,12 @@ private impl Loader
         }
 
         entry.state = .Failed
+        if let skipped = entry.skipped
+        {
+            skipped(entry.failureKind)
+        }
+
+        entry.skipped = null
         .releaseStaged(entry)
         entry.output.free()
         .chargeStaging(entry, 0)
@@ -1787,6 +1812,7 @@ private impl Loader
                 context.input = input
                 if let decode = entry.decode
                 {
+                    entry.skipped = null
                     try decode(ref context)
                 }
             } into error

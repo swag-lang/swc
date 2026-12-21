@@ -168,8 +168,37 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     log.showCooks()
 }
 
-// Retires a cook whose dependency failed before decoding. A retry leaves no warning.
-internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string, queuedCook: bool)
+// Counts the shared job, including jobs abandoned before their decode can start.
+internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivityLog, kind: ViewCook, retry: bool)
+{
+    if not log
+    {
+        return
+    }
+
+    let activity: *ViewActivityLog = log
+    desc.queued = func|activity, kind|()
+    {
+        reportViewCook(activity, kind, .Queued)
+    }
+
+    desc.skipped = func|activity, kind, retry|(failure: Streaming.RequestFailureKind)
+    {
+        Sync.scopedLock(ref activity.mutex)
+        let count = ref activity.cooks[cast(u32, kind)]
+        count.queued -= Math.min(count.queued, 1)
+        let canRetry = failure == .Read or failure == .DependencyRead
+        if failure != .None and (retry or not canRetry)
+        {
+            count.failed += 1
+        }
+
+        activity.showCooks()
+    }
+}
+
+// A retry leaves no warning.
+internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
 {
     if not log
     {
@@ -177,18 +206,6 @@ internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, messa
     }
 
     Sync.scopedLock(ref log.mutex)
-    if queuedCook
-    {
-        let count = ref log.cooks[cast(u32, ViewCook.Meshes)]
-        count.queued -= Math.min(count.queued, 1)
-        if message.count
-        {
-            count.failed += 1
-        }
-
-        log.showCooks()
-    }
-
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]

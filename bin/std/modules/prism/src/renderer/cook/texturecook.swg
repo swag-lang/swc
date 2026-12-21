@@ -578,9 +578,21 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 {
     let image  = try Pixel.Image.decode(context.input)
     let cooked = try cook.cook(image, encoder)
-    if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
+    if context.isCancelled()
     {
-        cook.write(cooked, cache)
+        return cooked.format
+    }
+
+    if cook.enabled and not cook.key.isEmpty()
+    {
+        // A source replaced after lookup can still be displayed from the decoded bytes.
+        let key     = not cooked.vulkanBc7 and not cook.cpuKey.isEmpty() ? cook.cpuKey : cook.key
+        let digests = [Hash.Md5.compute(context.input)]
+        let recipe  = cook.recipe("", 0, 0, vulkanBc7: cooked.vulkanBc7)
+        if recipe.sourceKey(digests, []) == key and not context.isCancelled()
+        {
+            cook.write(cooked, cache)
+        }
     }
 
     deliverCookedTexture(ref context.output, cooked)

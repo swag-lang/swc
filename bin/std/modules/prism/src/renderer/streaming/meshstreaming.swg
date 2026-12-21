@@ -257,6 +257,7 @@ internal struct StreamedMesh
     file:             maybe *PrimitiveFile        // Stable storage borrowed by loader workers.
     backing:          maybe Streaming.ISource     // Mounted world pack, when the ranges are relative to its GLB.
     cook:             MeshCook                    // How it is cooked into a pack of levels of detail.
+    cookDigests:      Array!{Hash.Md5.Digest}     // Source generation of each range in the cook lookup.
     cookPath:         String                      // File of its pack, once a lookup found it.
     localCook:        bool                        // The cooked pack is read from the local cache.
     looking:          bool                        // Whether `head` is the lookup of its pack.
@@ -576,7 +577,7 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName, .Mesh)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName, .Mesh, includeDigests: true)
         .owners.add(streamed.head.id(), index)
     }
 
@@ -586,13 +587,15 @@ internal impl MeshStreaming
     {
         let streamed = ref .meshes[index]
         streamed.looking = false
-        let lookup = catch Cook.Lookup.decode(.loader.data(streamed.head)) orelse Cook.Lookup{}
-        streamed.cook.key = lookup.key
+        var result = catch Cook.StreamedLookup.decode(.loader.data(streamed.head)) orelse Cook.StreamedLookup{}
+        let lookup = ref result.lookup
+        streamed.cook.key    = lookup.key
+        streamed.cookDigests = #move result.digests
         if lookup.isHit()
         {
             // A cook may have published the pack over a file the source still holds open.
             streamed.cookPath  = lookup.path
-            streamed.localCook = (unwrap .cache).lookupUsesLocalFile(ref lookup)
+            streamed.localCook = (unwrap .cache).lookupUsesLocalFile(lookup)
             .source.reopen(streamed.cookPath)
             .requestHead(index, Streaming.Pack.Alignment)
             return
@@ -657,14 +660,30 @@ internal impl MeshStreaming
         let source  = backing orelse files
         var ranges: Array!{Streaming.Request}
         ranges.reserve(file.ranges.count)
-        for ref range in file.ranges
+        let cook     = streamed.cook
+        let verify   = cooking and not cook.key.isEmpty() and streamed.cookDigests.count == file.ranges.count
+        var wholeKey = verify ? Hash.xxHash64(cook.key.digest, 0xD6B0_9695_DA58_E3ED) : 0
+        for ref range, number in file.ranges
         {
+            var key = range.key()
+            if verify
+            {
+                key = Hash.xxHash64(streamed.cookDigests[number], key ^ 0x1B3C_E645_C2AD_AFE3)
+                key = key ? key : 1
+                let keys: [1] u64 = [key]
+                wholeKey = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, keys.buffer), #sizeof(keys)), wholeKey)
+            }
+
             var decode: maybe func||(*Streaming.DecodeContext) fail
             if range.isEncoded()
             {
-                decode = func|range|(context: *Streaming.DecodeContext) fail
+                decode = func|range, verify|(context: *Streaming.DecodeContext) fail
                 {
                     context.output = try range.decode(context.input)
+                    if verify
+                    {
+                        context.output.add(Hash.Md5.compute(context.input))
+                    }
                 }
             }
 
@@ -673,7 +692,7 @@ internal impl MeshStreaming
                                              offset: range.offset,
                                              size: range.size,
                                              priority: streamed.requested,
-                                             key: range.key(),
+                                             key: key,
                                              decode: decode,
                                              profileAsset: streamed.profileName, profileType: .Mesh}
             if retry and not backing
@@ -684,20 +703,24 @@ internal impl MeshStreaming
             ranges.add(retry ? .loader.retryRead(desc) : .loader.request(desc))
         }
 
-        var build: func||(*Streaming.DecodeContext) fail
+        var desc = Streaming.RequestDesc{priority: streamed.requested, after: ranges.toSlice(), profileAsset: streamed.profileName, profileType: .Mesh}
         if cooking
         {
             // The cache belongs to the renderer, which waits for every decode.
-            let cook     = streamed.cook
             let cache    = unwrap .cache
             let activity = .activity
-            reportViewCook(activity, .Meshes, .Queued)
-            build = func|file, cook, cache, activity|(context: *Streaming.DecodeContext) fail
+            if verify
+            {
+                desc.key = wholeKey ? wholeKey : 1
+            }
+
+            trackViewCook(ref desc, activity, .Meshes, retry)
+            desc.decode = func|file, cook, cache, activity, verify|(context: *Streaming.DecodeContext) fail
             {
                 reportViewActivity(activity, .Meshes)
                 reportViewCook(activity, .Meshes, .Started)
                 defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed)
-                let cooked = try decodeCookedMesh(context, file, cook, cache)
+                let cooked = try decodeCookedMesh(context, file, cook, cache, verify)
                 if context.isCancelled()
                 {
                     reportViewCook(activity, .Meshes, .Cancelled)
@@ -709,14 +732,14 @@ internal impl MeshStreaming
         }
         else
         {
-            build = func|file|(context: *Streaming.DecodeContext) fail
+            desc.decode = func|file|(context: *Streaming.DecodeContext) fail
             {
                 try decodeGeometry(context, file)
             }
         }
 
         .forget(streamed.request)
-        streamed.request = .loader.request({priority: streamed.requested, after: ranges.toSlice(), decode: build, profileAsset: streamed.profileName, profileType: .Mesh})
+        streamed.request = retry ? .loader.retryRead(desc) : .loader.request(desc)
         streamed.stage   = .Whole
         .owners.add(streamed.request.id(), index)
 
@@ -1095,7 +1118,6 @@ internal impl MeshStreaming
     {
         .clusterBudget = .planScratch.planMeshes!{StreamedMesh}(.meshes.toSlice(), .active.items.toSlice(), budget, .wholeBytes, .levelError, .shadowError)
     }
-
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
     // priorities of its current need; releases the loads of those finer, delivered or not. A
     // primitive that kept only some of the levels it cooked reads its pack again for the others.
@@ -1119,6 +1141,7 @@ internal impl MeshStreaming
         }
 
         let resident = Math.min(streamed.resident, cast(u32, streamed.levels.count))
+
         // The trace proxy may demand the original surface. Its finer cuts
         // belong to the demand pass, never to the header publication.
         let first = baseOnly and resident ? resident - 1 : Math.min(streamed.target, resident)
@@ -1240,11 +1263,10 @@ internal impl MeshStreaming
     // A read can recover without another activation. Failures after the decode starts are final.
     mtd failedWhole(index: u32, request: Streaming.Request)
     {
-        let streamed   = ref .meshes[index]
-        let failure    = .loader.requestFailure(request)
-        let retry      = not streamed.retriedRead and failure.kind == .DependencyRead
-        let queuedCook = streamed.wholeCooking and (failure.kind == .Dependency or failure.kind == .DependencyRead)
-        reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), retry ? "" : failure.message, queuedCook)
+        let streamed = ref .meshes[index]
+        let failure  = .loader.requestFailure(request)
+        let retry    = not streamed.retriedRead and failure.kind == .DependencyRead
+        reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), retry ? "" : failure.message)
         .stop(index)
         if retry
         {
@@ -1984,7 +2006,6 @@ internal impl Renderer
         {
             box = world.primitiveBoxes[primitive].transformed(transform)
         }
-
         if box.isEmpty()
         {
             return result
@@ -2008,6 +2029,7 @@ internal impl Renderer
         let alongY = Vector3{m[0, 1], m[1, 1], m[2, 1]}.length()
         let alongW = Vector3{m[0, 3], m[1, 3], m[2, 3]}
         let focal  = Math.max(alongX, alongY)
+
         // Perspective division adds -ndc * dw to the projected displacement.
         // The two image axes are orthogonal to depth and |ndc| <= sqrt(2)
         // inside a tile. The same bound reduces to focal for a cascade.

@@ -96,6 +96,29 @@ impl Lookup
     }
 }
 
+// The lookup of a streamed mesh also identifies each range it will read on a miss.
+internal struct StreamedLookup
+{
+    lookup:  Lookup
+    digests: Array!{Hash.Md5.Digest}
+}
+
+internal impl StreamedLookup
+{
+    func decode(data: [..] const u8)->StreamedLookup fail
+    {
+        var reader = ByteReader{bytes: data}
+        var result: #returntype
+        for try reader.value!{u32}()
+        {
+            result.digests.add(try reader.value!{Hash.Md5.Digest}())
+        }
+
+        result.lookup = try Lookup.decode(data[reader.offset to])
+        return result
+    }
+}
+
 // One result kept in a tier, as [[Prism.Cook.Cache.entries]] lists it.
 struct CacheEntry
 {
@@ -497,7 +520,7 @@ impl Cache
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
         => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false)->Streaming.Request
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache = me
@@ -571,9 +594,9 @@ impl Cache
                                        profileType: assetType}))
         }
 
-        let find = func|cache, coalesceTouch|(context: *Streaming.DecodeContext) fail
+        let find = func|cache, coalesceTouch, includeDigests|(context: *Streaming.DecodeContext) fail
         {
-            try cache.decodeLookup(context, coalesceTouch)
+            try cache.decodeLookup(context, coalesceTouch, includeDigests)
         }
 
         let result = loader.request({priority: priority, after: hashes.toSlice(), decode: find, parameters: parameters.toSlice(),
@@ -617,7 +640,7 @@ internal impl Cache
     }
 
     // Computes the key a lookup request describes and looks it up.
-    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch: bool) fail
+    mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests: bool) fail
     {
         let start   = context.profile.now()
         var reader  = ByteReader{bytes: context.parameters}
@@ -655,7 +678,19 @@ internal impl Cache
         let key = recipe.sourceKey(digests.toSlice(), [])
         context.profile.finish("Build cooked cache key", start)
         let found = .lookup(recipe.cooker, key, ref context.profile, coalesceTouch)
-        context.output = found.encode()
+        if not includeDigests
+        {
+            context.output = found.encode()
+            return
+        }
+
+        appendValue(ref context.output, cast(u32, digests.count))
+        for digest in digests
+        {
+            appendValue(ref context.output, digest)
+        }
+
+        context.output.add(found.encode().toSlice())
     }
 
     // Finds the file `name` in the readable tiers, in order; a pack is checked against `producer`

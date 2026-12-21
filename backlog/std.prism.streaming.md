@@ -2525,23 +2525,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   texture updates still publish their records.
 - Related: std.prism.streaming.078, std.prism.streaming.114
 
-### std.prism.streaming.144 — Submit independent Vulkan transfers while old loader claims retire
-
-- Evidence: `collectStreamTransfers` queues each completed
-  batch's release on the same serial executor that records and
-  submits new batches. Releasing a retained request can wait for
-  its loader mutex. Upload admission can skip a busy texture
-  loader, yet an independent mesh batch still queues behind
-  release of that loader's old texture claim.
-- Next: hold the texture loader when a completed texture
-  transfer is reclaimed, then enqueue an independent mesh
-  transfer. Move potentially blocking claim release off the
-  submission executor and verify lifetimes through teardown.
-- Done when: the mesh batch submits while the unrelated
-  loader remains busy and every old claim is released after
-  its final use.
-- Related: std.prism.streaming.104, std.prism.streaming.109
-
 ### std.prism.streaming.145 — Reuse Vulkan command pools across streaming batches
 
 - Evidence: each recorded streaming batch creates a Vulkan

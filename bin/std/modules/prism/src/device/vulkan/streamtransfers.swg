@@ -434,7 +434,14 @@ impl VulkanDevice
 
             Swag.atomicStore(ref .streamCompleted, batch.sequence)
             .streamBatches.removeAtOrdered(0)
-            batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamExecutor)
+            // Releasing retained reads can acquire a loader mutex. Keep
+            // that wait on a different worker from recording and submission.
+            if not .streamRetireExecutor.isStarted()
+            {
+                .streamRetireExecutor.start("Prism Stream Retirement", .Background)
+            }
+
+            batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamRetireExecutor)
             .streamReleased.add(batch)
         }
 

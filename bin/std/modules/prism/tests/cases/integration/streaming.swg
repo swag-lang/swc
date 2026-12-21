@@ -61,6 +61,83 @@ struct ImagePlanGate
     timedOut: Swag.AtomicFlag
 }
 
+// A loader lock held during retirement must not stop another Vulkan batch.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Prism.Streaming.MemorySource
+    source.add("payload", "data")
+    var loader = Prism.Streaming.Loader.create({submitOnWorker: true})
+    let request = loader.request({source: ref source, resource: "payload", size: 4})
+    loader.waitFor(request)
+    let held = loader.retainReady(request)
+    Swag.require(held.isValid())
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    device.captureTransfers = true
+    let first = expect gpu.createBuffer({size: 4, usage: .Storage}, "data")
+    defer gpu.destroyBuffer(first)
+    let firstBatch = unwrap device.streamDraft
+    firstBatch.reads.add({loader: ref loader, request: held})
+    let sequence = firstBatch.sequence
+    device.sealStreamBatch()
+
+    var entered = Sync.Event.create()
+    var release = Sync.Event.create()
+    var worker: Swag.Work
+    let locks = ref loader
+    worker.submit(func|locks, ref entered, ref release|()
+    {
+        let admitted = expect locks.tryBatch(func|ref entered, ref release|() fail
+        {
+            entered.signal()
+            Swag.require(try release.waitFor(10_000_ms))
+        })
+        Swag.require(admitted)
+    })
+
+    defer
+    {
+        release.signal()
+        worker.wait()
+        device.drainStreamTransfers()
+    }
+
+    Swag.require(expect entered.waitFor(5_000_ms))
+    var clock: Time.Stopwatch
+    clock.start()
+    while not device.streamDone(sequence) and clock.elapsedMilliseconds() < 5000
+    {
+        device.collectStreamTransfers()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(device.streamDone(sequence) and device.streamReleased.count == 1)
+    let second = expect gpu.createBuffer({size: 4, usage: .Storage}, "next")
+    defer gpu.destroyBuffer(second)
+    let nextSequence = device.streamDraft.sequence
+    device.sealStreamBatch()
+    clock.restart()
+    while not device.streamDone(nextSequence) and clock.elapsedMilliseconds() < 5000
+    {
+        device.collectStreamTransfers()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(device.streamDone(nextSequence))
+    release.signal()
+    worker.wait()
+    device.drainStreamTransfers()
+    loader.release(request)
+}
+
 // Streaming can admit, copy and publish a texture before the first draw of its scene.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

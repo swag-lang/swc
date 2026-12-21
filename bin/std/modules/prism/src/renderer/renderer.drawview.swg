@@ -177,7 +177,7 @@ internal impl Renderer
 
         if not d.neutral
         {
-            d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects ? ref d.glassBounds : null)
+            d.transmission = .transmissionDraws(d.world, d.eye, forward, d.reflects and .settings.tracedReflections.frontLayer ? ref d.glassBounds : null)
         }
 
         d.transmits  = d.transmission.needed
@@ -647,7 +647,7 @@ internal impl Renderer
                 }
             }
 
-            let glass = d.reflects and d.transmits and me.settings.tracedReflections.distance > 0
+            let glass = d.reflects and d.transmits and me.settings.tracedReflections.frontLayer and me.settings.tracedReflections.distance > 0
             if glass and not me.glassReflectionPipeline.isValid()
             {
                 me.glassReflectionPipeline = me.deferredPipelines ? TracedReflections.adoptGlass(me.deferredPipelines) : try TracedReflections.createGlassPipeline(me.device)
@@ -1275,13 +1275,6 @@ internal impl Renderer
             if d.screenSpace
             {
                 var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                // The traced composition discards screen hits outside this range.
-                // Keep the wider screen fallback if world rays stop before it.
-                if d.reflects and me.settings.tracedReflections.maxRoughness >= screenSettings.reflections.maxRoughness
-                {
-                    screenSettings.reflections.maxRoughness = Math.min(screenSettings.reflections.maxRoughness, me.settings.tracedReflections.screenRoughness)
-                }
-
                 let preview = me.awaitsStreamedAcceleration()
                 if (preview and screenSettings.diffuse.finalGather == .Adaptive) or
                    not me.screenSpace.gatherReady(screenSettings.diffuse.finalGather)
@@ -1307,7 +1300,7 @@ internal impl Renderer
                              screenSettings.diffuse.enabled and
                              screenSettings.diffuse.finalGather != .Off
                 me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
-                forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid)
+                forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid, d.reflects)
                 if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {
                     let tracing = ScreenShadowTracing{true, me.rayScene.constants(), d.top, d.contactDirection, d.contactRadius}
@@ -1402,7 +1395,7 @@ internal impl Renderer
         }
     }
 
-    // Declares the traced reflections, composed with the screen-space ones into the shading input.
+    // Declares the reflections from screen hits and traced scene misses.
     mtd declareViewTracedReflections(d: *ViewDraw) fail
     {
         let passes      = unwrap d.passes
@@ -1410,9 +1403,7 @@ internal impl Renderer
         let recorders   = ref passes.recorders
         with let graph  = ref .graph
         {
-            // Traced reflections (std.prism.023): rays through the traced scene for the rough
-            // lobes and for the rays the screen misses, composed with the screen-space reflections
-            // into the reflection input of the shading.
+            // Screen hits and scene traversal supply the same reflection signal.
             if d.reflects
             {
                 var cache = d.probes.cache
@@ -1426,7 +1417,8 @@ internal impl Renderer
                     .reflections = me.tracedReflections.declare(graph,
                                                                 ref me.screenSpace,
                                                                 me.settings.screenSpace,
-                                                                .reflections,
+                                                                .depthPyramid,
+                                                                .previousLit,
                                                                 me.rayScene.constants(),
                                                                 d.top,
                                                                 d.probes,
@@ -1436,6 +1428,8 @@ internal impl Renderer
                                                                 d.height)
                 }
 
+                recorders.add(ref me.tracedReflections.clearMisses)
+                recorders.add(ref me.tracedReflections.screenTrace)
                 recorders.add(ref me.tracedReflections.trace)
                 for ref dispatch in me.tracedReflections.dispatches
                 {

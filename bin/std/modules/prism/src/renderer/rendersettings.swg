@@ -392,7 +392,8 @@ impl RenderSettings
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
         .autoExposure.enabled = true
-        .emissiveLights       = true
+        // Emissive surfaces contribute via the probe and screen-space GI paths.
+        .emissiveLights       = false
         .gpuLightClusters     = true
         .gpuCulling           = true
 
@@ -427,9 +428,17 @@ impl RenderSettings
         .contactShadows.enabled             = not low
         .contactShadows.resolution          = ultra ? .Full : .Half
 
-        // The rays that light the glossy surfaces the screen-space reflections miss.
-        .tracedReflections.enabled    = advanced
-        .tracedReflections.resolution = ultra ? .Full : .Half
+        // Match Unreal 5.9's High and Epic opaque reflection budgets.
+        .tracedReflections.enabled         = advanced
+        .tracedReflections.resolution      = ultra ? .Full : .Half
+        .tracedReflections.maxRoughness    = 0.4
+        .tracedReflections.screenRoughness = 0.4
+        .tracedReflections.samples         = ultra ? 5 : 3
+        .tracedReflections.minWeight       = ultra ? 0 : 1
+        .tracedReflections.roughnessFade   = 0.1
+        .tracedReflections.frontLayer      = false
+        .screenSpace.reflections.maxRoughness = advanced ? 0.4 : 0.6
+        .screenSpace.reflections.thickness    = advanced ? 0.005 : RenderSettings{}.screenSpace.reflections.thickness
 
         // Fog costs nothing without a medium: a density, or a fog volume in the world.
         .volumetricFog.enabled       = true
@@ -457,8 +466,8 @@ impl RenderSettings
             .screenSpace.diffuse.samples        = low ? 1 : 2
             .screenSpace.occlusion.slices       = 1
             .screenSpace.occlusion.steps        = 4
-            .screenSpace.reflections.iterations = 32
-            .screenSpace.reflections.samples    = 2
+            .screenSpace.reflections.iterations = 16
+            .screenSpace.reflections.samples    = 1
             .contactShadows.samples             = 6
             .volumetricFog.tileSize             = 16
             .volumetricFog.slices               = low ? 32 : 48
@@ -474,8 +483,8 @@ impl RenderSettings
             .screenSpace.diffuse.samples        = 4
             .screenSpace.occlusion.slices       = 2
             .screenSpace.occlusion.steps        = 6
-            .screenSpace.reflections.iterations = 64
-            .screenSpace.reflections.samples    = 4
+            .screenSpace.reflections.iterations = 50
+            .screenSpace.reflections.samples    = 3
             .contactShadows.samples             = 8
             .volumetricFog.tileSize             = 16
             .volumetricFog.slices               = 64
@@ -491,8 +500,8 @@ impl RenderSettings
             .screenSpace.diffuse.samples        = 8
             .screenSpace.occlusion.slices       = 4
             .screenSpace.occlusion.steps        = 8
-            .screenSpace.reflections.iterations = 96
-            .screenSpace.reflections.samples    = 8
+            .screenSpace.reflections.iterations = 50
+            .screenSpace.reflections.samples    = 5
             .contactShadows.samples             = 12
             .volumetricFog.tileSize             = 8
             .volumetricFog.slices               = 128
@@ -546,12 +555,13 @@ impl RenderSettings
         .screenSpace.reflections.enabled    = base.screenSpace.reflections.enabled
         .screenSpace.reflections.resolution = base.screenSpace.reflections.resolution
         .screenSpace.reflections.iterations = base.screenSpace.reflections.iterations
-        .screenSpace.reflections.samples    = base.screenSpace.reflections.samples
+        .screenSpace.reflections.samples      = base.screenSpace.reflections.samples
+        .screenSpace.reflections.maxRoughness = base.screenSpace.reflections.maxRoughness
+        .screenSpace.reflections.thickness    = base.screenSpace.reflections.thickness
         .globalIllumination.enabled         = false
         .globalIllumination.raysPerProbe    = base.globalIllumination.raysPerProbe
         .globalIllumination.rayBudget       = base.globalIllumination.rayBudget
-        .tracedReflections.enabled          = false
-        .tracedReflections.resolution       = base.tracedReflections.resolution
+        .tracedReflections                  = base.tracedReflections
         .shadows.traced.enabled             = false
         .shadows.virtual.enabled            = false
 

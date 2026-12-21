@@ -5,7 +5,7 @@ using Core
 // Resolution a screen-space technique traces or searches at.
 enum ScreenSpaceResolution
 {
-    Half     // Half the width and height, rounded up. Uses full resolution if either reduced side would fall below 480 texels.
+    Half     // Half the width and height, rounded up. Non-reflection effects may keep a minimum sampling grid.
     Full     // The resolution of the frame.
 }
 

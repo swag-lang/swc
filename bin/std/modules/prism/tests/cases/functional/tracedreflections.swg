@@ -109,7 +109,8 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         return Swag.U64.Max
     }
 
-    Swag.require(indexOf(order, "ambient occlusion history") < indexOf(order, "traced reflection trace"))
+    Swag.require(indexOf(order, "clear reflection misses") < indexOf(order, "traced reflection screen"))
+    Swag.require(indexOf(order, "traced reflection screen") < indexOf(order, "traced reflection trace"))
     Swag.require(indexOf(order, "traced reflection trace") < indexOf(order, "traced reflection resolve"))
     Swag.require(indexOf(order, "traced reflection resolve") < indexOf(order, "traced reflections"))
     Swag.require(indexOf(order, "traced reflections") < indexOf(order, "traced reflection composition"))
@@ -117,10 +118,11 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 
     renderTracedCube(ref device, ref renderer, 2)
     Swag.require(tracedPasses(ref renderer, "ray scene top") == 0, "the static cube reuses its top level")
-    Swag.require(tracedPasses(ref renderer, "reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "reflections") == 0)
+    Swag.require(tracedPasses(ref renderer, "traced reflection screen") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
-    Swag.require(renderer.graph.historyCount() == 8)
+    Swag.require(renderer.graph.historyCount() == 6)
 
     // Mirroring the cube preserves its box but changes its transform.
     renderTracedCube(ref device, ref renderer, 2, true)
@@ -342,7 +344,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 }
 
 // Without hardware ray queries the compute BVH traces from the first frame.
-// Screen-space reflections join the composition once there is history.
+// Screen hits feed the shared reflection history once previous lighting is available.
 #test
 {
     var device: RecordingDevice
@@ -361,7 +363,8 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 
     renderTracedCube(ref device, ref renderer, 2)
     Swag.require(tracedPasses(ref renderer, "ray scene top") == 0)
-    Swag.require(tracedPasses(ref renderer, "reflections") == 1)
+    Swag.require(tracedPasses(ref renderer, "reflections") == 0)
+    Swag.require(tracedPasses(ref renderer, "traced reflection screen") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflections") == 1)
     Swag.require(tracedPasses(ref renderer, "traced reflection composition") == 1)
 }

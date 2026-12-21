@@ -9,33 +9,43 @@
 //     rays      Rgba32Float   a hit: its world position, then 1; a miss: its direction, then 0;
 //                             no ray (the sky, a surface rougher than the traced lobes): -1 in W;
 //                             a surface whose reflection the probes give: -2 in W
-//     radiance  Rgba16Float   the light the ray brings back, then 1 when the screen-space
-//                             reflections do not cover the ray, 0 when they do
-//
-// A ray is covered by the screen when its hit is a point the screen shows (inside the image,
-// within the screen tracer's thickness of the depth stored there, within its distance) and it
-// starts from a surface whose rays the screen traces at all. The resolve then estimates the light
-// of the uncovered rays alone, which is what replaces the fallback beside the screen's hits.
+//     radiance  Rgba16Float   the light the ray brings back from either screen or scene.
 
 // Parameters of the passes, one record of a storage buffer, in std430 layout.
 struct TracedReflectionParameters
 {
     uvec2 raySize;            // Texels of the rays.
     uint  scale;              // Full-resolution texels per ray texel along each axis: 1 or 2.
-    uint  samples;            // Rays of neighboring texels the resolve reuses for a mirror lobe, from 1 to 8.
+    uint  samples;            // Rays of neighboring texels the resolve reuses, from 1 to 8.
     float maxRoughness;       // Roughest perceptual roughness that traces rays.
     float screenRoughness;    // Roughest that keeps the screen-space hits; negative when the frame has none.
     float distance;           // Longest traced ray, in world units.
     float screenDistance;     // Longest screen-space ray.
     float screenThickness;    // Depth behind a surface the screen tracer counts as a hit, relative to its depth.
-    float spread;             // Ray texels between the rays the resolve reuses.
-    float unused0;
-    float unused1;
+    float roughnessFade;     // Width of the transition to the probe reflection.
+    uint  iterations;        // Maximum steps of a screen-space ray.
+    float minWeight;         // Neighbor weight floor relative to the center sample.
 };
 
 PRISM_BUFFER(TracedReflectionParameterBuffer) { TracedReflectionParameters record; } PRISM_BUFFER_INSTANCE(tracedReflectionParameters);
 
 #define TRACED_REFLECTION_PARAMETERS(index) prismBuffer(tracedReflectionParameters, index).record
+
+// Indirect compute arguments precede the compact list of scene rays.
+struct ReflectionMiss
+{
+    vec3 direction;
+    uint cell;
+};
+
+PRISM_BUFFER(ReflectionMissBuffer)
+{
+    uint groupsX;
+    uint groupsY;
+    uint groupsZ;
+    uint count;
+    ReflectionMiss rays[];
+} PRISM_BUFFER_INSTANCE(reflectionMissBuffers);
 
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
 const float TracedMinAlpha = 0.005;

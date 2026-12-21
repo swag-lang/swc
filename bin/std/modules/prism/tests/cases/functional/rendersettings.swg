@@ -18,10 +18,8 @@
     }
 }
 
-// Every level enables each technique that a scene or a device can make free, and only the budgets
-// differ: nothing is left off for the sake of the cost of a feature that has nothing to draw.
-// Dynamic resolution, which every level turns on, the traced sun shadow, which none does, and the
-// traced reflections and the visibility buffer of the two top levels, are explicit.
+// The quality presets use indirect illumination for emissive surfaces and trace opaque
+// reflections in the two top levels. Every level enables dynamic resolution.
 #test
 {
     for quality in [RenderQuality.Low, .Medium, .High, .UltraHigh]
@@ -30,9 +28,22 @@
         settings.setQuality(quality)
         let advanced = quality == .High or quality == .UltraHigh
         Swag.require(settings.volumetricFog.enabled and settings.volumetricFog.density == 0, "fog is enabled, and the world supplies the medium")
-        Swag.require(settings.emissiveLights)
+        Swag.require(not settings.emissiveLights)
         Swag.require(settings.gpuLightClusters and settings.gpuCulling)
         Swag.require(settings.tracedReflections.enabled == advanced)
+        Swag.require(not settings.tracedReflections.frontLayer)
+        Swag.require(settings.screenSpace.reflections.enabled == (quality != .Low))
+        Swag.require(settings.screenSpace.reflections.iterations == (advanced ? 50 : 16))
+        if advanced
+        {
+            let ultra = quality == .UltraHigh
+            Swag.require(settings.tracedReflections.maxRoughness == 0.4)
+            Swag.require(settings.tracedReflections.roughnessFade == 0.1)
+            Swag.require(settings.tracedReflections.samples == (ultra ? 5 : 3))
+            Swag.require(settings.tracedReflections.minWeight == (ultra ? 0 : 1))
+            Swag.require(settings.screenSpace.reflections.thickness == 0.005)
+        }
+
         Swag.require((settings.tracedReflections.resolution == .Full) == (quality == .UltraHigh))
         Swag.require(settings.screenSpace.antiAliasing.enabled == advanced)
         Swag.require(settings.resolution.dynamic, "every level follows the frame time")
@@ -120,6 +131,7 @@
     let fogSlices      = [32_u32, 48, 64, 128]
     let fogLights      = [0_u32, 4, 8, 16]
     let msaa           = [1_u32, 2, 1, 1]
+    let reflectionTaps = [1_u32, 1, 3, 5]
     let previousLevels = [RenderQuality.Low, .Medium, .High, .UltraHigh, .Reference]
     for previous in previousLevels
     {
@@ -140,7 +152,7 @@
             Swag.require(gi.raysPerProbe == (index >= 2 ? 128 : 64))
             Swag.require(gi.rayBudget == gi.raysPerProbe * 256 * samples)
             Swag.require(screen.antiAliasing.clipGamma == (quality == .UltraHigh ? 0.8_f32 : 1))
-            Swag.require(screen.reflections.samples == (quality == .Low ? 2 : samples))
+            Swag.require(screen.reflections.samples == reflectionTaps[index])
             Swag.require((screen.reflections.resolution == .Full) == (quality == .UltraHigh))
             Swag.require((screen.occlusion.resolution == .Full) == (quality == .UltraHigh))
             Swag.require((settings.contactShadows.resolution == .Full) == (quality == .UltraHigh))
@@ -249,7 +261,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         Swag.require(livePasses(ref renderer, "temporal upscale") == 0)
         Swag.require(livePasses(ref renderer, "diffuse trace") == (advanced ? 0 : 1))
         Swag.require(livePasses(ref renderer, "adaptive final gather") == (advanced ? 1 : 0))
-        Swag.require(livePasses(ref renderer, "reflection trace") == (quality == .Low ? 0 : 1))
+        Swag.require(livePasses(ref renderer, "reflection trace") == (quality == .Medium ? 1 : 0))
         Swag.require(livePasses(ref renderer, "ambient occlusion") == (quality == .Low ? 0 : 1))
         Swag.require(livePasses(ref renderer, "volumetric fog") == 0)
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)

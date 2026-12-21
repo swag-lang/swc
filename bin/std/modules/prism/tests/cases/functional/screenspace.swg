@@ -390,10 +390,11 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(accessOf(ref renderer, "reflection resolve", "camera cut", .Sampled) != null)
     Swag.require(accessOf(ref renderer, "diffuse resolve", "camera cut", .Sampled) != null)
     Swag.require(livePasses(ref renderer, "signal guide") == 1)
+    Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
     Swag.require(renderer.graph.historyCount() == 8)
 
-    // Every pass before the histories works at the resolution of its signal, apart from the
-    // hierarchical depth and the one-texel cut flag.
+    // Reflections trace and resolve at half resolution, even at this small viewport size.
+    // The full-resolution history upsamples their result.
     for pass in renderer.graph.passes where pass.live and pass.kind == .Compute
     {
         for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount] where access.usage == .StorageWrite
@@ -404,6 +405,13 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
                entry.name != "hierarchical depth" and
                entry.name != "linear depth" and
                entry.name != "camera cut"
+            {
+                let half = entry.name == "reflection rays" or entry.name == "reflection resolve" or
+                           entry.name == "reflection hit distance" or entry.name == "half-resolution signal guide"
+                Swag.require(entry.textureDesc.width == (half ? 16 : 32) and
+                             entry.textureDesc.height == (half ? 12 : 24), entry.name)
+            }
+            if entry.kind == .Texture and entry.history != 0 and entry.name == "reflections"
             {
                 Swag.require(entry.textureDesc.width == 32 and entry.textureDesc.height == 24, entry.name)
             }

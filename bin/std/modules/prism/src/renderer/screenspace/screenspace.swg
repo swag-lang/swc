@@ -243,6 +243,7 @@ struct ScreenOpaqueCopyConstants
 struct ScreenLightingInputs
 {
     depthPyramid:     GraphResource     // Complete opaque depth, when rays requested its reduction.
+    previousLit:      GraphResource     // Previous lit scene for screen hits.
     occlusion:        GraphResource     // World bent normal and ambient visibility.
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
     diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
@@ -1225,7 +1226,7 @@ impl ScreenSpaceLighting
     // Declares the screen-space passes of a frame into `graph`, after the pass that wrote
     // `gbuffer`, and returns what the shading reads. `historyValid` says whether the previous
     // frame was drawn the same way, so that the histories hold it.
-    mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid: bool)->ScreenLightingInputs
+    mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid, hybridReflections: bool)->ScreenLightingInputs
     {
         // Advance even when the gather is disabled so that re-enabling it rejects stale hits.
         .surfaceFrame = .surfaceFrame == Swag.U32.Max ? 1 : .surfaceFrame + 1
@@ -1319,6 +1320,7 @@ impl ScreenSpaceLighting
         }
 
         result.depthPyramid = hzb
+        result.previousLit  = previousLit
 
         // A camera cut, told from the depth history, drops every history of the frame.
         if depthValid
@@ -1331,7 +1333,7 @@ impl ScreenSpaceLighting
             result.occlusion = .declareOcclusion(graph, settings, width, height, linearDepth.previous, depthValid)
         }
 
-        if previousLit.isValid() and settings.reflections.enabled
+        if previousLit.isValid() and settings.reflections.enabled and not hybridReflections
         {
             let traced = settings.reflections
             let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
@@ -1602,6 +1604,17 @@ private const MinSignalEdge = 480_u32
 func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
 {
     if resolution == .Half and (Math.min(width, height) + 1) / 2 >= MinSignalEdge
+    {
+        return {(width + 1) / 2, (height + 1) / 2, 2}
+    }
+
+    return {width, height, 1}
+}
+
+// Reflection presets use their selected ray rate at every viewport size.
+func reflectionSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+{
+    if resolution == .Half
     {
         return {(width + 1) / 2, (height + 1) / 2, 2}
     }
@@ -1915,7 +1928,7 @@ private impl ScreenSpaceLighting
     // diffuse light.
     mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, variant: u32, trace: ScreenTraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
     {
-        let size = signalSize(resolution, width, height)
+        let size = diffuse ? signalSize(resolution, width, height) : reflectionSignalSize(resolution, width, height)
         let rays = graph.createTexture(diffuse ? "diffuse rays" : "reflection rays", {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
         var traceConstants = trace
         traceConstants.levels = levels

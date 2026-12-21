@@ -1,19 +1,8 @@
-// Traces one reflection ray per ray texel through the traced scene, with ray queries where the
-// device has them: a direction drawn from the GGX distribution of visible normals (Heitz 2018) of
-// the surface the G-buffer holds, and the light the ray brings back.
-//
-// A hit is shaded as the probes' rays shade theirs, with the specular of the lights added since a
-// reflection sees it: the surface's emission, the punctual lights with traced shadows, and the
-// probe volume for every further bounce (its irradiance for the diffuse part, its radiance toward
-// the mirror direction for the specular part), the environment where no probe covers the point.
-// The back of a one-sided surface is black, and a miss brings the environment.
-// Radiance alpha stores the fraction left uncovered by the screen's geometry and lighting.
-//
-// Push constants are those of the traced scene: the pass tables hold the view record, the depth
-// and the normals of the G-buffer and the parameters; the pass values hold the storage views of
-// the rays and of their light, then the probe volume constants, zero for none.
+// Walks the traced scene only for rays missed by the screen pass.
+// Hits receive material emission, punctual lights with traced shadows and the probe volume.
+// Misses receive the environment.
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 64) in;
 
 // Largest light the half floats of the radiance image hold.
 const float HalfMax = 60000.0;
@@ -25,26 +14,20 @@ const uint BroadEmitterDraws = 8u;
 
 void traceReflection()
 {
+    uint group = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    uint index = group * gl_WorkGroupSize.x + gl_LocalInvocationID.x;
+    if (index >= prismBuffer(reflectionMissBuffers, passExtra.x).count)
+        return;
+
+    ReflectionMiss miss = prismBuffer(reflectionMissBuffers, passExtra.x).rays[index];
     TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(passTables.w);
-    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(uvec2(cell), parameters.raySize)))
-        return;
-
-    ScreenView view  = SCREEN_VIEW(passTables.x);
-    uint       frame = uint(view.camera.w);
-    vec2       size  = view.viewport.xy;
-    ivec2      p     = signalPixel(view, cell, parameters.scale, signalOffset(view, parameters.scale));
-    float      d     = fetchTexel(passTables.y, p, 0).x;
+    ivec2 cell = ivec2(miss.cell % parameters.raySize.x, miss.cell / parameters.raySize.x);
+    ScreenView view = SCREEN_VIEW(passTables.x);
+    vec2 size = view.viewport.xy;
+    ivec2 p = signalPixel(view, cell, parameters.scale, signalOffset(view, parameters.scale));
+    float d = fetchTexel(passTables.y, p, 0).x;
     GBufferSample surface = readGBuffer(passTables.z, p);
-    if (d >= 1.0 || surface.roughness > parameters.maxRoughness)
-    {
-        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(0.0, 0.0, 0.0, -1.0));
-        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(0.0));
-        return;
-    }
-
-    vec2  uv       = texelCenter(p, size);
-    vec3  position = worldPosition(view, uv, d);
+    vec3 position = worldPosition(view, texelCenter(p, size), d);
     vec3  n        = surface.normal;
 
     // The shading replaces the traced light of a broad lobe with the probes' where they cover the
@@ -59,37 +42,26 @@ void traceReflection()
         return;
     }
 
-    vec3  v        = normalize(view.camera.xyz - position);
-    mat3  frameT   = tangentFrame(n);
-    float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
-    vec3  local    = sampleVisibleNormal(transpose(frameT) * v, alpha, reflectionNoise(cell, frame, 7u));
-    vec3  l        = reflect(-v, frameT * local);
-    if (dot(l, n) <= 0.0)
-    {
-        imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(0.0, 0.0, 0.0, -1.0));
-        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(0.0));
-        return;
-    }
-
+    vec3 v = normalize(view.camera.xyz - position);
+    vec3 l = miss.direction;
+    float alpha = max(surface.roughness * surface.roughness, TracedMinAlpha);
+    uint frame = uint(view.camera.w);
     // Move toward the camera by the world-space uncertainty of the stored depth before
     // applying the surface offset used by the rest of the world-space rays.
     float depth = linearDepth(view, d);
     float nextDepth = linearDepth(view, uintBitsToFloat(floatBitsToUint(d) + 1u));
     float positionError = max(nextDepth - depth, 0.0) * (length(view.camera.xyz - position) / depth);
     vec3 origin = traceOffset(position + v * (4.0 * positionError), n, l);
-    bool  covered = surface.roughness <= parameters.screenRoughness;
     traceGuard    = vec4(n, 1.0);
     traceBeginThinGlass(parameters.distance);
     TraceHit hit  = traceClosest(origin, l, parameters.distance);
     traceThroughGlass = false;
     traceGuard    = vec4(0.0);
     vec3 pane = traceThinGlassTransmission(hit.t, l);
-    // Negative alpha marks a path the opaque screen history cannot reproduce.
-    bool tinted = any(notEqual(pane, vec3(1.0)));
     if (hit.instance == TraceNone)
     {
         imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(l, 0.0));
-        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(traceEnvironmentRadiance(l) * pane, vec3(HalfMax)), tinted ? -1.0 : 1.0));
+        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(traceEnvironmentRadiance(l) * pane, vec3(HalfMax)), 1.0));
         return;
     }
 
@@ -123,23 +95,8 @@ void traceReflection()
         cacheLight = radiance;
     }
 
-    // Whether the screen shows the hit, as its tracer would find it.
-    covered = covered && !tinted && shaded;
-    if (covered)
-    {
-        vec3 projected = projectWorld(view, s.position);
-        covered = hit.t <= parameters.screenDistance && projected.z > 0.0 && projected.z < 1.0 && borderFade(projected.xy, 0.05) >= 0.5;
-        if (covered)
-        {
-            float stored  = linearDepth(view, fetchTexel(passTables.y, clamp(ivec2(projected.xy * size), ivec2(0), ivec2(size) - 1), 0).x);
-            float reached = linearDepth(view, projected.z);
-            covered = reached >= stored * (1.0 - 0.01) && reached <= stored * (1.0 + parameters.screenThickness);
-        }
-    }
-
-    float screenConfidence = covered ? specularHistoryConfidence(view.camera.xyz - s.position, l, s.roughness, s.unlit ? 0.0 : s.metallic) : 0.0;
     imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(s.position, 1.0));
-    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance * pane, vec3(HalfMax)), tinted ? -1.0 : 1.0 - screenConfidence));
+    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance * pane, vec3(HalfMax)), 1.0));
 }
 
 void main()

@@ -6,8 +6,7 @@
 // neighboring ray texels: a ray counts by this texel's BRDF in its direction (from this texel to
 // the hit, or the direction of a miss) over the density its own texel drew it with, times the
 // closeness in depth and normal of the two texels, which the guide of the rays' resolution holds.
-// Rough lobes, whose rays spread more, reuse more rays: from `samples` for a mirror to twelve for
-// a roughness of one.
+// The preset controls how many ray samples each texel can reuse.
 //
 // A firefly is one ray much brighter than the others and than the display: the brightest ray is
 // bounded by sixteen times the weighted mean luminance of the other rays, but never below the
@@ -15,9 +14,8 @@
 // its light, nor below sixteen times the white of the exposure, so that sunlit hits among shaded
 // ones keep theirs. Only an isolated ray far above white is bounded, and the mean of what the
 // display shows is kept, where weights that favor dark rays (Karis) darken every lobe that mixes
-// sunlit and shaded hits. The output, in RGB, is the mean light of the portion of the lobe
-// left uncovered by the screen, or of the whole lobe if coverage is complete; A is 1
-// where rays were found, 0 elsewhere, and -1 where the probes give the reflection.
+// sunlit and shaded hits. The output is RGB radiance, with A set to 1 where rays were found,
+// 0 elsewhere and -1 where the probes give the reflection.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -32,27 +30,21 @@ PRISM_PUSH_CONSTANTS
     uint hitDistance;    // Storage view of the weighted mean distance to the chosen hits.
 } pc;
 
-// Most rays a texel reuses, for the roughest lobe.
-const uint MaxSamples = 12u;
-
 // How many times the mean luminance of the other rays the brightest ray may reach.
 const float FireflyBound = 16.0;
 
 // How many times the white of the exposure the brightest ray may always reach.
 const float FireflyWhite = 16.0;
 
-// Offsets of the reused rays, in a disk, before the rotation of each texel: the first eight are
-// those of the screen-space resolve, the last four reach further for rough lobes.
-const vec2 Pattern[12] = vec2[12](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
-                                  vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0),
-                                  vec2(-2.6, 1.5), vec2(0.0, -3.0), vec2(2.6, -1.5), vec2(-2.0, -2.0));
+// Offsets of the reused rays in a disk before the rotation of each texel.
+const vec2 Pattern[8] = vec2[8](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87), vec2(-0.5, -0.87),
+                                vec2(0.0, 2.0), vec2(1.73, -1.0), vec2(-1.73, -1.0), vec2(2.0, 2.0));
 
 struct WeightedRay
 {
     vec3  light;
     float weight;
     float distance;
-    float uncovered;
 };
 
 struct ReflectionSum
@@ -62,9 +54,9 @@ struct ReflectionSum
     float distance;
 };
 
-void accumulateRay(inout ReflectionSum sum, WeightedRay ray, float fraction)
+void accumulateRay(inout ReflectionSum sum, WeightedRay ray)
 {
-    float weight = ray.weight * fraction;
+    float weight = ray.weight;
     sum.light    += ray.light * weight;
     sum.weight   += weight;
     sum.distance += ray.distance * weight;
@@ -79,7 +71,7 @@ void main()
 
     SignalGuide surface = readGuide(pc.guide, cell);
     bool skipped = fetchTexel(pc.rays, cell, 0).w < -1.5;
-    if (surface.depth <= 0.0 || surface.roughness > parameters.maxRoughness || skipped)
+    if (surface.depth <= 0.0 || surface.roughness > max(parameters.maxRoughness, parameters.screenRoughness) || skipped)
     {
         imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0, 0.0, 0.0, skipped ? -1.0 : 0.0));
         imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
@@ -97,7 +89,7 @@ void main()
     vec3       n      = surface.normal;
     float      nv     = max(dot(n, v), 1e-4);
     float      alpha  = max(surface.roughness * surface.roughness, TracedMinAlpha);
-    uint       count  = min(parameters.samples + uint(round(float(MaxSamples - min(parameters.samples, MaxSamples)) * clamp(surface.roughness, 0.0, 1.0))), MaxSamples);
+    uint       count  = parameters.samples;
 
     float angle   = interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi;
     mat2  rotate  = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
@@ -106,17 +98,17 @@ void main()
     // Hold back only the brightest ray. Summing the others directly avoids losing dim
     // neighbors to cancellation when a single specular hit dominates the lobe.
     ReflectionSum allRays   = ReflectionSum(vec3(0.0), 0.0, 0.0);
-    ReflectionSum uncovered = allRays;
-    WeightedRay peak = WeightedRay(vec3(0.0), 0.0, 0.0, 0.0);
+    WeightedRay peak = WeightedRay(vec3(0.0), 0.0, 0.0);
     // Rotating the unit-spread disk can round two taps to the same address.
     uvec2 visited = uvec2(0u);
     float brightest = -1.0;
     float second    = 0.0;
     float sum       = 0.0;
+    float centerWeight = 0.0;
     for (uint k = 0u; k < count; ++k)
     {
         // Repeating a border ray would let a lone firefly count as two bright hits.
-        ivec2 other = cell + ivec2(round(rotate * Pattern[k] * parameters.spread));
+        ivec2 other = cell + ivec2(round(rotate * Pattern[k]));
         if (any(lessThan(other, ivec2(0))) || any(greaterThan(other, rayLast)))
             continue;
         ivec2 offsetInDisk = other - cell + 3;
@@ -158,10 +150,14 @@ void main()
         // small source density. Limit its weight to two local GGX samples.
         density = max(density, 0.5 * value);
 
-        vec4 light = fetchTexel(pc.radiance, other, 0);
-        WeightedRay sampleRay = WeightedRay(light.rgb, similarity * value / density,
-                                            hit ? length(ray.xyz - position) : parameters.distance, abs(light.a));
-        float luminance = dot(light.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float weight = similarity * value / density;
+        if (k == 0u)
+            centerWeight = weight;
+        else
+            weight = max(weight, parameters.minWeight * centerWeight);
+        vec3 light = fetchTexel(pc.radiance, other, 0).rgb;
+        WeightedRay sampleRay = WeightedRay(light, weight, hit ? length(ray.xyz - position) : parameters.distance);
+        float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722));
         if (luminance > brightest)
         {
             WeightedRay previous = peak;
@@ -174,8 +170,7 @@ void main()
 
         second = max(second, luminance);
         sum   += luminance * sampleRay.weight;
-        accumulateRay(allRays, sampleRay, 1.0);
-        accumulateRay(uncovered, sampleRay, sampleRay.uncovered);
+        accumulateRay(allRays, sampleRay);
     }
 
     if (allRays.weight > 1e-6 * (allRays.weight + peak.weight))
@@ -186,23 +181,14 @@ void main()
             peak.light *= bound / brightest;
     }
 
-    accumulateRay(allRays, peak, 1.0);
-    accumulateRay(uncovered, peak, peak.uncovered);
+    accumulateRay(allRays, peak);
 
-    // A lone off-screen hit should not take over the entire fallback when
-    // the screen loses coverage. Use the complete lobe to supply the missing
-    // support until the uncovered rays carry two samples' worth of weight.
-    float missing = max(2.0 / float(count) - uncovered.weight / max(allRays.weight, 1e-8), 0.0);
-    ReflectionSum chosen = uncovered;
-    chosen.light    += missing * allRays.light;
-    chosen.distance += missing * allRays.distance;
-    chosen.weight   += missing * allRays.weight;
     vec4 result = vec4(0.0);
     float resultDistance = 0.0;
-    if (chosen.weight > 0.0)
+    if (allRays.weight > 0.0)
     {
-        result = vec4(chosen.light / chosen.weight, 1.0);
-        resultDistance = chosen.distance / chosen.weight;
+        result = vec4(allRays.light / allRays.weight, 1.0);
+        resultDistance = allRays.distance / allRays.weight;
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), cell, result);

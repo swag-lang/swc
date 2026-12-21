@@ -1,5 +1,4 @@
-// Combines denoised traced reflections with the screen-space light into the reflection input of
-// the shading. The shared temporal denoiser owns history and confidence; this pass owns coverage.
+// Masks the denoiser's output to surfaces that can receive the traced reflection signal.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -10,9 +9,7 @@ PRISM_PUSH_CONSTANTS
     uint normals;       // Normals and roughness of the G-buffer.
     uint parameters;    // Parameters of the traced reflections.
     uint signal;        // Denoised traced reflection light and confidence.
-    uint screen;        // Screen-space reflection light and coverage, zero when absent.
     uint composed;      // Storage view of the reflection input of the shading.
-    uint radiance;      // Negative alpha identifies transmission on the reflected path.
 } pc;
 
 void main()
@@ -23,24 +20,13 @@ void main()
     if (any(greaterThanEqual(p, ivec2(size))))
         return;
 
-    vec4 screen = pc.screen != 0u ? fetchTexel(pc.screen, p, 0) : vec4(0.0);
     GBufferSample surface = readGBuffer(pc.normals, p);
     TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(pc.parameters);
-    if (fetchTexel(pc.depth, p, 0).x >= 1.0 || surface.roughness > parameters.maxRoughness)
-    {
-        imageStore(IMAGE_RGBA16F(pc.composed), p, screen);
-        return;
-    }
-
     vec4 traced = fetchTexel(pc.signal, p, 0);
-    if (traced.a <= 0.0)
-    {
-        imageStore(IMAGE_RGBA16F(pc.composed), p, screen);
-        return;
-    }
-
-    if (surface.roughness > parameters.screenRoughness ||
-        (screen.a > 0.0 && fetchTexel(pc.radiance, p / int(parameters.scale), 0).a < 0.0))
-        screen = vec4(0.0);
-    imageStore(IMAGE_RGBA16F(pc.composed), p, screen + traced * (1.0 - screen.a));
+    float cutoff = max(parameters.maxRoughness, parameters.screenRoughness);
+    if (fetchTexel(pc.depth, p, 0).x >= 1.0 || surface.roughness > cutoff || traced.a <= 0.0)
+        traced = vec4(0.0);
+    else if (parameters.roughnessFade > 0.0)
+        traced *= clamp((cutoff - surface.roughness) / parameters.roughnessFade, 0.0, 1.0);
+    imageStore(IMAGE_RGBA16F(pc.composed), p, traced);
 }

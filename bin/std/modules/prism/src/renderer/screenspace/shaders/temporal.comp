@@ -474,9 +474,22 @@ void main()
         vec4 previousState;
         vec4 history = surfaceHistory(view, previous, expected, support, previousState);
         float previousCount = previousState.x;
+#ifdef REFLECTIONS
+        // At the rejection threshold the surviving fraction must start
+        // with zero influence. Bound n/(n+1) by the footprint confidence.
+        float trust = smoothstep(0.25, 1.0, support);
+        previousCount = min(previousCount, trust / max(1.0 - trust, 1e-5));
+        // SSR sees last frame's lit scene. Limit the old contribution for
+        // several frames after a light edit, including that one-frame delay.
+        if (pc.editAge < 8u)
+            previousCount = min(previousCount, 2.0);
+#endif
         if (support >= 0.25 && !sampled)
         {
             result = toSpace(history);
+#ifdef REFLECTIONS
+            result *= trust;
+#endif
             historyLength = max(previousCount, 0.0);
         }
         else if (support >= 0.25)

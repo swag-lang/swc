@@ -1205,6 +1205,22 @@ impl VulkanDevice
         .vkd.vkCmdCopyBufferToImage(commands, staging.buffer, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
     }
 
+    // Clear the whole color atlas in the upload stream before its first sampled read.
+    mtd createClearedColorTexture(desc: TextureDesc)->TextureHandle fail
+    {
+        let texture = try .textureInfo(desc)
+        var image   = try .createImage(texture.info, texture.viewType, texture.aspect)
+        defer #fail .retireImage(ref image)
+
+        try .settleImage(ref image, .CopyDest)
+        let commands = try .uploadCommands()
+        let clear    = VkClearColorValue{}
+        let range    = VkImageSubresourceRange{aspectMask: image.aspect, levelCount: image.levels, layerCount: image.faces}
+        .vkd.vkCmdClearColorImage(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ref clear, 1, ref range)
+        try .settleImage(ref image, .ShaderRead)
+        return .addTexture(image, desc)
+    }
+
     // Records into the upload commands the barriers that move every subresource of `image` to
     // `state`.
     mtd settleImage(image: *VulkanImage, state: ResourceState) fail

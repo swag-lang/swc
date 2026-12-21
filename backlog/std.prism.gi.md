@@ -2566,19 +2566,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the contribution of the local emitter and the diffuse control.
 - Related: std.prism.gi.037, std.prism.gi.044
 
-### std.prism.gi.085 — Clear probe atlases on the GPU at initialization
-
-- Evidence: creating the probe volume builds a large CPU array
-  of zeros and uploads it into both atlases. With the standard
-  three cascades and their scroll reserve, image initialization
-  alone uploads about 80 MiB of zeros on Vulkan.
-- Next: clear the atlases before their first shader or debug
-  read with GPU commands. Compare startup or layout rebuild
-  time, staging bytes and first-frame images.
-- Done when: atlas initialization no longer stages those zero
-  payloads and readers still observe the same initial lighting.
-- Related: std.prism.gi.046, std.prism.gi.047
-
 ### std.prism.gi.086 — Detect panorama changes when Vulkan reuses a radiance handle
 
 - Evidence: the probe lighting revision uses the radiance

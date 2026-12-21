@@ -10,7 +10,8 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    constexpr size_t TABLE_OFFSET = 144;
+    constexpr size_t NAMES_OFFSET = 176;
+    constexpr size_t TABLE_OFFSET = 200;
 
     ByteArray makeSymbolImage(const uint64_t base)
     {
@@ -53,10 +54,10 @@ namespace
         bytes.writeLe64(104, 4096);
         bytes.writeLe64(112, 4096);
         constexpr char names[] = "\0.shstrtab\0.swagdbg";
-        std::memcpy(bytes.data() + 120, names, sizeof(names));
+        std::memcpy(bytes.data() + NAMES_OFFSET, names, sizeof(names));
         bytes.writeLe32(headers + 64, 1);
         bytes.writeLe32(headers + 68, 3);
-        bytes.writeLe64(headers + 88, 120);
+        bytes.writeLe64(headers + 88, NAMES_OFFSET);
         bytes.writeLe64(headers + 96, sizeof(names));
         bytes.writeLe32(headers + 128, 11);
         bytes.writeLe32(headers + 132, 1);
@@ -163,6 +164,33 @@ SWC_TEST_BEGIN(ElfSymbolTable_KeepsMappedFileRangesInPlace)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(ElfSymbolTable_CompactsAfterUninitializedTls)
+{
+    for (const uint64_t tlsFileSize : {0, 8})
+    {
+        ByteArray          bytes     = makeSymbolImage(0x400000);
+        constexpr uint64_t tlsHeader = 64 + 56;
+        bytes.writeLe16(56, 2);
+        bytes.writeLe32(tlsHeader, 7);
+        bytes.writeLe32(tlsHeader + 4, 4);
+        bytes.writeLe64(tlsHeader + 8, TABLE_OFFSET);
+        bytes.writeLe64(tlsHeader + 16, 0x400000 + TABLE_OFFSET);
+        bytes.writeLe64(tlsHeader + 24, 0x400000 + TABLE_OFFSET);
+        bytes.writeLe64(tlsHeader + 32, tlsFileSize);
+        bytes.writeLe64(tlsHeader + 40, 16);
+        bytes.writeLe64(tlsHeader + 48, 8);
+
+        ByteArray  programs(bytes.begin() + 64, bytes.begin() + NAMES_OFFSET);
+        const auto originalSize = bytes.size();
+        Utf8       error;
+        if (!ELFSymbolTable::finalizeImage(bytes, error) || !error.empty() ||
+            (tlsFileSize ? bytes.size() != originalSize : bytes.size() >= originalSize) ||
+            !std::ranges::equal(programs.span(), bytes.span().subspan(64, programs.size())))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(ElfSymbolTable_UsesTargetPageAlignment)
 {
     ByteArray bytes = makeSymbolImage(0x400000);
@@ -196,8 +224,8 @@ SWC_TEST_BEGIN(ElfSymbolTable_RejectsMalformedInputWithoutMutation)
             case 8: bytes.writeLe64(TABLE_OFFSET + 24, uint64_t{0x400000} + UINT32_MAX); break;
             case 9: bytes.writeLe64(112, 3); break;
             case 10:
-                bytes[131] = std::byte{'x'};
-                bytes[139] = std::byte{'x'};
+                bytes[NAMES_OFFSET + 11] = std::byte{'x'};
+                bytes[NAMES_OFFSET + 19] = std::byte{'x'};
                 break;
         }
         const ByteArray original = bytes;
@@ -221,7 +249,7 @@ SWC_TEST_BEGIN(ElfSymbolTable_AllowsMissingSymbols)
         else if (mode == 2)
             bytes.writeLe16(62, 0);
         else
-            bytes[131] = std::byte{'x'};
+            bytes[NAMES_OFFSET + 11] = std::byte{'x'};
         const ByteArray original = bytes;
         Utf8            error;
         if (!ELFSymbolTable::finalizeImage(bytes, error) || !error.empty() || bytes != original)

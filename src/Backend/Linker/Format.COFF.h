@@ -13,6 +13,7 @@ namespace swc::PE
     constexpr uint32_t SCN_CNT_UNINITIALIZED_DATA = 0x00000080;
     constexpr uint32_t SCN_LNK_INFO               = 0x00000200;
     constexpr uint32_t SCN_LNK_REMOVE             = 0x00000800;
+    constexpr uint32_t SCN_LNK_COMDAT             = 0x00001000;
     constexpr uint32_t SCN_ALIGN_1BYTES           = 0x00100000;
     constexpr uint32_t SCN_ALIGN_4BYTES           = 0x00300000;
     constexpr uint32_t SCN_ALIGN_8BYTES           = 0x00400000;
@@ -42,6 +43,8 @@ namespace swc::PE
     constexpr uint32_t WEAK_SEARCH_LIBRARY     = 2;
     constexpr uint32_t WEAK_SEARCH_ALIAS       = 3;
     constexpr uint16_t SYM_DTYPE_FUNCTION      = 2;
+    constexpr uint8_t  COMDAT_SELECT_ANY       = 2;
+    constexpr uint8_t  COMDAT_ASSOCIATIVE      = 5;
 
 #pragma pack(push, 1)
     struct FileHeader
@@ -98,6 +101,18 @@ namespace swc::PE
         uint8_t  Reserved[10];
     };
 
+    struct SectionDefinitionAux
+    {
+        uint32_t Length;
+        uint16_t NumberOfRelocations;
+        uint16_t NumberOfLinenumbers;
+        uint32_t CheckSum;
+        uint16_t Number;
+        uint8_t  Selection;
+        uint8_t  Reserved;
+        uint16_t HighNumber;
+    };
+
     struct Relocation
     {
         union
@@ -115,5 +130,6 @@ namespace swc::PE
     static_assert(sizeof(SectionHeader) == 40 && offsetof(SectionHeader, Characteristics) == 36);
     static_assert(sizeof(Symbol) == 18 && offsetof(Symbol, NumberOfAuxSymbols) == 17);
     static_assert(sizeof(WeakExternalAux) == sizeof(Symbol));
+    static_assert(sizeof(SectionDefinitionAux) == sizeof(Symbol));
     static_assert(sizeof(Relocation) == 10 && offsetof(Relocation, Type) == 8);
 }

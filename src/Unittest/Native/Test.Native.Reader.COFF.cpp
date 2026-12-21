@@ -196,6 +196,60 @@ SWC_TEST_BEGIN(CoffReader_MergesGroupedSectionsInSuffixOrder)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(CoffReader_DiscardsDuplicateComdatsWithTheirAssociativeSections)
+{
+    for (const bool retainLocalReference : {false, true})
+    {
+        std::vector<CoffObject> objects(2);
+        for (size_t index = 0; index < objects.size(); ++index)
+        {
+            CoffObject& object = objects[index];
+            object.sections.resize(3);
+
+            CoffInputSection& text = object.sections[0];
+            text.name              = ".text$mn";
+            text.characteristics   = PE::SCN_LNK_COMDAT | PE::SCN_CNT_CODE | PE::SCN_MEM_EXECUTE | PE::SCN_MEM_READ;
+            text.comdatSelection   = PE::COMDAT_SELECT_ANY;
+            text.bytes.appendLe32(100 + index);
+            object.definedSymbols.push_back({.name = "template_function"});
+
+            CoffInputSection& unwind = object.sections[1];
+            unwind.name              = ".xdata";
+            unwind.characteristics   = PE::SCN_LNK_COMDAT | PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_MEM_READ;
+            unwind.comdatSelection   = PE::COMDAT_ASSOCIATIVE;
+            unwind.comdatParent      = 1;
+            unwind.bytes.appendLe32(200 + index);
+            const Utf8 unwindSymbol = std::format("unwind_{}", index);
+            object.definedSymbols.push_back({.name = unwindSymbol, .sectionIndex = 1, .local = true});
+
+            CoffInputSection& data = object.sections[2];
+            data.name              = ".rdata";
+            data.characteristics   = PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_MEM_READ;
+            data.bytes.appendLe32(0);
+            data.relocs.push_back({.type = PE::REL_AMD64_ADDR32NB, .symbolName = retainLocalReference && index == 1 ? unwindSymbol : Utf8("template_function")});
+        }
+
+        LinkImage  image;
+        Diagnostic diag;
+        if (!mergeCoffObjectsIntoImage(image, diag, std::move(objects)))
+            return Result::Error;
+        const auto text   = std::ranges::find(image.sections, ".text", &LinkSection::name);
+        const auto unwind = std::ranges::find(image.sections, ".xdata", &LinkSection::name);
+        const auto data   = std::ranges::find(image.sections, ".rdata", &LinkSection::name);
+        const auto symbol = std::ranges::find(image.symbols, "template_function", &LinkSymbol::name);
+        if (text == image.sections.end() || unwind == image.sections.end() || data == image.sections.end() ||
+            symbol == image.symbols.end() || symbol->value != 0 || data->relocs.size() != 2)
+            return Result::Error;
+        const size_t retained = retainLocalReference ? 8 : 4;
+        if (text->bytes.size() != retained || unwind->bytes.size() != retained ||
+            text->bytes.readLe32(0) != 100 || unwind->bytes.readLe32(0) != 200)
+            return Result::Error;
+        if (retainLocalReference && (text->bytes.readLe32(4) != 101 || unwind->bytes.readLe32(4) != 201))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(CoffReader_ReadsWeakExternalFallbacks)
 {
     for (const uint32_t mode : {PE::WEAK_SEARCH_NOLIBRARY, PE::WEAK_SEARCH_LIBRARY, PE::WEAK_SEARCH_ALIAS})

@@ -27,8 +27,11 @@ struct CoffInputSection
     uint32_t characteristics = 0;
 
     ByteArray bytes; // empty for an uninitialised section
-    bool      isBss   = false;
-    uint32_t  bssSize = 0;
+    bool      isBss           = false;
+    bool      discarded       = false;
+    uint8_t   comdatSelection = 0;
+    uint32_t  comdatParent    = 0; // 1-based section number for an associative COMDAT
+    uint32_t  bssSize         = 0;
 
     std::vector<CoffInputReloc> relocs;
 };
@@ -39,6 +42,7 @@ struct CoffInputSymbol
     Utf8     name;
     uint32_t sectionIndex = 0; // 0-based index into CoffObject::sections
     uint32_t value        = 0;
+    bool     local        = false;
 };
 
 struct CoffWeakExternal

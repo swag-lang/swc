@@ -16,6 +16,7 @@ namespace
     constexpr uint64_t K_ELF_SECTION_SIZE   = 64;
     constexpr uint64_t K_ELF_PROGRAM_SIZE   = 56;
     constexpr uint64_t K_TARGET_PAGE_SIZE   = 4096;
+    constexpr uint32_t K_PT_TLS             = 7;
 
     struct TableSection
     {
@@ -129,6 +130,10 @@ namespace
             const uint64_t header = programs + index * K_ELF_PROGRAM_SIZE;
             const uint64_t offset = image.readLe64(header + 8);
             const uint64_t size   = image.readLe64(header + 32);
+            // A TLS segment containing only .tbss can start at the file end of
+            // the last load segment. It has no template bytes to preserve there.
+            if (offset == section.offset && !size && image.readLe32(header) == K_PT_TLS)
+                continue;
             if (offset >= section.offset || size > section.offset - offset)
                 return;
         }

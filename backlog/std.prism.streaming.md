@@ -1527,3 +1527,48 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the stretched binding while preserving detail required by
   anisotropic sampling.
 - Related: std.prism.streaming.001, std.prism.streaming.006
+
+### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
+
+- Evidence: a classic mesh larger than one frame's upload
+  budget occupies the single incremental transfer slot. A
+  newly ready base mesh that also needs multiple slices cannot
+  start while the optional detail owns the slot, even when it
+  ranks first in the upload queue.
+- Next: start a large fine LOD under a small per-frame budget
+  and make a smaller visible base mesh ready. Allow bounded
+  progress for the base while preserving the partial detail
+  transfer's ownership and retirement rules.
+- Done when: the base becomes drawable before the optional
+  detail finishes, and the renderer publishes only complete levels.
+- Related: std.prism.streaming.003, std.prism.streaming.050
+
+### std.prism.streaming.053 — Skip cancelled reads before native submission
+
+- Evidence: the loader reserves staging and a read slot when
+  selecting a request. Its dispatcher can submit that read even
+  after the caller has released its last ticket. Harvest then
+  discards the result once the source has completed unnecessary I/O.
+- Next: hold the dispatcher on one source submission, cancel a
+  second batch before it reaches its source and queue another
+  useful request. Skip cancelled entries before submission and
+  release their reservations through completion accounting.
+- Done when: cancelled selected reads issue no native I/O, and
+  slots and staging are returned exactly once, including borrowed
+  destinations and the separate case of already submitted reads.
+- Related: std.prism.streaming.001, std.prism.streaming.039
+
+### std.prism.streaming.054 — Stop cancelled texture cooks between mip levels
+
+- Evidence: a texture cook can finish filtering and encoding
+  its entire mip chain after its last ticket is released.
+  `decodeCooked` checks cancellation before pack publication,
+  then still assembles the output the loader will discard.
+- Next: check cancellation at mip boundaries and before
+  assembling the delivery. Deactivate the last user during a
+  cold cook and use a new texture to measure how soon worker
+  capacity becomes available.
+- Done when: a cancelled cook stops at the next safe boundary,
+  writes no partial pack and leaves a shared cook running when
+  another ticket still needs it.
+- Related: std.prism.streaming.003, std.prism.streaming.043

@@ -1243,3 +1243,49 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   replaces its placeholder and both upload paths agree under
   minification.
 - Related: std.prism.streaming.001, std.prism.streaming.003
+
+### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
+
+- Evidence: a denied visible base upload sets `streamTrim` so the
+  next image plan trims optional detail. If the image planner is
+  still busy, the next boundary can pump only meshes and clear
+  that flag without retrying the image. When the trimmed image
+  plan arrives, admission compares its zero budget with the normal
+  budget and discards the trim.
+- Next: hold the image worker across an intervening mesh-only
+  service pass after a denied tail upload. Track the trim request
+  until its drop work is applied or the denied upload is no longer
+  needed.
+- Done when: temporary planner contention does not cancel pending
+  reclamation, and the visible tail can use the space once its
+  retirements complete.
+- Related: std.prism.streaming.003, std.prism.streaming.021
+
+### std.prism.streaming.031 — Validate the demand policy on completed image plans
+
+- Evidence: an image plan built by `serviceStreaming` with
+  `viewDemandOnly` disabled can select detail for images that no
+  view samples. `takeImagePlan` accepts the result by budget
+  alone. When the next service call or draw enables view-only
+  demand, that earlier off-screen detail can still be uploaded.
+- Next: switch from background prefetch to view-only service while
+  a plan is in flight. Validate the plan's policy before admitting
+  raises and requests, and keep the visible tail as a control.
+- Done when: view-only admission uses the current policy and still
+  publishes eligible data from a matching plan.
+- Related: std.prism.streaming.003
+
+### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
+
+- Evidence: when a cooked pack cannot be reopened,
+  `keepCookedLevels` marks the mesh packless and leaves its existing
+  GPU levels drawable. The budget planner can still evict its fine
+  levels. On returning near the mesh, packless demand is limited to
+  the remaining resident level and no reopen or recook is attempted.
+- Next: force a cooked mesh to retain its in-memory levels without
+  a readable pack. Apply budget pressure, then restore room at the
+  same near view. Protect unrecoverable levels or add a demand-
+  driven recook with bounded retries.
+- Done when: the mesh can regain its earlier detail after pressure
+  subsides, or the necessary levels are explicitly kept and charged.
+- Related: std.prism.geometry.014, std.prism.streaming.022

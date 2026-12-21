@@ -2612,3 +2612,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: crossing a cell midpoint does not discard an otherwise
   compatible observation, within a measured lookup budget.
 - Related: std.prism.gi.029
+
+### std.prism.gi.060 — Count independent temporal samples at the viewport border
+
+- Evidence: `temporal.comp` clamps the signal halo to the image
+  edge and weights each nominal tap using that clamped coordinate.
+  At a full-resolution corner, a radius-one reflection kernel
+  counts the corner texel four times with equal weights. One
+  compatible lit sample then passes the four-sample history
+  clipping threshold with zero estimated variance.
+- Next: compare a reflected highlight at each corner with the
+  same highlight one pixel inward, including half-resolution
+  phases. Skip out-of-bounds taps or combine their weights
+  before estimating independent support.
+- Done when: history clipping and confidence reflect distinct
+  compatible observations at borders as they do in the interior.
+- Related: std.prism.gi.006, std.prism.gi.024

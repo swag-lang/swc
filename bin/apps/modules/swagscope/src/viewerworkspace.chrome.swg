@@ -670,22 +670,29 @@ impl ViewerWorkspace
     }
 
     // Reports whether `document` is the cell the keyboard works in, which a grid marks in Arc:
-    // a rule along the cell's own top edge and its name in the reading line.
+    // a frame around the whole cell and its name in the reading line.
     mtd marksActiveCell(document: *ViewerWindow)->bool
         => .isTiled() and .usesCellCaptions() and not .focusOnGrid and .activeDocument() == document
 
-    // The Arc rule along the top edge of the active cell. It lies on the cell's own gutter, flush
-    // with its document, so it belongs to that cell rather than to the strip or the seam above it,
-    // and never covers what the cell shows.
-    mtd activeCellRule(content: Math.Rectangle)->Math.Rectangle
+    // The thickness of the Arc frame around the active cell.
+    mtd activeCellFrameSize()->f32 => .themeMetrics().tabItem_RailSize
+
+    // Frames the active cell in Arc, just inside its edges. The frame is painted over the cell,
+    // whatever it shows, a document, a folder, a film or nothing yet, so it reads the same in
+    // every cell, and the seams between cells stay the neutral line.
+    mtd paintActiveCellFrame(painter: *Painter, cell: Math.Rectangle)
     {
-        if content.isEmpty()
+        if cell.isEmpty()
         {
-            return {}
+            return
         }
 
-        let size = .themeMetrics().tabItem_RailSize
-        return {content.x, content.y - size, content.width, size}
+        let size = .activeCellFrameSize()
+        let ink  = .themeColors().arc
+        painter.fillRect(cell.x, cell.y, cell.width, size, ink)
+        painter.fillRect(cell.x, cell.bottom() - size, cell.width, size, ink)
+        painter.fillRect(cell.x, cell.y + size, size, cell.height - 2 * size, ink)
+        painter.fillRect(cell.right() - size, cell.y + size, size, cell.height - 2 * size, ink)
     }
 
     mtd paneFocusRect(content: Math.Rectangle)->Math.Rectangle
@@ -740,8 +747,7 @@ impl ViewerWorkspace
             let inset   = metrics.floating_Inset
             if .marksActiveCell(.activeDocument())
             {
-                let rect = .vacancy ? .vacancy.position : .viewRect(scene, scene.active)
-                painter.fillRect(.activeCellRule(rect), colors.arc)
+                .paintActiveCellFrame(painter, .vacancy ? .vacancy.position : .viewRect(scene, scene.active))
             }
 
             if scene.maximized

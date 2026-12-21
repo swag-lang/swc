@@ -2142,3 +2142,69 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   absent or invalid source data still reports failure, and
   later openings can cook the mesh again.
 - Related: std.prism.streaming.034, std.prism.streaming.100
+
+### std.prism.streaming.107 — Ignore cancelled image deliveries after the last deactivation
+
+- Evidence: a ready image leaves a notification in the loader
+  until a pump drains it. Releasing the last active image
+  invalidates the ticket but leaves its notification queued.
+  The scheduler now treats that queue as pending work, while
+  the image planner exits early with no active images to drain.
+- Next: let the last active image complete a load, then
+  deactivate it before the plan harvests the result. Service
+  without drawing and disregard notifications whose tickets
+  can no longer be delivered.
+- Done when: the scene reaches idle after the last deactivation
+  and a pending delivery for a still-active image continues
+  to wake service.
+- Related: std.prism.streaming.088, std.prism.streaming.104
+
+### std.prism.streaming.108 — Present the cold view while unrelated base meshes load
+
+- Evidence: interactive scene upload waits up to three
+  seconds for any active mesh to acquire a base level.
+  The priming loop has no first-view frustum, so a single
+  delayed off-screen mesh can block a camera whose visible
+  bases are already drawable. The same wait can run when
+  processing an upload without a frame request.
+- Next: hold an off-screen mesh read beyond the priming
+  window while the first camera faces ready geometry.
+  Limit pre-presentation work to that camera's useful bases
+  and keep later requests responsive during background loads.
+- Done when: delaying the off-screen mesh does not delay
+  the first visible frame or prevent a new view request,
+  and the mesh still arrives when its read finishes.
+- Related: std.prism.streaming.003, std.prism.148
+
+### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
+
+- Evidence: every Vulkan streaming batch on the graphics
+  queue waits for all prior submissions on the other queues.
+  Every later submission on those queues also waits for the
+  last submitted streaming batch. This creates a round trip
+  through graphics even for fresh images with no readers in
+  the in-flight frame and compute work unrelated to the upload.
+- Next: trace a fresh image upload beside a long unrelated
+  compute pass on a multi-queue device. Scope the waits to
+  resources touched by the batch and keep explicit cases
+  for overwrites and copies from live allocations.
+- Done when: unrelated queue work can overlap the upload,
+  and transfers that access published data remain correctly
+  ordered with their readers and writers.
+- Related: std.prism.streaming.003, std.prism.streaming.083
+
+### std.prism.streaming.110 — Guarantee service to ready bases when preparation exhausts the window
+
+- Evidence: the three-millisecond admission clock starts
+  before device maintenance and loader preparation. A
+  recurring reclaim or preparation cost can consume the
+  entire window on every service tick, leaving a ready
+  base mesh with no upload attempt despite available memory.
+- Next: inject a constant maintenance cost above the window
+  with one visible base ready and no loader contention.
+  Reserve bounded progress for bases while keeping expensive
+  maintenance and optional detail paced.
+- Done when: a fitting base starts and completes across
+  repeated service ticks even while the maintenance cost
+  persists, and detail does not monopolize publication.
+- Related: std.prism.streaming.003, std.prism.streaming.052

@@ -7736,3 +7736,90 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the mark buffers match and redundant page tests decrease without a
   frame-time regression at page or window boundaries.
 - Related: std.prism.100, std.prism.131, std.prism.155
+
+### std.prism.180 — Keep normals finite when skinning flattens a surface
+
+- Evidence: `deformVertexWith` in `forward.deformed.vert` evaluates
+  `transpose(inverse(linear))` on the blended joint transform without a singularity
+  check. A joint scaled by (1, 1, 0) keeps a triangle in the XY plane nondegenerate
+  and leaves its geometric normal along +Z, while the shader takes the inverse of
+  a singular matrix. The forward and G-buffer passes can receive an undefined normal
+  for a triangle that still covers pixels.
+- Next: pose a skinned card through a scale of zero on its normal axis. Compare its
+  forward and G-buffer normals with the geometric reference and check nearby
+  nonsingular poses and triangles collapsed by the same joint.
+- Done when: visible triangles keep finite, correctly oriented normals through the
+  singular pose and lighting and coverage agree across the passes.
+- Related: std.prism.025, std.prism.181
+
+### std.prism.181 — Preserve tangent handedness through mirrored joints
+
+- Evidence: `forward.deformed.vert` transforms the tangent by the blended joint
+  matrix and the normal by its inverse transpose. `forward.vert` carries the
+  authored sign through that deformation and changes it only for a mirrored model
+  transform. With a joint reflected along X and an unmirrored model, a +Z normal
+  and +X tangent become +Z and -X. The reconstructed bitangent is then -Y, although
+  the joint leaves the authored +Y bitangent unchanged.
+- Next: compare otherwise identical normal-mapped cards mirrored through a joint
+  and through the model matrix. Isolate tangent orientation with double-sided
+  shading, and check both authored signs and the case where both transforms reflect.
+- Done when: the skin and instance transforms both contribute their orientation
+  and the normal map tilts the two reference cards in the same direction.
+- Related: std.prism.025, std.prism.150, std.prism.180
+
+### std.prism.182 — Keep occlusion mip selection consistent when maps are shared
+
+- Evidence: `material.glsl` samples separate occlusion with `materialTexture`,
+  which includes the temporal upscaling mip bias. With
+  `SHARED_OCCLUSION_ROUGHNESS`, it takes the red channel from the unbiased
+  `lobeTexture` lookup instead. At half linear render resolution the bias is -1,
+  so an unbiased footprint at mip 1 can read occlusion from mip 1 when packed
+  with roughness, or from mip 0 with identical standalone sampling inputs.
+- Next: render identical occlusion data as a shared ORM texture and as a separate
+  texture at native and upscaled resolutions. Choose one occlusion sampling policy
+  for both, preserving the wider footprint that stabilizes roughness.
+- Done when: packing alone does not change occlusion at any render scale, and
+  roughness sampling still avoids the upscaling bias.
+- Related: std.prism.020, std.prism.034
+
+### std.prism.183 — Include the full extent of odd-sized cooked texture levels
+
+- Evidence: `TextureCook.halve` floors the destination dimensions but
+  `filterRows` reads fixed pairs starting at the first row and column. An odd
+  dimension greater than one loses its last texel. A 5-by-1 linear data texture
+  with codes (0, 0, 0, 0, 255) cooks to (0, 0) and then 0, while the normalized
+  area average is 51. The filter feeds both raw and compressed packs.
+- Next: use the area-weighted transmission downsample as a reference for odd
+  extents. Check raw and compressed texture packs, including single-axis extents,
+  sRGB color, normal channels and cutout alpha, and account for existing cooked packs.
+- Done when: every source texel contributes to the coarse levels, and even-sized
+  inputs retain their expected output and fast path.
+- Related: std.prism.020, std.prism.024, std.prism.176
+
+### std.prism.184 — Match the viewport-edge blend to the refracted mip footprint
+
+- Evidence: `transmissionSample` computes the share supplied by the view in base
+  pixels, then reads the clamped transmission source at its roughness-dependent
+  LOD. At mip 4 of a 1,024-wide source, a lookup two base pixels inside a vertical
+  edge is only one eighth of a mip texel inside. The bilinear footprint has 62.5%
+  in-view weight on that axis, while the shader gives the clamped scene 100%.
+- Next: compare viewport-edge coverage based on the sampled mip dimensions, including
+  fractional LODs, with a larger reference view around a rough pane. Exercise
+  compact and wide viewports, a projected exit just outside, and the smooth limit.
+- Done when: the environment fills the off-screen share of the refracted footprint
+  at every LOD and the existing sharp refraction and foreground rejection still agree.
+- Related: std.prism.020, std.prism.028
+
+### std.prism.185 — Fuse aligned transmission mip reductions
+
+- Evidence: `TransmissionCopyPass.record` dispatches `downsample.comp` and inserts
+  a write barrier for every level. At 1,024 by 1,024 that is ten dispatches per full
+  transmission source update. Every exactly halved level reduces disjoint 2-by-2
+  boxes. Aligned workgroups could hold an intermediate tile through more than one
+  such reduction, like the hierarchical depth pass.
+- Next: compare reducing successive aligned levels in shared memory while storing
+  each sampled mip. Check odd extents, cropped refreshes and half-float rounding
+  against the current pass before timing the full copy and refresh on GPU.
+- Done when: the complete mip chain and cropped refresh match within the existing
+  format's precision, and the combined transmission copy takes less GPU time.
+- Related: std.prism.020, std.prism.028, std.prism.153

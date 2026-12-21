@@ -109,10 +109,10 @@ private impl Renderer
     seeds.seeds.add(true)
     let frame = CameraFrame{clusterSeeds: ref seeds}
     Swag.require(renderer.seedsClusterCut(0))
-    renderer.restoreEvictedSeedDraws(ref world, ref frame)
+    renderer.restoreSeedDraws(ref world, ref frame, published: true)
     Swag.require(renderer.drawItems.isEmpty())
 
     mesh.clusters.clusters[0].resident = false
-    renderer.restoreEvictedSeedDraws(ref world, ref frame)
+    renderer.restoreSeedDraws(ref world, ref frame, published: true)
     Swag.require(renderer.drawItems.count == 1 and renderer.drawItems[0].primitive == 0)
 }

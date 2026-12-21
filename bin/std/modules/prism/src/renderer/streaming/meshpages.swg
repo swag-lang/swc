@@ -763,22 +763,30 @@ private impl Renderer
     mtd const clusterShadowError(view: *const ShadowView)->f32 => view.paged and not .settings.shadows.softShadows ? 0.5 * .meshShadowError : .meshShadowError
 
     // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
-    // With `gpuClusters`, the draws whose cut the GPU can draw go to the GPU's cut
-    // ([[GpuClusterCut]]) instead.
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, gpuClusters: bool = false)
+    // A view whose frame cuts on the GPU submits its pages only after publishing residency
+    // ([[GpuClusterCut]]). If publication fails, keep the resident classic draws for that view.
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, frame: maybe *const CameraFrame = null)
     {
         .meshPageDrawLevels.clear()
         .gpuCulling.clusterViews.clear()
         .gpuCulling.clusterItems.clear()
         .gpuCulling.cutsOnGpu = false
+        if let requested = frame where requested.gpuClusters
+        {
+            .gpuCulling.cutsOnGpu = catch .refreshClusterResidency() orelse false
+            .restoreSeedDraws(world, requested, .gpuCulling.cutsOnGpu)
+            if not .gpuCulling.cutsOnGpu
+            {
+                return
+            }
+        }
+
         if not .meshStreaming or not .meshStreaming.hasClusters
         {
             return
         }
 
-        let onGpu = gpuClusters and (catch .refreshClusterResidency() orelse false)
-        .gpuCulling.cutsOnGpu = onGpu
-
+        let onGpu     = .gpuCulling.cutsOnGpu
         let streaming = .meshStreaming
         .meshPageDraws.clear()
         for item in .drawItems

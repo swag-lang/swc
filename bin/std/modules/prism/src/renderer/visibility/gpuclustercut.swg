@@ -2086,10 +2086,9 @@ impl Renderer
         return true
     }
 
-    // A transfer can evict a root after the camera excluded its seeded
-    // instances from the CPU list. The corresponding GPU buckets no longer
-    // exist. Restore only those conventional draws before building either list.
-    mtd restoreEvictedSeedDraws(world: *const RenderWorld, frame: *const CameraFrame)
+    // Restore classic draws excluded by the camera seed filter when their root was evicted
+    // or when the view could not publish the residency table.
+    mtd restoreSeedDraws(world: *const RenderWorld, frame: *const CameraFrame, published: bool)
     {
         if not .meshStreaming or not frame.clusterSeeds or not frame.clusterSeeds.count
         {
@@ -2100,7 +2099,7 @@ impl Renderer
         var skip: Array!{bool}
         for seeded, index in seeds where seeded and index < .primitives.count and
                                          not .cullPrimitives[index] and .primitives[index].indexCount and
-                                         not .seedsClusterCut(cast(u32, index))
+                                         (not published or not .seedsClusterCut(cast(u32, index)))
         {
             if skip.isEmpty()
             {
@@ -2459,6 +2458,9 @@ impl Renderer
 
             pending.clear()
             last.casters.clear()
+            last.feedbackViews   = 0
+            last.feedbackCasters = 0
+            last.feedbackDemand  = 0
         }
 
         culling.clusters    = false
@@ -2471,6 +2473,11 @@ impl Renderer
         {
             culling.clusterViews.clear()
             culling.clusterItems.clear()
+        }
+
+        if not culling.cutsOnGpu
+        {
+            return
         }
 
         // A primitive of the frame's seeds whose root left the pool since they were decided keeps

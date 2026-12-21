@@ -442,6 +442,9 @@ internal impl MeshStreaming
         {
             result.planner = Memory.new!{MeshPlanner}()
             result.planner.scheduler = scheduler
+
+            // Bulk pack validation must leave the residency planner free to admit ready assets.
+            result.planner.headers.executor.start("Prism Mesh Headers")
         }
 
         return result

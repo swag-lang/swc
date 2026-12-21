@@ -2407,20 +2407,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   allocation recovers and device loss is still reported.
 - Related: std.prism.streaming.021, std.prism.streaming.066
 
-### std.prism.streaming.138 — Keep short residency plans moving beside large mesh header batches
-
-- Evidence: validating mesh headers, building image and mesh
-  plans, and preparing cluster admissions all use one executor.
-  The mesh header job can run its entire batch before a queued
-  image plan begins, even when the image's first mip is ready.
-- Next: hold a large batch of cold mesh headers and complete a
-  small independent image read. Profile the queued and running
-  times separately and split header work or isolate its lane
-  while retaining bounded planner ownership.
-- Done when: a small ready tail can advance during bulk header
-  preparation, and cancelled headers still release their leases.
-- Related: std.prism.streaming.003, std.prism.streaming.129
-
 ### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
 
 - Evidence: tracking required texture roles now allocates a

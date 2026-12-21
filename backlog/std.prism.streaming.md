@@ -2027,19 +2027,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and staging storage exactly once.
 - Related: std.prism.streaming.080, std.prism.streaming.085
 
-### std.prism.streaming.095 — Return a manual wait when its request is ready
-
-- Evidence: the manual `waitFor` drains the decode queue
-  before checking the requested handle again. Even when its
-  high-priority decode completes first, the caller can be
-  held by a slow unrelated decode that was already queued.
-- Next: queue two manual decodes with the requested one first
-  and its unrelated successor held at a barrier. Recheck the
-  handle between decodes in `waitFor` and keep `pump` able to
-  drain the ready queue.
-- Done when: the first wait returns before releasing the
-  second decode, and the second remains serviceable.
-
 ### std.prism.streaming.096 — Reuse verified pack chunks while opening a world
 
 - Evidence: `WorldPack.open` requests each GLB range separately.

@@ -181,7 +181,7 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
 }
 
 // Records the native pipeline work separately from the shader-source cache counter.
-internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string)->u64
+internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string, queued = false)->u64
 {
     if not log
     {
@@ -192,7 +192,13 @@ internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string)->u64
     log.pending        |= .Shaders
     log.pipelineTicket += 1
     log.pipelineWork.add({log.pipelineTicket, String.from(name)})
-    log.cooks[cast(u32, ViewCook.Pipelines)].cooking += 1
+    let pipelines = ref log.cooks[cast(u32, ViewCook.Pipelines)]
+    if queued
+    {
+        pipelines.queued -= Math.min(pipelines.queued, 1)
+    }
+
+    pipelines.cooking += 1
     log.showCooks()
 
     return log.pipelineTicket
@@ -241,7 +247,7 @@ internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
 
     Sync.scopedLock(ref log.mutex)
     var changed = false
-    for ref count in log.cooks where count.queued
+    for ref count, index in log.cooks where count.queued and index != cast(u32, ViewCook.Pipelines)
     {
         count.queued = 0
         changed      = true
@@ -260,10 +266,15 @@ internal func resetViewCooks(log: *ViewActivityLog)
     log.bc1 = 0
     log.bc5 = 0
     log.accelerationRestored = false
+    let queued  = log.cooks[cast(u32, ViewCook.Pipelines)].queued
+    let shaders = log.cooks[cast(u32, ViewCook.Shaders)].cooking
     for index in log.cooks.count
     {
         log.cooks[index] = {}
     }
+
+    log.cooks[cast(u32, ViewCook.Pipelines)].queued = queued
+    log.cooks[cast(u32, ViewCook.Shaders)].cooking  = shaders
 
     log.group.reset(log.hud)
     log.cooks[cast(u32, ViewCook.Pipelines)].cooking = cast(u32, log.pipelineWork.count)

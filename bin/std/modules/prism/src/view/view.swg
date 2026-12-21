@@ -736,6 +736,7 @@ internal impl View
 
         let vulkan = assume cast(*VulkanDevice, device)
 
+        vulkan.shaderCache.viewActivity = activity
         let rendererStart = snapshotNow()
         var renderer = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
         {

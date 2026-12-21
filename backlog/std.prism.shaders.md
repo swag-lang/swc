@@ -461,3 +461,76 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: both lobes remain finite through the alignment and the disk
   retains its expected diffuse light at the horizon.
 - Related: std.prism.shadows.001
+
+### std.prism.shaders.061 — Apply the traced reflection facing rule to unlit hits
+
+- Evidence: `tracedreflections.trace.comp` and
+  `tracedreflections.glass.comp` return unlit base color before their
+  facing checks. A single-sided unlit card can therefore still appear
+  colored when reflected from its back, where a lit card returns no
+  reflected radiance.
+- Next: reflect an opaque unlit card over a black environment in both paths.
+  Compare front, back and double-sided cards and apply the existing facing
+  rule before the unlit shading branch.
+- Done when: back-facing single-sided hits follow the same reflection
+  policy for lit and unlit materials, with front and double-sided hits intact.
+- Related: std.prism.gi.024, std.prism.gi.027
+
+### std.prism.shaders.062 — Remove unused solar disk work from the background shader
+
+- Evidence: `background.frag` still computes a derivative and evaluates
+  `solarDiskRadiance` for every environment-background fragment.
+  `ForwardPass.shadingRecord` copies the default-zero `Environment.sunDisk`,
+  which has no producer since the procedural sky intentionally stopped
+  drawing a disk. Its directional sun still lights surfaces independently.
+- Next: remove the unused disk evaluation and its radiance field from the
+  frame layout. Compare procedural and panorama backgrounds and rerun the
+  solar sky fixture with its directional light.
+- Done when: background output and direct sunlight agree with the current
+  behavior and the compiled background shader has no disk calculation.
+- Related: std.prism.032
+
+### std.prism.shaders.063 — Reuse complete depth reductions for streaming feedback
+
+- Evidence: `streamingdepth.comp` reads each opaque depth sample again
+  even when a screen-space or mesh-occlusion hierarchy reduces the same
+  complete depth. At 3840 by 2160 the streaming pass issues 8,294,400
+  logical depth fetches. A compatible 64-pixel hierarchy level would
+  supply 2,040 min/max pairs for an aligned feedback grid.
+- Next: compare sourcing the feedback from a compatible hierarchy level
+  with the direct pass. Keep the direct reduction for incompatible layouts
+  and paths without a complete hierarchy. Include partial edges and
+  background depth in the comparison.
+- Done when: feedback preserves conservative occlusion and reduces combined
+  GPU time on frames that already generate a compatible depth hierarchy.
+- Related: std.prism.streaming.001, std.prism.geometry.007
+
+### std.prism.shaders.064 — Skip empty post-source taps on even axes
+
+- Evidence: `postsource.frag` runs the full 16 wide and nine narrow
+  texture taps when either source extent is odd. On an even axis only
+  three wide and two narrow folded weights are nonzero. A 1920 by 1081
+  source therefore needs 18 weighted samples even though the odd-size
+  path requests 25 in source.
+- Next: specialize the tap extent independently for each axis. Compare
+  bright impulses at the edges and in the interior for even, odd and
+  mixed extents, then time the pass on mixed sizes.
+- Done when: the post source agrees with the current kernel and its
+  mixed-size path issues fewer samples and takes less GPU time.
+- Related: std.prism.postprocess.001
+
+### std.prism.shaders.065 — Validate sky history at the previous view's clear depth
+
+- Evidence: `upscale.comp` reprojects a background direction at infinity,
+  but validates history using the finite point on the current far plane.
+  During a turn in place a ray 37 degrees off the current axis and
+  30 degrees off the previous one gives that point about 1.084 times
+  the far depth in the previous view. Even with the default five percent
+  tolerance, all previous clear-depth taps fail and existing sky history
+  is discarded.
+- Next: track support through a 7-degree turn with a visible textured sky
+  in both views. Use background depth evidence on the previous raster
+  and include a foreground occluder moving away as a control.
+- Done when: sky history survives valid overlap during rotation while
+  newly revealed sky still rejects previous foreground samples.
+- Related: std.prism.postprocess.002

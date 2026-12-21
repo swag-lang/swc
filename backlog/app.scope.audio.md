@@ -250,3 +250,14 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   at a shared position. Recording annotations import or export with their timebase and offset.
   Durations outside either recording remain visible as gaps.
 - Related: app.scope.audio.002, app.scope.audio.003, app.scope.audio.004
+
+### app.scope.audio.014 — Transcribe a recording into a timed transcript
+
+- Evidence: the sound viewer shows the waveform, tags and markers, but no text of what is said.
+- Next: transcribe the decoded sound with std.neural.010 on request, show the segments beside the
+  waveform, and let a segment select its interval and seek playback. Register
+  `scope.audio.transcribe`.
+- Done when: a spoken recording gains a transcript whose segments follow playback, copying keeps
+  timestamps, it can be saved as SRT or plain text, and a missing speech model is reported with
+  the way to install one.
+- Related: std.neural.010, app.scope.040, app.scope.search.007

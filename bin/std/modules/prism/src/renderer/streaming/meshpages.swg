@@ -582,25 +582,6 @@ private impl Renderer
         return dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws) <= indexLimit
     }
 
-    // Cuts the hierarchy of streamed primitive `meshIndex` as `view` asks, as far as its resident
-    // clusters allow, and leaves the clusters it draws in `.meshClusterDraws`. False when the root
-    // cannot refine: the classic mesh covers the wait.
-    mtd residentMeshClusters(meshIndex: u32, view: MeshClusterView)->bool
-    {
-        let dag = ref (unwrap .meshStreaming).meshes[meshIndex].clusters
-        var cut = view
-        cut.resident = true
-        dag.cut(ref .meshClusterRefine, cut)
-        if .meshClusterRefine[dag.root()] == 0
-        {
-            return false
-        }
-
-        .meshClusterDraws.clear()
-        discard dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws)
-        return true
-    }
-
     // Leaves in `.meshClusterDemand` the clusters of hierarchy `dag` that a view needs inside
     // `frustum` ([[MeshClusterDag.demand]]), its wanted cut being in `.meshClusterRefine`, and its
     // resident cut in `.meshClusterResident`.
@@ -635,14 +616,18 @@ private impl Renderer
             return false
         }
 
+        let streamed = ref streaming.meshes[meshIndex]
+        let dag      = ref streamed.clusters
         if draw
         {
-            if not .residentMeshClusters(meshIndex, view)
+            dag.keepResident(ref .meshClusterRefine, view.frustum)
+            if .meshClusterRefine[dag.root()] == 0
             {
                 return false
             }
 
-            let dag = ref streaming.meshes[meshIndex].clusters
+            .meshClusterDraws.clear()
+            discard dag.drawn(.meshClusterRefine.toSlice(), view.frustum, ref .meshClusterDraws)
             for cluster in .meshClusterDraws
             {
                 .addMeshPageDraw(item, dag.clusters[cluster].slot)
@@ -653,8 +638,6 @@ private impl Renderer
 
         // A cluster is as needed as its group is refined. Ancestors are listed first: on a tie of
         // priorities, they are planned first.
-        let streamed = ref streaming.meshes[meshIndex]
-        let dag      = ref streamed.clusters
         .demandMeshClusters(dag, view.frustum)
         for number in .meshClusterDemand
         {

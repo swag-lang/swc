@@ -867,9 +867,18 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   resource assumes the queue of that pass. Moving probe updates beside geometry requires
   dependencies for pool reuse, histories across frames and graphics uploads. Measure the
   full GPU extent to account for barriers and contention.
-- Next: validate upload-to-build and previous-frame read-to-rebuild dependencies for the ray
-  scene on distinct queue families. Isolate the blend mismatch, including the previous frame's
-  reads, before comparing total frame time on hardware.
+- On the fixed Bistro Scooter view at 1328x747 High, the probe update is 2.27 ms
+  and the independent camera geometry is 6.49 ms, summed per frame before taking
+  their medians. Both run on graphics. The final gather reads this frame's G-buffer
+  and its result is needed by opaque shading. Its cell and world-cache refreshes
+  write data for later frames and take 2.73 ms together.
+- Next: carry the queue and completion ticket of imported resources across uploads
+  and frames, including separate color and depth ownership for targets. Validate
+  upload-to-build and previous-frame read-to-rebuild dependencies for the ray scene
+  on distinct queue families. Isolate the probe blend mismatch before moving probe
+  updates beside camera geometry. Then measure total frame time and compare the
+  converged images. Keep the gather cache refreshes outside this frame's shading
+  dependencies by waiting at their first reader in the next frame.
   Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not
   placed, and the aliasing wait covers all earlier commands rather than the passes that used the memory.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on

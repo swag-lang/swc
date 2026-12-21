@@ -146,11 +146,8 @@ void main()
 #ifndef PRISM_DEPTH_ONLY
     worldPosition = world.xyz;
     worldNormal   = drawNormal(draw, normal);
-    worldTangent  = vec4(mat3(draw.model) * tangent, handedness);
-#ifdef MIRRORED_INSTANCE
     // A reflection flips the handedness of the transformed tangent frame.
-    worldTangent.w = -worldTangent.w;
-#endif
+    worldTangent  = vec4(mat3(draw.model) * tangent, draw.normalMatrix[1].w < 0.0 ? -handedness : handedness);
     texCoord0     = inTexCoord0;
 #if TEXCOORD_SETS > 1
     texCoord1 = inTexCoord1;

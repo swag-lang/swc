@@ -286,8 +286,9 @@ struct PipelineCache
 // One block of a [[PipelineCache]].
 struct PipelineBlock
 {
-    handles: [PipelineCache.BlockSize] PipelineHandle
-    keys:    [PipelineCache.BlockSize] ShaderKey
+    handles:   [PipelineCache.BlockSize] PipelineHandle
+    keys:      [PipelineCache.BlockSize] ShaderKey
+    originals: [PipelineCache.BlockSize] u32      // Canonical index of an alias, or Missing.
 }
 
 impl PipelineCache
@@ -315,8 +316,8 @@ impl PipelineCache
         return entry ? entry.value : Missing
     }
 
-    // Records the pipeline handle for `key` and returns its index.
-    mtd add(key: ShaderKey, pipeline: PipelineHandle)->u32
+    // Records a pipeline or an alias of a canonical entry and returns the new index.
+    mtd add(key: ShaderKey, pipeline: PipelineHandle, original = Missing)->u32
     {
         let index = .used
         Swag.assert(index < BlockSize * MaxBlocks, "too many material pipelines")
@@ -326,15 +327,38 @@ impl PipelineCache
         }
 
         let block = unwrap .blocks[index / BlockSize]
-        block.handles[index % BlockSize] = pipeline
-        block.keys[index % BlockSize]    = key
+        block.handles[index % BlockSize]   = pipeline
+        block.keys[index % BlockSize]      = key
+        block.originals[index % BlockSize] = original
         .used = index + 1
         discard .indices.add(key.bits, index)
         return index
     }
 
-    // Returns the pipeline at `index`.
-    mtd const handle(index: u32)->PipelineHandle => (unwrap .blocks[index / BlockSize]).handles[index % BlockSize]
+    mtd const canonicalIndex(index: u32)->u32
+    {
+        let original = (unwrap .blocks[index / BlockSize]).originals[index % BlockSize]
+        return original == Missing ? index : original
+    }
+
+    mtd mirroredIndex(index: u32)->u32
+    {
+        let key = ShaderKey{.key(index).bits | ShaderKey.MirroredBit}
+        let found = .find(key)
+        return found == Missing ? .add(key, {}, index) : found
+    }
+
+    // Returns the pipeline at the canonical entry of the draw index.
+    mtd const handle(index: u32)->PipelineHandle
+    {
+        let original = .canonicalIndex(index)
+        return (unwrap .blocks[original / BlockSize]).handles[original % BlockSize]
+    }
+
+    mtd const bind(commands: *CommandList, index: u32)
+    {
+        commands.setMaterialPipeline(.handle(index), .key(index).has(ShaderKey.MirroredBit))
+    }
 
     // Returns the key of the pipeline at `index`.
     mtd const key(index: u32)->ShaderKey => (unwrap .blocks[index / BlockSize]).keys[index % BlockSize]
@@ -343,6 +367,7 @@ impl PipelineCache
     mtd replace(index: u32, pipeline: PipelineHandle)->PipelineHandle
     {
         let block  = unwrap .blocks[index / BlockSize]
+        Swag.assert(block.originals[index % BlockSize] == Missing)
         let result = block.handles[index % BlockSize]
         block.handles[index % BlockSize] = pipeline
         return result
@@ -356,7 +381,7 @@ impl PipelineCache
     {
         for index in .used
         {
-            device.destroyPipeline(.handle(index))
+            device.destroyPipeline((unwrap .blocks[index / BlockSize]).handles[index % BlockSize])
         }
 
         .used = 0

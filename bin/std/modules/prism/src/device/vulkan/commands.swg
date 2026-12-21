@@ -140,6 +140,9 @@ struct VulkanEncoder
     pushOffset:    u64
     pushSize:      u64
     pushDirty:     bool
+    mirrored:      bool
+    boundMirrored: bool
+    frontFaceSet:  bool
     counts:        VulkanDeviceStats     // What this list recorded, added to the device's counters at the end.
 
     // A pass split over several lists of one submission (see [[Prism.CommandList.declareSuspended]]).
@@ -598,6 +601,7 @@ impl VulkanEncoder
 
         case .SetPipeline:
             .pipeline  = try device.pipeline(command.pipeline)
+            .mirrored  = command.slot != 0
             .pushDirty = true
 
         case .SetVertexBuffer:
@@ -1285,6 +1289,7 @@ impl VulkanEncoder
         .readOnlyDepth = readOnlyDepth
         .bound         = cast(VkPipeline, 0)
         .variantOf     = null
+        .frontFaceSet  = false
         var viewport = VkViewport{width: cast(f32, width), height: cast(f32, height), maxDepth: 1}
         var scissor  = VkRect2D{{0, 0}, {width, height}}
         .device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
@@ -1331,10 +1336,24 @@ impl VulkanEncoder
                 }
 
                 .bound = variant
+                if not pipeline.dynamicFrontFace
+                {
+                    .frontFaceSet = false
+                }
+
                 .counts.pipelineBinds += 1
             }
 
             .variantOf = pipeline
+        }
+
+        if pipeline.dynamicFrontFace and (not .frontFaceSet or .boundMirrored != .mirrored)
+        {
+            // Vulkan uses the opposite winding to Prism's viewport convention.
+            let front = .mirrored ? VkFrontFace.VK_FRONT_FACE_COUNTER_CLOCKWISE : VkFrontFace.VK_FRONT_FACE_CLOCKWISE
+            device.vkd.vkCmdSetFrontFace(.commands, front)
+            .boundMirrored = .mirrored
+            .frontFaceSet  = true
         }
 
         for attribute in pipeline.attributes

@@ -118,11 +118,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     // A reflection flips the handedness of the transformed tangent frame. Each output of a vertex
     // is written whole, once: on lavapipe, writing again one component of an output the mesh
     // stage already wrote corrupts the vertices it emits.
-#ifdef MIRRORED_INSTANCE
-    float handedness = -tangent.w;
-#else
-    float handedness = tangent.w;
-#endif
+    float handedness = draw.normalMatrix[1].w < 0.0 ? -tangent.w : tangent.w;
     worldTangent[slot] = vec4(mat3(draw.model) * tangent.xyz, handedness);
     texCoord0[slot] = texCoord;
     prismDrawInstance[slot] = cluster.buffers.x;

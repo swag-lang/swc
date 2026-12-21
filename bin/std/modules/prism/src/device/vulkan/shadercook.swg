@@ -26,6 +26,7 @@ struct VulkanPipelineState
     depthBias:       f32
     slopeBias:       f32
     dynamicDepthBias: bool
+    dynamicFrontFace: bool
     variants:        Array!{VulkanVariantFormat}     // Formats compiled with the pipeline, off the frame.
     name:            String     // Name of the shader modules, from `ShaderSources.name`.
 }
@@ -247,7 +248,8 @@ impl VulkanPipelineState
            .blend != other.blend or
            .depthBias != other.depthBias or
            .slopeBias != other.slopeBias or
-           .dynamicDepthBias != other.dynamicDepthBias
+           .dynamicDepthBias != other.dynamicDepthBias or
+           .dynamicFrontFace != other.dynamicFrontFace
         {
             return false
         }
@@ -621,6 +623,7 @@ impl VulkanDevice
             .depthBias       = desc.depthBias
             .slopeBias       = desc.slopeBias
             .dynamicDepthBias = desc.dynamicDepthBias
+            .dynamicFrontFace = desc.dynamicFrontFace
         }
 
         if not desc.attachments.samples
@@ -733,6 +736,7 @@ impl VulkanDevice
             .depthBias       = state.depthBias
             .slopeBias       = state.slopeBias
             .dynamicDepthBias = state.dynamicDepthBias
+            .dynamicFrontFace = state.dynamicFrontFace
             .attributes.add(state.attributes.toSlice())
         }
 

@@ -439,11 +439,17 @@ impl VulkanDevice
         }
 
         var blend        = VkPipelineColorBlendStateCreateInfo{attachmentCount: colors.count, pAttachments: blendAttachments.buffer}
-        var dynamicStates: [4] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE, .VK_DYNAMIC_STATE_DEPTH_BIAS]
+        var dynamicStates: [5] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE, .VK_DYNAMIC_STATE_DEPTH_BIAS, .VK_DYNAMIC_STATE_FRONT_FACE]
         var dynamicCount = bindings.count ? 3_u32 : 2_u32
         if pipeline.dynamicDepthBias
         {
             dynamicStates[dynamicCount] = .VK_DYNAMIC_STATE_DEPTH_BIAS
+            dynamicCount += 1
+        }
+
+        if pipeline.dynamicFrontFace
+        {
+            dynamicStates[dynamicCount] = .VK_DYNAMIC_STATE_FRONT_FACE
             dynamicCount += 1
         }
 

@@ -255,6 +255,7 @@ struct VulkanPipeline
     depthBias:       f32
     slopeBias:       f32
     dynamicDepthBias: bool
+    dynamicFrontFace: bool
 }
 
 // A query pool and its size.

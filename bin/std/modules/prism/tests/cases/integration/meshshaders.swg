@@ -763,6 +763,11 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
         for index in meshed.meshPipelines.count()
         {
             let pipeline = cast(u32, index)
+            if meshed.meshPipelines.canonicalIndex(pipeline) != pipeline
+            {
+                continue
+            }
+
             let key      = meshed.meshPipelines.key(pipeline)
             let neutral  = expect meshed.compile(ShaderKey{key.bits | ShaderKey.NeutralBit}, mesh: true)
             gpu.destroyPipeline(meshed.meshPipelines.replace(pipeline, neutral))

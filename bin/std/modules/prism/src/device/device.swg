@@ -604,6 +604,7 @@ struct PipelineDesc
     }
 
     dynamicDepthBias: bool    // The Vulkan shadow passes supply the bias when recording.
+    dynamicFrontFace: bool    // Vulkan material draws select the winding when binding.
 }
 
 // Describes a compute pipeline created by [[Prism.IDevice.createComputePipeline]].

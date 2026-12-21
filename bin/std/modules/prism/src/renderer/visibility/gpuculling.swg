@@ -1005,7 +1005,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 
             if bucket.chunk != ClusterPagePool.NoChunk and meshed != PipelineCache.Missing
             {
-                commands.setPipeline(renderer.meshPipelines.handle(meshed))
+                renderer.meshPipelines.bind(commands, meshed)
                 pipeline = Swag.U32.Max
                 constants.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
                 recordCutClusters(renderer, bucket, constants, commands, second)
@@ -1014,7 +1014,7 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 
             if drawn != pipeline
             {
-                commands.setPipeline(renderer.pipelines.handle(drawn))
+                renderer.pipelines.bind(commands, drawn)
                 pipeline = drawn
             }
 

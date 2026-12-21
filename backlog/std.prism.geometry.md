@@ -1334,19 +1334,3 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   maps before shading.
 - Done when: both paths keep the expected casters and render
   the same shadowed pixels in the fixture.
-
-### std.prism.geometry.087 — Keep a reflected instance drawable when its winding changes
-
-- Evidence: changing an instance's transform to a reflection
-  selects a different raster winding. The CPU draw preparation
-  and GPU culling buckets both skip the object if the matching
-  depth or shading variant is pending. The prewarm for streamed
-  base materials only requests the normal winding, so an
-  already visible object can lose its silhouette immediately.
-- Next: draw a symmetric opaque quad, then reflect its
-  transform without moving its projected bounds. Keep only the
-  reflected variants pending. Prepare a drawable variant for
-  the new winding before use or use compatible dynamic raster
-  state, without changing which faces are culled.
-- Done when: both CPU and GPU culling routes preserve the
-  silhouette through the change without blocking the frame.

@@ -229,6 +229,11 @@ impl CommandList
         .commands.add(Command{kind: .SetPipeline, pipeline: pipeline})
     }
 
+    internal mtd setMaterialPipeline(pipeline: PipelineHandle, mirrored: bool)
+    {
+        .commands.add(Command{kind: .SetPipeline, pipeline: pipeline, slot: cast(u32, mirrored)})
+    }
+
     // Binds `buffer` to vertex buffer `slot`, with `stride` bytes between vertices.
     mtd setVertexBuffer(slot: u32, buffer: BufferHandle, stride: u32, offset: u64 = 0)
     {

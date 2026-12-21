@@ -237,7 +237,7 @@ func recordVisibilityResolve(renderer: *const Renderer,
     for pipeline, group in draws.visibilityGroups
     {
         constants.visibility[2] = cast(u32, group + 1)
-        commands.setPipeline(renderer.pipelines.handle(pipeline))
+        renderer.pipelines.bind(commands, pipeline)
         commands.setPushConstants(constants)
         commands.drawIndirect(arguments, cast(u64, group) * 16, 1)
     }

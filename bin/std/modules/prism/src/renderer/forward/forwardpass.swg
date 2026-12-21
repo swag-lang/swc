@@ -138,7 +138,7 @@ impl MaterialRecord
 struct DrawRecord
 {
     model:        Matrix4x4
-    normalMatrix: [3] Vector4   // Normal columns, with invertibility in the first column's W.
+    normalMatrix: [3] Vector4   // Normal columns. Their first two W components hold invertibility and tangent handedness.
     deformation:  [4] u32     // First joint element, joint count, first weight element, weight count.
 }
 
@@ -165,6 +165,7 @@ impl DrawRecord
         .deformation = deformation
         Memory.copy(ref .normalMatrix, ref world.normalMatrices[slot], 3 * #sizeof(Vector4))
         .normalMatrix[0].w = world.singular[slot] ? 0 : 1
+        .normalMatrix[1].w = world.mirrored[slot] ? -1 : 1
         return true
     }
 }
@@ -337,7 +338,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let meshed = meshPipelineOf(state, pass)
         if meshed != PipelineCache.Missing and slots != DrawSlotTable.None and not gated
         {
-            commands.setPipeline(renderer.meshPipelines.handle(meshed))
+            renderer.meshPipelines.bind(commands, meshed)
             pipeline = Swag.U32.Max
             skipped  = recordMeshClusters(renderer, keys, position, pass, constants, slots + cast(u32, position), commands, occlusion) - 1
             continue
@@ -355,7 +356,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         if drawn != pipeline
         {
-            commands.setPipeline(pipelines.handle(drawn))
+            pipelines.bind(commands, drawn)
             pipeline = drawn
         }
 

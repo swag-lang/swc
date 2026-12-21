@@ -257,6 +257,15 @@ internal impl Renderer
     mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
     {
         let missing = PipelineCache.Missing
+        if key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
+        {
+            // Use the canonical material and its fallback readiness. The draw index still encodes winding.
+            let normal = ShaderKey{key.bits & ~ShaderKey.MirroredBit}
+            let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
+            let drawable = try .drawableMaterial(cache, normal, original, baseOnly)
+            return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
+        }
+
         if not .deferredPipelines or not .deferredPipelines.options.shaderFallbacks or
            not ShaderKey.samplesOf(key.bits) or key.pass() == .VisibilityResolve
         {
@@ -362,6 +371,7 @@ internal impl Renderer
                                      alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                      blend: pass == .Transparent ? .Alpha : .Opaque}
         desc.pushConstantBytes = #sizeof(ForwardConstants)
+        desc.dynamicFrontFace  = pass != .VisibilityResolve and (.device is VulkanDevice)
 
         if shadow
         {
@@ -622,11 +632,6 @@ internal impl Renderer
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_VISIBILITY_PUSH\n"
             result.fragment += defines
-            if key.has(ShaderKey.MirroredBit)
-            {
-                result.fragment += "#define MIRRORED_INSTANCE\n"
-            }
-
             result.fragment += cast(string, ClusterPagePool.Source)
             result.fragment += cast(string, VisibilityRaster.DrawsSource)
             result.fragment += cast(string, VisibilitySource)
@@ -637,11 +642,6 @@ internal impl Renderer
             // as the vertex stage does (shaders/forward.task, shaders/forward.mesh).
             var stage = String.from("#define PRISM_MESH_PUSH\n")
             stage += defines
-            if key.has(ShaderKey.MirroredBit)
-            {
-                stage += "#define MIRRORED_INSTANCE\n"
-            }
-
             if key.has(ShaderKey.PagedBit)
             {
                 stage += cast(string, ClusterPagePool.Source)
@@ -681,11 +681,6 @@ internal impl Renderer
             }
 
             result.vertex += defines
-            if key.has(ShaderKey.MirroredBit)
-            {
-                result.vertex += "#define MIRRORED_INSTANCE\n"
-            }
-
             if key.has(ShaderKey.DeformedBit)
             {
                 result.vertex += cast(string, DeformationResources.VertexSource)

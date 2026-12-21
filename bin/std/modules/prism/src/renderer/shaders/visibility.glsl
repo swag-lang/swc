@@ -141,7 +141,8 @@ bool resolveVisibility()
         clips[i]       = viewProjection * world;
         normals[i]     = drawNormal(record, vertex.normal);
         coordinates[i] = vertex.texCoord;
-        tangents[i]    = vec4(mat3(record.model) * vertex.tangent.xyz, vertex.tangent.w);
+        float handedness = record.normalMatrix[1].w < 0.0 ? -vertex.tangent.w : vertex.tangent.w;
+        tangents[i]    = vec4(mat3(record.model) * vertex.tangent.xyz, handedness);
     }
 
     vec3 faceNormal = cross(positions[1] - positions[0], positions[2] - positions[0]);
@@ -172,17 +173,10 @@ bool resolveVisibility()
     VISIBILITY_INTERPOLATE(vec3, normals, b, worldNormal, normalDx, normalDy)
     VISIBILITY_INTERPOLATE(vec4, tangents, b, worldTangent, tangentDx, tangentDy)
     VISIBILITY_INTERPOLATE(vec2, coordinates, b, texCoord0, resolveTexCoordDx[0], resolveTexCoordDy[0])
-#ifdef MIRRORED_INSTANCE
-    worldTangent.w = -worldTangent.w;
-#endif
     resolveFaceNormal = faceNormal;
 
     // Use the finite differences of the actual quad, including perspective
-    // interpolation and a mirrored tangent frame at both ends.
-#ifdef MIRRORED_INSTANCE
-    tangentDx.w = -tangentDx.w;
-    tangentDy.w = -tangentDy.w;
-#endif
+    // interpolation and the tangent frame of the draw at both ends.
     resolveNormalX = worldNormal + quadStep.x * normalDx;
     resolveNormalY = worldNormal + quadStep.y * normalDy;
     resolveTangentX = worldTangent + quadStep.x * tangentDx;

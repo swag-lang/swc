@@ -249,9 +249,18 @@ impl Renderer
     // compiling it on first use.
     mtd meshPipelineOfKey(key: ShaderKey)->u32 fail
     {
-        let found = .meshPipelines.find(key)
-        let index = found != PipelineCache.Missing ? found : .meshPipelines.add(key, try .compile(key, mesh: true))
-        return try .materialPipelineReady(index, ref .meshPipelines, optional: true) ? index : PipelineCache.Missing
+        let cache = ref .meshPipelines
+        var index = cache.find(key)
+        if index == PipelineCache.Missing
+        {
+            let mirrored = key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
+            let normal   = mirrored ? ShaderKey{key.bits & ~ShaderKey.MirroredBit} : key
+            let found    = mirrored ? cache.find(normal) : PipelineCache.Missing
+            let original = found != PipelineCache.Missing ? found : cache.add(normal, try .compile(normal, mesh: true))
+            index = mirrored ? cache.mirroredIndex(original) : original
+        }
+
+        return try .materialPipelineReady(index, cache, optional: true) ? index : PipelineCache.Missing
     }
 
     // A draw must use the same vertex path for its depth, coverage and

@@ -1834,3 +1834,50 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drawn, with a positive-tolerance control retaining the
   coarser level.
 - Related: std.prism.geometry.028, std.prism.geometry.037
+
+### std.prism.streaming.076 — Wake manual loader waits when a request or its staging changes
+
+- Evidence: manual `waitFor` can leave its admission loop and wait
+  for I/O completions only. Releasing the queued request changes
+  it to Released without completing any I/O. Releasing a different
+  ready result can free enough staging for the queued request
+  without submitting a read until the manual loop runs again.
+- Next: use a controlled source with staging filled by a ready
+  result and wait on a smaller queued read. Release the queued
+  handle in one run and the ready result in another. Let either
+  state change wake the wait without a completion from another read.
+- Done when: cancellation returns promptly and a newly fitting
+  read starts without a separate pump.
+- Related: std.assets.002, std.prism.streaming.038
+
+### std.prism.streaming.077 — Bound handoff application while the producer keeps publishing
+
+- Evidence: each applied world handoff packet frees a slot, so a
+  producer can publish another packet while `receive` is still
+  draining the ready list. The three slots bound queued storage,
+  but one receive can apply an unbounded sequence of successive
+  packets instead of returning to the renderer.
+- Next: synchronize a producer to publish again when each slot
+  becomes free. Apply only the serial prefix available on entry
+  or a bounded slice per receive, including when a full snapshot
+  is followed by deltas.
+- Done when: the first receive returns under sustained publication
+  and subsequent receives still apply every accepted packet in order.
+- Related: std.prism.streaming.001
+
+### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
+
+- Evidence: every batch of regional HLOD descriptors calls
+  `appendMeshCatalog` and restarts the world change log. Existing
+  instance slots can remain identical, yet the next handoff copies
+  the whole world and the draw tables compare every slot. A mount
+  spread across frames can repeat the work at each step.
+- Next: mount a large region in small batches beside a large
+  static world. Measure copied snapshot bytes and slot scans.
+  Carry append-only catalog changes separately from the live
+  placement journal and preserve ordering before the first placement
+  references a new entry.
+- Done when: attaching a small batch adds work proportional to
+  the new catalog rows and actual slot changes, and later handoffs
+  render the new meshes with matching bounds.
+- Related: std.prism.streaming.077, std.prism.geometry.042

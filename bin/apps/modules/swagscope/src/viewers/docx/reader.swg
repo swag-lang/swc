@@ -886,104 +886,6 @@ private impl Reader
         }
     }
 
-    internal mtd firstSectionLayout(source: string)->PageLayout fail
-    {
-        var scan      = Package.Scanner.create(source)
-        var token: Package.Token
-        var inSection = false
-        while scan.next(ref token)
-        {
-            if token.kind == .Start and token.isElement("sectPr")
-            {
-                inSection = true
-            }
-            else if inSection and token.kind == .Start
-            {
-                if token.isElement("pgSz")
-                {
-                    .readPageSize(ref token)
-                }
-                else if token.isElement("pgMar")
-                {
-                    .readPageMargins(ref token)
-                }
-                else if token.isElement("docGrid")
-                {
-                    .readDocumentGrid(ref token)
-                }
-            }
-            else if inSection and token.kind == .End and token.isElement("sectPr")
-            {
-                return .sectionLayout
-            }
-        }
-
-        if scan.damaged
-        {
-            fail Errors.InvalidFormatError{texts().err_Invalid}
-        }
-
-        return .sectionLayout
-    }
-
-    mtd readPageSize(token: *const Package.Token)
-    {
-        let width  = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
-        let height = catch StrConv.toS32(token.attribute("h") orelse "") orelse 0
-        if width < 3600 or width > 43200 or height < 3600 or height > 43200
-        {
-            .document.sectionLayoutSimplified = true
-            return
-        }
-
-        .sectionLayout.width  = width
-        .sectionLayout.height = height
-    }
-
-    mtd readPageMargins(token: *const Package.Token)
-    {
-        let gutter = catch StrConv.toS32(token.attribute("gutter") orelse "0") orelse -1
-        if gutter != 0
-        {
-            .document.sectionLayoutSimplified = true
-        }
-
-        let names: [4] string = ["top", "right", "bottom", "left"]
-        for name, index in names
-        {
-            let value = catch StrConv.toS32(token.attribute(name) orelse "") orelse -1
-            if value < 0 or value > 31680
-            {
-                .document.sectionLayoutSimplified = true
-                continue
-            }
-
-            switch index
-            {
-            case 0: .sectionLayout.marginTop = value
-            case 1: .sectionLayout.marginRight = value
-            case 2: .sectionLayout.marginBottom = value
-            case 3: .sectionLayout.marginLeft = value
-            }
-
-            .sectionLayout.marginMask |= cast(u8, 1 << index)
-        }
-    }
-
-    mtd readDocumentGrid(token: *const Package.Token)
-    {
-        let gridType  = token.attribute("type") orelse "default"
-        let linePitch = catch StrConv.toS32(token.attribute("linePitch") orelse "0") orelse -1
-        let charSpace = catch StrConv.toS32(token.attribute("charSpace") orelse "0") orelse -1
-        if gridType != "default" or linePitch < 0 or linePitch > 31680 or charSpace != 0
-        {
-            .document.sectionLayoutSimplified = true
-            return
-        }
-
-        .sectionLayout.linePitch = linePitch
-    }
-
     mtd readSectionType(token: *const Package.Token)
     {
         .sectionBreak = token.attribute("val") orelse "nextPage"
@@ -3652,11 +3554,17 @@ private impl Reader
             }
             else if token.isElement("pgSz")
             {
-                .readPageSize(token)
+                if not .sectionLayout.readSize(token)
+                {
+                    .document.sectionLayoutSimplified = true
+                }
             }
             else if token.isElement("pgMar")
             {
-                .readPageMargins(token)
+                if not .sectionLayout.readMargins(token)
+                {
+                    .document.sectionLayoutSimplified = true
+                }
             }
             else if token.isElement("type")
             {
@@ -3672,7 +3580,10 @@ private impl Reader
             }
             else if token.isElement("docGrid")
             {
-                .readDocumentGrid(token)
+                if not .sectionLayout.readGrid(token)
+                {
+                    .document.sectionLayoutSimplified = true
+                }
             }
             else if token.isElement("pgNumType")
             {

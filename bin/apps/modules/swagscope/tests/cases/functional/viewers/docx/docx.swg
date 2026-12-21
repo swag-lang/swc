@@ -129,6 +129,25 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(loadError.value() is Errors.InvalidFormatError)
 }
 
+// The first section is readable, but the body ends inside a paragraph.
+#test
+{
+    const Source = """
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:p><w:r><w:t>First page</w:t></w:r></w:p>
+          <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
+          <w:p><w:r><w:t>Incomplete paragraph
+        """
+    let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
+    let path = Gui.Testing.tempFilePath("scope-word-truncated-", ".docx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
+
+    var loadError: Swag.Error
+    discard catch Docx.Document.load(path) into loadError
+    Swag.require(loadError.value() is Errors.InvalidFormatError)
+}
+
 // An object with several renditions in `mc:AlternateContent` is read once: the first choice whose extensions are
 // read, else the fallback. An object that only unread extensions describe keeps one notice at its place.
 #test

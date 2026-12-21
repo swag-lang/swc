@@ -383,6 +383,107 @@ struct PageLayout
 
 impl PageLayout
 {
+    // The first section supplies the opening page before the body is read.
+    func firstSection(source: string)->PageLayout fail
+    {
+        var result: #returntype
+        var scan      = Package.Scanner.create(source)
+        var token: Package.Token
+        var inSection = false
+        while scan.next(ref token)
+        {
+            if token.kind == .Start and token.isElement("sectPr")
+            {
+                inSection = true
+            }
+            else if inSection and token.kind == .Start
+            {
+                if token.isElement("pgSz")
+                {
+                    discard result.readSize(ref token)
+                }
+                else if token.isElement("pgMar")
+                {
+                    discard result.readMargins(ref token)
+                }
+                else if token.isElement("docGrid")
+                {
+                    discard result.readGrid(ref token)
+                }
+            }
+            else if inSection and token.kind == .End and token.isElement("sectPr")
+            {
+                return result
+            }
+        }
+
+        if scan.damaged
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        return result
+    }
+
+    mtd readSize(token: *const Package.Token)->bool
+    {
+        let width  = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+        let height = catch StrConv.toS32(token.attribute("h") orelse "") orelse 0
+        if width < 3600 or width > 43200 or height < 3600 or height > 43200
+        {
+            return false
+        }
+
+        .width  = width
+        .height = height
+
+        return true
+    }
+
+    mtd readMargins(token: *const Package.Token)->bool
+    {
+        let gutter = catch StrConv.toS32(token.attribute("gutter") orelse "0") orelse -1
+        var supported = gutter == 0
+
+        let names: [4] string = ["top", "right", "bottom", "left"]
+        for name, index in names
+        {
+            let value = catch StrConv.toS32(token.attribute(name) orelse "") orelse -1
+            if value < 0 or value > 31680
+            {
+                supported = false
+                continue
+            }
+
+            switch index
+            {
+            case 0: .marginTop = value
+            case 1: .marginRight = value
+            case 2: .marginBottom = value
+            case 3: .marginLeft = value
+            }
+
+            .marginMask |= cast(u8, 1 << index)
+        }
+
+        return supported
+    }
+
+    mtd readGrid(token: *const Package.Token)->bool
+    {
+        let gridType  = token.attribute("type") orelse "default"
+        let linePitch = catch StrConv.toS32(token.attribute("linePitch") orelse "0") orelse -1
+        let charSpace = catch StrConv.toS32(token.attribute("charSpace") orelse "0") orelse -1
+        if gridType != "default" or linePitch < 0 or linePitch > 31680 or charSpace != 0
+        {
+            return false
+        }
+
+        .linePitch = linePitch
+
+        return true
+    }
+
     mtd const css(footnoteTrack = false)->String
     {
         var result:  #returntype
@@ -604,6 +705,204 @@ impl Document
 
     func loadProjection(fileName: string, showMarkup: bool)->Document fail
     {
+        func finishProjection(reader: *Reader, bodySource: string, parts: *const Package.PartReader,
+                              relationships: [..] const Package.Relationship) fail
+        {
+            var scan = Package.Scanner.create(bodySource)
+            var token: Package.Token
+
+            reader.defaultTabStop = defaultTabStop(Package.relationshipPath(relationships, "/settings"), parts)
+            reader.tableShapes    = scanTableShapes(bodySource)
+            reader.sourceText     = bodySource
+            while scan.next(ref token)
+            {
+                reader.readBodyToken(ref token)
+
+                if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > 32 * 1024 * 1024
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                }
+            }
+
+            for reference in reader.bookmarkReferences
+            {
+                var found = false
+                for name in reader.bookmarkNames where Utf8.compare(name.toString(), reference.toString()) == 0
+                {
+                    found = true
+                }
+
+                if not found
+                {
+                    reader.document.linksSimplified = true
+                }
+            }
+
+            for id in reader.commentRangeStarts
+            {
+                var found = false
+                for end in reader.commentRangeEnds where end == id
+                {
+                    found = true
+                }
+
+                if not found
+                {
+                    reader.document.commentsSimplified = true
+                }
+            }
+
+            if scan.damaged or reader.inBody or reader.inParagraph or not reader.document.paragraphs and not reader.document.tables
+            {
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            reader.resolveFootnoteReturns()
+            reader.document.html += reader.endnotesHtml()
+            if reader.endnoteReferences.count
+            {
+                reader.document.endnotesSimplified = true
+            }
+
+            reader.document.html += reader.commentsHtml()
+            if reader.showMarkup
+            {
+                reader.document.html += changesHtml(reader.document.changes.toSlice())
+            }
+
+            if reader.document.html.count > 32 * 1024 * 1024
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
+
+            var html: String = "<html>"
+            if not reader.headerId.isEmpty()
+            {
+                let path = relationshipPart(relationships, reader.headerId.toString(), "/header")
+                if path.isEmpty()
+                {
+                    reader.document.pageElementsSimplified = true
+                }
+                else
+                {
+                    var readError: Swag.Error
+                    let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
+                    if source.isEmpty() or readError.value() != null
+                    {
+                        reader.document.pageElementsSimplified = true
+                    }
+                    else
+                    {
+                        var parseError: Swag.Error
+                        let content = catch HeaderFooterReader.parse(source) into parseError orelse {}
+                        if parseError.value() != null
+                        {
+                            reader.document.pageElementsSimplified = true
+                        }
+                        else
+                        {
+                            reader.document.headerHtml = #move content.html
+                            reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or content.limited
+                        }
+                    }
+                }
+            }
+
+            if not reader.footerId.isEmpty()
+            {
+                let path = relationshipPart(relationships, reader.footerId.toString(), "/footer")
+                if path.isEmpty()
+                {
+                    reader.document.pageElementsSimplified = true
+                }
+                else
+                {
+                    var readError: Swag.Error
+                    let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
+                    if source.isEmpty() or readError.value() != null
+                    {
+                        reader.document.pageElementsSimplified = true
+                    }
+                    else
+                    {
+                        var parseError: Swag.Error
+                        let content = catch HeaderFooterReader.parse(source) into parseError orelse {}
+                        if parseError.value() != null
+                        {
+                            reader.document.pageElementsSimplified = true
+                        }
+                        else
+                        {
+                            reader.document.footerHtml = #move content.html
+                            reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or content.limited
+                        }
+                    }
+                }
+            }
+
+            var settingsError: Swag.Error
+            let settingsPath = Package.relationshipPath(relationships, "/settings")
+            let hasEvenPages = catch evenPageElements(settingsPath, parts) into settingsError orelse false
+            reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or settingsError.value() != null
+
+            var sourceSections: [PageElementSlot.count] u64
+            for references, sectionIndex in reader.sectionReferences
+            {
+                var elements = SectionPageElements{references}
+                let ids: [PageElementSlot.count] string = [references.headerDefault.toString(), references.headerFirst.toString(), references.headerEven.toString(),
+                                                           references.footerDefault.toString(), references.footerFirst.toString(), references.footerEven.toString()]
+                for id, slot in ids where id.count
+                {
+                    // An explicit part replaces its variant even when the new part is empty.
+                    let kind = slot < cast(u64, PageElementSlot.FooterDefault) ? "header" : "footer"
+                    let part = readPageElement(id, kind, parts, relationships, ref reader.styles)
+                    elements.markup[slot] = #move part.html
+                    sourceSections[slot]  = sectionIndex + 1
+                    reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or part.limited
+                }
+
+                // Missing references keep the previous owner without copying or decoding its markup again.
+                elements.sourceSections = sourceSections
+                reader.document.sectionElements.add(#move elements)
+            }
+
+            // Writer pads a cell by 108 twips (7.2 px) left and right unless a margin says otherwise.
+            var bodyStyle: String
+            html += reader.document.usePaperColors ? "<head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}td{padding:0 7.2px}</style></head>" :
+                    "<head><style>td{padding:0 7.2px}</style></head>"
+            if reader.document.usePaperColors
+            {
+                let background = reader.document.paperColor.isEmpty() ? String.from("FFFFFF") : reader.document.paperColor
+                let rgb        = catch StrConv.toU32(Format.toString("0x%", background)) orelse 0xFFFFFF_u32
+                let luma       = ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114
+                bodyStyle += Format.toString("background-color:#%;color:#%;", background, luma < 128000 ? "FFFFFF" : "000000")
+            }
+
+            if bodyStyle.isEmpty()
+            {
+                html += "<body>"
+            }
+            else
+            {
+                html += "<body style=\""
+                Package.appendHtmlEscaped(ref html, bodyStyle)
+                html += "\">"
+            }
+
+            let pageHtml = try renderPageSlots(reader.document.html, "header", reader.document.sectionElements.toSlice(), hasEvenPages)
+            html += pageHtml
+
+            html = try renderPageSlots(html, "footer", reader.document.sectionElements.toSlice(), hasEvenPages)
+
+            html += "</body></html>"
+            if html.count > 32 * 1024 * 1024
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
+
+            reader.document.html = #move html
+        }
+
         let archive   = try Archive.Zip.load(fileName)
         let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let source    = try parts.text("word/document.xml")
@@ -675,17 +974,15 @@ impl Document
         let commentsSource = catch parts.text(commentsPath, required: false, limit: 4 * 1024 * 1024) into commentsReadError orelse {}
         var commentsParseError: Swag.Error
         var comments       = catch CommentCatalog.parse(commentsSource) into commentsParseError orelse {}
-        var scan           = Package.Scanner.create(source)
-        var token: Package.Token
         var images         = try Package.ImageCatalog.load(fileName,
                                                            ref archive,
                                                            "word",
                                                            "word/_rels/document.xml.rels",
                                                            texts().err_Invalid,
                                                            texts().err_TooLarge)
-        var layoutReader: Reader
-        let firstLayout = try layoutReader.firstSectionLayout(source)
+        let firstLayout = try PageLayout.firstSection(source)
         var reader      = Reader{showMarkup: showMarkup,
+                                 sectionLayout: firstLayout,
                                  document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
                                  images: #move images, numbering: #move numbering, footnotes: #move footnotes, endnotes: #move endnotes, comments: #move comments,
                                  externalRelationships: #move externalRelationships,
@@ -696,198 +993,7 @@ impl Document
                                                    footnoteRelationshipsError.value() != null,
                                  endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
                                  commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
-        reader.sectionLayout  = firstLayout
-        reader.defaultTabStop = defaultTabStop(Package.relationshipPath(relations.toSlice(), "/settings"), ref parts)
-        reader.tableShapes    = scanTableShapes(source)
-        reader.sourceText     = source
-        while scan.next(ref token)
-        {
-            reader.readBodyToken(ref token)
-
-            if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > 32 * 1024 * 1024
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
-        }
-
-        for reference in reader.bookmarkReferences
-        {
-            var found = false
-            for name in reader.bookmarkNames where Utf8.compare(name.toString(), reference.toString()) == 0
-            {
-                found = true
-            }
-
-            if not found
-            {
-                reader.document.linksSimplified = true
-            }
-        }
-
-        for id in reader.commentRangeStarts
-        {
-            var found = false
-            for end in reader.commentRangeEnds where end == id
-            {
-                found = true
-            }
-
-            if not found
-            {
-                reader.document.commentsSimplified = true
-            }
-        }
-
-        if scan.damaged or reader.inBody or reader.inParagraph or not reader.document.paragraphs and not reader.document.tables
-        {
-            fail Errors.InvalidFormatError{texts().err_Invalid}
-        }
-
-        reader.resolveFootnoteReturns()
-        reader.document.html += reader.endnotesHtml()
-        if reader.endnoteReferences.count
-        {
-            reader.document.endnotesSimplified = true
-        }
-
-        reader.document.html += reader.commentsHtml()
-        if showMarkup
-        {
-            reader.document.html += changesHtml(reader.document.changes.toSlice())
-        }
-
-        if reader.document.html.count > 32 * 1024 * 1024
-        {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-        }
-
-        var html: String = "<html>"
-        if not reader.headerId.isEmpty()
-        {
-            let path = relationshipPart(relations.toSlice(), reader.headerId.toString(), "/header")
-            if path.isEmpty()
-            {
-                reader.document.pageElementsSimplified = true
-            }
-            else
-            {
-                var readError: Swag.Error
-                let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
-                if source.isEmpty() or readError.value() != null
-                {
-                    reader.document.pageElementsSimplified = true
-                }
-                else
-                {
-                    var parseError: Swag.Error
-                    let content = catch HeaderFooterReader.parse(source) into parseError orelse {}
-                    if parseError.value() != null
-                    {
-                        reader.document.pageElementsSimplified = true
-                    }
-                    else
-                    {
-                        reader.document.headerHtml = #move content.html
-                        reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or content.limited
-                    }
-                }
-            }
-        }
-
-        if not reader.footerId.isEmpty()
-        {
-            let path = relationshipPart(relations.toSlice(), reader.footerId.toString(), "/footer")
-            if path.isEmpty()
-            {
-                reader.document.pageElementsSimplified = true
-            }
-            else
-            {
-                var readError: Swag.Error
-                let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
-                if source.isEmpty() or readError.value() != null
-                {
-                    reader.document.pageElementsSimplified = true
-                }
-                else
-                {
-                    var parseError: Swag.Error
-                    let content = catch HeaderFooterReader.parse(source) into parseError orelse {}
-                    if parseError.value() != null
-                    {
-                        reader.document.pageElementsSimplified = true
-                    }
-                    else
-                    {
-                        reader.document.footerHtml = #move content.html
-                        reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or content.limited
-                    }
-                }
-            }
-        }
-
-        var settingsError: Swag.Error
-        let settingsPath = Package.relationshipPath(relations.toSlice(), "/settings")
-        let hasEvenPages = catch evenPageElements(settingsPath, ref parts) into settingsError orelse false
-        reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or settingsError.value() != null
-
-        var sourceSections: [PageElementSlot.count] u64
-        for references, sectionIndex in reader.sectionReferences
-        {
-            var elements = SectionPageElements{references}
-            let ids: [PageElementSlot.count] string = [references.headerDefault.toString(), references.headerFirst.toString(), references.headerEven.toString(),
-                                                       references.footerDefault.toString(), references.footerFirst.toString(), references.footerEven.toString()]
-            for id, slot in ids where id.count
-            {
-                // An explicit part replaces its variant even when the new part is empty.
-                let kind = slot < cast(u64, PageElementSlot.FooterDefault) ? "header" : "footer"
-                let part = readPageElement(id, kind, ref parts, relations.toSlice(), ref reader.styles)
-                elements.markup[slot] = #move part.html
-                sourceSections[slot]  = sectionIndex + 1
-                reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or part.limited
-            }
-
-            // Missing references keep the previous owner without copying or decoding its markup again.
-            elements.sourceSections = sourceSections
-            reader.document.sectionElements.add(#move elements)
-        }
-
-        // Writer pads a cell by 108 twips (7.2 px) left and right unless a margin says otherwise.
-        var bodyStyle: String
-        html += reader.document.usePaperColors ? "<head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}td{padding:0 7.2px}</style></head>" :
-                "<head><style>td{padding:0 7.2px}</style></head>"
-        if reader.document.usePaperColors
-        {
-            let background = reader.document.paperColor.isEmpty() ? String.from("FFFFFF") : reader.document.paperColor
-            let rgb        = catch StrConv.toU32(Format.toString("0x%", background)) orelse 0xFFFFFF_u32
-            let luma       = ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114
-            bodyStyle += Format.toString("background-color:#%;color:#%;", background, luma < 128000 ? "FFFFFF" : "000000")
-        }
-
-        if bodyStyle.isEmpty()
-        {
-            html += "<body>"
-        }
-        else
-        {
-            html += "<body style=\""
-            Package.appendHtmlEscaped(ref html, bodyStyle)
-            html += "\">"
-        }
-
-        let pageHtml = try renderPageSlots(reader.document.html, "header", reader.document.sectionElements.toSlice(), hasEvenPages)
-        html += pageHtml
-
-        html = try renderPageSlots(html, "footer", reader.document.sectionElements.toSlice(), hasEvenPages)
-
-        html += "</body></html>"
-        if html.count > 32 * 1024 * 1024
-        {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-        }
-
-        reader.document.html = #move html
-
+        try finishProjection(ref reader, source, ref parts, relations.toSlice())
         reader.document.properties = Package.DocumentProperties.read(fileName, ref archive)
         return #move reader.document
     }

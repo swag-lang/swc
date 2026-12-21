@@ -277,7 +277,8 @@ struct WorldHandoff
     packets:   [3] WorldChanges
     states:    [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
     writer:    u32              // Packet the writer fills.
-    published: u64              // Hand-offs so far.
+    published: u64              // Next serial the writer publishes.
+    received:  u64              // Next serial the reader applies.
     revision:  u64              // Placement revision of the source at the last publish.
     cursor:    ChangeCursor     // Where the writer read the source's change log up to.
     changed:   Array!{u32}      // Slots changed since `cursor`.
@@ -357,9 +358,11 @@ impl WorldHandoff
             var next = 3_u32
             for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady
             {
-                if next == 3 or .packets[index].serial < .packets[next].serial
+                // A flag read earlier in the scan may have missed the preceding publish.
+                if .packets[index].serial == .received
                 {
                     next = index
+                    break
                 }
             }
 
@@ -372,7 +375,8 @@ impl WorldHandoff
             packet.apply(target)
             packet.reset()
             Swag.atomicStore(ref .states[next], PacketFree)
-            result += 1
+            .received += 1
+            result    += 1
         }
     }
 }

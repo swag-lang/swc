@@ -94,6 +94,30 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// A successor can be seen after a scan missed its predecessor's readiness flag.
+#test
+{
+    var scene = rowScene(1)
+    var source, mirror: RenderWorld
+    var handoff:        WorldHandoff
+    source.extract(ref scene)
+    let first = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    let moved = source.instanceOf(0)
+    source.setTransform(moved, Matrix4x4.createTranslation({0, 3, 0}))
+    Swag.require(handoff.publish(ref source))
+
+    // Model the stale flag observed when the full snapshot became ready during the scan.
+    let ready = handoff.states[first]
+    handoff.states[first] = handoff.states[handoff.writer]
+    let applied = handoff.receive(ref mirror)
+    handoff.states[first] = ready
+    Swag.require(applied == 0 and mirror.instanceCount() == 0)
+    Swag.require(handoff.receive(ref mirror) == 2)
+    requireMirror(ref mirror, ref source)
+    Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
+}
+
 // A mirror continues the change log of its source, and so does a mirror of that mirror: the
 // frame slots of a view, each fed by its own hand-off relaying the world a program hands over,
 // share that log. A renderer alternating between the slots then reads the slots changed since

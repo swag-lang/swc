@@ -1321,21 +1321,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   alone does not reread an already evicted level.
 - Related: std.prism.streaming.001, std.prism.streaming.022
 
-### std.prism.streaming.036 — Apply world handoff packets in publication order
-
-- Evidence: `WorldHandoff.receive` scans each readiness flag
-  once and selects the smallest serial it saw. If the publisher
-  makes packet 0 ready just after its flag was read and publishes
-  packet 1 before the next flag is read, the receiver applies
-  packet 1 first. It then applies packet 0 and rolls the mirror
-  back to older placements and revisions.
-- Next: require the next expected serial. Force two publications
-  between readiness loads, with consecutive edits to one slot.
-- Done when: the receiver defers a successor until its
-  predecessor is visible and the mirror ends on the latest
-  publication, including a full snapshot followed by a delta.
-- Related: std.prism.streaming.008, std.prism.streaming.012
-
 ### std.prism.streaming.037 — Restore mapped uploads when evicted texture levels return
 
 - Evidence: reaching mip zero clears both level requests and

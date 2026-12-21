@@ -2600,3 +2600,18 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: a previous layout's directional guide cannot regain
   validity as the new probe counter catches up.
 - Related: std.prism.gi.030, std.prism.gi.034
+
+### std.prism.gi.068 — Include emissive samples in the probe change noise estimate
+
+- Evidence: when direct emissive lighting is disabled,
+  `probeupdate.comp` puts stochastic emitter power samples into
+  the new irradiance but leaves them out of the half-batches used
+  to estimate noise. A rare visible sample in a dark room can
+  exceed the change threshold even under fixed lighting and
+  promote that probe ahead of ordinary updates.
+- Next: split both sampling strategies into two independently
+  weighted estimates. Exercise a fixed aperture with intermittent
+  emitter samples and compare with a deliberate light switch.
+- Done when: emitter sampling noise alone does not repeatedly raise
+  probe priority and sustained changes still receive earlier updates.
+- Related: std.prism.gi.021, std.prism.gi.033

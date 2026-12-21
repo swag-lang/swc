@@ -861,3 +861,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: standard and cached shadow maps use the same selected
   representation, and reversing the fade updates the caster choice.
 - Related: std.prism.geometry.003, std.prism.shadows.007
+
+### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
+
+- Evidence: the primitive-wide position grid limits precision
+  relative to the primitive's extent. At radius 512, even a grid
+  step of 0.00048828125 maps the three corners of an isolated
+  0.0001-unit triangle at the origin to the same point. Leaves
+  lose the triangle, and the same pack's classic levels are
+  decoded from those pages.
+- Next: compare a wide primitive with a small isolated triangle
+  against its synchronous or non-paged draw. Detect collapse
+  after snapping. Choose a finer common grid or preserve source
+  positions through a non-paged fallback.
+- Done when: the finest cut preserves that triangle at close
+  range and shared cluster boundaries still decode consistently.
+- Related: std.prism.geometry.010, std.prism.geometry.012

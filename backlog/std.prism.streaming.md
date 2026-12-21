@@ -1406,3 +1406,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   inputs and destinations, with the budget exceeded only for
   documented progress cases.
 - Related: std.prism.streaming.001, std.prism.streaming.027, std.prism.streaming.038
+
+### std.prism.streaming.041 — Let cluster admissions skip pages with nothing to retire
+
+- Evidence: `ClusterPlanner.select` leaves every out-of-budget
+  candidate in its drop list. `pumpClusterPlan` visits at most
+  32 entries per pass and waits for that list to finish before
+  issuing or publishing selected loads. With 32,000 unrequested
+  and nonresident rejected pages, a fitting cold root can wait
+  at least 1,000 passes even if there is no memory to reclaim.
+- Next: build a retirement list from rejected pages with a
+  residency, read or upload to release. Compare first-root
+  latency in a cold scene with a large rejected set.
+- Done when: admission waits only for outstanding retirement work
+  and retains the current budget and cancellation behavior.
+- Related: std.prism.streaming.003, std.prism.streaming.014
+
+### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
+
+- Evidence: `pumpMeshCluster` passes the projected priority when
+  creating a request. It polls an existing request without
+  updating that priority, even when the next cut raises it.
+  Under I/O contention a newly important page can wait behind
+  pages whose current demand is lower.
+- Next: hold read slots busy, keep two sets of pages in the
+  residency plan and invert their demand. Apply the same
+  priority-change threshold used for classic mesh reads.
+- Done when: the loader reorders queued cluster reads for the new
+  demand while shared classic-cut consumers keep their own priority.
+- Related: std.prism.streaming.001, std.prism.geometry.006

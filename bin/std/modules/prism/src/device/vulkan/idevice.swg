@@ -9,52 +9,7 @@ impl IDevice for VulkanDevice
     mtd impl memoryStatus()->DeviceMemory => .accountHeapUsage(.queryHeaps())
 
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
-    {
-        if not desc.size or data.count > desc.size
-        {
-            fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
-        }
-
-        let usage           = try .bufferUsage(desc)
-        let raw             = try .createRawBuffer(desc.size, usage, desc.memory)
-        let buffer          = raw.buffer
-        let allocation      = raw.allocation
-        let id              = .addBuffer(buffer, allocation, desc, usage, false)
-        let device: IDevice = me
-        defer #fail device.destroyBuffer({id})
-
-        if data.count and .captureTransfers
-        {
-            try .captureStreamBuffer(ref .buffers[id - 1], 0, data)
-            return {id}
-        }
-
-        if data.count
-        {
-            // A new buffer is not in use: mapped memory takes the data directly.
-            if let mapped = allocation.mapped
-            {
-                Memory.copy(mapped, data.buffer, data.count)
-                try .memory.flush(allocation, 0, data.count)
-            }
-            else
-            {
-                try .stageBuffer(buffer, 0, data)
-                with var copied: VkMemoryBarrier2
-                {
-                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
-                    .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
-                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
-                    .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
-                }
-
-                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
-                .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
-            }
-        }
-
-        return {id}
-    }
+        => try .createDeviceBuffer(desc, data)
 
     mtd impl destroyBuffer(buffer: BufferHandle)
     {
@@ -136,66 +91,7 @@ impl IDevice for VulkanDevice
     }
 
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
-    {
-        let texture    = try .textureInfo(desc)
-        let levels     = texture.info.mipLevels
-        let faces      = texture.info.arrayLayers
-        let slices     = texture.info.extent.depth
-        let depth      = desc.format == .Depth32Float
-        let compressed = desc.format.isCompressed()
-
-        // Texel formats give the first level of each image, block formats every level.
-        let faceBytes = desc.format.byteCount(desc.width, desc.height) * slices
-        var allBytes  = faceBytes * faces
-        if compressed
-        {
-            allBytes = 0
-            for level in levels
-            {
-                allBytes += desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1)) * faces
-            }
-        }
-
-        if pixels.count and pixels.count != allBytes
-        {
-            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
-        }
-
-        var image = try .createImage(texture.info, texture.viewType, texture.aspect)
-        defer #fail .retireImage(ref image)
-
-        if pixels.count and compressed
-        {
-            try .settleImage(ref image, .CopyDest)
-            var offset = 0_u64
-            for level in levels
-            {
-                let levelBytes = desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1))
-                for face in faces
-                {
-                    try .stageImage(ref image, level, face, pixels[offset until offset + levelBytes])
-                    offset += levelBytes
-                }
-            }
-        }
-        else if pixels.count
-        {
-            try .settleImage(ref image, .CopyDest)
-            for face in faces
-            {
-                try .stageImage(ref image, 0, face, pixels[face * faceBytes until (face + 1) * faceBytes], 0, slices)
-            }
-
-            // Blits do not filter depth: the levels of a depth texture stay as given.
-            if desc.mipmaps and levels > 1 and not depth
-            {
-                .recordMipmaps(try .uploadCommands(), ref image)
-            }
-        }
-
-        try .settleImage(ref image, .ShaderRead)
-        return .addTexture(image, desc)
-    }
+        => try .createDeviceTexture(desc, pixels)
 
     mtd impl destroyTexture(texture: TextureHandle)
     {
@@ -1370,6 +1266,117 @@ internal impl VulkanDevice
         }
 
         return id
+    }
+
+    mtd createDeviceBuffer(desc: BufferDesc, data: [..] const u8, concurrentRead: bool = false)->BufferHandle fail
+    {
+        if not desc.size or data.count > desc.size
+        {
+            fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
+        }
+
+        let usage           = try .bufferUsage(desc)
+        let raw             = try .createRawBuffer(desc.size, usage, desc.memory, concurrentRead: concurrentRead)
+        let buffer          = raw.buffer
+        let allocation      = raw.allocation
+        let id              = .addBuffer(buffer, allocation, desc, usage, false)
+        let device: IDevice = me
+        defer #fail device.destroyBuffer({id})
+
+        if data.count and .captureTransfers
+        {
+            try .captureStreamBuffer(ref .buffers[id - 1], 0, data)
+            return {id}
+        }
+
+        if data.count
+        {
+            // A new buffer is not in use: mapped memory takes the data directly.
+            if let mapped = allocation.mapped
+            {
+                Memory.copy(mapped, data.buffer, data.count)
+                try .memory.flush(allocation, 0, data.count)
+            }
+            else
+            {
+                try .stageBuffer(buffer, 0, data)
+                with var copied: VkMemoryBarrier2
+                {
+                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
+                    .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
+                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
+                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
+                .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
+            }
+        }
+
+        return {id}
+    }
+
+    // Material textures reach both the G-buffer and ray queries through the bindless table.
+    mtd createDeviceTexture(desc: TextureDesc, pixels: [..] const u8, concurrentRead: bool = false)->TextureHandle fail
+    {
+        let texture    = try .textureInfo(desc)
+        let levels     = texture.info.mipLevels
+        let faces      = texture.info.arrayLayers
+        let slices     = texture.info.extent.depth
+        let depth      = desc.format == .Depth32Float
+        let compressed = desc.format.isCompressed()
+
+        // Texel formats give the first level of each image, block formats every level.
+        let faceBytes = desc.format.byteCount(desc.width, desc.height) * slices
+        var allBytes  = faceBytes * faces
+        if compressed
+        {
+            allBytes = 0
+            for level in levels
+            {
+                allBytes += desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1)) * faces
+            }
+        }
+
+        if pixels.count and pixels.count != allBytes
+        {
+            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
+        }
+
+        var image = try .createImage(texture.info, texture.viewType, texture.aspect, concurrentRead: concurrentRead)
+        defer #fail .retireImage(ref image)
+
+        if pixels.count and compressed
+        {
+            try .settleImage(ref image, .CopyDest)
+            var offset = 0_u64
+            for level in levels
+            {
+                let levelBytes = desc.format.byteCount(Math.max(desc.width >> level, 1), Math.max(desc.height >> level, 1))
+                for face in faces
+                {
+                    try .stageImage(ref image, level, face, pixels[offset until offset + levelBytes])
+                    offset += levelBytes
+                }
+            }
+        }
+        else if pixels.count
+        {
+            try .settleImage(ref image, .CopyDest)
+            for face in faces
+            {
+                try .stageImage(ref image, 0, face, pixels[face * faceBytes until (face + 1) * faceBytes], 0, slices)
+            }
+
+            // Blits do not filter depth: the levels of a depth texture stay as given.
+            if desc.mipmaps and levels > 1 and not depth
+            {
+                .recordMipmaps(try .uploadCommands(), ref image)
+            }
+        }
+
+        try .settleImage(ref image, .ShaderRead)
+        return .addTexture(image, desc)
     }
 
     // Returns the image a texture of `desc` creates: its creation info, view type and aspect.

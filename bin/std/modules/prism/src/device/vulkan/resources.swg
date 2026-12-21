@@ -86,6 +86,7 @@ struct VulkanImage
     samples:    u32
     storage:    bool
     sharedRead: bool
+    concurrent: bool
     states:     Array!{ResourceState}     // By level, then face.
 }
 
@@ -93,15 +94,16 @@ impl VulkanImage
 {
     mtd describe(info: VkImageCreateInfo, aspect: VkImageAspectFlags)
     {
-        .format  = info.format
-        .aspect  = aspect
-        .width   = info.extent.width
-        .height  = info.extent.height
-        .depth   = info.extent.depth
-        .storage = (info.usage & .VK_IMAGE_USAGE_STORAGE_BIT) != 0
-        .levels  = info.mipLevels
-        .faces   = info.arrayLayers
-        .samples = cast(u32, info.samples)
+        .format     = info.format
+        .aspect     = aspect
+        .width      = info.extent.width
+        .height     = info.extent.height
+        .depth      = info.extent.depth
+        .storage    = (info.usage & .VK_IMAGE_USAGE_STORAGE_BIT) != 0
+        .concurrent = info.sharingMode == .VK_SHARING_MODE_CONCURRENT
+        .levels     = info.mipLevels
+        .faces      = info.arrayLayers
+        .samples    = cast(u32, info.samples)
         .states.resize(info.mipLevels * info.arrayLayers)
     }
 }
@@ -176,6 +178,7 @@ struct VulkanStructure
     maxInstances:      u32
     flags:             VkBuildAccelerationStructureFlagsKHR
     allowUpdate:       bool
+    concurrent:        bool
     built:             bool
     state:             ResourceState
     live:              bool
@@ -613,11 +616,19 @@ impl VulkanDevice
     //
     // With a heap in `placement`, the image binds to the heap's memory from its offset instead of
     // memory of its own.
-    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, sharedColor: bool = false, placement: VulkanPlacement = {})->VulkanImage fail
+    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, sharedColor: bool = false, placement: VulkanPlacement = {}, concurrentRead: bool = false)->VulkanImage fail
     {
         var result: VulkanImage
         defer #fail .destroyImage(ref result)
         var createInfo = info
+        let families   = .graphicsComputeFamilies()
+        if concurrentRead and families[0] != families[1]
+        {
+            createInfo.sharingMode           = .VK_SHARING_MODE_CONCURRENT
+            createInfo.queueFamilyIndexCount = 2
+            createInfo.pQueueFamilyIndices   = ref families[0]
+        }
+
         var external   = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
         if sharedColor
         {
@@ -641,7 +652,7 @@ impl VulkanDevice
 
         try check(.vkd.vkBindImageMemory(.device, result.image, result.allocation.memory, result.allocation.offset), "vkBindImageMemory")
 
-        result.describe(info, aspect)
+        result.describe(createInfo, aspect)
         result.view = try .createView(result, viewType, 0, info.mipLevels, 0, info.arrayLayers)
         return result
     }

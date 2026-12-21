@@ -1431,6 +1431,7 @@ impl VulkanEncoder
             let toFamily    = device.queues[device.kindQueue[cast(u32, barrier.toQueue)]].family
             let family      = device.queues[.queueIndex].family
             let transfer    = fromFamily != toFamily
+            var ownership   = transfer
             let imageCount  = images.count
             let bufferCount = buffers.count
 
@@ -1443,6 +1444,14 @@ impl VulkanEncoder
             case .Texture:
                 let texture = try device.texture(barrier.texture)
                 let image   = ref texture.image
+                ownership   = transfer and not image.concurrent
+                // For a shared image the semaphore orders the queues. The release handles the
+                // layout transition once, leaving the acquire with the layout already in place.
+                if transfer and not ownership and family == toFamily
+                {
+                    continue
+                }
+
                 let level   = barrier.level
                 let face    = barrier.face
                 if level >= image.levels or face >= image.faces
@@ -1452,7 +1461,7 @@ impl VulkanEncoder
 
                 let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
                 let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
-                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore: true, record: false, transfer: transfer, aliased: barrier.aliased)
+                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore: true, record: false, transfer: ownership, aliased: barrier.aliased)
 
             case .Target:
 
@@ -1479,11 +1488,17 @@ impl VulkanEncoder
 
             case .AccelerationStructure:
                 let structure = try device.structure(barrier.structure)
-                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore: true, record: false, transfer: transfer)
+                ownership = transfer and not structure.concurrent
+                if transfer and not ownership and family == toFamily
+                {
+                    continue
+                }
+
+                device.transitionStructure(ref buffers, structure, barrier.after, barrier.afterStages, barrier.before, useBefore: true, record: false, transfer: ownership)
             }
 
             // A queue-family transfer needs a release and an acquire even in the same state.
-            if transfer
+            if ownership
             {
                 for index in imageCount until images.count
                 {

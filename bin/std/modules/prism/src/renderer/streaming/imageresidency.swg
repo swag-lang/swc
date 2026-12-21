@@ -1073,7 +1073,7 @@ internal impl Renderer
             let replacement = ref replacements[pass]
             if not replacement.texture.isValid()
             {
-                replacement.texture = try .device.createTexture({width: desc.width, height: desc.height, format: format, levels: count}, [])
+                replacement.texture = try .createMaterialTexture({width: desc.width, height: desc.height, format: format, levels: count}, [])
             }
 
             try .device.copyTextureLevels(old, first - image.resident, replacement.texture, 0, count)
@@ -1081,7 +1081,7 @@ internal impl Renderer
             {
                 if not replacement.normalZ.texture.isValid()
                 {
-                    replacement.normalZ.texture = try .device.createTexture({width: desc.width, height: desc.height, format: .Bc4, levels: count}, [])
+                    replacement.normalZ.texture = try .createMaterialTexture({width: desc.width, height: desc.height, format: .Bc4, levels: count}, [])
                 }
 
                 try .device.copyTextureLevels(image.normalZ.texture, first - image.resident, replacement.normalZ.texture, 0, count)

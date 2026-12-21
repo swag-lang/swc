@@ -86,7 +86,7 @@ impl Renderer
                     if uses[index].color
                     {
                         desc.format = compressed.format.srgbVariant()
-                        .colorTextures[index] = try .device.createTexture(desc, blocks)
+                        .colorTextures[index] = try me.createMaterialTexture(desc, blocks)
                         .uploadedTextureBytes += textureBytes(desc)
                         .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
                     }
@@ -94,7 +94,7 @@ impl Renderer
                     if uses[index].data
                     {
                         desc.format           = compressed.format
-                        .dataTextures[index]  = try .device.createTexture(desc, blocks)
+                        .dataTextures[index]  = try me.createMaterialTexture(desc, blocks)
                         .uploadedTextureBytes += textureBytes(desc)
                         .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
                     }
@@ -109,7 +109,7 @@ impl Renderer
             var desc       = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
             if uses[index].color
             {
-                .colorTextures[index] = try .device.createTexture(desc, pixelBytes)
+                .colorTextures[index] = try me.createMaterialTexture(desc, pixelBytes)
                 .uploadedTextureBytes += textureBytes(desc)
                 .colorEntries[index]  = try .device.createTextureDescriptor(.colorTextures[index])
             }
@@ -117,7 +117,7 @@ impl Renderer
             if uses[index].data
             {
                 desc.format           = .Rgba8
-                .dataTextures[index]  = try .device.createTexture(desc, pixelBytes)
+                .dataTextures[index]  = try me.createMaterialTexture(desc, pixelBytes)
                 .uploadedTextureBytes += textureBytes(desc)
                 .dataEntries[index]   = try .device.createTextureDescriptor(.dataTextures[index])
             }
@@ -817,6 +817,16 @@ private impl Renderer
     // Returns the draw table of the last frame, which the next frame writes too unless the last
     // frame may still be drawn.
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
+
+    internal mtd createMaterialTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
+    {
+        if .device is VulkanDevice as vk
+        {
+            return try vk.createDeviceTexture(desc, pixels, concurrentRead: true)
+        }
+
+        return try .device.createTexture(desc, pixels)
+    }
 
     // Writes the records of the instance slots of `world` that changed into the draw table of the
     // last frame ([[Renderer.drawTable]]).

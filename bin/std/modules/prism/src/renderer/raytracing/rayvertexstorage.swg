@@ -6,8 +6,8 @@ using Core, Core.Math
 // and a small storage table of the descriptor indices, so a ray can still index any vertex.
 struct RayVertexStorage
 {
-    data:        ElementArray
-    table:       ElementArray
+    data:        ElementArray = {concurrentRead: true}
+    table:       ElementArray = {concurrentRead: true}
     descriptors: Array!{Descriptor}
     pageShift:   u32
 }
@@ -62,7 +62,7 @@ impl RayVertexStorage
             // Vulkan's storage descriptor offsets have a power-of-two alignment at most
             // 256 bytes. Align the ranges while keeping each inside the advertised limit.
             Swag.assert(pageSize * #sizeof(Vector4) >= 256)
-            let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimum)
+            let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimum, concurrentRead: true)
             replacement.data.buffer = buffer
             replacement.data.count  = reserved
 

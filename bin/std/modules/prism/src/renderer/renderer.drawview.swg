@@ -641,9 +641,8 @@ internal impl Renderer
                 if d.traces
                 {
                     // Front-layer glass traces against the updated volume before camera geometry.
-                    let asyncBlend = d.screenSpace and not glass and me.device.features().asyncCompute
-                    let blendQueue = asyncBlend ? QueueKind.Compute : .Graphics
-                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.constants(), d.top, blendQueue)
+                    let asyncUpdate = d.screenSpace and not glass and me.device.features().asyncCompute
+                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.constants(), d.top, asyncUpdate)
                 }
                 else
                 {
@@ -692,7 +691,6 @@ internal impl Renderer
         {
             // The instances culled on the GPU, before any pass draws them.
             d.culled = me.declareInstanceCulling(graph, recorders)
-            me.globalIllumination.prepareAsyncUpdate(graph, recorders, d.probes)
 
             // Screen-space lighting (std.prism.023) draws the G-buffer of the opaque and masked
             // draws first.
@@ -2116,7 +2114,7 @@ internal impl Renderer
         try .declareViewVisibility(ref d)
         try .declareViewOpaqueDepth(ref d)
         let viewPasses = unwrap d.passes
-        .globalIllumination.finishAsyncUpdate(ref .graph, ref viewPasses.recorders, d.probes)
+        .globalIllumination.finishAsyncUpdate(ref .graph, ref viewPasses.recorders, d.probes, d.top)
         profiler.endJob(visibility)
 
         let lighting = profiler.beginJob("Declare screen-space lighting passes", d.declaring)

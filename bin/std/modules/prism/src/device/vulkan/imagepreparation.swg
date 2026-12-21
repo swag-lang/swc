@@ -33,6 +33,14 @@ impl VulkanImagePreparation
         for desc, index in .descs where desc.width
         {
             var info  = try vk.textureInfo(desc)
+            let families = vk.graphicsComputeFamilies()
+            if families[0] != families[1]
+            {
+                info.info.sharingMode           = .VK_SHARING_MODE_CONCURRENT
+                info.info.queueFamilyIndexCount = 2
+                info.info.pQueueFamilyIndices   = ref families[0]
+            }
+
             let image = ref .images[index]
             try check(vk.vkd.vkCreateImage(vk.device, ref info.info, null, ref image.image), "vkCreateImage")
             vk.vkd.vkGetImageMemoryRequirements(vk.device, image.image, ref .requirements[index])

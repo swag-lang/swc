@@ -630,7 +630,7 @@ impl VulkanDevice
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
 
-        .null2D = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+        .null2D = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT, concurrentRead: true)
 
         // The null texture reads opaque black.
         let black: [4] u8 = [0, 0, 0, 255]
@@ -639,7 +639,7 @@ impl VulkanDevice
         try .settleImage(ref .null2D, .ShaderRead)
 
         let usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | .VK_BUFFER_USAGE_TRANSFER_DST_BIT
-        let zeros = try .createRawBuffer(VulkanNullBufferSize, usage, .Device)
+        let zeros = try .createRawBuffer(VulkanNullBufferSize, usage, .Device, concurrentRead: true)
         .nullBuffer     = zeros.buffer
         .nullAllocation = zeros.allocation
         let commands = try .uploadCommands()
@@ -668,11 +668,21 @@ impl VulkanDevice
         try .finishUploads()
     }
 
+    mtd const graphicsComputeFamilies()->[2] u32 => [.queues[0].family, .queues[.kindQueue[1]].family]
+
     // Creates a buffer and its memory.
-    mtd createRawBuffer(size: u64, usage: VkBufferUsageFlags, kind: MemoryKind)->VulkanRawBuffer fail
+    mtd createRawBuffer(size: u64, usage: VkBufferUsageFlags, kind: MemoryKind, concurrentRead: bool = false)->VulkanRawBuffer fail
     {
         var buffer: VkBuffer
         var info = VkBufferCreateInfo{size: size, usage: usage, sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
+        let families = .graphicsComputeFamilies()
+        if concurrentRead and families[0] != families[1]
+        {
+            info.sharingMode           = .VK_SHARING_MODE_CONCURRENT
+            info.queueFamilyIndexCount = 2
+            info.pQueueFamilyIndices   = ref families[0]
+        }
+
         try check(.vkd.vkCreateBuffer(.device, ref info, null, ref buffer), "vkCreateBuffer")
         defer #fail .vkd.vkDestroyBuffer(.device, buffer, null)
         var requirements: VkMemoryRequirements

@@ -664,12 +664,16 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         return
     }
 
-    let scene  = cornellRoom(0.5)
+    var scene = cornellRoom(0.5)
+    let texels: [8] u8 = [240, 196, 128, 255, 104, 170, 212, 255]
+    scene.images.add(Pixel.Image.create(2, 1, .RGBA8, texels))
+    scene.textures.add(Texture{image: 0})
+    scene.materials[0].setTexture(.BaseColor, {texture: 0})
     let camera = giCamera({0, 0, 0}, 1.5)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
 
-    func renderScene(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, target: TargetHandle, queue: QueueKind)->Pixel.Image fail
+    func renderScene(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, target: TargetHandle, queue: QueueKind, hardwareBvh: bool)->Pixel.Image fail
     {
         var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
         renderer.settings.emissiveLights                 = false
@@ -677,7 +681,9 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         renderer.settings.screenSpace.occlusion.enabled  = false
         renderer.settings.screenSpace.reflections.enabled = false
         renderer.settings.screenSpace.diffuse.enabled    = false
+        renderer.settings.tracedReflections.enabled      = hardwareBvh
         try renderer.upload(scene)
+        renderer.settings.tracedReflections.enabled = false
         var world: RenderWorld
         world.extract(scene)
         for 8
@@ -685,7 +691,8 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        var geometry, blended, handoff: bool
+        let traceName = hardwareBvh ? "probe trace (hardware)" : "probe trace"
+        var geometry, traced, blended, handoff: bool
         for pass in renderer.graph.passes where pass.live
         {
             switch pass.name
@@ -694,10 +701,14 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
                 geometry = true
                 Swag.require(pass.queue == .Graphics)
 
+            case "probe trace", "probe trace (hardware)":
+                traced = pass.name == traceName
+                Swag.require(pass.queue == queue)
+
             case "probe irradiance":
                 blended = true
                 Swag.require(pass.queue == queue)
-                Swag.require(queue != .Compute or geometry)
+                Swag.require(not geometry)
 
             case "probe graphics handoff":
                 handoff = true
@@ -705,16 +716,21 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
             }
         }
 
-        Swag.require(geometry and blended and handoff == (queue == .Compute))
+        Swag.require(geometry and traced and blended and handoff == (queue == .Compute))
         return try gpu.readTarget(target)
     }
 
-    let compute = expect renderScene(gpu, ref scene, camera, target, .Compute)
-    device.caps.asyncCompute = false
-    defer device.caps.asyncCompute = true
-    let graphics = expect renderScene(gpu, ref scene, camera, target, .Graphics)
-    Swag.require(compute.pixels.toSlice() == graphics.pixels.toSlice(),
-                 "asynchronous probe updates changed the image")
+    let paths = gpu.features().rayQuery ? 2 : 1
+    for path in paths
+    {
+        let hardwareBvh = path != 0
+        let compute = expect renderScene(gpu, ref scene, camera, target, .Compute, hardwareBvh)
+        device.caps.asyncCompute = false
+        defer device.caps.asyncCompute = true
+        let graphics = expect renderScene(gpu, ref scene, camera, target, .Graphics, hardwareBvh)
+        Swag.require(compute.pixels.toSlice() == graphics.pixels.toSlice(),
+                     "asynchronous probe updates changed the image")
+    }
     Swag.require(device.stats().stateMismatches == 0)
 }
 

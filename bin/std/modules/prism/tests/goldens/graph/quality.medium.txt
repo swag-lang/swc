@@ -113,52 +113,52 @@ passes
     draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
     push constants 2, bytes 96, sizes 48
     P6: 2 draws
-  pass 10 "probe schedule" Compute, queue Graphics
+  pass 10 "probe compute handoff" Barriers, queue Graphics, signals
+    uses probe constants:ImportState, probe rays:ImportState, probe schedule:ImportState, probe irradiance:ImportState, probe distances:ImportState, probe data:ImportState
+  pass 11 "probe schedule" Compute, queue Compute
     uses probe constants:StorageRead, probe data:StorageWrite, probe schedule:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
     push constants 1, bytes 32, sizes 32
     P7: 1 dispatches
-  pass 11 "probe trace" Compute, queue Graphics
+  pass 12 "probe trace" Compute, queue Compute
     uses probe irradiance:Sampled, probe distances:Sampled, probe data:StorageWrite, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe rays:StorageWrite
     dispatches 0 (groups 0), indirect dispatches 2
     push constants 2, bytes 160, sizes 80
     P8: 2 dispatches
-  pass 12 "instance culling" Compute, queue Graphics
+  pass 13 "probe relocation" Compute, queue Compute
+    uses probe rays:StorageRead, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 32, sizes 32
+    P9: 1 dispatches
+  pass 14 "probe irradiance" Compute, queue Compute
+    uses probe rays:StorageRead, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite, probe irradiance:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 32, sizes 32
+    P10: 1 dispatches
+  pass 15 "probe distances" Compute, queue Compute, signals
+    uses probe rays:StorageRead, probe data:StorageRead, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe distances:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 32, sizes 32
+    P11: 1 dispatches
+  pass 16 "instance culling" Compute, queue Graphics
     uses instance culling input:StorageRead, culled instances:StorageWrite
     dispatches 2 (groups 2), indirect dispatches 0
     push constants 2, bytes 256, sizes 128
     P4: 1 dispatches
     P5: 1 dispatches
-  pass 13 "probe compute handoff" Barriers, queue Graphics, signals
-    uses probe constants:ImportState, probe rays:ImportState, probe schedule:ImportState, probe irradiance:ImportState, probe distances:ImportState, probe data:ImportState
-  pass 14 "g-buffer" Graphics, queue Graphics, split 2
+  pass 17 "g-buffer" Graphics, queue Graphics, split 2
     uses culled instances:IndirectArgument, culled instances:StorageRead, g-buffer:ColorTarget
     pass into g-buffer, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
     draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
     push constants 2, bytes 96, sizes 48
-    P9: 1 draws
-    P10: 1 draws
-  pass 15 "depth prepass" Graphics, queue Graphics, split 2
+    P12: 1 draws
+    P13: 1 draws
+  pass 18 "depth prepass" Graphics, queue Graphics, split 2
     uses culled instances:IndirectArgument, culled instances:StorageRead, scene color:ColorTarget
     pass into scene color, clear 0.0000,0.0000,0.0000,0.0000, depth 1.0000
     draws 0 (indexed 0), instances 0, triangles 0, indirect 2 (up to 2)
     push constants 2, bytes 96, sizes 48
-    P11: 2 draws
-  pass 16 "probe relocation" Compute, queue Compute
-    uses probe rays:StorageRead, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite
-    dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 32, sizes 32
-    P12: 1 dispatches
-  pass 17 "probe irradiance" Compute, queue Compute
-    uses probe rays:StorageRead, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite, probe irradiance:StorageWrite
-    dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 32, sizes 32
-    P13: 1 dispatches
-  pass 18 "probe distances" Compute, queue Compute, signals
-    uses probe rays:StorageRead, probe data:StorageRead, probe constants:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe distances:StorageWrite
-    dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 32, sizes 32
-    P14: 1 dispatches
+    P14: 2 draws
   pass 19 "probe graphics handoff" Barriers, queue Graphics
     uses probe constants:ImportState, probe rays:ImportState, probe schedule:ImportState, probe irradiance:ImportState, probe distances:ImportState, probe data:ImportState
   pass 20 "hierarchical depth" Compute, queue Graphics
@@ -281,12 +281,12 @@ pipelines
   P6: graphics, cull None, front CounterClockwise, depth test Less+write, blend Opaque, bias 1.0000/0.7500, color off, a2c off, target none+depth s1
   P7: compute
   P8: compute
-  P9: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgb10A2x3+depth s1
-  P10: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgb10A2x3+depth s1
-  P11: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
-  P12: compute
-  P13: compute
-  P14: compute
+  P9: compute
+  P10: compute
+  P11: compute
+  P12: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgb10A2x3+depth s1
+  P13: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgb10A2x3+depth s1
+  P14: graphics, cull Back, front CounterClockwise, depth test Less+write, blend Opaque, bias 0.0000/0.0000, color off, a2c off, target Rgba8x1+depth
   P15: compute
   P16: compute
   P17: compute

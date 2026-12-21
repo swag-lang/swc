@@ -10,9 +10,10 @@ using Core, Core.Math
 // or indexes the array.
 struct ElementArray
 {
-    buffer:     BufferHandle
-    descriptor: Descriptor     // Entry of `buffer` in the buffer table.
-    count:      u64            // Elements the buffer holds.
+    buffer:         BufferHandle
+    descriptor:     Descriptor     // Entry of `buffer` in the buffer table.
+    count:          u64            // Elements the buffer holds.
+    concurrentRead: bool           // Graphics uploads and compute can access the buffer.
 }
 
 impl ElementArray
@@ -55,7 +56,7 @@ impl ElementArray
         let capacity = Math.max(elements.count, .count * 2)
         if device is VulkanDevice as vulkan where kept
         {
-            var replacement: ElementArray
+            var replacement = ElementArray{concurrentRead: .concurrentRead}
             defer #fail replacement.release(device)
             try replacement.replace(device, capacity, [])
             try replacement.writeAfterCopy(vulkan, .buffer, elements, kept)
@@ -72,6 +73,7 @@ impl ElementArray
     // taking the common prefix from the published buffer. Compaction always replaces it.
     mtd writeSnapshot(device: *VulkanDevice, published: *ElementArray, elements: [..] const Vector4, kept: u64, appendOnly: bool) fail
     {
+        .concurrentRead = published.concurrentRead
         if appendOnly and elements.count <= published.count
         {
             if kept < elements.count
@@ -105,12 +107,12 @@ impl ElementArray
     }
 
     // Creates the storage. Extra room for future appends may be dropped under memory pressure.
-    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64)->{buffer: BufferHandle, capacity: u64} fail
+    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64, concurrentRead: bool = false)->{buffer: BufferHandle, capacity: u64} fail
     {
         var desc = BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}
         catch
         {
-            return {try device.createBuffer(desc, bytes), capacity}
+            return {try createStorage(device, desc, bytes, concurrentRead), capacity}
         } as error
         {
             if not minimumCapacity or minimumCapacity >= capacity or not (error is GpuMemoryBudgetError)
@@ -120,13 +122,23 @@ impl ElementArray
         }
 
         desc.size = minimumCapacity * #sizeof(Vector4)
-        return {try device.createBuffer(desc, bytes), minimumCapacity}
+        return {try createStorage(device, desc, bytes, concurrentRead), minimumCapacity}
+    }
+
+    private func createStorage(device: IDevice, desc: BufferDesc, bytes: [..] const u8, concurrentRead: bool)->BufferHandle fail
+    {
+        if device is VulkanDevice as vk where concurrentRead
+        {
+            return try vk.createDeviceBuffer(desc, bytes, concurrentRead: true)
+        }
+
+        return try device.createBuffer(desc, bytes)
     }
 
     // Keeps the current storage valid until the replacement and its descriptor are ready.
     mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64 = 0) fail
     {
-        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimumCapacity)
+        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimumCapacity, .concurrentRead)
         defer #fail device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         .release(device)

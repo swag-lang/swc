@@ -664,7 +664,11 @@ impl VulkanDevice
         var sizes: VkAccelerationStructureBuildSizesInfoKHR
         .vkd.vkGetAccelerationStructureBuildSizesKHR!(.device, .VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, ref info, input.counts.buffer, ref sizes)
 
-        let storage = try .createRawBuffer(sizes.accelerationStructureSize, .VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Device)
+        // Ray queries also read the bottom levels referenced by the top, without their handles.
+        // Both levels are traversed on graphics and compute, synchronized through the top.
+        let families = .graphicsComputeFamilies()
+        structure.concurrent = families[0] != families[1]
+        let storage = try .createRawBuffer(sizes.accelerationStructureSize, .VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .Device, concurrentRead: structure.concurrent)
         structure.buffer      = storage.buffer
         structure.allocation  = storage.allocation
         structure.storageSize = sizes.accelerationStructureSize

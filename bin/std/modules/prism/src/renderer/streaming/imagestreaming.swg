@@ -1220,7 +1220,7 @@ internal impl Renderer
         if not placeholder.texture.isValid()
         {
             let color   = kind == .ColorWhite or kind == .ColorBlack
-            let texture = try .device.createTexture({width: 1, height: 1, format: color ? .Rgba8Srgb : .Rgba8}, neutralTexel(kind))
+            let texture = try .createMaterialTexture({width: 1, height: 1, format: color ? .Rgba8Srgb : .Rgba8}, neutralTexel(kind))
             defer #fail .device.destroyTexture(texture)
             placeholder.entry   = try .device.createTextureDescriptor(texture)
             placeholder.texture = texture
@@ -1449,7 +1449,7 @@ internal impl Renderer
                 }
                 else
                 {
-                    replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format}, payload)
+                    replacement.texture = try .createMaterialTexture({width: top.width, height: top.height, format: format}, payload)
                 }
             }
             else
@@ -1458,10 +1458,10 @@ internal impl Renderer
                 let old = color ? .colorTextures[index] : .dataTextures[index]
                 if not replacement.texture.isValid()
                 {
-                    replacement.texture = try .device.createTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
+                    replacement.texture = try .createMaterialTexture({width: top.width, height: top.height, format: format, levels: delivered + held}, [])
                     if top.normalZ
                     {
-                        replacement.normalZ.texture = try .device.createTexture({width: top.width, height: top.height, format: .Bc4, levels: delivered + held}, [])
+                        replacement.normalZ.texture = try .createMaterialTexture({width: top.width, height: top.height, format: .Bc4, levels: delivered + held}, [])
                     }
                 }
 

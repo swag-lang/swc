@@ -678,19 +678,20 @@ struct RayScene
     frameLocalLights:   Array!{TracedLight}
     frame:              TraceFrameData
 
-    // GPU copies.
-    blasNodeArray:         ElementArray
+    // GPU copies. The probe trace shares the bindless tables with graphics ray passes and
+    // streaming uploads. Its queue waits for the graphics handoff and any submitted uploads.
+    blasNodeArray:         ElementArray = {concurrentRead: true}
     vertexArray:           RayVertexStorage
-    triangleArray:         ElementArray
-    primitiveArray:        ElementArray
-    materialArray:         ElementArray
+    triangleArray:         ElementArray = {concurrentRead: true}
+    primitiveArray:        ElementArray = {concurrentRead: true}
+    materialArray:         ElementArray = {concurrentRead: true}
     materialsDirty:        DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
-    tlasNodeArray:         ElementArray
-    instanceArray:         ElementArray
-    lightArray:            ElementArray
-    lightTableArray:       ElementArray
-    punctualArray:         ElementArray
-    frameArray:            ElementArray
+    tlasNodeArray:         ElementArray = {concurrentRead: true}
+    instanceArray:         ElementArray = {concurrentRead: true}
+    lightArray:            ElementArray = {concurrentRead: true}
+    lightTableArray:       ElementArray = {concurrentRead: true}
+    punctualArray:         ElementArray = {concurrentRead: true}
+    frameArray:            ElementArray = {concurrentRead: true}
     environmentCube:       Descriptor
     environmentSampler:    Descriptor
     environmentShown:      maybe *const Environment     // Environment whose radiance cube is bound.
@@ -1549,6 +1550,7 @@ internal impl RayScene
 
             // New catalog records may grow this array while the batch is in flight.
             let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
+            .pendingPrimitives.concurrentRead = .primitiveArray.concurrentRead
             try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
             .proxyTransfer      = device.streamDraft!.sequence
             .proxyTransferWork  = work

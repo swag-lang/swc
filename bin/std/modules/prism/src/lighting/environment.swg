@@ -450,7 +450,7 @@ internal impl EnvironmentBaker
         defer .device.destroyDescriptor(equirectEntry)
 
         var result = Environment{device: .device}
-        result.radiance        = try createCube(.device, cubeSize, 0, options.format)
+        result.radiance        = try createCube(.device, cubeSize, 0, options.format, concurrentRead: true)
         result.specular        = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
         result.sheen           = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
         result.irradiance      = try createIrradiance(.device)
@@ -645,9 +645,19 @@ impl EnvironmentBaker
 
     // Creates a renderable cube of `levels` levels for the radiance of a probe or an environment,
     // with its texture table entry; zero levels gives the full chain.
-    func createCube(device: IDevice, size, levels: u32, format: TextureFormat)->CubeMap fail
+    func createCube(device: IDevice, size, levels: u32, format: TextureFormat, concurrentRead: bool = false)->CubeMap fail
     {
-        let texture = try device.createTexture({width: size, height: size, format: format, dimension: .Cube, levels: levels, renderable: true}, [])
+        let desc = TextureDesc{width: size, height: size, format: format, dimension: .Cube, levels: levels, renderable: true}
+        var texture: TextureHandle
+        if device is VulkanDevice as vk where concurrentRead
+        {
+            texture = try vk.createDeviceTexture(desc, [], concurrentRead: true)
+        }
+        else
+        {
+            texture = try device.createTexture(desc, [])
+        }
+
         defer #fail device.destroyTexture(texture)
         var full = 1_u32
         while (size >> full) != 0
@@ -789,7 +799,7 @@ internal impl EnvironmentBaker
             return false
         }
 
-        result.radiance        = try createCube(.device, cubeSize, 0, options.format)
+        result.radiance        = try createCube(.device, cubeSize, 0, options.format, concurrentRead: true)
         result.specular        = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
         result.sheen           = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
         result.irradiance      = try createIrradiance(.device)

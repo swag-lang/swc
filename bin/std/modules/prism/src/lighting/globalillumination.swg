@@ -163,7 +163,7 @@ struct ProbeResources
     cache:      GraphResource
     rays:       GraphResource
     schedule:   GraphResource
-    constants:  GraphResource     // The constants shared across queues during asynchronous blends.
+    constants:  GraphResource     // The constants passed between queues during an asynchronous update.
 }
 
 impl GlobalIllumination
@@ -583,8 +583,8 @@ impl GlobalIllumination
     }
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
-    // The trace uses `top` when present, or the scene's BVH in the tables `trace`.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource, blendQueue: QueueKind)->ProbeResources
+    // The trace uses `top` when present, or the scene's BVH.
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource, asyncUpdate: bool)->ProbeResources
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
@@ -592,7 +592,7 @@ impl GlobalIllumination
         result.data       = graph.importBuffer("probe data", .data)
         result.rays       = graph.importBuffer("probe rays", .rays)
         result.schedule   = graph.importBuffer("probe schedule", .schedule)
-        if blendQueue == .Compute
+        if asyncUpdate
         {
             result.constants = graph.importBuffer("probe constants", .constantBuffer)
         }
@@ -602,48 +602,56 @@ impl GlobalIllumination
             result.cache = graph.importBuffer("probe radiance cache", .cache.buffer)
         }
 
-        let scheduled = graph.addPass("probe schedule", .Compute)
-        readConstants(graph, scheduled, result)
-        graph.write(scheduled, result.data)
-        graph.write(scheduled, result.schedule)
+        .trace = trace
+        let queue = asyncUpdate ? QueueKind.Compute : .Graphics
+        if asyncUpdate
+        {
+            // This signal also makes the bindless ray data visible to compute. Submit the probe
+            // dispatches here so they can run while graphics culls and draws the G-buffer.
+            .handoff(graph, recorders, result, top, "probe compute handoff")
+        }
+
+        .declareTrace(graph, recorders, result, top, queue)
+        .declareBlend(graph, recorders, result, queue)
+        return result
+    }
+
+    private mtd declareTrace(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, queue: QueueKind)
+    {
+        let scheduled = graph.addPass("probe schedule", .Compute, queue)
+        readConstants(graph, scheduled, probes)
+        graph.write(scheduled, probes.data)
+        graph.write(scheduled, probes.schedule)
         recorders.add(ref .passes[cast(u32, ProbeStage.Schedule)])
 
-        .trace = trace
-        let traced = graph.addPass(.traceRayQuery ? "probe trace (hardware)" : "probe trace", .Compute)
-        graph.read(traced, result.irradiance)
-        graph.read(traced, result.visibility)
-        graph.write(traced, result.data)
-        readUpdateInputs(graph, traced, result)
+        let traced = graph.addPass(.traceRayQuery ? "probe trace (hardware)" : "probe trace", .Compute, queue)
+        graph.read(traced, probes.irradiance)
+        graph.read(traced, probes.visibility)
+        graph.write(traced, probes.data)
+        readUpdateInputs(graph, traced, probes)
         if .traceRayQuery and top.isValid()
         {
             graph.read(traced, top)
         }
 
-        if result.cache.isValid()
+        if probes.cache.isValid()
         {
-            graph.read(traced, result.cache)
+            graph.read(traced, probes.cache)
         }
 
-        graph.write(traced, result.rays)
+        graph.write(traced, probes.rays)
         recorders.add(ref .passes[cast(u32, ProbeStage.Trace)])
 
-        if result.cache.isValid()
+        if probes.cache.isValid()
         {
-            let cached = graph.addPass("probe radiance cache", .Compute)
-            readConstants(graph, cached, result)
-            graph.read(cached, result.rays)
-            graph.read(cached, result.data)
-            graph.read(cached, result.schedule)
-            graph.write(cached, result.cache)
+            let cached = graph.addPass("probe radiance cache", .Compute, queue)
+            readConstants(graph, cached, probes)
+            graph.read(cached, probes.rays)
+            graph.read(cached, probes.data)
+            graph.read(cached, probes.schedule)
+            graph.write(cached, probes.cache)
             recorders.add(ref .passes[cast(u32, ProbeStage.Cache)])
         }
-
-        if blendQueue == .Graphics
-        {
-            .declareBlend(graph, recorders, result, .Graphics)
-        }
-
-        return result
     }
 
     private func readConstants(graph: *RenderGraph, pass: GraphPass, probes: ProbeResources)
@@ -686,32 +694,23 @@ impl GlobalIllumination
         recorders.add(ref .passes[cast(u32, ProbeStage.Visibility)])
     }
 
-    // Release the probe work after camera culling, so the G-buffer and the blends
-    // become runnable at the same point on their respective queues.
-    mtd prepareAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources)
-    {
-        if probes.constants.isValid()
-        {
-            .handoff(graph, recorders, probes, "probe compute handoff")
-        }
-    }
-
     // Return the volume before shading reads it and the inputs before the next graphics upload.
-    mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources)
+    mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource)
     {
         if not probes.constants.isValid()
         {
             return
         }
 
-        .declareBlend(graph, recorders, probes, .Compute)
-        .handoff(graph, recorders, probes, "probe graphics handoff")
+        .handoff(graph, recorders, probes, top, "probe graphics handoff")
     }
 
-    private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, name: string)
+    private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, name: string)
     {
         let handoff = graph.addPass(name, .Barriers)
-        for resource in [probes.constants, probes.rays, probes.schedule, probes.irradiance, probes.visibility, probes.data]
+        let tracedTop = .traceRayQuery ? top : GraphResource{}
+        for resource in [probes.constants, probes.rays, probes.schedule, probes.irradiance, probes.visibility,
+                         probes.data, probes.cache, tracedTop] where resource.isValid()
         {
             graph.use(handoff, resource, .ImportState)
         }

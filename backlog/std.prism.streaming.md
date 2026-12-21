@@ -1558,3 +1558,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   writes no partial pack and leaves a shared cook running when
   another ticket still needs it.
 - Related: std.prism.streaming.003, std.prism.streaming.043
+
+### std.prism.streaming.055 — Service unsampled texture demand after the last rendered view
+
+- Evidence: frame-boundary streaming can finish planning from
+  the previous view before the new view publishes its demand.
+  `streamingNeedsService` checks loader work and prepared uploads,
+  but never checks whether the latest demand frame was sampled.
+  After one camera change into an already coarse asset, idle can
+  be reported before the texture upgrade is even requested.
+- Next: hold an older, empty plan until a new view has measured
+  demand, then drive service without another draw. Keep the
+  sampling generation pending until its demand is planned.
+- Done when: the new visible detail can arrive from that one
+  view sample and service reaches idle after the work settles.
+- Related: std.prism.streaming.003, std.prism.streaming.011
+
+### std.prism.streaming.056 — Keep prepared textures when the Vulkan transfer queue is full
+
+- Evidence: residency raises and drops take completed textures
+  from their preparation job before checking transfer capacity.
+  With all batches occupied, they release the new textures and
+  retry later, potentially repeating allocations and view creation
+  for the same valid replacement.
+- Next: occupy the transfer slots while a raise and a drop
+  finish preparation. Defer taking their textures until a slot
+  opens, while still publishing any completed transfer.
+- Done when: a stable replacement stays prepared across queue
+  contention and each change publishes once.
+- Related: std.prism.streaming.003, std.prism.streaming.015

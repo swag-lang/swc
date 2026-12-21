@@ -2659,3 +2659,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   one-sided and double-sided fixtures and is invariant to changes
   in shading normals.
 - Related: std.prism.gi.031, std.prism.gi.066
+
+### std.prism.gi.074 — Keep ReSTIR receiver reconstruction finite at the near plane
+
+- Evidence: `drawnSurface` accepts a covered depth of zero
+  and subtracts four from its unsigned float representation.
+  The result wraps to NaN and is unprojected and written to
+  the valid receiver record.
+- Next: make the nearward offset saturate in the legal depth
+  range. Exercise zero, the next four depth encodings and a
+  normal covered texel.
+- Done when: near-plane receivers yield finite positions and
+  normal emissive-light evaluation while the sky remains excluded.
+- Related: std.prism.gi.023

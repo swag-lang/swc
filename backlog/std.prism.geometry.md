@@ -935,3 +935,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both paths give matching roughness in face interiors,
   including base and clearcoat normal maps.
 - Related: std.prism.geometry.001, std.prism.geometry.008
+
+### std.prism.geometry.033 — Preserve deformation motion across cameras in a view batch
+
+- Evidence: `renderViews` uploads deformation for each camera.
+  Each upload advances the renderer-wide current and previous
+  palettes, even though all cameras read the same world pose.
+  The second view can compare the current joints or morph
+  weights to themselves and emit zero deformation motion.
+- Next: draw two static cameras across consecutive poses,
+  then swap camera order. Share the right palette pair across
+  the batch and account for views with different histories.
+- Done when: both cameras report the expected deformation motion
+  independent of drawing order.
+- Related: std.prism.geometry.023, std.prism.geometry.024

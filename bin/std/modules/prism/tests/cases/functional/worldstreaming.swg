@@ -2,6 +2,72 @@
 
 using Core, Core.Math
 
+struct CatalogReadSource
+{
+    memory: Streaming.MemorySource
+    reads:  Array!{Streaming.Pack.Range}
+}
+
+impl Streaming.ISource for CatalogReadSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    {
+        for read in reads
+        {
+            .reads.add({read.offset, read.size})
+        }
+
+        let memory: Streaming.ISource = ref .memory
+        memory.submit(reads, completions)
+    }
+}
+
+// Catalog metadata can fit in one pack chunk or cross a boundary. Each stored chunk
+// is fetched once, and bulk JSON reads stay grouped without fetching the image.
+#test
+{
+    var files = documentFiles()
+    const Chunk = cast(u64, Streaming.Pack.ChunkSize)
+    const Last:  [3] u32 = [0, 1, 3]
+    const Calls: [3] u64 = [1, 2, 3]
+    for minimum, scenario in [0_u64, Chunk - 24, 3 * Chunk]
+    {
+        let path  = writeWorldPack(ref files, "catalog.swagpack", 256, 20, minimumJsonBytes: minimum)
+        let bytes = expect File.readAllBytes(path)
+        let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+        let id    = index.find(WorldPack.Resource)
+        let span  = index.resourceChunks(id)
+        Swag.require(span.count > Last[scenario] + 1)
+
+        var source: CatalogReadSource
+        source.memory.add(path.toString(), bytes.toSlice())
+        let scene = expect WorldPack.readCatalog(ref index, id, path.toString(), ref source, {})
+        Swag.require(not scene.meshes[0].primitives[0].deferred.isEmpty())
+        Swag.require(scene.imageFiles.count == 1 and scene.imageFiles[0].size > Chunk)
+        Swag.require(source.reads.count == Calls[scenario])
+
+        let limit = index.chunk(span.first + Last[scenario])
+        for number in span.first to span.first + Last[scenario]
+        {
+            let chunk   = index.chunk(number)
+            var covered = 0_u32
+            for read in source.reads
+            {
+                let end = read.offset + read.size
+                Swag.require(end <= limit.fileOffset + limit.storedSize)
+                if read.offset <= chunk.fileOffset and end >= chunk.fileOffset + chunk.storedSize
+                {
+                    covered += 1
+                }
+            }
+
+            Swag.require(covered == 1)
+        }
+    }
+}
+
 // Mounts one pack while another may still be loading. Existing scene instances and catalog
 // indices survive while both packs deliver geometry and images from their own file ranges.
 #test

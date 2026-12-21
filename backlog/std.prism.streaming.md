@@ -1700,3 +1700,52 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   contract as an immediate switch and resumes when the target
   side becomes ready again.
 - Related: std.prism.streaming.030, std.prism.geometry.027
+
+### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
+
+- Evidence: the image residency planner spends the frame's upload
+  allowance on its first ready whole image even if the transfer
+  exceeds the allowance. If its allocation is refused or its
+  preparation or fence is still pending, lower-ranked deliveries
+  were already left out of the plan. The same decoded image can
+  take the first slot again on the next update.
+- Next: hold an oversized whole image at the head of the queue
+  with a per-image allocation refusal or a delayed fence. Let an
+  independent small texture tail fit and check its publication.
+- Done when: ready transfers can use the allowance left by a
+  blocked delivery, and the first actual transfer can still
+  exceed the allowance to make progress.
+- Related: std.prism.streaming.056, std.prism.streaming.059
+
+### std.prism.streaming.067 — Keep recent mesh levels when ranked requests leave room
+
+- Evidence: the fast mesh residency plan reserves room for recent
+  resident levels. When that plan exceeds the budget, the ranked
+  pass starts from proxies and only lists levels still in demand.
+  With 8 MiB left after the proxies, a 12 MiB requested level is
+  skipped and an unexpired 2 MiB retained level can be released
+  even though the full 8 MiB remains available.
+- Next: exercise this pair after the camera leaves the smaller
+  mesh's fine level. Give unexpired resident levels the space
+  left by ranked demand without scheduling reads for retention.
+- Done when: the recent level survives and the camera can return
+  to it without a reread, while a fitting in-demand upgrade can
+  still use the same space.
+- Related: std.prism.streaming.035
+
+### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
+
+- Evidence: the background classic mesh planner captures the
+  memory budget and the mesh and shadow error tolerances.
+  Publishing checks membership, level revision, stage and
+  priority, then immediately releases levels for each output
+  entry. Raising the budget before publication can still evict
+  a fine level that remains needed and fits the new budget.
+- Next: pause publication of a trim plan, raise the budget with
+  the camera fixed and then let it finish. Revalidate the policy
+  used by the plan before applying releases and publishing the
+  remaining budget for cluster pages.
+- Done when: neither eviction nor the reported cluster allowance
+  can come from an earlier budget or error policy, including when
+  the policy changes between two publication batches.
+- Related: std.prism.streaming.011, std.prism.streaming.045

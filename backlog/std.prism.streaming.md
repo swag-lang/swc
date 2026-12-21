@@ -1397,21 +1397,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   preserve correct ownership until they finish.
 - Related: std.prism.streaming.030, std.prism.streaming.031, std.prism.streaming.041
 
-### std.prism.streaming.046 — Skip cancelled mesh header jobs before worker dispatch
-
-- Evidence: a ready mesh prefix moves to `MeshHeaderQueue.waiting`.
-  Deactivating its cell clears the mesh's request identity,
-  but dispatch still sends the obsolete prefix to the worker.
-  The worker parses the index and hierarchy, and publication
-  discards the result only after the whole batch has run.
-- Next: remove obsolete waiting items and release their prefix
-  tickets before submitting a batch. Deactivate a set of meshes
-  with prepared prefixes while a header worker is occupied,
-  then queue one still-visible mesh.
-- Done when: cancelled prefixes release their staging without
-  parsing and the visible mesh installs normally.
-- Related: std.prism.streaming.003, std.prism.streaming.039
-
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
 - Evidence: a scene reload clears streamed entries and retains
@@ -1456,7 +1441,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   a bounded merge or an urgent allowance.
 - Done when: the newly visible base can advance before the old
   batch drains and background deliveries still make progress.
-- Related: std.prism.streaming.003, std.prism.streaming.046
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
 

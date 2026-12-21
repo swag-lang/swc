@@ -1367,7 +1367,6 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
-                view.document.cellCaption.markActive(.marksActiveCell(view.document))
             }
         }
         else

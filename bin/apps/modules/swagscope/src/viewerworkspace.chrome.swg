@@ -669,23 +669,46 @@ impl ViewerWorkspace
         return rect
     }
 
-    // Reports whether `document` is the cell the keyboard works in, which a grid marks in Arc:
-    // a rule along the cell's own top edge and its name in the reading line.
+    // Reports whether `document` is the cell the keyboard works in, which a grid marks with a
+    // quiet frame around the whole cell, and with nothing else.
     mtd marksActiveCell(document: *ViewerWindow)->bool
         => .isTiled() and .usesCellCaptions() and not .focusOnGrid and .activeDocument() == document
 
-    // The Arc rule along the top edge of the active cell. It lies on the cell's own gutter, flush
-    // with its document, so it belongs to that cell rather than to the strip or the seam above it,
-    // and never covers what the cell shows.
-    mtd activeCellRule(content: Math.Rectangle)->Math.Rectangle
+    // The thickness of the frame around the active cell: the line the charter gives a selected
+    // cell.
+    const ActiveCellFrameSize = 1.5
+
+    mtd activeCellFrameSize()->f32 => ActiveCellFrameSize
+
+    // The ink of the frame around the active cell: Arc taken halfway to the ground. The frame only
+    // says where the keyboard works, so it stays quiet beside what the cells show.
+    mtd activeCellFrameColor()->Color
     {
-        if content.isEmpty()
+        let colors = .themeColors()
+        return Color.lerpRgb(colors.ground, colors.arc, 0.5)
+    }
+
+    // The slot of the active cell: the whole cell between the seams that part it from its
+    // neighbours, from the strip down, gutter included.
+    mtd activeCellSlot(scene: *const ViewerScene)->Math.Rectangle
+        => .gridCellRect(scene, .vacancy ? .vacantCell : scene.cellOf(scene.active))
+
+    // Frames the active cell just inside its slot, flush with the seams around it. The frame is
+    // painted over the cell, whatever it shows, a document, a folder, a film or nothing yet, so it
+    // reads the same in every cell.
+    mtd paintActiveCellFrame(painter: *Painter, cell: Math.Rectangle)
+    {
+        if cell.isEmpty()
         {
-            return {}
+            return
         }
 
-        let size = .themeMetrics().tabItem_RailSize
-        return {content.x, content.y - size, content.width, size}
+        let size = .activeCellFrameSize()
+        let ink  = .activeCellFrameColor()
+        painter.fillRect(cell.x, cell.y, cell.width, size, ink)
+        painter.fillRect(cell.x, cell.bottom() - size, cell.width, size, ink)
+        painter.fillRect(cell.x, cell.y + size, size, cell.height - 2 * size, ink)
+        painter.fillRect(cell.right() - size, cell.y + size, size, cell.height - 2 * size, ink)
     }
 
     mtd paneFocusRect(content: Math.Rectangle)->Math.Rectangle
@@ -740,8 +763,7 @@ impl ViewerWorkspace
             let inset   = metrics.floating_Inset
             if .marksActiveCell(.activeDocument())
             {
-                let rect = .vacancy ? .vacancy.position : .viewRect(scene, scene.active)
-                painter.fillRect(.activeCellRule(rect), colors.arc)
+                .paintActiveCellFrame(painter, .activeCellSlot(scene))
             }
 
             if scene.maximized

@@ -848,6 +848,13 @@ internal impl MeshStreaming
 
         mesh.awaitingClusters = false
         mesh.stage = .Levels
+
+        // The rotating demand slice may skip this mesh on the last service
+        // step. Issue its first drawable level while the header is live.
+        if mesh.resident == mesh.levels.count
+        {
+            .updateLevels(index)
+        }
     }
 
     // Handles the failed read of levels of a primitive: its pack is deleted and the primitive

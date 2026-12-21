@@ -2078,22 +2078,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   failure never keeps retrying indefinitely.
 - Related: std.prism.streaming.034, std.prism.streaming.092
 
-### std.prism.streaming.101 — Request base geometry after the final pack header installs
-
-- Evidence: installing a valid mesh header records a target
-  level but does not request it. A rotating slice of at most
-  64 active meshes follows demand later in the service step.
-  If that slice misses the last newly installed mesh, the
-  idle check sees no pending loads or headers and can stop
-  service before its first geometry request exists.
-- Next: let the last header complete for a mesh just outside
-  the next request slice, then continue with service calls
-  alone. Queue that base request at installation or keep
-  service active while a required request is still unissued.
-- Done when: a visible pack with a completed header reaches
-  its first drawable level without requiring a new draw.
-- Related: std.prism.streaming.055, std.prism.streaming.089
-
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
 - Evidence: when a mesh delivery becomes drawable, Vulkan

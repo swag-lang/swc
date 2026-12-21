@@ -67,3 +67,30 @@ using Core
     Swag.require(streaming.loader.state(stale) == .Released and streaming.loader.state(live) == .Released)
     Swag.require(streaming.loader.stats().stagingBytes == 0)
 }
+
+// The last header can be outside the next 64 entries visited for demand.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 0)
+    let parts: [1] [..] const u8 = ["mesh"]
+    writer.add(cast(u32, CookedSection.MeshBuffers), MeshCook.Resource, parts)
+    let bytes = writer.finish()
+    var files: Streaming.MemorySource
+    files.add("last", bytes.toSlice())
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.meshes.resize(65)
+    let mesh = ref streaming.meshes[64]
+    mesh.stage = .Header
+    var header = MeshPackHeader{mesh: 64}
+    let pack = Memory.new!{Streaming.Pack.Source}()
+    pack.open(index, "last", ref files, localCook: false, directLocalRead: false)
+    header.pack = pack
+    header.levels.add({part: index.part(index.find(MeshCook.Resource), 0), indexCount: 3, bytes: 4})
+    streaming.installHeader(ref header)
+    let request = mesh.levels[0].request
+    Swag.require(request.isValid())
+    streaming.loader.waitFor(request)
+    Swag.require(cast(string, streaming.loader.data(request)) == "mesh")
+}

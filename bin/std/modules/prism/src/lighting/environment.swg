@@ -238,7 +238,7 @@ private struct FilterConstants
 // an equirectangular radiance image into an [[Prism.Environment]]. The `record` methods put each
 // step in a command list, so that a reflection or lighting probe that draws its own radiance cube
 // prefilters it with the same passes, inside its frame. Baking projects the diffuse light in
-// compute when storage textures are supported. The recording methods also work without compute.
+// compute on Vulkan with storage textures. The recording methods also work without compute.
 //
 // With [[Prism.EnvironmentBakerOptions.cache]], the baker publishes the BRDF table and each
 // environment it bakes to that cook cache, and reads them back instead of computing them
@@ -337,7 +337,8 @@ impl EnvironmentBaker
         result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false, name: "equirect.frag")
         result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false, name: "specular.frag")
         result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true, name: "irradiance.frag")
-        if features.compute and features.storageTextures
+        // Preserve the scalar summation order of CPU reference images.
+        if device is VulkanDevice and features.compute and features.storageTextures
         {
             let projection = passSource(cast(string, IrradianceShader), true, true)
             result.projection = try device.createComputePipeline({shaders: {glslCompute: projection, name: "irradiance.comp"},
@@ -673,7 +674,7 @@ impl EnvironmentBaker
     // Creates the 9 by 1 texture that receives spherical-harmonic coefficients.
     func createIrradiance(device: IDevice)->TextureHandle fail
     {
-        return try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true, storage: device.features().compute and device.features().storageTextures}, [])
+        return try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true, storage: device is VulkanDevice and device.features().compute and device.features().storageTextures}, [])
     }
 }
 

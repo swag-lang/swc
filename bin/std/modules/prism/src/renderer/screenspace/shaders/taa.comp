@@ -208,7 +208,7 @@ void main()
     // The resolved color history stays on the unjittered grid. Depth, written by the
     // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
-    vec2 previousDepthUV = previousRasterUV(view, uv, motion);
+    vec2 previousDepthUV = previousRasterUV(view, uv, motion, pc.previousDepth);
     // At a stationary silhouette, jitter intentionally samples both surfaces. A full
     // depth rejection there would replace the accumulated edge with a new raw sample.
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));

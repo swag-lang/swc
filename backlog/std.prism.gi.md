@@ -3073,3 +3073,49 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   as it reaches the reflection input, while unrelated glossy
   history keeps accumulating.
 - Related: std.prism.gi.109, std.prism.gi.126
+
+### std.prism.gi.131 — Measure probe focus from the geometry snapshot used for tracing
+
+- Evidence: an asynchronous proxy publication updates the
+  CPU primitive and BLAS arrays before it can replace the
+  matching GPU tables and CPU placements. A camera change can
+  force a focus measurement during that interval. Its rays
+  traverse the old CPU top level using the new primitive data.
+- Next: hold the transfer that withdraws a nearby proxy wall
+  with a more distant surface behind it. Rotate the camera
+  slightly before the transfer completes and compare the
+  focus hit with the geometry published for that frame.
+- Done when: focus and tracing agree during the transfer and
+  the new geometry affects focus once it is published.
+- Related: std.prism.gi.050, std.prism.gi.124
+
+### std.prism.gi.132 — Preserve transparent metal visibility when emissive geometry is present
+
+- Evidence: any traced emitter switches metallic transparent
+  receivers from multiplying the coverage of the first four
+  partial blockers to a stochastic nearest-hit trace. A lone
+  25 percent film changes from 0.75 visibility to a binary
+  result per ray even when the added emitter is out of reach.
+- Next: compare the raw short-ray visibility through that
+  film with and without a remote emitter, including a view
+  with temporal accumulation disabled. Keep a nearby emitter
+  as a reflected-emission control.
+- Done when: a remote emitter leaves the short visibility
+  stable and reachable emission still appears in the metal.
+- Related: std.prism.gi.127, std.prism.materials.001
+
+### std.prism.gi.133 — Refresh reflection history when a streamed proxy changes the hit
+
+- Evidence: proxy publication advances the traced scene's
+  geometry revision. The reflection edit age sees lights and
+  environment only, while temporal acceptance follows the
+  receiver's depth and motion. A stationary broad reflection
+  can retain the old hit after an off-screen proxy changes
+  what the traced rays see.
+- Next: settle a stationary rough reflection of a distant
+  blue surface. Stream a nearer red surface into that reflection
+  outside the camera, with fixed lights and probes. Compare
+  the raw and filtered signals with a proxy outside the lobe.
+- Done when: the history responds to a changed traced target
+  and still accumulates on reflectors unaffected by the upload.
+- Related: std.prism.gi.126, std.prism.gi.130

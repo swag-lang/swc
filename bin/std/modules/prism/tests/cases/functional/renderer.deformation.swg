@@ -327,6 +327,52 @@ using Core, Core.Math
     }
 }
 
+// Refresh replaces raw poses with final matrices for every placement. The frame upload
+// must use those matrices directly even when the inverse bind moves a vertex.
+#test
+{
+    var scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    const NodeIndex = 0_u32
+    let skinIndex = scene.nodes[NodeIndex].skin
+    let joint     = scene.skins[skinIndex].joints[0]
+    scene.skins[skinIndex].inverseBindMatrices[0] = Matrix4x4.createTranslation({3, 0, 0})
+    scene.nodes[NodeIndex].instances.add([Transform3.Identity, Transform3.Identity])
+
+    var device: RecordingDevice
+    device.featureSet.compute = false
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    expect renderer.upload(ref scene)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let instances: [2] InstanceHandle = [world.instancesOf(NodeIndex)[0], world.instancesOf(NodeIndex)[1]]
+    var poses:     [8] Matrix4x4
+    for ref pose in poses
+    {
+        deref pose = Matrix4x4.createIdentity()
+    }
+
+    for instance in instances
+    {
+        world.setJointPoses(instance, skinIndex, poses)
+        Swag.require(world.jointSkin(instance) == skinIndex)
+    }
+
+    scene.nodes[joint].translation = {0, 5, 0}
+    world.refresh(ref scene, [joint])
+    expect renderer.deformation.uploadFrame(ref device, ref world)
+    let buffer = renderer.deformation.frameArray().elements.buffer
+    let frame  = cast([*] const Vector4, cast([*] const void, unwrap device.contents[buffer.id - 1].buffer))
+    for instance in instances
+    {
+        let first = world.deformationOf(instance.slot).joints
+        Swag.require(frame[first] == Vector4{1, 0, 0, 3} and frame[first + 1] == Vector4{0, 1, 0, 5})
+        Swag.require(world.jointSkin(instance) == NoSkin)
+    }
+
+    Swag.require(renderer.deformation.palettes.isEmpty())
+}
+
 // Animated instances give the render world joint poses; the frame upload lists them, one record
 // per instance naming its range and its skin's inverse bind matrices, and the palette pass
 // completes them in a compute dispatch recorded before any draw.

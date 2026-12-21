@@ -1243,19 +1243,3 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: each group resolves its view range once and
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
-
-### std.prism.geometry.063 — Clear the joint-pose flag when refreshing final skin matrices
-
-- Evidence: `setJointPoses` marks the joint range for inverse
-  bind completion. An extracted-scene refresh writes already
-  completed skin matrices into the range, including the copies
-  for instanced placements, but leaves that flag set. Palette
-  preparation then applies the inverse bind a second time.
-- Next: give a live extracted instance raw poses with a
-  nonidentity inverse bind, then refresh a joint from the
-  authored scene. Check the source placement and its sibling
-  with both CPU and GPU palette completion.
-- Done when: the refreshed palette applies each inverse bind
-  exactly once and current culling bounds still match the
-  rendered pose.
-- Related: std.prism.geometry.040

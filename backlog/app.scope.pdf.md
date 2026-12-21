@@ -132,3 +132,14 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 - Done when: a reader can identify each value's source and any disagreement, inspect the
   original packet, and open a file whose optional metadata is absent or unreadable.
 - Related: std.gui.pdf.018
+
+### app.scope.pdf.013 — Search and copy text on scanned pages
+
+- Evidence: a scanned PDF page is a picture without a text layer, so search and copy find nothing
+  on it.
+- Next: detect pages without extractable text, recognize them with std.neural.012 on request or
+  during indexing, and give the recognized lines to the page's search and selection as an
+  invisible layer over the scan.
+- Done when: searching a word on a scanned page highlights it, copying returns the recognized
+  text in reading order, and recognized pages are marked as such.
+- Related: std.neural.012, app.scope.search.004

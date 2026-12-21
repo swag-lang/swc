@@ -55,6 +55,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.pdf.md](app.scope.pdf.md) | Swag Scope PDF viewer |
 | [app.scope.pptx.md](app.scope.pptx.md) | Swag Scope PPTX viewer |
 | [app.scope.rtf.md](app.scope.rtf.md) | Swag Scope RTF viewer |
+| [app.scope.search.md](app.scope.search.md) | Swag Scope content search across files |
 | [app.scope.subtitle.md](app.scope.subtitle.md) | Swag Scope subtitle viewer |
 | [app.scope.table.md](app.scope.table.md) | Swag Scope table viewer |
 | [app.scope.text.md](app.scope.text.md) | Swag Scope plain text viewer |
@@ -91,6 +92,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.gui.md](std.gui.md) | `std/gui` |
 | [std.gui.pdf.md](std.gui.pdf.md) | PDF engine and view in `std/gui` |
 | [std.net.md](std.net.md) | `std/net` |
+| [std.neural.md](std.neural.md) | `std/neural` local neural network inference |
 | [std.ogl.md](std.ogl.md) | OpenGL bindings and context dispatch (`Pixel.Ogl`, in `std/pixel`) |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |

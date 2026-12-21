@@ -606,6 +606,7 @@ products.
   or an optional local engine without changing the command.
 - Done when: the command returns text through the provider on Windows, absence is reported
   honestly, and capture/editor code imports no Windows OCR type.
+- Related: std.neural.012, app.capture.048
 
 ### platform.portability.070 — Scrolling capture has no portable scroll-driving backend
 

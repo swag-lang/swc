@@ -2546,20 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
-
-- Evidence: `FocusRay.trace` has 768 visits and traverses children
-  in node order. A farther branch can spend the budget before a
-  closer child is visited, and the focus estimator consumes the
-  partial depth as if it were the nearest hit.
-- Next: visit intersecting children by entry depth and distinguish
-  budget exhaustion when an unvisited branch may still win.
-  Swap the child order in a fixture with a cheap near surface
-  and a dense overlapping far branch.
-- Done when: swapping siblings does not move the probe focus
-  toward a farther hit and per-ray work remains bounded.
-- Related: std.prism.gi.031
-
 ### std.prism.gi.067 — Keep directional gather entries tied to their probe lifetime
 
 - Evidence: the world directional gather stamps entries with
@@ -2645,20 +2631,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the rear face contributes its attenuation in both
   trace modes regardless of how the mesh groups the faces.
 - Related: std.prism.gi.019, std.prism.gi.071
-
-### std.prism.gi.073 — Use triangle facing when selecting probe focus receivers
-
-- Evidence: `FocusRay.trace` culls a one-sided triangle by the
-  sum of its vertex normals. A grazing ray can hit the front
-  face in the raster and miss it in the focus calculation when
-  those shading normals lean toward the ray.
-- Next: select the side using triangle winding, including the
-  renderer's convention on mirrored instances. Place a grazing
-  face before a distant wall and vary only the vertex normals.
-- Done when: the focus depth agrees with raster facing for
-  one-sided and double-sided fixtures and is invariant to changes
-  in shading normals.
-- Related: std.prism.gi.031, std.prism.gi.066
 
 ### std.prism.gi.074 — Keep ReSTIR receiver reconstruction finite at the near plane
 

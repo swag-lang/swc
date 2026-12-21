@@ -828,6 +828,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   One `traced scene update` call occupied the Prism Device thread for 47.3 ms.
   The longer transfer events span asynchronous work. Attribute the CPU time to
   proxy insertion, compaction, and snapshot preparation before changing the budgets.
+  At `8d1bcfe63c`, 387 frames averaged 34.0 fps and took 78.4 ms at p99,
+  with a 107.4 ms maximum. Traced scene update still reached 46.1 ms.
+  All mesh and texture decode scopes ran on their dedicated loader threads.
 - Texture preparation: Vulkan creates streamed images and views on a device executor. The render
   thread admits bounded batches of ready replacements. Retirement waits for the GPU timeline and
   sends native destruction back to the executor. Across three paced lavapipe runs of all 405
@@ -2459,6 +2462,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the recording still shows missing road and facade sections.
   A separate run without capture or Vulkan validation at
   `2beef33551` peaked at 500 of 1150 and ended at 0 of 147.
+- On `8d1bcfe63c` the separate cold profile peaked at 153 of
+  984 and ended at 0 of 147. In a SwagCapture run from the
+  same scooter camera without Vulkan validation, the road
+  was still flat in frame 60 while the HUD reported 757 of
+  757 visible meshes streamed and material shaders were
+  compiling. The pavers appear in later frames and the left
+  hedge is visible as the camera passes it. The stream count
+  alone does not establish when the road first draws.
 - Next: trace the first submitted draw and each subsequent
   change of representation by primitive for the left hedge
   and nearby pavement. Compare identical camera poses and

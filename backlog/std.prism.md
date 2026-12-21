@@ -840,8 +840,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
   compute queue when available. Independent graphics passes can submit ahead of the first pass
   that waits on compute. A consumer waits for its latest required producer on each queue,
-  allowing later independent producer work to overlap. Ray scene builds, probe scheduling
-  and tracing, and the G-buffer run on graphics. In a multi-view batch, ray builds read uploads and reuse
+  allowing later independent producer work to overlap. Ray scene builds and the G-buffer run on
+  graphics. In a multi-view batch, ray builds read uploads and reuse
   acceleration structures read by earlier views on that queue. On Sponza's atrium at 640x360 High, lavapipe spends
   about 60 ms tracing probes and 51 ms drawing the G-buffer. It exposes one queue.
   On first use of an imported resource the graph starts on the consuming queue. Its wait list
@@ -864,6 +864,15 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   and display rate falls from 17.39 to 16.98 FPS. The Vulkan queue comparison matches pixels
   over repeated probe updates and passes synchronization validation. The asynchronous path
   provides the cross-queue handoff needed to investigate the rest of the probe update.
+- Evidence: on Intel Arc, the full probe update now starts on compute as soon as the ray scene is
+  ready. The Vulkan ray tables, acceleration structures, material textures and environment radiance
+  support concurrent reads. The graphics handoff orders uploads and builds before tracing, and the
+  return orders lighting and the next frame's writes after tracing. At the same fixed Bistro Scooter
+  camera, 1328x747 High, after 146 textures settled, the hardware trace overlapped the G-buffer by
+  4.51 ms at the median across 213 frames. Its timed pass grew from 1.74 to 5.48 ms. The full GPU
+  frame fell from 59.85 to 56.67 ms at the median and from 66.21 to 62.95 ms at p90. The display rate
+  rose from 16.41 to 17.21 FPS (+4.9%). The stabilized captures differed by 0.70 luminance levels
+  on a 255-level scale. The Vulkan queue test compares exact pixels for software and hardware rays.
 - Baseline: before moving the blends, every timed pass of a Release Vulkan Crytek Sponza
   camera orbit at 1280x720 on Intel Arc ran on graphics and the median GPU
   extent was 25.7 ms. The pool reuses lifetimes in declaration order, and the first use of a
@@ -878,9 +887,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Next: carry the queue and completion ticket of imported resources across uploads
   and frames, including separate color and depth ownership for targets. Validate
   upload-to-build and previous-frame read-to-rebuild dependencies for the ray scene
-  on distinct queue families. Trace inputs that the G-buffer also reads need shared
-  queue access to overlap the probe trace with geometry. Measure the submission cost
-  and total GPU extent to establish a frame-time gain. Keep the
+  on distinct queue families. Measure submission cost and the full GPU frame on Sponza
+  and while streaming. Keep the
   gather cache refreshes outside this frame's shading
   dependencies by waiting at their first reader in the next frame.
   Heaps only grow, so a resize keeps the largest heap; resources used on several queues are not

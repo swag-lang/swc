@@ -384,7 +384,7 @@ acting on an entry that proposes a boundary change.
   Resource loading does not need a graph edge to an external completion: `Prism.Streaming.Loader`
   advances its requests on the threads that finish their stages and delivers them through
   `pump`, which a frame job calls, so a frame picks up a finished load the frame it completes
-  without waiting (std.prism.024).
+  without waiting (std.prism.streaming.001).
 - Next: let a job depend on an external completion (a GPU submission or a `Swag.Task`) without
   blocking a worker, for a frame job that must start after such an event within the same frame;
   record per-job timing on demand; take node storage without the graph mutex.
@@ -435,7 +435,7 @@ acting on an entry that proposes a boundary change.
 ### std.core.070 — Hash fixed arrays of four or eight bytes
 
 - Evidence: using a pair of vertex indices as a key in Prism's cluster cooker
-  (std.prism.012) made `HashTable!{[2] u32, u32}.findOrAdd` fail with
+  (std.prism.geometry.001) made `HashTable!{[2] u32, u32}.findOrAdd` fail with
   `sema_err_bit_cast_invalid_type` in `Hash.hash32`. The eight-byte fallback bit-casts an
   array to a scalar. Prism uses a struct with named endpoints.
 - Next: handle fixed arrays before the scalar bit casts in `crypto/hash32.swg` and check

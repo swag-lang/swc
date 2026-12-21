@@ -7,7 +7,7 @@ streams assets depends on Prism, so a later cooker finds the pipeline wherever P
 module of its own only made Vulkan depend on it. The shader cache moved with it
 (`Prism.ShaderCache`), so Vulkan depends on core alone again. Vulkan and SoftGpu have since joined Prism too. The entries below keep their
 identifiers and describe the pipeline as it was decided. Renderer residency and Prism's cookers
-stay in [std.prism.md](std.prism.md) (std.prism.024); the task graph a frame runs on stays in
+stay in [Prism streaming](std.prism.streaming.md#stdprismstreaming001--stream-resources-by-priority-with-mipmaps-and-levels-of-detail); the task graph a frame runs on stays in
 [std.core.md](std.core.md). [README.md](README.md) has the whole layout.
 
 Read [design-swag-bin-modules](../.agents/skills/design-swag-bin-modules/SKILL.md) before
@@ -83,7 +83,7 @@ acting on an entry that proposes a boundary change.
     the key never depends on whether the cooker could run. `GraphOptions.concurrent` off runs the
     graph on the caller's thread, for a caller that must not help the pool with unrelated work
     (a frame thread, a cook thread of its own).
-  - Shaders (built, std.prism.024 Stage 4b): `Prism.ShaderCache` is a `Prism.Cook` cache. A stage is an
+  - Shaders (built, std.prism.streaming.001 Stage 4b): `Prism.ShaderCache` is a `Prism.Cook` cache. A stage is an
     asset of the `shader` cooker: its key hashes the text, the dialect, the stage, the defines of
     the permutation, the target environment (`vulkan1.3 spirv1.6`), the compiler name and version
     (shaderc and its library version) and the device features that change the prelude
@@ -118,7 +118,7 @@ acting on an entry that proposes a boundary change.
   sharing a texture: six cooks cold, six hits warm through the manifests, a changed leaf cooks
   exactly its three ancestors as the reverse index predicts; declared, discovered and self
   cycles; a failing child; an unknown asset). Prism's texture, mesh and environment cookers use
-  it (std.prism.024). MD5 runs at about 600 MB/s on one core; hashing FlightHelmet's 17 files
+  it (std.prism.streaming.001). MD5 runs at about 600 MB/s on one core; hashing FlightHelmet's 17 files
   (48.4 MB) takes 0.23 s and Sponza's 71 (52.7 MB) 0.29 s cold, and the warm check of the same
   files against the index 46 and 132 us (about 2 us a file).
 - Evidence (availability and shaders): `cookgraph.swg` covers a lookup-only graph and an
@@ -140,13 +140,13 @@ acting on an entry that proposes a boundary change.
 - Done when: a tool cooks a whole scene ahead of time. (A shader missing from the shipped set
   compiling through the cook cache while its fallback draws, and a second machine reading the
   shared tier and cooking nothing, are done.)
-- Related: std.assets.002, std.core.064, std.prism.019, std.prism.024
+- Related: std.assets.002, std.core.064, std.prism.materials.001, std.prism.streaming.001
 
 ### std.assets.002 — Batch OS reads on every platform
 
 - Evidence: `Prism.Streaming.FileSource` submits batches to an `io_uring` ring on Linux
   (`src/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
-  the pack source above it do not change with the backend (std.prism.024, Stage 6). What
+  the pack source above it do not change with the backend (std.prism.streaming.001, Stage 6). What
   remains, measured or designed there:
   - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
     `filesource.win32.swg`, which today only reports that it has none (so `Automatic` uses the
@@ -174,7 +174,7 @@ acting on an entry that proposes a boundary change.
   - Fixed buffers: the staging arenas are not registered with the ring (`IORING_REGISTER_BUFFERS`,
     `IORING_OP_READ_FIXED`). A read through the page cache pins nothing, so registration only
     saves the per-read page pinning of direct reads, which already cost 4 to 5 times less CPU than
-    cached ones (std.prism.024, Measured, stage 6 staging). Registering needs a contract between
+    cached ones (std.prism.streaming.001, Measured, stage 6 staging). Registering needs a contract between
     the memory owner and the source (a sparse table updated with
     `IORING_REGISTER_BUFFERS_UPDATE` as blocks are allocated and before they are freed, since a
     registration keeps the old pages); measure it on a real NVMe device with direct reads on
@@ -186,11 +186,11 @@ acting on an entry that proposes a boundary change.
   - Decodes: each decode is a task of its own on the runtime pool, about 5 us of CPU and up to a
     context switch per small read (4 KiB reads with a trivial decode: 7 us per read against 2 us
     without one); batching the decodes of small ranges into one task would remove most of it.
-  - Large cached reads are copied on the ring thread alone (std.prism.024, Measured); a second
+  - Large cached reads are copied on the ring thread alone (std.prism.streaming.001, Measured); a second
     ring per source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
   - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
 - Next: the Windows I/O ring on a Windows host, run through the same `functional/streaming`
   tests on both backends; then measure direct reads and fixed buffers on a real NVMe device.
 - Done when: every desktop target reads through a batched kernel queue, and direct reads are on
   for packs wherever they measure faster.
-- Related: std.assets.001, std.prism.024
+- Related: std.assets.001, std.prism.streaming.001

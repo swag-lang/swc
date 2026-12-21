@@ -23,11 +23,11 @@ The terrain fits in one view. At roughly 50 million triangles, raising the tile 
 to 1,024 raised median CPU culling from 0.002 to 0.010 ms, draw preparation from 0.011 to
 0.054 ms, and recording from 0.043 to 0.109 ms. The two grids use different tessellation and
 the GPU medians vary. Both runs remained GPU-bound and landed below 30 frames/s. Scope
-presentation, streaming and varied production geometry still need coverage for std.prism.012.
+presentation, streaming and varied production geometry still need coverage for std.prism.geometry.001.
 
 The light grids have the same 100 × 100 m footprint. The 10,000-light grid spent 1.07 / 1.58 ms
 on CPU clustering and 49.20 / 62.23 ms in the forward pass. GPU cluster construction remains open.
-This workload identifies light shading as the largest cost at the tested density for std.prism.022.
+This workload identifies light shading as the largest cost at the tested density for std.prism.shadows.001.
 
 The Fox runs advance an independent looping clip on each instance and upload the new joint
 palettes every frame. At 1,000 instances, pose evaluation took 1.40 / 1.79 ms and palette upload

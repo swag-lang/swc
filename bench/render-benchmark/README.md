@@ -7,8 +7,9 @@ The harness renders a ladder of published 3D scenes with Prism and with a refere
 Khronos glTF Sample Viewer, from the same camera, at the same size and under the same lighting
 settings. It scores each Prism frame against the reference with PSNR, SSIM, NVIDIA FLIP and the
 silhouette IoU, and records import, first-frame and steady-frame times. It measures where Prism
-stands and whether a change moves it forward. The roadmap that this ladder measures is
-std.prism.018 to std.prism.026 in [backlog/std.prism.md](../../backlog/std.prism.md).
+stands and whether a change moves it forward. The benchmark roadmap covers reference
+scenes, image comparisons and renderer validation.
+[Prism validation backlog](../../backlog/std.prism.validation.md#stdprismvalidation001--measure-prism-against-a-ladder-of-reference-scenes-and-other-engines)
 
 ## Corpus
 
@@ -70,9 +71,10 @@ It also gives 125 of its 132 materials the same spatially constant roughness of 
 Use the material references below when judging more varied glossy and fabric responses.
 [glTF occlusion semantics](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#additional-textures-occlusion)
 
-The 986 MB measurement in the [Prism backlog](../../backlog/std.prism.md) used the
-workstation's `amazon-lumberyard-bistro-exterior.glb`. To reuse that input, transfer it to a
-directory outside the Cloud checkout and set `scene` to its absolute path.
+The 986 MB measurement used the workstation's `amazon-lumberyard-bistro-exterior.glb`.
+To reuse that input, transfer it to a directory outside the Cloud checkout and set `scene`
+to its absolute path.
+[Prism shadow backlog](../../backlog/std.prism.shadows.md#stdprismshadows006--make-the-cost-of-the-virtual-shadow-pages-follow-what-moves)
 
 The FBX2glTF exterior stores the foliage cutouts in the base color alpha channel but marks
 the leaf cards opaque. For visual comparisons, produce a separate copy and load that same
@@ -667,7 +669,7 @@ Run `prepare --corpus "$bench/corpus" --fixture sponza` to fetch the architectur
 `report.html` to `--output`. `--fixture`, `--rig` and `--camera` select views; `--width`,
 `--height` and `--spp` override the image size and the pinned sample count for a quick local run,
 and are part of the cache key. `--prism-option=-screen-space --prism-option=true` runs the views
-with Prism's screen-space occlusion, reflections and diffuse light (std.prism.023), which the
+with Prism's screen-space occlusion, reflections and diffuse light (std.prism.gi.001), which the
 direct frames leave out, and `--prism-option=-traced-reflections --prism-option=true` adds the
 reflections traced through the scene to them; `--prism-option=-gi --prism-option=true` runs
 them with Prism's probe volume, which the direct frames leave out too. `-samples n` sets the

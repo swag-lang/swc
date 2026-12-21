@@ -2,7 +2,7 @@
 
 Produced by [`bench/render-benchmark`](../README.md).
 
-These measurements answer the request in backlog std.prism.012: cut error and page residency
+These measurements answer the request in backlog std.prism.geometry.001: cut error and page residency
 under camera motion on the close chessboard view of Vitrine, and GPU culling and the visibility
 buffer on the same scene. Every number below comes from lavapipe (Mesa llvmpipe, LLVM 20.1.2,
 256-bit) on a Linux cloud host with 4 cores shared with other work. The load average was 9.6 to
@@ -255,7 +255,7 @@ Image difference against forward per frame, 230,400 pixels:
 | Mean absolute difference per channel | 0.36 codes | 0.48 codes |
 
 Most differing pixels are off by a code or two. This is consistent with the gradient
-difference (analytic against quad derivatives) found on the smaller fixtures in std.prism.028.
+difference (analytic against quad derivatives) found on the smaller fixtures in std.prism.materials.003.
 The test does not locate the large differences in the image.
 
 ## After per-cluster residency (8ea6f5cc)
@@ -443,7 +443,7 @@ change was not kept: it holds a classic level and the clusters that replace it a
   as the CPU cut, and draws instances at their coarsest classic level in 8 orbit frames (up to
   41 px) and the coarse board for 3 frames of the jump.
 - Clusters raise recorded draws about 2.5 times (about 656 against 265 in the orbit), one draw
-  per cluster run. This is the case for the multi-draw and GPU cut work in std.prism.012.
+  per cluster run. This is the case for the multi-draw and GPU cut work in std.prism.geometry.001.
 - The chessboard's root page is 5.0 MB, and its classic chain has only 3 levels. A large flat
   mesh simplifies poorly under the current error bound.
 - GPU culling and occlusion are exact but do not pay off at 86 instances. Occlusion culls almost

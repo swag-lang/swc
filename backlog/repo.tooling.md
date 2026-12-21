@@ -126,4 +126,4 @@ being compiled by it.
 - Next: add a `shaderc` probe on both hosts, tag the tests that compile shaders `needs.shaderc`,
   and print the same skip line.
 - Done when: a host without shaderc reports those tests skipped and every other test passes.
-- Related: std.prism.083
+- Related: std.prism.validation.003

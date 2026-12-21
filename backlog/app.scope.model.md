@@ -140,7 +140,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   exposed the weak HDR fill in the shadows. The bundled panorama now scales with the brightest
   visible directional light in the scene. A user-supplied panorama keeps its own radiance.
 - Next: offer panoramas in the model's folder and panoramas dropped on the model.
-- Related: std.prism.019
+- Related: std.prism.materials.001
 
 ### app.scope.model.010 — Check temporal lighting in the live model viewer
 

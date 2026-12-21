@@ -1,0 +1,321 @@
+# Prism validation and benchmarks
+
+Reference images, benchmark scenes, software oracles, and renderer test coverage.
+
+[Prism backlog](std.prism.md)
+
+### std.prism.validation.001 — Measure Prism against a ladder of reference scenes and other engines
+
+- Evidence: `bench/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
+  repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
+  reference image) in seven tiers: conformance, assets, animation, materials, lighting,
+  showcase and streaming. `run.py prepare` fetches them into an external corpus. `run.py run`
+  renders each scene with the `prismbench` driver and with the engine of the Khronos glTF Sample
+  Viewer (npm `@khronosgroup/gltf-viewer` 1.2.0 in Playwright's headless Chromium, pinned
+  Cannon_Exterior environment, image-based lighting, Khronos PBR Neutral tone mapping, cached per
+  scene by manifest, viewer version and settings), from one explicit camera that the manifest
+  owns. It scores each Prism frame with FLIP (LDR), SSIM, PSNR and the silhouette IoU, records
+  import, first-frame and median frame times, and writes a sortable report per tier;
+  `run.py compare old new` lists the scenes whose quality or times regressed. Camera parity holds:
+  the OrientationTest silhouettes overlay with an IoU of 0.9986, and the camera `run.py` resolves
+  reproduces Prism's own `OrbitCamera.fit` frame for frame.
+- Evidence: first whole-corpus run, 2026-12-11, Linux sandbox without a GPU (Prism on llvmpipe,
+  the reference on SwiftShader), 1280x720, 30 frames. FLIP, SSIM, PSNR and IoU are means over the
+  scenes that rendered; times are medians. Both frames are composited over the dark background,
+  which most of the image shows, so absolute scores flatter Prism: read them as a baseline to move.
+
+  | Tier | Scenes | Rendered | FLIP | SSIM | PSNR dB | IoU | Import ms | First frame ms | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | conformance | 21 | 21 | 0.055 | 0.969 | 27.1 | 0.957 | 7.5 | 96 | 8.2 |
+  | assets | 12 | 12 | 0.033 | 0.975 | 29.4 | 0.996 | 154.2 | 192 | 14.2 |
+  | animation | 8 | 8 | 0.074 | 0.939 | 22.4 | 0.692 | 7.5 | 66 | 7.2 |
+  | materials | 25 | 22 | 0.044 | 0.967 | 26.3 | 0.942 | 25.2 | 122 | 16.5 |
+  | lighting | 5 | 2 | 0.060 | 0.972 | 22.2 | 0.994 | 49.8 | 132 | 17.2 |
+  | showcase | 9 | 8 | 0.049 | 0.962 | 26.0 | 0.985 | 228.6 | 337 | 38.0 |
+  | streaming | 10 | 1 | 0.144 | 0.854 | 12.2 | 0.006 | 0.3 | 53 | 4.6 |
+  | all | 90 | 74 | 0.051 | 0.964 | 26.3 | 0.921 | 27.8 | 142 | 12.9 |
+
+  The 16 failures are required extensions Prism does not import: KHR_lights_punctual (4),
+  KHR_texture_transform (3), KHR_draco_mesh_compression (3), KHR_mesh_quantization (3),
+  KHR_materials_transmission (2) and KHR_texture_basisu (1).
+
+  The ten worst scenes by FLIP, with a hypothesis for each:
+
+  | Scene | FLIP | IoU | Likely cause |
+  | --- | --- | --- | --- |
+  | RecursiveSkeletons | 0.266 | 0.115 | Skins ignored: the joints collapse to the bind pose (std.prism.025). |
+  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set did not show. |
+  | SimpleInstancing | 0.144 | 0.006 | EXT_mesh_gpu_instancing ignored: one cube instead of 125. |
+  | USDShaderBallForGltf | 0.085 | 0.951 | Transmission, volume and specular ignored; no IBL reflections (std.prism.materials.002, 019). |
+  | PointLightIntensityTest | 0.083 | 0.995 | KHR_lights_punctual ignored: the point lights are missing (std.prism.shadows.001). |
+  | TextureCoordinateTest | 0.082 | 0.998 | Tone mapping and headlight instead of PBR Neutral and IBL: shifted saturation (std.prism.materials.001). |
+  | GlassHurricaneCandleHolder | 0.080 | 0.714 | Transmission and volume ignored: the glass renders opaque (std.prism.materials.002). |
+  | MosquitoInAmber | 0.074 | 0.998 | Transmission and volume ignored: the amber is opaque and too bright (std.prism.materials.002). |
+  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows failed. |
+  | AnimatedMorphCube | 0.072 | 0.999 | Lighting and tone mapping: flat hemisphere ambient against IBL (std.prism.materials.001). |
+
+  The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
+  streaming tier fails at import for every compressed variant.
+  This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
+  mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
+- Evidence: a run measured before the Sample Viewer material model landed, once the renderer
+  bound each texture's glTF sampler, read the texture coordinate set the material names and
+  applied `KHR_texture_transform`. The TextureSettingsTest rows all showed green
+  checks (PSNR 26.9 to 28.1 dB), and MultiUVTest went from FLIP 0.129 to 0.107 and SSIM 0.944
+  to 0.982; what remains in both is lighting (std.prism.materials.001). Lantern/glTF-Quantized, whose
+  texture coordinates go through texture transforms, goes from 27.3 to 35.2 dB PSNR. The render
+  world places every `EXT_mesh_gpu_instancing` instance: SimpleInstancing goes from FLIP 0.144 and
+  IoU 0.006 to 0.054 and 0.996. The meshopt and BasisU variants of BrainStem, FlightHelmet and
+  ChronographWatch import and score within 0.001 FLIP of their uncompressed twins (FlightHelmet
+  imports in 1.0 s from KTX2 against 0.66 s from PNG). With `Prism.Draco` built in, every scene
+  of the corpus imports: Avocado, ABeautifulGame and CarConcept in their Draco variants score
+  within 0.0015 FLIP of their plain variants, with the same triangle counts (import 175, 1055
+  and 341 ms against 118, 1481 and 79 ms, the latter two with KTX2 textures).
+- Evidence: whole-corpus run on Vulkan under the reference's lighting, 2026-12-11, Linux sandbox
+  without a GPU (Prism on lavapipe, the reference on SwiftShader), 1280x720, 10 frames.
+  `prismbench` bakes the pinned Cannon_Exterior panorama through `View.setEnvironment` with the
+  Sample Viewer's defaults, intensity 1, PBR Neutral, exposure 1, no headlight, shadows off (the
+  Sample Viewer draws none), the scene's KHR_lights_punctual lights, and the clips the viewer
+  selects posed at time zero. Environment orientation was tested explicitly: with the reference
+  rendered at 0 and 90 degrees, Prism matches at 0 and -90 (MetalRoughSpheres FLIP 0.0084 and
+  0.0087, DamagedHelmet 0.0092 and 0.0089) and every other quarter turn scores 0.027 to 0.045. The
+  equirectangular mappings agree; the Sample Viewer turns the lookup direction by its angle and
+  Prism turns the environment, so `run.py` passes the opposite angle. Parity first held on six
+  conformance scenes (FLIP 0.0055 to 0.0112, OrientationTest IoU 0.9986) before the whole run.
+  The benchmark now derives Prism's coverage, like the reference's, from a frame over black and
+  one over white, so glass that shows the background counts as uncovered in both
+  (GlassHurricaneCandleHolder IoU 0.71 to 0.98), and adds a covered FLIP, the mean over the pixels
+  either frame covers. Every scene renders; a pass under the validation layer (`--validation`)
+  reported nothing. Reports, images and `results.json`, outside the repository:
+  `/tmp/claude-0/s/183536819959/scratchpad/agentQ/baseline-2026-12-11/` (the validation pass
+  beside it in `validation-2026-12-11/`); judge a change with `run.py compare` against its
+  `results.json` on the same machine.
+
+  | Tier | Scenes | Rendered | FLIP | Covered FLIP | SSIM | PSNR dB | IoU | Import ms | First frame ms | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | conformance | 21 | 21 | 0.0091 | 0.066 | 0.9943 | 40.4 | 0.995 | 6.7 | 191 | 31.2 |
+  | assets | 12 | 12 | 0.0077 | 0.086 | 0.9934 | 42.0 | 0.996 | 139.8 | 284 | 45.8 |
+  | animation | 8 | 8 | 0.0131 | 0.184 | 0.9932 | 36.5 | 0.994 | 7.9 | 136 | 25.2 |
+  | materials | 25 | 25 | 0.0096 | 0.091 | 0.9945 | 40.8 | 0.981 | 20.4 | 339 | 90.5 |
+  | lighting | 5 | 5 | 0.0068 | 0.064 | 0.9969 | 39.5 | 0.995 | 2.0 | 156 | 65.4 |
+  | showcase | 9 | 9 | 0.0099 | 0.083 | 0.9919 | 40.5 | 0.996 | 142.5 | 1648 | 292.1 |
+  | streaming | 10 | 10 | 0.0092 | 0.127 | 0.9906 | 37.3 | 0.978 | 125.6 | 807 | 297.9 |
+  | all | 90 | 90 | 0.0094 | 0.094 | 0.9936 | 40.0 | 0.989 | 33.2 | 292 | 68.6 |
+
+  Against the first run (OpenGL, studio-like key light and hemisphere, rest pose), the mean FLIP
+  went from 0.051 to 0.0094 and the IoU from 0.921 to 0.989. Times include the read-back and
+  come from a machine shared with other agents: the same images measured an hour apart gave a
+  showcase first frame of 797 against 1648 ms, so rank times only within one run. The profile
+  lines give the GPU passes: on the scenes below the forward pass is 45 to 75 % of the GPU time
+  and the depth prepass 15 to 35 % (Sponza 413 and 105 ms of 561, DamagedHelmet 45 and 12 of 62,
+  CommercialRefrigerator 261 and 82 of 417 plus 26 transparent and 22 transmission copy).
+
+  The twenty worst scenes by FLIP, each looked at side by side with its FLIP map:
+
+  | Scene | FLIP | Covered | IoU | Cause, with the owner |
+  | --- | --- | --- | --- | --- |
+  | RiggedFigure | 0.0237 | 0.394 | 0.995 | Reference defect: the Sample Viewer 1.2.0 skips the model matrix for skinned positions but applies the mesh node's normal matrix to skinned normals, so normals turn twice under a rotated parent (the Z_UP node). With skin and animation stripped, the reference matches Prism (FLIP 0.0039); skinned, it does not (0.022) while Prism draws both alike. |
+  | SheenChair | 0.0233 | 0.266 | 0.995 | Sheen: Prism's fabric is more saturated and brighter, the reference's whiter and duller (std.prism.materials.002). |
+  | CommercialRefrigerator | 0.0209 | 0.124 | 0.999 | Transmission through the door glass: the refracted bottles are blurred and offset differently (std.prism.materials.002, 028). |
+  | MultiUVTest | 0.0190 | 0.085 | 0.999 | Diffuse image lighting: same image, a uniform shift of 1 to 3 codes on flat diffuse faces, SH irradiance against the viewer's Lambertian cube (std.prism.materials.001). |
+  | BrainStem (and its Meshopt variant) | 0.0188 | 0.397 | 0.988 | Reference skinned-normal defect, as RiggedFigure (skinned mesh under a rotated node). |
+  | CesiumMan | 0.0188 | 0.389 | 0.992 | Reference skinned-normal defect, as RiggedFigure. Fox, whose skinned mesh has no rotated parent, scores 0.0033 (covered 0.079). |
+  | RecursiveSkeletons | 0.0164 | 0.053 | 0.997 | Was 0.0639: primitives without normals were shaded smooth; fixed in this run (flat normals, std.prism.materials.001). The rest is edge aliasing on thin boxes. |
+  | DiffuseTransmissionPlant | 0.0139 | 0.162 | 0.989 | The two firefly point lights are animated but Prism's animation did not move light nodes. Fixed: the pose moves every node item, lights included; now FLIP 0.0069, covered 0.078 (std.prism.025). |
+  | NodePerformanceTest | 0.0137 | 0.268 | 0.838 | Thousands of sub-pixel nodes: coverage and aliasing of tiny triangles under 4x MSAA, Prism's box resolve of HDR samples (std.prism.materials.001). |
+  | CompareAnisotropy | 0.0135 | 0.134 | 0.998 | Anisotropic environment reflection at grazing angles: the rim of the second sphere (std.prism.materials.002). |
+  | IridescenceLamp | 0.0135 | 0.114 | 0.996 | Was 0.0156 with IoU 0.86 before the matte coverage. Rest: glass bulb transmission and the iridescent base (std.prism.materials.002). |
+  | TextureSettingsTest | 0.0133 | 0.074 | 0.999 | Every row passes; errors only on glyph edges: texture minification, Prism's 16x anisotropic filtering against SwiftShader's sampling. Not a defect. |
+  | ChronographWatch (KTX-BasisU, 0.0115 plain) | 0.0129 | 0.097 | 0.998 | The dial under the watch glass is brighter and crisper in Prism: transmission and Fresnel of the cover glass (std.prism.materials.002, 028). |
+  | ToyCar | 0.0128 | 0.175 | 0.996 | Sheen of the red cloth, more saturated, as SheenChair (std.prism.materials.002). |
+  | SheenWoodLeatherSofa | 0.0127 | 0.105 | 0.997 | Sheen fabrics, as SheenChair (std.prism.materials.002). |
+  | VertexColorTest | 0.0126 | 0.071 | 0.998 | Every check passes; a slight hue shift on the blue panel and check-mark edges (std.prism.materials.001 diffuse light, aliasing). |
+  | CompareSheen | 0.0122 | 0.117 | 0.998 | The sheen sphere's rim glow is weaker in Prism (std.prism.materials.002). |
+  | PointLightIntensityTest | 0.0120 | 0.073 | 0.995 | Point light falloff and colors match; errors on the small unlit labels' text and frame edges (filtering, aliasing). |
+  | SpecularTest | 0.0120 | 0.072 | 0.990 | Specular spheres match closely; errors on label text and sphere edges (filtering, aliasing; std.prism.materials.002 for the colored specular row). |
+
+  The skinned-normal defect of the reference inflated the animation tier's covered FLIP: three of
+  its eight scenes (and BrainStem's Meshopt variant) cannot match without copying the defect.
+  `scenes.json` now flags those four variants with `referenceDefect: skinned-normals`, a defect
+  of the top-level `referenceDefects` that names the package and the versions that have it
+  (`@khronosgroup/gltf-viewer` 1.2.0, the vertex shader multiplying the skinned normal by the
+  mesh node's normal matrix). The scenes still render and score; the report shows the defect
+  beside them, the tier means leave them out, and `compare` lists their image changes as
+  `flagged` unless `--include-reference-defects`. Pinning a version the defect does not list
+  scores them again. Prism is not changed to match.
+- Evidence: the Sample Viewer has image-based lighting only, so it cannot judge global
+  illumination. The manifest's `gi` entry adds fixtures that can: `sponza` reuses the pinned
+  Sponza files under rigs the manifest owns (`noon` and `afternoon`, a 100000 lux punctual sun at
+  two positions under a constant sky, and `lamp`, one 2000 cd point light at night) and five
+  pinned cameras. `gireference.py` renders the ground truth with the pinned Mitsuba 3.6.4
+  (`llvm_ad_rgb`, `volpath`, 12 vertices, a BSDF with the formulas of `shadeLight`), both the full
+  transport and the direct light of the punctual emitters, cached by manifest entry, settings and
+  source; `prismbench -sky` renders the same rig through `Prism.Renderer` and saves linear
+  brackets; `run.py gi-reference` and `run.py gi-run` score each view (README, "Global-illumination
+  fixtures"; baseline in std.prism.gi.001). The direct light, which Prism computes as the reference
+  does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
+  the conversion, the camera and the shadow maps.
+- McGuire's Crytek Sponza has its own in-repository Vulkan lighting benchmark. The external
+  quality ladder uses Khronos Sponza and its Mitsuba reference.
+- Next: pin a Sample Viewer release without the skinned-normal defect once one is published, and
+  drop the flag (the defect lapses by itself when the pinned version changes). Compare frames at several animation times,
+  not only time zero, once the reference can be stepped the same way. Run the scenes with
+  punctual lights a second time with Prism's shadows on, as their own measure, since the reference
+  has none. Add Filament and Babylon.js as further references. Add an optional tier for large
+  published environments (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro,
+  other NVIDIA ORCA scenes, McGuire's San Miguel). The benchmark README lists
+  [external sources and Cloud import steps](../bench/render-benchmark/README.md#external-scenes).
+  Add a repeatable forward-transparency campaign for Vitrine, Bistro, Commercial Refrigerator,
+  A Beautiful Game, Stained Glass Lamp and ChronographWatch. Pin the original assets, camera
+  paths, daylight or punctual-light rigs, exposure and reference settings beside each scene
+  in the [benchmark documentation](../bench/render-benchmark/README.md#forward-transparency).
+  Score the affected regions as well as the whole image. Check reversed submission, motion
+  and disocclusion. Use Cycles for transport and a real-time reference that supports the
+  effect being scored, including off-screen reflections for the glass tests. Record importer
+  and reference limitations with the captures. Keep the large assets in the external cache.
+  The [Intel Arc corpus](../bench/render-benchmark/reports/intel-arc-corpus.md) scored all 90 scenes and gives
+  the median and p95 of each active pass. Repeat this configuration on comparable desktop NVIDIA,
+  AMD and Intel GPUs, and capture the glass ray passes with traced lighting enabled.
+- Done when: one command produces, on a GPU machine, a report with an image score and frame
+  times for every scene of every tier, and a change to Prism is judged by the score and the
+  times it moves.
+- Related: std.prism.006, std.prism.008, std.prism.materials.001, std.prism.materials.002,
+  std.prism.shadows.001, std.prism.streaming.001, std.prism.025
+
+### std.prism.validation.002 — Render a path-traced reference inside Prism
+
+- Evidence: global illumination is judged against Mitsuba renders of pinned rigs
+  (std.prism.validation.001), which requires a conversion per scene and cannot judge an arbitrary view in
+  Swag Scope.
+- Evidence: a throwaway version in place of `restir.comp` traced two paths per pixel and frame with
+  light sampling, `traceEvaluate` and a depth of 12. On Cove after 200 frames its error against
+  Cycles was 6.02 codes, mostly noise, and 1.38 after a 17-pixel blur, with a bias of +0.70. The
+  traced scene and its material functions are therefore close enough to judge the real-time
+  light. It lacked thin glass and diffuse transmission.
+- Next: add a progressive path tracer over the traced scene (`RayScene`) that uses the same
+  material and light functions as the raster passes and accumulates while the camera rests,
+  selectable as a view mode and from `prismbench`.
+- Done when: Sponza's path-traced view converges within the benchmark thresholds of the Mitsuba
+  reference, and Swag Scope can switch any view between real-time and path-traced rendering.
+- Related: std.prism.validation.001, std.prism.gi.001, std.prism.gi.004
+
+### std.prism.validation.003 — Cook the CPU-device shaders so a golden needs no shaderc
+
+- Evidence: `Prism.CpuDevice` compiles GLSL to SPIR-V through `Vulkan.Shader.Compiler`, which loads
+  `libshaderc.so.1` or `shaderc_shared.dll`. A host without it cannot run any CPU golden or
+  CPU-device functional test, and the test runner does not probe for it.
+- Next: read baked SPIR-V from the existing `bakedShaders` tier (`SWAG_PRISM_SHADERS`) for the
+  permutations the goldens draw, check the baked set into the test tree or generate it in a stage
+  before the golden pass, and tag every test that still needs the compiler `needs.shaderc`
+  (repo.tooling.015).
+- Done when: the Prism golden pass passes on a host with neither shaderc nor the Vulkan SDK.
+- Related: std.prism.008, repo.tooling.015
+
+### std.prism.validation.004 — Fit the Prism CPU goldens to the repository golden layout
+
+- Evidence: `pixel`, `gui` and the applications name goldens `topic.variant.png` or `.txt` in one
+  flat `tests/goldens` folder and keep one `cases/golden/<topic>.swg` per topic. The Prism goldens
+  use `cpu/<family>/<name>.png`, `graph/<name>.txt`, test files named both `cpu.<family>.swg` and
+  `cpu<family>.swg`, and five near-identical helpers (`cpugolden.<family>.swg`). One helper keeps a
+  `#static if #cfg == "release"` branch although a golden test never runs outside Release.
+- Next: choose flat dotted names or document the folders as the module convention, name the test
+  files one way, merge the helpers into one `GoldenRig` over `renderScene`, remove the
+  configuration branch, and describe the golden tests, the reduced BRDF table (std.prism.validation.008) and
+  the first-frame cost in `bin/std/modules/prism/tests/README.md` and `tools/README.md`.
+- Done when: a reader finds a Prism golden by the same rule as a `gui` golden and the module has
+  one golden helper.
+- Related: std.prism.validation.005, std.prism.validation.008
+
+### std.prism.validation.005 — Keep the CPU-device functional tests valid and cheap in DevMode
+
+- Evidence: `cpudevice.draw`, `cpudevice.render`, `cpudevice.resources` and `cpudevice.targets`
+  carry no tag, so the default `functional` pass runs them in DevMode, where they were never run.
+  `cpudevice.render` bakes the studio environment and renders frames through the interpreter, which
+  costs seconds in Release.
+- Next: run them with `-bc devmode`, measure, keep the cheap behavioral cases in `functional`, and
+  tag renders that only prove a golden `golden` or `stress`.
+- Done when: the `functional` pass of `prism` stays within its current duration and passes in
+  DevMode.
+- Related: std.prism.validation.004
+
+### std.prism.validation.006 — Take the CPU-versus-Vulkan oracle out of the default passes
+
+- Evidence: `cpuoracle.swg` and `cpugi.oracle.swg` carry `integration.renderer.vulkan`, which the
+  default integration selection runs, and `cpuexplore.swg` (`integration.renderer.cpu`) writes
+  scratch PNGs into `tests/goldens/scratch` inside the module tree. A comparison tool should not
+  leave files in the sources.
+- Next: assert the comparison with `Pixel.Testing.assertRenderersAgree`-style tolerance, or
+  write the scratch output outside the tree, and register one capability tag in the integration
+  campaign.
+- Done when: the integration pass leaves the working tree clean and the oracle has a named campaign.
+- Related: std.prism.validation.004
+
+### std.prism.validation.007 — Add the Prism goldens the first set does not cover
+
+- Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`. Ray queries and
+  mesh shaders are not reported by the CPU device, so traced shadows and reflections draw
+  nothing. The Draco fixture exists only as a raw `.drc` without a glTF that references it.
+  There is no golden of HLOD page residency, no animation graph dump, and local-light shadows
+  inside volumetric fog are untested.
+  `shade-black` renders entirely black.
+- Next: add the missing text and image goldens that the CPU device can draw, build a glTF that
+  references the Draco stream, and decide per item whether it waits for std.softgpu.002.
+- Done when: every renderer feature that the CPU device reports has an image or graph golden.
+- Related: std.softgpu.002
+
+### std.prism.validation.008 — Cover the production BRDF table and studio environment with a golden
+
+- Evidence: the CPU goldens use `RendererOptions.brdfTableSize 64` with 128 samples because the
+  default 256 by 256 table with 512 samples takes about a minute on the CPU device, and the studio
+  environment bake dominates every first frame. The goldens therefore do not cover the shipped table.
+- Next: cook the default BRDF table and the studio environment once, load them as fixtures, or
+  speed the passes up (std.softgpu.006), and add one golden at the default size.
+- Done when: a golden renders with the default BRDF table.
+- Related: std.softgpu.006, std.prism.088
+
+### std.prism.validation.009 — Explain six large benchmark errors
+
+- Evidence: six scenes stay far from Cycles and do not change with the visibility buffer or the virtual
+  shadow maps: Canopy 23.02 (bias -17.98), ExhibitWide 12.65 (-12.00), UplinkSilver 10.56 (-7.93),
+  RelaySilver 10.30 (+0.51), WhiteLamp 8.83 (+6.02) and BounceLamp 8.21 (-4.82).
+- Evidence: in ExhibitWide the largest error is a dark arc along the edge of each spot on the wall,
+  where light is direct. The archived Prism capture of Canopy scores 4.86 against the calibrated
+  reference of std.prism.materials.014 (`reports/canopy-linear/Canopy-linear.png` in the archive) and 15.44
+  against the original one (`protocols/Night/Canopy-cycles.png`). Both are below 23.02, so the tint
+  convention does not explain the whole error.
+- Next: compare the cone falloff of the spots with Blender's blend, and score the
+  present Canopy capture against the calibrated reference, then find what darkened it since the
+  archived capture. Then measure the two lamps, UplinkSilver and RelaySilver with indirect light
+  removed on both sides, to separate direct light from the bounce. Nothing excludes the bounce yet:
+  std.prism.gi.016, std.prism.gi.017 and std.prism.shadows.004 already describe missing indirect light in
+  BounceLamp, UplinkSilver, RelaySilver and ExhibitWide.
+- Done when: each of the six errors has a named cause with its own entry, or a corrected reference.
+- Related: std.prism.gi.016, std.prism.gi.017, std.prism.materials.014, std.prism.shadows.004
+
+### std.prism.validation.010 — Explain the look of the Bistro exterior
+
+- Evidence: the scene draws flat in Swag Scope (procedural sky, noon): no shadow of the sun on
+  the street, bright lines along the foot of the walls and the kerbs. The shadow pages are not the
+  cause: with the clip paused every asked page is cached (432 of 432) and the look is the same.
+- Lead: the file comes from `FBX2glTF v0.9.7`. Its directional light (`directionalLight1`, node
+  2, color 0.73 0.58 0.38, intensity 150) has a rotation of 28.8 degrees about X, so along the
+  local -Z of glTF it travels upward, (0, 0.48, -0.88). The node sits at (0, 18.45, 10.14), and
+  the direction from there to the origin, (0, -0.876, -0.482), is exactly its local -Y: the
+  exporter keeps the FBX orientation of lights. Headless without a sky the walls are lit
+  from below and light passes under them, which gives the bright lines. In v0.9.7,
+  `ReadLight` in `src/fbx/Fbx2Raw.cpp` attaches the
+  light without rotating it, and `src/gltf/Raw2Gltf.cpp` copies the node rotation unchanged.
+  The two ancestors in this GLB have identity rotations. Autodesk documents local -Y as the
+  FBX light axis.
+- At noon `prepareFrameEnvironment` uses only the authored light's horizontal bearing.
+  `frameSun` emits downwards (Y = -0.940) and replaces that light in the light grid.
+- Lead: the `direct` and `unshadowed` diagnostics of Swag Scope show a dark cloud-like image on
+  this scene, not its surfaces.
+- Evidence: at rest in Swag Scope (1280x800, High, Arc) the frame takes 84 to 87 ms of GPU:
+  forward 13.7, emissive samples 12.8, adaptive final gather 11.4, virtual shadow marks 9.4,
+  traced reflection trace 6.3, lit scene copy 6.0, traced reflections 4.4, g-buffer 4.1.
+- Next: decide the rule for lights from this exporter once the convention is confirmed, then
+  look at the sun of the sky and the two diagnostics.
+- Done when: the street shows the sun and its shadows as the reference pictures of the scene do,
+  or each lead is explained.
+- Related: std.prism.shadows.006

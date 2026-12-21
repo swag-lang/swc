@@ -94,7 +94,15 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.ogl.md](std.ogl.md) | OpenGL bindings and context dispatch (`Pixel.Ogl`, in `std/pixel`) |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
-| [std.prism.md](std.prism.md) | `std/prism` 3D rendering: device backends, renderer, scene and import |
+| [std.prism.geometry.md](std.prism.geometry.md) | Prism virtualized geometry |
+| [std.prism.gi.md](std.prism.gi.md) | Prism global illumination |
+| [std.prism.materials.md](std.prism.materials.md) | Prism materials and transparency |
+| [std.prism.md](std.prism.md) | Prism renderer, devices, scene, import, and backlog index |
+| [std.prism.postprocess.md](std.prism.postprocess.md) | Prism post-processing and display |
+| [std.prism.shaders.md](std.prism.shaders.md) | Prism shaders |
+| [std.prism.shadows.md](std.prism.shadows.md) | Prism shadows and light shapes |
+| [std.prism.streaming.md](std.prism.streaming.md) | Prism streaming and cooking |
+| [std.prism.validation.md](std.prism.validation.md) | Prism validation and benchmarks |
 | [std.screen.md](std.screen.md) | `std/screen` live acquisition |
 | [std.softgpu.md](std.softgpu.md) | Deterministic software GPU (`Prism.SoftGpu`, in `std/prism`) |
 | [std.truetype.md](std.truetype.md) | `std/truetype` |

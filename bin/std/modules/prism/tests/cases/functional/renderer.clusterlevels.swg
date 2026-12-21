@@ -372,6 +372,61 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
+// A level read can fail after another consumer has repaired the file it came from. The recovery
+// leaves the current file visible throughout the loader batch and publishes a complete pack,
+// whether the current file was still valid or was the one that failed.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 27, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+    drawMeshesUntil(ref renderer, ref world, camera, target, ref levelsSettled)
+
+    let streaming = unwrap renderer.meshStreaming
+    let cache     = unwrap renderer.cookCache
+    let pathInCache = cache.localPath(MeshCook.cooker(), streaming.meshes[0].cook.key)
+    let pack        = pathInCache.toString()
+    let valid     = expect File.readAllBytes(pack)
+    let damaged: [4] u8 = [0, 1, 2, 3]
+    for repaired in [true, false]
+    {
+        if not repaired
+        {
+            expect Cook.writeReplacing(pack, damaged)
+        }
+
+        let published = cache.stats().published
+        let current   = repaired ? valid.toSlice() : damaged[0 until damaged.count]
+        streaming.loader.batch(func|streaming, pack, current|()
+        {
+            streaming.levelsFailed(0)
+            let preserved = expect File.readAllBytes(pack)
+            Swag.require(preserved.toSlice() == current, "the failed read removed the current pack in the loader batch")
+        })
+
+        drawMeshesUntil(ref renderer, ref world, camera, target, ref levelsSettled)
+        Swag.require(cache.stats().published == published + 1 and renderer.meshStreamingStats().drawnTriangles > 0)
+        let replacement = expect File.readAllBytes(pack)
+        Swag.require(replacement.toSlice() == valid.toSlice(), "recovery did not publish the source geometry")
+    }
+}
+
 // A damaged generated page must not hide a successfully decoded primitive.
 #test
 {

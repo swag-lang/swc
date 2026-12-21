@@ -869,15 +869,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Evidence: the zero tolerance promises the finest level.
   The CPU and GPU cluster cuts require positive projected
   error to refine. The classic CPU chooser also accepts coarser
-  resident levels whose projected error is zero. A coplanar
-  simplification can therefore remove distinct vertex colors
-  or UVs at zero measured position error.
+  resident levels whose projected error is zero, and classic
+  streaming can stop requesting refinement at the same coarser
+  level. A coplanar simplification can therefore remove distinct
+  vertex colors or UVs at zero measured position error.
 - Next: use a coplanar fan with non-affine vertex color and two
   resident zero-error levels. Give zero tolerance an explicit
   finest-resident rule for both classic draws and visible cluster
   cuts, with positive request priority for missing refinement.
-- Done when: classic and cluster paths draw the original at
-  zero tolerance when resident, including with HZB occlusion.
+- Done when: classic and cluster paths request the original at
+  zero tolerance when only a coarser cut is resident, and draw
+  the original once it arrives, including with HZB occlusion.
 - Related: std.prism.geometry.006, std.prism.geometry.028
 
 ### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
@@ -979,3 +981,51 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the fallback follows the configured hysteresis
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
+
+### std.prism.geometry.038 — Refresh a node's pose after removing its first placement
+
+- Evidence: a node extracted into several placements exposes
+  each instance handle. The deformation refresh exits when handle
+  zero is gone, even if later placements remain alive. Moving a
+  joint then leaves the surviving placements on their old pose
+  and bounds.
+- Next: remove the first of two placements of a skinned node,
+  move a joint on a separate node and call `RenderWorld.refresh`.
+  Build the shared palette from a live placement and copy it by
+  slot identity.
+- Done when: all surviving placements receive current joint and
+  morph data and bounds after any one placement is removed.
+- Related: std.prism.geometry.024
+
+### std.prism.geometry.039 — Include rigid primitives in partly skinned mesh bounds
+
+- Evidence: a mesh is treated as skinned if any primitive has
+  joint influences. Rigid primitives still draw in mesh space.
+  The rig's tight boxes cover only influenced vertices, and
+  extracted-node refresh only unions the joint-transformed
+  boxes. A joint moving far away can leave a rigid primitive
+  outside the mesh's culling box.
+- Next: build a mesh with a rigid triangle in the camera and a
+  skinned triangle on a joint that moves out of view. Check both
+  rig evaluation and extracted-node refresh. Union the rigid
+  part's bounds, including its morphs when present.
+- Done when: each path keeps the rigid triangle visible and
+  retains conservative bounds for the animated part.
+- Related: std.prism.geometry.024
+
+### std.prism.geometry.040 — Publish deformation changes only when the pose or bounds move
+
+- Evidence: extracted-node refresh revisits every deformed node
+  after a light-only edit. Rewriting the same joint columns,
+  morphs or bounds logs instance changes, which can copy palettes
+  and invalidate static shadow pages. A genuinely moving skin
+  with no morphs can also stay in the static shadow layer because
+  refresh writes its joint columns without marking motion.
+- Next: compare change-log entries, handoff bytes and virtual shadow
+  pages after moving only a light and after animating only a
+  joint. Share change and motion detection with rig evaluation
+  and cover a pose change that preserves the local bounds.
+- Done when: a stable pose adds no deformation work downstream,
+  and a moving skin updates the dynamic shadow layer even when
+  its bounds stay equal.
+- Related: std.prism.geometry.033, std.prism.shadows.006

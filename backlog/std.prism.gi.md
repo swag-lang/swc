@@ -2702,3 +2702,49 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the inherent previous-frame fetch and static hits keep their
   established filtering.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.079 — Apply reflected sky occlusion to the sky contribution
+
+- Evidence: probe updates calculate an occluded sky deficit in
+  luminance, divide it by the luminance of total irradiance and
+  multiply all RGB channels by the resulting fraction in the
+  specular lookup. An occluded red sky can therefore dim blue
+  local lighting while retaining red in the reflected lobe.
+- Next: compare the lobe facing a wall with a red sky and blue
+  local emitter, then swap the colors and repeat with a grey
+  sky. Track the sky contribution separately when applying
+  directional visibility.
+- Done when: the lobe loses the occluded sky color and preserves
+  the contribution of the local emitter and the diffuse control.
+- Related: std.prism.gi.037, std.prism.gi.044
+
+### std.prism.gi.080 — Keep final-gather cache shading directions compatible
+
+- Evidence: the surface cache is keyed by position cell and
+  geometric normal. Its winning refresh samples lighting using
+  the claimant's shading normal and publishes one RGB result.
+  Coplanar normal-mapped regions can share the result even when
+  one normal faces a light and the other has zero cosine.
+- Next: put opposed shading normals within one coplanar cell,
+  light them obliquely and compare their contributions to a
+  second diffuse receiver with and without the cache. Key by a
+  compatible shading direction or retain a directional value.
+- Done when: the distinct normal-map responses survive caching
+  and flat regions still share refresh work.
+- Related: std.prism.gi.029, std.prism.gi.071
+
+### std.prism.gi.081 — Retain a polished emitter's own light during cache refresh
+
+- Evidence: when a cache refresh follows a polished metal's
+  reflection it replaces the hit surface before adding its
+  emission. A perfectly smooth metal reflecting a black
+  environment then contributes no emission to that cache link
+  when direct emitter sampling is disabled.
+- Next: trace a hidden white card lit by a polished emissive
+  panel and observe the next diffuse bounce. Keep the panel's own
+  emission across the reflection branch and compare roughness
+  values with direct emitter sampling off and on.
+- Done when: the panel emits at every roughness, its reflection
+  still adds light and the direct emitter path counts emission
+  once.
+- Related: std.prism.gi.027, std.prism.gi.029

@@ -19,8 +19,8 @@ vec4 transparentVisibility(bool reflected, out float emissiveCoverage)
         ivec2 offset = ivec2(corner & 1u, corner >> 1u);
         ivec2 texel = clamp(base + offset, ivec2(0), size - 1);
         vec4 receivers = texelFetch(prismTexture2D(none, indirectOcclusion.x, indirectOcclusion.y), texel, 0);
-        float frontDelta = receivers.y > 0.0 ? abs(receivers.y - depth) : 1e27;
-        float rearDelta = receivers.w > 0.0 ? abs(receivers.w - depth) : 1e27;
+        float frontDelta = receivers.y > 0.0 && (receivers.x < 0.0) == reflected ? abs(receivers.y - depth) : 1e27;
+        float rearDelta = receivers.w > 0.0 && (receivers.z < 0.0) == reflected ? abs(receivers.w - depth) : 1e27;
         vec2 tap = frontDelta <= rearDelta ? receivers.xy : receivers.zw;
         if (tap.y <= 0.0 || (tap.x < 0.0) != reflected)
             continue;

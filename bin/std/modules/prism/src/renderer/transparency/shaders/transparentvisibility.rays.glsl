@@ -116,6 +116,8 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
         uvec4 tri = traceTriangleRecord(triangle);
+        if ((flags & TraceMaterialDoubleSided) == 0u && traceCameraBackFace(query, primitive))
+            continue;
         vec2 coverage = traceAlphaCoverage(primitive, flags, tri.xyz, w);
         if ((flags & TraceMaterialMasked) != 0u)
         {

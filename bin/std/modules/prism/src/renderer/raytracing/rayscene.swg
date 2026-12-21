@@ -658,6 +658,8 @@ struct RayScene
     ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
+    lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
+    lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
     frameDirectionals:  Array!{TracedDirectionalLight}
@@ -1056,6 +1058,8 @@ internal impl RayScene
         var count   = 0_u64
         .lights.clear()
         .lightWeights.clear()
+        var emitters = 0_u64
+        var reassigned = false
         var coverageSeeds: Array!{u32}
         for slot in world.slotCount()
         {
@@ -1096,6 +1100,20 @@ internal impl RayScene
                 instance.lightAndPose = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
                 if not .emission[primitive].isEmpty()
                 {
+                    // A transform change moves a proposal but preserves its barycentrics.
+                    let key: [4] u32 = [cast(u32, slot), world.generations[slot], cast(u32, primitive), .primitives[primitive].triangleCount]
+                    if emitters == .lightKeys.count
+                    {
+                        .lightKeys.add(key)
+                        reassigned = true
+                    }
+                    else if Memory.compare(ref key, ref .lightKeys[emitters], #sizeof(key)) != 0
+                    {
+                        .lightKeys[emitters] = key
+                        reassigned = true
+                    }
+
+                    emitters += 1
                     instance.lightAndPose |= (cast(u32, .lights.count) + 1) << 1
                     .addLights(cast(u32, primitive), transform)
                 }
@@ -1140,6 +1158,12 @@ internal impl RayScene
 
             .instanceRevision   += 1
             .unwrittenInstances = true
+        }
+
+        if reassigned or emitters != .lightKeys.count
+        {
+            .lightKeys.resize(emitters)
+            .lightRevision += 1
         }
 
         .lightTable.build(.lightWeights.toSlice())

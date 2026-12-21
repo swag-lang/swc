@@ -65,6 +65,8 @@ struct Loader
     readBatches:     u32     // Callbacks collecting requests before their reads can start.
     closing:         bool
     statistics:      LoaderStats
+
+    private manualRevision: AtomicValue!{u64}     // Request or staging changes a manual wait must revisit.
 }
 
 // Collects locally so exporting the details never takes the capture lock while a loader lock is held.
@@ -670,6 +672,8 @@ impl Loader
         {
             while not done()
             {
+                // Sample before admission so a concurrent release cannot be missed.
+                let revision = .manualRevision.load()
                 .harvest()
                 .runDecodes()
                 var batch: Array!{*Read}
@@ -683,7 +687,7 @@ impl Loader
                 .submit(batch)
                 if not done()
                 {
-                    helpUntil(func|loader|()->bool => loader.hasCompletions())
+                    helpUntil(func|loader, revision|()->bool => loader.manualRevision.load() != revision or loader.hasCompletions())
                 }
             }
 
@@ -727,11 +731,14 @@ private impl Loader
             return
         }
 
-        if not .options.manual
+        if .options.manual
         {
-            .startDecodes()
-            .startReads(batch)
+            discard .manualRevision.add(1)
+            return
         }
+
+        .startDecodes()
+        .startReads(batch)
     }
 
     // Joins the load of the same key, or creates one; the lock is held.
@@ -1472,6 +1479,11 @@ private impl Loader
                 }
             }
 
+            if .options.manual and reads.count
+            {
+                discard .manualRevision.add(1)
+            }
+
             .startDecodes()
             .startReads(ref batch)
         }
@@ -1652,6 +1664,11 @@ private impl Loader
                 }
 
                 .finishReady(entry)
+            }
+
+            if .options.manual
+            {
+                discard .manualRevision.add(1)
             }
 
             profile.publish.finish(publishing)

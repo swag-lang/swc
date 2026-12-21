@@ -569,6 +569,100 @@ impl Streaming.ISource for ObservedReadSource
     loader.release(b)
 }
 
+// Lets the test release a handle after admission, with no I/O completion.
+struct ManualWaitSource
+{
+    source:  FakeSource
+    mutex:   Mutex
+    entered: Core.Sync.Event
+    resume:  Core.Sync.Event
+}
+
+impl ManualWaitSource
+{
+    mtd flush()
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .source.flush()
+    }
+}
+
+impl Streaming.ISource for ManualWaitSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    {
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            let source: Streaming.ISource = ref .source
+            source.submit(reads, completions)
+        }
+
+        .entered.signal()
+        let resumed = expect .resume.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+        Swag.require(resumed)
+    }
+}
+
+// A manual wait must retry admission after freeing a ready result, or return when its
+// queued request is released. The sentinel read stays in flight until the wait returns.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    for cancel in [false, true]
+    {
+        var source: Streaming.MemorySource
+        source.add("held", "hhhh")
+        source.add("target", "tt")
+        var sentinel = ManualWaitSource{entered: Core.Sync.Event.create(), resume: Core.Sync.Event.create()}
+        sentinel.source.add("sentinel", "s")
+        var loader = Streaming.Loader.create({manual: true, stagingBudget: 5, maxReadsInFlight: 2})
+        let held   = loader.request({source: ref source, resource: "held", size: 4})
+        loader.waitFor(held)
+
+        let target   = loader.request({source: ref source, resource: "target", size: 2, priority: 1})
+        let released = cancel ? target : held
+        let pending  = loader.request({source: ref sentinel, resource: "sentinel", size: 1, priority: 3})
+        let loads    = ref loader
+        var waiter: Core.Threading.Thread
+        expect waiter.init(func|loads, target|(_: *const Core.Threading.Thread) { loads.waitFor(target) })
+        expect waiter.start()
+
+        let entered = expect sentinel.entered.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+        sentinel.resume.signal()
+
+        // Give the waiter a chance to park with no read able to complete.
+        Core.Threading.Thread.sleep(Core.Time.Duration.fromMilliseconds(20))
+        loader.release(released)
+
+        let finished = expect waiter.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+        if not finished
+        {
+            // Unblock a broken waiter so the regression reports an assertion rather than hanging.
+            loader.release(target)
+            sentinel.flush()
+            waiter.wait()
+        }
+
+        sentinel.flush()
+        discard pumped(ref loader)
+        Swag.require(entered and finished and loader.state(released) == .Released)
+        Swag.require(loader.state(pending) == .Ready)
+        Swag.require(cancel ? loader.state(target) == .Released : cast(string, loader.data(target)) == "tt")
+        loader.release(target)
+        loader.release(held)
+        loader.release(pending)
+    }
+}
+
 // A request linked by a dependency starts beyond the budget when only the data held for its chain
 // fills it, and waits like any read while its owners hold the rest.
 #test

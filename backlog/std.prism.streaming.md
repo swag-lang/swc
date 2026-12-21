@@ -1182,3 +1182,64 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: range lookup scales logarithmically and returns exactly
   the same chunks and bytes as the existing source.
 - Related: std.prism.streaming.001, std.assets.002
+
+### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
+
+- Evidence: a pack source submits one physical read per logical
+  range, even when distinct ranges cover the same compressed
+  chunk. Each result then copies, verifies and decompresses that
+  chunk again. Sixteen disjoint 1 KiB requests in one 64 KiB chunk
+  can repeat the physical read and decompression sixteen times.
+- Next: compare batch coalescing and a bounded decoded-chunk
+  cache by mounted source and chunk. Exercise separate request
+  cancellations and compare delivered bytes and check failures.
+- Done when: overlapping chunk work decreases without changing
+  any request's bytes, cancellation or error result.
+- Related: std.prism.streaming.025, std.assets.002
+
+### std.prism.streaming.027 — Bound idle staging memory across mounted packs
+
+- Evidence: `Pack.Source.giveStaging` trims free blocks against each
+  source's historical peak. Mounted sources survive until the
+  renderer's catalog is released, so sequential visits can keep
+  several inactive packs' previous staging allocations. A hundred
+  idle sources that each retain 8 MiB can hold 800 MiB of CPU memory.
+- Next: measure staging memory across a region walk and revisit.
+  Compare sharing arenas among mounts with trimming inactive
+  arenas against a common ceiling.
+- Done when: idle staging remains bounded by the shared policy and
+  revisiting a pack still delivers the same data within a measured
+  latency budget.
+- Related: std.prism.streaming.001, std.prism.streaming.026
+
+### std.prism.streaming.028 — Reclaim retired Vulkan resources during uncapped service-only streaming
+
+- Evidence: with the default uncapped allocator,
+  `beginStreamingUploads` collects transfer tickets and proxy
+  recordings without running the general garbage collector.
+  Replaced textures and descriptors enter that collector's queue,
+  which can remain pending indefinitely when the client services
+  streaming without submitting a graphics frame.
+- Next: stream several replacements without rendering or waiting on
+  a graphics frame. Process completed retirements on the service
+  path and include genuinely pending retirement in its idle check.
+- Done when: texture memory and descriptor slots become reusable
+  after their fences while service still reaches idle.
+- Related: std.prism.streaming.003, std.prism.streaming.015,
+  std.prism.streaming.021
+
+### std.prism.streaming.029 — Initialize fallback texture mips before Vulkan publication
+
+- Evidence: a whole-image fallback can provide only base pixels.
+  Vulkan prepares an image with a full mip chain, but the
+  prepared-handle branch of `raiseResidency` writes only mip zero
+  and then publishes the descriptor. The synchronous
+  `createTexture` path generates the remaining levels.
+- Next: stream a cache-disabled image through asynchronous Vulkan
+  and compare minified reads against eager upload. Generate the
+  missing mip levels inside the transfer or choose a preparation
+  path that performs the same generation before publication.
+- Done when: every sampled mip is initialized before the texture
+  replaces its placeholder and both upload paths agree under
+  minification.
+- Related: std.prism.streaming.001, std.prism.streaming.003

@@ -2546,22 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.060 — Count independent temporal samples at the viewport border
-
-- Evidence: `temporal.comp` clamps the signal halo to the image
-  edge and weights each nominal tap using that clamped coordinate.
-  At a full-resolution corner, a radius-one reflection kernel
-  counts the corner texel four times with equal weights. One
-  compatible lit sample then passes the four-sample history
-  clipping threshold with zero estimated variance.
-- Next: compare a reflected highlight at each corner with the
-  same highlight one pixel inward, including half-resolution
-  phases. Skip out-of-bounds taps or combine their weights
-  before estimating independent support.
-- Done when: history clipping and confidence reflect distinct
-  compatible observations at borders as they do in the interior.
-- Related: std.prism.gi.006, std.prism.gi.024
-
 ### std.prism.gi.061 — Keep screen diffuse rays from borrowing the opposite face's light
 
 - Evidence: the diffuse path in `trace.comp` disables the

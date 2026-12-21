@@ -242,6 +242,7 @@ struct ScreenOpaqueCopyConstants
 // invalid resources name what the frame does not compute.
 struct ScreenLightingInputs
 {
+    depthPyramid:     GraphResource     // Complete opaque depth, when rays requested its reduction.
     occlusion:        GraphResource     // World bent normal and ambient visibility.
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
     diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
@@ -1226,6 +1227,8 @@ impl ScreenSpaceLighting
                 break
             }
         }
+
+        result.depthPyramid = hzb
 
         // A camera cut, told from the depth history, drops every history of the frame.
         if depthValid

@@ -143,42 +143,24 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.054 — Limit light-grid scans to spatially relevant candidates
 
-- Evidence: the count and list variants of `lightclusters.comp` scan all
-  light-slice pairs independently in each cluster, even though the packed
-  pairs already carry clipped tile rectangles. On a 64 by 36 slice with
-  512 single-tile rectangles, the two passes perform 2,359,296 rectangle
-  checks for 1,024 rectangle admissions.
-- Next: compare coarse row or tile bins derived from the packed rectangles
-  with the current scans. Measure both dispatches and the binning cost for
-  compact lights and lights that cover most of a slice.
+- Next: time CPU packing and GPU count and list passes together with the
+  sparse 8 by 8 bins, including the fallback for broad or small lists.
 - Done when: the ordered cluster light lists are unchanged and end-to-end
   grid build time falls for compact lights as the tile and light counts rise.
 - Related: std.prism.shadows.001
 
 ### std.prism.shaders.059 — Reuse masked visibility UV gradients across each quad
 
-- Evidence: `visibilityraster.comp` reconstructs UV at each covered pixel
-  and at three fixed coordinates in its 2 by 2 quad. In a fully covered
-  quad, the same four UVs are reconstructed 16 times in source, and the
-  gradient differences are identical at all four pixels.
-- Next: compare reusing the three gradient UVs within a quad with the
-  current evaluation. Cover both sparse and dense quad coverage, and keep
-  the hardware-matched gradient convention from `visibilitydraws.glsl`.
+- Next: time masked rasterization with shared quad coordinates on large and
+  sparse triangles, including foliage and the hardware tail.
 - Done when: alpha coverage and visibility IDs match the current path and
   the masked compute pass costs less on dense quads.
 - Related: std.prism.geometry.008, std.prism.materials.003
 
 ### std.prism.shaders.063 — Reuse complete depth reductions for streaming feedback
 
-- Evidence: `streamingdepth.comp` reads each opaque depth sample again
-  even when a screen-space or mesh-occlusion hierarchy reduces the same
-  complete depth. At 3840 by 2160 the streaming pass issues 8,294,400
-  logical depth fetches. A compatible 64-pixel hierarchy level would
-  supply 2,040 min/max pairs for an aligned feedback grid.
-- Next: compare sourcing the feedback from a compatible hierarchy level
-  with the direct pass. Keep the direct reduction for incompatible layouts
-  and paths without a complete hierarchy. Include partial edges and
-  background depth in the comparison.
+- Next: time the combined feedback and depth hierarchy passes on compatible
+  frames. Measure odd tile sizes separately as the direct fallback.
 - Done when: feedback preserves conservative occlusion and reduces combined
   GPU time on frames that already generate a compatible depth hierarchy.
 - Related: std.prism.streaming.001, std.prism.geometry.007

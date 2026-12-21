@@ -313,6 +313,7 @@ struct StreamingDepthPass
     output:   GraphResource
     target:   GraphResource
     slot:     *const StreamingDepthSlot
+    shift:    u32     // Zero for raw depth, otherwise log2 of the reduction block.
     copy:     bool
 }
 
@@ -332,12 +333,20 @@ impl IRenderPass for StreamingDepthPass
             return
         }
 
-        let depth = graph.depthDescriptor(.depth)
+        let depth = .shift ? graph.textureDescriptor(.depth) : graph.depthDescriptor(.depth)
         Swag.assert(depth.isValid(), "streaming feedback needs a sampled depth descriptor")
-        let tables: [4] u32 = [depth.index, .sampler.index, .slot.entry.index, 0]
-        let size:   [4] u32 = [layout.width, layout.height, layout.tile, layout.columns]
+        let tables: [4] u32 = [depth.index, .sampler.index, .slot.entry.index, .shift]
+        let block = 1_u32 << .shift
+        let size: [4] u32 = [(layout.width + block - 1) / block, (layout.height + block - 1) / block, layout.tile / block, layout.columns]
         commands.setPipeline(.pipeline)
         commands.setPushConstants(StreamingDepthConstants{tables, size})
-        commands.dispatch(layout.columns, layout.rows)
+        if layout.tile == block
+        {
+            commands.dispatch((layout.columns + 7) / 8, (layout.rows + 7) / 8)
+        }
+        else
+        {
+            commands.dispatch(layout.columns, layout.rows)
+        }
     }
 }

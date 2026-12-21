@@ -2194,3 +2194,38 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   another frame, and the number of finer levels no longer
   determines the device time spent on header installation.
 - Related: std.prism.streaming.103, std.prism.streaming.110
+
+### std.prism.streaming.113 — Cancel abandoned mesh cooks before waiting on scene release
+
+- Evidence: `MeshStreaming.clear` replaces its loader while
+  it still owns mesh requests. Loader teardown waits for
+  decodes without raising their cancellation flags. An
+  in-flight cold mesh cook can keep the scene switch waiting
+  through hierarchy generation and cache publication.
+- Next: hold a cold decode before an interruptible cook
+  phase, then replace the scene. Signal abandoned requests
+  before joining the loader and check cancellation at safe
+  cook boundaries. Include a cook still owned by the active
+  scene as a control.
+- Done when: teardown stops abandoned work at the next safe
+  boundary without starting a cache write, and borrowed files
+  and packs stay alive until their last reader exits.
+- Related: std.prism.streaming.054, std.prism.streaming.108
+
+### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
+
+- Evidence: `swapImageTextures` dirties each matching traced
+  material. `publishStreaming` flushes those rows after the
+  timed admission and transfer capture end. The dirty writer
+  groups adjacent rows only, so 256 alternating dirty rows
+  produce 256 staging copies and two Vulkan buffer transitions
+  per run even when the image upload ran asynchronously.
+- Next: promote one shared texture in two scenes with the same
+  number of affected rows, adjacent in one and interleaved in
+  the other. Profile `stream traced materials` and group the
+  sparse ranges under shared transitions within the frame
+  budget. Preserve descriptor lifetime and table ordering.
+- Done when: sparse placement no longer adds a barrier pair
+  for every run, and raster and traced draws see valid entries
+  in frame order.
+- Related: std.prism.streaming.083, std.prism.streaming.109

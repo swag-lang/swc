@@ -3054,3 +3054,22 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   sliding along a stationary pane, and matching history
   still accumulates for both smooth and glossy finishes.
 - Related: std.prism.gi.106, std.prism.gi.110
+
+### std.prism.gi.130 — Age screen reflection history when a hit gains a streamed texture
+
+- Evidence: an image promotion replaces the bound textures
+  in the raster and traced material tables. G-buffer
+  reactivity only tracks view textures, and reflection edit
+  age only hashes lighting and environment. A stationary
+  broad reflection can retain the old color of an ordinary
+  streamed hit through a mature history after its source
+  changes.
+- Next: settle a stationary glossy reflection of a panel
+  before delivering its detailed base color or emissive mip.
+  Compare the raw SSR response with the filtered result and
+  include an unaffected reflector. Carry short-lived material
+  reactivity to hits whose image content changes.
+- Done when: the affected reflection follows the new source
+  as it reaches the reflection input, while unrelated glossy
+  history keeps accumulating.
+- Related: std.prism.gi.109, std.prism.gi.126

@@ -1411,6 +1411,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   then test the missing bead energy under the existing ray budget. Measure the effect of more
   than two thin sheets, rough sheets and closed volumes in reflection and light paths before
   changing the current fallbacks.
+- Evidence: `transmissionSample` tests the four opaque depths at level zero before sampling
+  the color at the roughness-dependent LOD. A foreground card outside those four depths can
+  still contribute to the coarse color mip that the glass reads. Add a rough pane over a
+  blue backdrop and move a red opaque card through the outer part of its refraction footprint.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
 - Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
 
@@ -4350,9 +4354,9 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   across two pairs; p95 varied and mean FLIP against the native frames was about 0.046.
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
 - Evidence: both Linux Release CPU tests in `cpu.temporal.swg` pass at `ff680fc4fd` and fail
-  at `34e28fe0a3` with the same compiler and host. Four moving or settled captures differ.
-  `upscale-5` changes 1,526 of 4,096 pixels beyond tolerance, with a maximum channel delta of
-  125. The first TAA capture still matches. Review the intended image changes before refreshing
+  at `aac9dd4e7e` with the same compiler and host. Four moving or settled captures differ.
+  `upscale-5` changes 1,604 of 4,096 pixels beyond tolerance, with a maximum channel delta of
+  122. The first TAA capture still matches. Review the intended image changes before refreshing
   the references.
 - Evidence: `upscale.comp` gives full history support to in-frame reprojection during a turn
   in place without reading previous depth. An animated foreground can uncover the wall during
@@ -5215,6 +5219,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   before and after this change. The rim still looks uniformly gold and the lid reflection
   lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
   now retain two clear layers (std.prism.078) and still omit caustics.
+- Evidence: `RayScene.place` creates one traced instance per primitive, and `traceGlassExit`
+  requires the exit to have the entry hit's exact instance index. Splitting a watertight shell
+  into two primitives can therefore turn a valid exit into the screen-space fallback even with
+  identical materials. Compare the same shell in one primitive and with its rear faces grouped
+  separately, and check which ray hit supplies the exit.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 
@@ -7415,9 +7424,78 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   The TLAS already forces only simplified instances with a positive error offset to report
   opaque candidates, as `traceHardware` relies on. `traceCandidateGuarded` never skips an
   instance with a zero offset.
+- Evidence: the candidate classification flags now come from the TLAS record offset.
+  `traceTransparentVisibility` still spells out the instance and primitive reads before its
+  alpha test. Check whether the compiled shader already defers those loads to candidates with
+  coverage.
 - Next: compare the transparent near-field query with and without the ray-wide flag on a
   streamed scene with both exact opaque blockers and guarded proxies. Check the visibility
   results before timing the pass.
 - Done when: the query keeps the same results for exact blockers, guarded proxies and masked
   or blended hits, and guarded frames spend less GPU time in transparent visibility.
 - Related: std.prism.028, std.prism.074, std.prism.125
+
+### std.prism.159 — Keep reused emissive samples tied to their light
+
+- Evidence: `RayScene.place` rebuilds the emissive triangle array in live slot and primitive
+  order. `restir.comp` stores an array index and barycentrics in the reservoir, then merges the
+  previous sample and weight using that index in the new array. Removing emitter A from
+  `[A, B]` makes A's saved index zero name B, so the count and weight from A's proposal can
+  enter the new reservoir as a sample of B. A bounds check still accepts zero.
+- Next: converge two differently colored emissive meshes, remove the first while the receiver
+  stays put, and compare the immediate reservoir with a cold control. Validate the light's
+  identity across frames or invalidate reservoir reuse when triangle indices are reassigned.
+- Done when: inserting, removing or reusing an emitter slot cannot attach its saved weights to
+  another triangle, and a stable light list retains reuse.
+- Related: std.prism.031, std.prism.107, std.prism.132
+
+### std.prism.160 — Choose transparent visibility taps by lobe before depth
+
+- Evidence: `transparentVisibility` in `forwardocclusion.glsl` picks the closest depth from
+  the two grid receivers before checking whether the tap stores diffuse or reflected visibility.
+  At fragment depth 10, a diffuse tap at 10.01 suppresses a reflected tap at 10.02 even with a
+  reach of 0.1. The spatial filter in `transparentvisibility.filter.comp` similarly picks
+  by placement and depth before checking the lobe.
+- Next: exercise crossing diffuse and metallic blended cards whose depth order changes within
+  the filter footprint. Select the nearest compatible tap and compare against isolated cards.
+- Done when: each visible card retains valid visibility on either side of the crossing and
+  the filter never borrows the other lobe's signal.
+- Related: std.prism.028
+
+### std.prism.161 — Match raster sidedness when choosing transparent ray receivers
+
+- Evidence: the transparent and alpha-capture pipelines cull back faces for single-sided
+  materials. `traceVisibilityReceivers` traces the camera leg without a facing test and can
+  spend its receiver budget on a back-facing blended card that the camera never draws.
+  `measureVisibility` finds which side the hit faces after the receiver has already been chosen.
+- Next: put a one-sided blended card facing away from the camera in front of two visible
+  receivers, and compare the selected placements with the raster result. Apply the same
+  sidedness rule on the camera leg, including for mirrored transforms.
+- Done when: single-sided back faces neither take a receiver slot nor hide a visible receiver,
+  while double-sided cards retain their expected visibility.
+- Related: std.prism.028, std.prism.150
+
+### std.prism.162 — Count each reused reflection ray once
+
+- Evidence: `tracedreflections.resolve.comp` rejects off-grid sample addresses to keep clamping
+  from counting a bright ray twice. The rotated pattern can repeat an interior address after
+  rounding. At 75 degrees and unit spread, zero-based taps 6 and 11 both round to `(1, -2)`.
+  The duplicate can count as the second brightest ray and defeat the isolated-firefly bound.
+- Next: inject a single bright ray at the repeated address of an interior 12-tap resolve.
+  Compare a unique-address pattern or a deduplicated gather at matching sample budgets.
+- Done when: a repeated address cannot disable the firefly bound, and distinct bright rays
+  still retain their light.
+- Related: std.prism.109
+
+### std.prism.163 — Keep temporal upscaler locks finite across exposure changes
+
+- Evidence: `upscale.comp` rescales the saved lock luminance by the current-to-previous
+  exposure ratio and writes the product of luminance and remaining lifetime to `Rgba16Float`.
+  A retained lock of 40,000 with a twofold exposure increase and a decay of one eighth writes
+  70,000, beyond the finite range of the history format. Its next bilinear read can carry an
+  infinity into the lock comparison, or a NaN when the lifetime reaches zero.
+- Next: build a narrow HDR feature that leaves a lock, then step exposure by one stop as the
+  feature flattens. Read both the weight and color histories before tone mapping.
+- Done when: the history stays finite and a valid HDR lock keeps its intended lifetime and
+  color through the exposure step.
+- Related: std.prism.034

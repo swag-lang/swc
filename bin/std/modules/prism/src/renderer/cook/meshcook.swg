@@ -93,6 +93,7 @@ impl MeshCook
             result.addNumber("layout", MeshPageCook.LayoutVersion)
         }
 
+        result.addNumber("simplifier", MeshSimplifier.CookVersion)
         result.addNumber("recipe", file.decodeIdentity(0))
         result.addNumber("vertices", file.vertexCount)
         result.addNumber("indices", file.indexCount)

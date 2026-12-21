@@ -110,6 +110,49 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     requireClosedSphere(sphere.positions.toSlice(), simplifier.triangles())
 }
 
+// A tetrahedron cannot collapse to two coincident faces, on its own or in a larger cook.
+#test
+{
+    let corners: [4] Vector3 = [{1, 1, 1}, {-1, -1, 1}, {-1, 1, -1}, {1, -1, -1}]
+    let faces:   [12] u32    = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]
+    var simplifier           = MeshSimplifier.create(corners, faces)
+    let reduced              = simplifier.reduce(6, 10)
+    Swag.require(not reduced and simplifier.triangles() == faces)
+
+    var sphere = icosphere(1)
+    var primitive: Primitive
+    primitive.positions = #move sphere.positions
+    primitive.indices   = #move sphere.indices
+    let first = cast(u32, primitive.positions.count)
+    for corner in corners
+    {
+        primitive.positions.add(Vector3{3, 0, 0} + corner * 0.01)
+    }
+
+    for vertex in faces
+    {
+        primitive.indices.add(first + vertex)
+    }
+
+    let cooked = MeshCook.cook(ref primitive)
+    Swag.require(cooked.levels.count >= 2)
+    for bytes in cooked.levels
+    {
+        let geometry  = expect geometryOf(bytes.toSlice())
+        let view      = geometry.view
+        var facesKept = 0_u64
+        for triangle in view.indices.count / 3
+        {
+            if view.vertices[view.indices[triangle * 3]].position.x > 2
+            {
+                facesKept += 1
+            }
+        }
+
+        Swag.require(facesKept == 4)
+    }
+}
+
 // A flat grid collapses toward its outline with no error. Its border keeps every vertex, and an
 // attribute seam across it, a column of positions held by two vertices each, collapses only along
 // itself: each triangle keeps the vertices of its own side.

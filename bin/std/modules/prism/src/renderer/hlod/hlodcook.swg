@@ -161,6 +161,7 @@ impl HlodCook
         var base  = Cook.KeyBuilder.create(cooker())
         let build = buildIdentity()
         base.add("build", build.toSlice())
+        base.addNumber("simplifier", MeshSimplifier.CookVersion)
         base.addNumber("ratio", cast #bit (u32, ratio))
         base.addNumber("error", cast #bit (u32, maxError))
         var builders: Array!{Cook.KeyBuilder}

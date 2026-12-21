@@ -700,22 +700,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   still rejects ordinary clusters whose decoded faces all point away.
 - Related: std.prism.geometry.005, std.prism.geometry.009
 
-### std.prism.geometry.012 — Keep closed components intact during mesh simplification
-
-- Evidence: `MeshSimplifier.keepsTopology` checks the number of incident
-  faces and common neighbor vertices, without checking edges shared by
-  the two vertex links. On a regular tetrahedron, an edge collapse can
-  pass both that test and the normal flip check. It deletes two faces
-  and leaves the other two on top of each other with opposite winding.
-- Next: test a tetrahedron in the simplifier and small closed components
-  in a larger cooked primitive. Reject collapses whose common link
-  includes the edge between the common neighbors. Keep ordinary sphere
-  and grid reductions as controls.
-- Done when: the collapse preserves closed topology and cannot create
-  duplicate surviving faces, while ordinary reductions still reach
-  their existing triangle targets within the error budget.
-- Related: std.prism.geometry.001, std.prism.streaming.001
-
 ### std.prism.geometry.013 — Defer fine classic cuts when publishing a paged cook
 
 - Evidence: a cold paged cook runs `ClusterLevel.cook` and copies every
@@ -860,7 +844,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   positions through a non-paged fallback.
 - Done when: the finest cut preserves that triangle at close
   range and shared cluster boundaries still decode consistently.
-- Related: std.prism.geometry.010, std.prism.geometry.012
+- Related: std.prism.geometry.010
 
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 

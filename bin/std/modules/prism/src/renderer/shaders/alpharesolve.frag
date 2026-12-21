@@ -20,7 +20,8 @@ void main()
         float opticalDepth = texelFetch(prismTexture2D(none, inputs.z, inputs.w), pixel, 0).r;
         if (opticalDepth > 0.0)
         {
-            vec4 weights = min(texelFetch(prismTexture2D(none, inputs.y, inputs.w), pixel, 0), vec4(65504.0));
+            // Normalize the accumulated sum before limiting the resolved HDR color.
+            vec4 weights = texelFetch(prismTexture2D(none, inputs.y, inputs.w), pixel, 0);
             float alpha = 1.0 - exp(-opticalDepth);
             vec3 color = min(weights.rgb / max(weights.a, 1e-8), vec3(65504.0));
             under = vec4(color * alpha, alpha);

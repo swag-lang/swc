@@ -323,7 +323,7 @@ internal impl Renderer
 
         if pass == .AlphaCapture
         {
-            desc.attachments = {color: .Rgba16Float, samples: 1, colorCount: 2, extraColors: [.R16Float, .Rgba8, .Rgba8]}
+            desc.attachments = {color: AlphaResources.weightFormat(.device.features()), samples: 1, colorCount: 2, extraColors: [.R16Float, .Rgba8, .Rgba8]}
             desc.blend       = .Additive
         }
 

@@ -1820,7 +1820,7 @@ internal impl Renderer
                 {
                     if not capture.layers.isValid()
                     {
-                        capture = AlphaResources.declare(graph, d.width, d.height)
+                        capture = AlphaResources.declare(graph, d.width, d.height, me.device.features())
                     }
 
                     let clear = .addPass(clearNames[index], .Compute)

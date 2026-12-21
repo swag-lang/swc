@@ -365,10 +365,17 @@ void main()
     bool inFrame = all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0)));
     bool valid = pc.historyValid != 0u && !cut && expectedDepth > 0.0;
     float support = 0.0;
-    // Pure rotation only needs the projected output center. A jittered
-    // depth sample can fall outside even when that center is on screen.
+    // A rotating camera preserves the relative projection of static
+    // layers, but a moving foreground can still uncover the receiver.
+    // Test the footprint at the projected output center. A single visible
+    // tap preserves a subpixel gap across jitter phases.
     if (valid && inFrame && rotating)
-        support = 1.0;
+    {
+        vec2 halfTexel = 0.5 / vec2(textureExtent(pc.previousDepth, 0));
+        vec2 raster = clamp(previous + 0.5 * view.jitter.zw, halfTexel, 1.0 - halfTexel);
+        vec4 depths = textureGather(prismTexture2D(previous, pc.previousDepth, view.samplers.x), raster);
+        support = any(greaterThanEqual(depths, vec4(expectedDepth * (1.0 - pc.depthTolerance)))) ? 1.0 : 0.0;
+    }
     else if (valid && inFrame &&
              all(greaterThanEqual(previousDepthUV, vec2(0.0))) && all(lessThan(previousDepthUV, vec2(1.0))))
     {

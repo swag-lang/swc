@@ -840,6 +840,24 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
     return vec3(lit);
 }
 
+// height integral: begin
+// Integrate from the lower endpoint so the exponential never grows,
+// including for long downward rays crossing the constant layer.
+float heightOpticalDepth(vec3 medium, float height, float slope, float distance)
+{
+    if (medium.z <= 0.0)
+        return medium.x * distance;
+    float low = height - medium.y + min(slope, 0.0) * distance;
+    float rise = abs(slope);
+    float lengthBelow = low < 0.0 ? (rise > 0.0 ? min(-low / rise, distance) : distance) : 0.0;
+    float lengthAbove = distance - lengthBelow;
+    float rate = medium.z * rise;
+    float span = rate * lengthAbove;
+    float integral = span < 1e-3 ? lengthAbove * (1.0 - 0.5 * span) : (1.0 - exp(-span)) / rate;
+    return medium.x * (lengthBelow + exp(-max(low, 0.0) * medium.z) * integral);
+}
+// height integral: end
+
 // Returns the transmittance of the volumetric fog's height profile (lightMedium) from
 // `worldPosition` toward a directional light along the unit `towardLight`, over the fog's reach:
 // constant below the base height, decaying exponentially above it, as the fog's own light
@@ -850,20 +868,7 @@ float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
     if (medium.x <= 0.0)
         return 1.0;
 
-    float distance = medium.w;
-    float below = worldPosition.y - medium.y;
-    float level = 0.0;
-    if (medium.z > 0.0 && below < 0.0)
-    {
-        level = towardLight.y > 0.0 ? min(-below / towardLight.y, distance) : distance;
-        distance -= level;
-        below = 0.0;
-    }
-
-    float rate = medium.z * towardLight.y;
-    float decayed = abs(rate * distance) < 1e-4 ? distance : (1.0 - exp(-rate * distance)) / rate;
-    float density = medium.z > 0.0 ? medium.x * exp(-max(below, 0.0) * medium.z) : medium.x;
-    return exp(-(medium.x * level + density * decayed));
+    return exp(-heightOpticalDepth(medium.xyz, worldPosition.y, towardLight.y, medium.w));
 }
 
 // Virtual shadow maps -----------------------------------------------------------------------------
@@ -1052,10 +1057,24 @@ void virtualMark(uint marks, uint first, int level, ivec2 page)
         atomicOr(prismBuffer(virtualMarks, marks).words[index >> 5u], bit);
 }
 
-// Marks the pages of level `level` within two texels of the light-space point `meters`.
+// Cover the displacement applied in lightVirtualPlace. Four corners
+// suffice while the guard spans at most one page along each axis.
 void virtualMarkAround(uint marks, uint first, uint record, int level, vec2 meters)
 {
-    float guard = 2.0 * lightVirtualTexel(record, level);
+    float radius = max(2.0, abs(uintBitsToFloat(lightTexel(record + 6u).z)));
+    float texel = lightVirtualTexel(record, level);
+    float guard = radius * texel;
+    if (2.0 * radius > VirtualPageInterior)
+    {
+        ivec2 origin = ivec2(lightTexel(record + VirtualRecordTexels + uint(level)).xy);
+        float pitch = texel * VirtualPageInterior;
+        ivec2 lo = max(origin, ivec2(floor((meters - guard) / pitch)));
+        ivec2 hi = min(origin + VirtualPagesAcross - 1, ivec2(floor((meters + guard) / pitch)));
+        for (int y = lo.y; y <= hi.y; ++y)
+            for (int x = lo.x; x <= hi.x; ++x)
+                virtualMark(marks, first, level, ivec2(x, y));
+        return;
+    }
     for (int corner = 0; corner < 4; corner++)
     {
         vec2 offset = vec2((corner & 1) != 0 ? guard : -guard, (corner & 2) != 0 ? guard : -guard);
@@ -1067,8 +1086,8 @@ void virtualMarkAround(uint marks, uint first, uint record, int level, vec2 mete
 
 // Marks the pages a surface at the world point `position` samples from the light of slot `slot`
 // and record `record`. The level whose texels match the surface's footprint at level `continuous`,
-// or the first coarser one whose window holds it, marks the pages within two texels of the point:
-// the receiver's normal offset may move it that far. Toward the end of the footprint's level,
+// or the first coarser one whose window holds it, marks the pages within the receiver guard.
+// Toward the end of the footprint's level,
 // where the shading blends with the next level, the next level marks its pages too, and so do the
 // coarser levels a sized light filters its wide penumbrae from. The page of the same point two
 // levels coarser is marked too: a frame that reaches a page before it is drawn falls back to it.

@@ -273,6 +273,29 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Console.printf("reflected red through transformed alpha: %, clear %, opaque %\n", transformed.x, clear.x, reflected[1].x)
     Swag.require(Math.abs(transformed.x - clear.x) <= 5, "world rays sample alpha at the transformed texture coordinates")
 
+    // UV0 remains opaque. Only the second set addresses the gap.
+    let slab = ref scene.meshes[1].primitives[0]
+    var second: Array!{Vector2}
+    for slab.positions.count
+    {
+        second.add(Vector2{0.75, 0.5})
+    }
+
+    slab.texCoordSets.add(#move second)
+    scene.materials[1].alphaMode = .Mask
+    scene.materials[1].setTexture(.BaseColor, {texture: 0, texCoord: 1})
+    let masked = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(Math.abs(masked.x - clear.x) <= 5, "a masked ray hit uses the base color map's own coordinate set")
+
+    scene.materials[1].setTexture(.BaseColor, {})
+    for slab.positions.count
+    {
+        slab.colors.add(Vector4{1, 1, 1, 0})
+    }
+
+    let vertexMask = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(Math.abs(vertexMask.x - clear.x) <= 5, "a masked ray hit respects vertex alpha without a texture")
+
     let emissionMap: [8] u8 = [255, 255, 255, 255, 0, 0, 0, 255]
     scene.images[0] = Pixel.Image.create(2, 1, .RGBA8, emissionMap)
     scene.materials[1].alphaMode = .Opaque
@@ -280,6 +303,9 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     scene.materials[1].setTexture(.Emissive, {texture: 0, transform: {offset: {0.75, 0}}})
     let dark = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
     Swag.require(dark.x <= clear.x + 5, "the reflected emitter samples its transformed emissive map")
+    scene.materials[1].setTexture(.Emissive, {texture: 0, texCoord: 1})
+    let secondSet = tracedMeanColor(renderGlossyFloor(gpu, ref scene, true, 8), seen)
+    Swag.require(secondSet.x <= clear.x + 5, "the reflected emitter samples its second coordinate set")
 }
 
 // A mirror sees a white emitter through the back of a thin green pane. The pane should filter

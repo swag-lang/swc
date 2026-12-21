@@ -474,3 +474,91 @@ func fold(flat: bool)->Prism.Scene
     let actual = (expect drawn(gpu, ref renderer, ref coated)).pixelColor(32, 32)
     Swag.require(reference.r > 100 and channelDistance(actual, reference) <= 1)
 }
+
+// Read the normal of a secondary hit from the software traversal and
+// from the frame's selected traversal. UV1 mirrors the mask of UV0.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features()) or not RayScene.isSupported(gpu)
+    {
+        return
+    }
+
+    var code = String.from("#version 450\n")
+    code += cast(string, RayScene.ShaderSource)
+    code += """
+        layout(local_size_x = 4) in;
+        PRISM_IMAGE(rgba32f, image2D, outputImage);
+        void main()
+        {
+            uint i = gl_LocalInvocationID.x;
+            vec3 origin = vec3((i & 1u) == 0u ? -0.5 : 0.5, 0.2, 1.0);
+            vec3 direction = vec3(0, 0, -1);
+            TraceHit hit;
+            if (i < 2u)
+                hit = traceScene(origin, direction, 2.0, false);
+            else
+                hit = traceClosest(origin, direction, 2.0);
+            vec4 value = vec4(0.0);
+            if (hit.instance != TraceNone)
+                value = vec4(traceSurface(hit, direction).normal, 1.0);
+            imageStore(prismImage(outputImage, passTables.x), ivec2(i, 0), value);
+        }
+        """
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.secondaryNormals"},
+                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
+    defer gpu.destroyTexture(output)
+    let destination = expect gpu.createStorageTextureDescriptor(output, 0)
+    defer gpu.destroyDescriptor(destination)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.tracedReflections.enabled = true
+
+    for orientation in 2
+    {
+        let sign = orientation == 0 ? 1.0_f32 : -1.0_f32
+        var scene = square(Material{alphaMode: .Mask, doubleSided: true})
+        for 4
+        {
+            scene.meshes[0].primitives[0].tangents.add({1, 0, 0, sign})
+        }
+
+        let normal: [4] u8 = [128, 218, 218, 255]
+        let mask: [8] u8 = [255, 255, 255, 255, 255, 255, 255, 0]
+        scene.images.add(Pixel.Image.create(1, 1, .RGBA8, normal))
+        scene.images.add(Pixel.Image.create(2, 1, .RGBA8, mask))
+        scene.textures.add(Texture{image: 0})
+        scene.textures.add(Texture{image: 1})
+        scene.materials[0].setTexture(.Normal, {texture: 0})
+        scene.materials[0].setTexture(.BaseColor, {texture: 1, texCoord: 1})
+        for mirrored in 2
+        {
+            scene.nodes[0].scale.x = mirrored == 0 ? 1 : -1
+            discard expect drawn(gpu, ref renderer, ref scene)
+            var constants = renderer.rayScene.constants()
+            constants.passTables[0] = destination.index
+            var commands: CommandList
+            commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
+            commands.setPipeline(pipeline)
+            commands.setPushConstants(constants)
+            commands.dispatch(1)
+            commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
+            discard expect submitList(gpu, ref commands)
+            let result = expect gpu.readTexture({output})
+            for path in 2
+            {
+                let left = cast(s32, path * 2)
+                let hit = texelAt(result, mirrored == 0 ? left + 1 : left, 0)
+                let gap = texelAt(result, mirrored == 0 ? left : left + 1, 0)
+                Swag.require(gap.w == 0 and hit.w == 1, "the secondary ray missed the UV1 cutout")
+                Swag.require(hit.y * sign > 0.6 and hit.z > 0.6, "mirroring flipped the secondary bitangent")
+            }
+        }
+    }
+}

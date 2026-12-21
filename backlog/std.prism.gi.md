@@ -2493,3 +2493,30 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the Bistro at noon spends under 2 ms on emissive lighting with no visible change, and
   the same scene at night keeps its garlands.
 - Related: std.prism.gi.023
+
+### std.prism.gi.046 — Keep probe atlas dimensions within device limits
+
+- Evidence: `ProbeVolume.atlasTiles` uses X times Y as the atlas column
+  count. A legal 32 by 30 by 2 grid has 1,920 probes per cascade, fewer
+  than the default 2,048, but its 18-texel visibility tiles require an
+  atlas 17,280 pixels wide. `GlobalIllumination.prepare` checks the Vulkan
+  dimension limit only while considering extra scrolled slots.
+- Next: pack linear probe IDs into a device-limited width and use the same
+  tile addressing for allocation and shader lookup. Test anisotropic grids,
+  all cascades and the last tile against 8K and 16K limits.
+- Done when: grids that fit the device's dimensions and budget allocate
+  and address all probes, including irradiance history and scrolled slots.
+- Related: std.prism.gi.001, std.prism.gi.031
+
+### std.prism.gi.047 — Preserve settled probe data when changing the ray budget
+
+- Evidence: `ProbeVolume.needsLayout` treats `rayBudget` as a layout field.
+  Changing only the budget makes `GlobalIllumination.prepare` release
+  the probe maps, relocation data, schedule, cache and pipelines. The
+  cap affects scheduling and the capacity of the ray-result buffer.
+- Next: change the budget on a settled volume and compare resource
+  handles and atlases. Reuse the current ray buffer when it fits, and
+  replace only the ray scratch resources when capacity must grow.
+- Done when: a budget-only change respects the new dispatch cap while
+  retaining probe lighting, positions and scheduling progress.
+- Related: std.prism.gi.001, std.prism.gi.033

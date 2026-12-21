@@ -894,3 +894,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: no frame of the Bistro opening spends more than 5 ms of the frame thread on
   streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
 - Related: std.prism.streaming.001, std.prism.141
+
+### std.prism.streaming.006 — Measure image demand in the authored texture coordinate set
+
+- Evidence: `imageresidency.swg` records the set each texture slot uses, then
+  clamps it to UV1 when estimating demand. The cooked geometry headers also
+  carry only UV0 and UV1 scales. A square covering 512 pixels with UV1
+  spanning 16 units per side and the selected UV2 spanning one unit is
+  measured at 32 pixels per UV unit instead of 512, a four-mip difference.
+- Next: compare identical UV2 and UV3 charts against a UV0 control with
+  different unused charts, using both resident meshes and cooked geometry.
+  Carry the selected set's scale across pack publication and define a
+  compatible fallback for existing packs.
+- Done when: changing an unused coordinate set has no effect on the target
+  mip and selecting a different set uses that set's scale in both paths.
+- Related: std.prism.streaming.001
+
+### std.prism.streaming.007 — Count each draw's coverage once per streamed image
+
+- Evidence: `addImageDemand` in `imageresidency.swg` adds a draw's coverage
+  for every material slot. When occlusion and metallic-roughness read the
+  same packed image, a draw covering 40 percent of the view adds 80 percent
+  to that image. Coverage contributes directly to mip priority in both
+  planner and immediate paths.
+- Next: compare a one-slot material with the same image bound to two slots.
+  Combine the maximum mip demand of the effective bindings per image and
+  count the draw's coverage once, including a view override of one slot.
+- Done when: shared bindings preserve the largest required mip while the
+  image keeps the same coverage and budget priority as the one-slot control.
+- Related: std.prism.streaming.001

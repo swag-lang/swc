@@ -156,6 +156,7 @@ struct FogFrame
     slices:      u32
     far:         f32
     reach:       GraphResource     // The depths of the columns, dilated when the columns share them.
+    density:     GraphResource     // Extinction computed while marking virtual pages.
     current:     GraphResource     // The cells of the frame, then those of the frame before.
     previous:    GraphResource
     valid:       bool     // Whether the history holds the frame before.
@@ -258,6 +259,12 @@ impl ScreenSpaceLighting
         }
 
         let injecting = graph.addPass("volumetric fog", .Compute)
+        if fog.marked
+        {
+            .fogDispatches[2].bind(#offsetof(FogInjectConstants.volumes), fog.density, .Texture)
+            graph.read(injecting, fog.density)
+        }
+
         graph.read(injecting, gbuffer)
         graph.use(injecting, gbuffer, .DepthRead)
         graph.read(injecting, reach)
@@ -325,6 +332,7 @@ impl ScreenSpaceLighting
         let projection = camera.projection.m
         let view       = camera.view.m
         let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-2)
+        .fogBounds = {near, far}
         return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
                 view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}
     }
@@ -348,7 +356,13 @@ impl ScreenSpaceLighting
         .fogDispatches[4].groupsZ = fog.slices
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.lights) + 12, fog.reach, .Texture)
+        // The mark pass never reads temporal history. Reuse that binding for the
+        // scalar field, leaving the full injection constants within the device limit.
+        fog.density = graph.createTexture("fog extinction", {width: fog.columns, height: fog.rows, depth: fog.slices,
+                                                              dimension: .Texture3D, format: .R32Float, mipmaps: false, storage: true})
+        .fogDispatches[4].bind(#offsetof(FogInjectConstants.history), fog.density, .Storage)
         let marking = graph.addPass("volumetric fog page marks", .Compute)
+        graph.write(marking, fog.density)
         graph.read(marking, gbuffer)
         graph.use(marking, gbuffer, .DepthRead)
         graph.read(marking, fog.reach)
@@ -456,7 +470,7 @@ impl ScreenSpaceLighting
         }
 
         let history = graph.createHistory("volumetric fog", volume)
-        let valid   = historyValid and graph.isHistoryValid(history.previous)
+        let valid   = historyValid and .fogBounds.x > 0 and .fogBounds.y > .fogBounds.x and graph.isHistoryValid(history.previous)
         let medium  = Vector4{Math.max(settings.density, 0), settings.baseHeight,
                               Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)}
         let inject = FogInjectConstants{view: .viewDescriptor.index,

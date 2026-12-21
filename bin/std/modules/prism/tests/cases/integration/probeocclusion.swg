@@ -112,6 +112,10 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     mesh.primitives.add(corridorQuad({0, 0, -0.12}, {1, 0, 0}, {0, 1, 0}, 0))
     mesh.primitives.add(corridorQuad({0, 0, -0.3}, {1, 0, 0}, {0, 1, 0}, 2))
     mesh.primitives.add(corridorQuad({0.75, 0, -0.02}, {0.25, 0, 0}, {0, 1, 0}, 2))
+    // This single-sided card faces away from the camera ray of item 7. Both
+    // double-sided receivers must remain in their original slots behind it.
+    scene.materials.add(Material{baseColor: {1, 1, 1, 0.75}, alphaMode: .Blend, doubleSided: false})
+    mesh.primitives.add(corridorQuad({0.75, 0, 0.25}, {0.25, 0, 0}, {0, 1, 0}, 3))
     scene.meshes.add(#move mesh)
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)

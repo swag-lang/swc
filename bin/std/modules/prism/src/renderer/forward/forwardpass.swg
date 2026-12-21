@@ -29,10 +29,13 @@ struct FrameRecord
     unjitteredViewProjection: Matrix4x4             // World to clip of this frame, without jitter, for the motion the G-buffer pass writes.
     previousViewProjection:   Matrix4x4             // World to clip of the previous frame, without jitter.
     environment:              EnvironmentRecord     // The environment the shading passes read.
-    sun:                      Vector4               // Direction toward the sun and its disk, for the background.
-    sunDisk:                  Vector4
     transmissionSource:       [4] u32     // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     previousTransforms:       [4] u32     // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
+    fogProfile:                Vector4
+    fogExtra:                  Vector4
+    fogRadiance:               Vector4
+    fogAmbient:                Vector4
+    fogLights:                 [4] u32
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
@@ -601,8 +604,6 @@ impl ForwardPass
         let environment = unwrap renderer.frameEnvironment
         var result      = frame
         result.environment = renderer.baker.record(environment)
-        result.sun         = environment.sun
-        result.sunDisk     = environment.sunDisk
         return result
     }
 }

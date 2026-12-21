@@ -103,7 +103,7 @@ void main()
     }
 
     bool screen = ((info.x >> 16) & 1u) != 0u;
-    if (!screen && used > 0u && outside(low.xyz - reach, high.xyz + reach, high.w * 2.0 / pc.viewport.xy))
+    if (!screen && used > 0u && outside(low.xyz - reach, high.xyz + reach, high.w * (2.0 * sqrt(2.0)) / pc.viewport.xy))
         args.y = 0u;
 
     ARGS(pc.draw.x + index) = args;

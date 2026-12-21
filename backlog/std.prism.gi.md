@@ -2493,3 +2493,76 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the Bistro at noon spends under 2 ms on emissive lighting with no visible change, and
   the same scene at night keeps its garlands.
 - Related: std.prism.gi.023
+
+### std.prism.gi.046 — Keep probe atlas dimensions within device limits
+
+- Evidence: `ProbeVolume.atlasTiles` uses X times Y as the atlas column
+  count. A legal 32 by 30 by 2 grid has 1,920 probes per cascade, fewer
+  than the default 2,048, but its 18-texel visibility tiles require an
+  atlas 17,280 pixels wide. `GlobalIllumination.prepare` checks the Vulkan
+  dimension limit only while considering extra scrolled slots.
+- Next: pack linear probe IDs into a device-limited width and use the same
+  tile addressing for allocation and shader lookup. Test anisotropic grids,
+  all cascades and the last tile against 8K and 16K limits.
+- Done when: grids that fit the device's dimensions and budget allocate
+  and address all probes, including irradiance history and scrolled slots.
+- Related: std.prism.gi.001, std.prism.gi.031
+
+### std.prism.gi.047 — Preserve settled probe data when changing the ray budget
+
+- Evidence: `ProbeVolume.needsLayout` treats `rayBudget` as a layout field.
+  Changing only the budget makes `GlobalIllumination.prepare` release
+  the probe maps, relocation data, schedule, cache and pipelines. The
+  cap affects scheduling and the capacity of the ray-result buffer.
+- Next: change the budget on a settled volume and compare resource
+  handles and atlases. Reuse the current ray buffer when it fits, and
+  replace only the ray scratch resources when capacity must grow.
+- Done when: a budget-only change respects the new dispatch cap while
+  retaining probe lighting, positions and scheduling progress.
+- Related: std.prism.gi.001, std.prism.gi.033
+
+### std.prism.gi.048 — Fit probe trace and update dispatches within device limits
+
+- Evidence: `probeschedule.comp` writes one trace group row and one
+  irradiance or visibility update group per fully scheduled probe.
+  A legal 32 by 16 by 64 grid with two cascades, 64 rays per probe
+  and a budget of 4,194,304 rays can schedule 65,536 full updates.
+  Its atlas fits a 16K device, but those dispatch dimensions exceed
+  a 65,535 group limit. The optional cache also dispatches one X
+  group per 64 ray slots.
+- Next: validate dispatch arguments at, below and above the device
+  limit. Split or reshape large dispatches, or cap per-frame work
+  while advancing the schedule for the remaining probes.
+- Done when: trace, cache and blend dispatches respect the device
+  limits and every scheduled probe completes without starvation.
+- Related: std.prism.gi.033, std.prism.gi.046
+
+### std.prism.gi.049 — Age directional gather history on the lighting clock
+
+- Evidence: `worldgather.glsl` compares the age of an entry measured in
+  screen-space frames with the age of a lighting edit measured in GI
+  frames. With screen-space passes disabled, GI can advance without
+  advancing the cache clock. After a light edit and five such frames,
+  a pre-edit cache entry can be one screen-space frame old and still
+  guide rays on reactivation.
+- Next: warm the cache, disable screen-space lighting while GI continues,
+  swap the dominant light direction and re-enable it. Use a shared
+  frame or edit epoch for cache publication and validity.
+- Done when: pre-edit entries do not guide rays after reactivation and
+  unchanged scenes still reuse valid directional observations.
+- Related: std.prism.gi.029, std.prism.gi.034
+
+### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
+
+- Evidence: `ProbeFocus` selects the median of CPU visibility rays
+  to place the fine cascade. Its triangle test ignores alpha masking.
+  A front quad with alpha zero and a positive cutoff can therefore
+  capture all 25 focus rays even though the opaque view sees a wall
+  farther away.
+- Next: compare focus depth and fine-grid coverage with the quad removed
+  and with masked-out and surviving alpha controls. Apply the known
+  material cutoff for factor-only masks, and compare textured masks
+  against a focus signal that respects visible depth.
+- Done when: a fully clipped quad does not change the focus or fine
+  cascade placement and visible masked surfaces still contribute.
+- Related: std.prism.gi.031

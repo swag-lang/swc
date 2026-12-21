@@ -54,27 +54,6 @@ private func appendTraceExtras(vertices: *Array!{TracedVertex}, geometry: Geomet
     return cast(u32, geometry.vertices.count)
 }
 
-private func tracedTexCoord(vertices: [..] const TracedVertex, index, extraOffset, set: u32)->Vector2
-{
-    if set == 0 or extraOffset == 0
-    {
-        return {vertices[index].u, vertices[index].v}
-    }
-
-    let extra = vertices[index + extraOffset]
-    if set == 1
-    {
-        return {extra.position.x, extra.position.y}
-    }
-
-    if set == 2
-    {
-        return {extra.position.z, extra.u}
-    }
-
-    return {extra.normal.x, extra.normal.y}
-}
-
 // One triangle of a traced primitive: three indices in the vertex array, and its index within
 // its primitive, which names its emissive triangle record.
 struct TracedTriangle
@@ -288,9 +267,9 @@ struct EmissiveTriangle
     material:    u32
     c:           Vector3
     flags:       u32
-    uvA:         Vector2
-    uvB:         Vector2
-    uvC:         Vector2
+    vertices:    [3] u32     // In light winding order, for separate emission and coverage coordinates.
+    extraOffset: u32
+    padding:     [2] u32
     maxEdge2:    f32     // Squared length of the longest edge for the near-field integration test.
     probability: f32     // Probability of selecting this triangle by power.
 }
@@ -1186,7 +1165,7 @@ internal impl RayScene
     }
 
     // Replaces a single material slot, including when several slots read the same placeholder.
-    mtd retexture(index, slot, texture: u32)
+    mtd retexture(index, slot, texture: u32, normalZ: f32 = 0)
     {
         let material = ref .materials[index]
         switch slot
@@ -1199,6 +1178,7 @@ internal impl RayScene
 
         case cast(u32, TextureSlot.Normal):
             material.textures[2] = texture
+            material.mappings[2].row1.w = normalZ
 
         case cast(u32, TextureSlot.Emissive):
             material.textures[3] = texture
@@ -1921,6 +1901,8 @@ private impl RayScene
             }
         }
 
+        result.mappings[2].row1.w = renderer.materialTable[index].textures[cast(u32, TextureSlot.Normal)].row1.w
+
         return result
     }
 
@@ -1999,8 +1981,6 @@ private impl RayScene
         let material = .materials[record.material]
         let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
         let emission = .emission[primitive].toSlice()
-        let uvSet    = cast(u32, material.mappings[3].row0.w)
-        let vertices = .vertices.toSlice()
         let first    = .lights.count
         .lights.resize(first + record.triangleCount)
         .lightWeights.resize(first + record.triangleCount)
@@ -2035,9 +2015,7 @@ private impl RayScene
             let radiance = emission[triangle.original]
             let maxEdge2 = Math.max((a - b).lengthSquared(), Math.max((b - c).lengthSquared(), (c - a).lengthSquared()))
             .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
-                                                                  tracedTexCoord(vertices, triangle.a, record.extraOffset, uvSet),
-                                                                  tracedTexCoord(vertices, ib, record.extraOffset, uvSet),
-                                                                  tracedTexCoord(vertices, ic, record.extraOffset, uvSet), maxEdge2, 0}
+                                                                  [triangle.a, ib, ic], record.extraOffset, [0, 0], maxEdge2, 0}
             let luminance = 0.2126 * radiance.x + 0.7152 * radiance.y + 0.0722 * radiance.z
             .lightWeights[first + triangle.original] = Math.max(luminance, 0) * area * Math.ConstF32.Pi * sides
         }

@@ -275,12 +275,20 @@ vec3 lightCenterIntensity(SceneLight light, vec3 pointToLight)
 
 // Returns the direction of the sun disk of angular radius given by its sine and cosine, around
 // the unit direction `l`, closest to the unit reflected direction `r`: its representative point.
-vec3 lightSunDirection(vec3 l, vec3 r, float sinRadius, float cosRadius)
+vec3 lightSunDirection(vec3 l, vec3 r, vec3 normal, float sinRadius, float cosRadius)
 {
     float lr = dot(l, r);
     if (lr >= cosRadius)
         return r;
-    return normalize(l * cosRadius + normalize(r - lr * l) * sinRadius);
+    vec3 tangent = r - lr * l;
+    // At the antipode every rim point is equally close. Prefer the lit side.
+    if (dot(tangent, tangent) < 1e-12)
+    {
+        tangent = normal - dot(normal, l) * l;
+        if (dot(tangent, tangent) < 1e-12)
+            tangent = cross(l, abs(l.z) < 0.9 ? vec3(0, 0, 1) : vec3(0, 1, 0));
+    }
+    return normalize(l * cosRadius + normalize(tangent) * sinRadius);
 }
 
 // Linearly transformed cosines -------------------------------------------------------------------

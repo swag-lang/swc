@@ -115,7 +115,7 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
     s.front     = true;
     s.unlit     = false;
     s.emission  = vec3(0.0);
-    s.material  = 0u;
+    s.material  = TraceNone;
     return true;
 }
 
@@ -126,7 +126,7 @@ void storeSurface(uint table, uint pixel, bool hit, TraceSurface s)
         return;
     restirRecord(table, pixel * 2u + 1u) = uvec4(packDirection(s.geometric),
                                                  packHalf2x16(s.baseColor.rg),
-                                                 packHalf2x16(vec2(s.baseColor.b, s.specular)),
+                                                 packHalf2x16(vec2(s.baseColor.b, traceDielectricF0(s))),
                                                  packUnorm2x16(vec2(s.roughness, s.metallic)));
 }
 
@@ -276,13 +276,13 @@ bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
     s.normal    = normalize(n);
     s.geometric = s.normal;
     s.baseColor = reflectance.rgb / 0.96;     // Its diffuse albedo under the 4 % a dielectric reflects.
-    s.specular  = 1.0;
+    s.specular  = 0.04;
     s.roughness = shape.z;
     s.metallic  = 0.0;
     s.front     = true;
     s.unlit     = false;
     s.emission  = vec3(0.0);
-    s.material  = 0u;
+    s.material  = TraceNone;
     return true;
 }
 

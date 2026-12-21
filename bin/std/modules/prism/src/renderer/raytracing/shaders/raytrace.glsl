@@ -835,12 +835,12 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
-    if (traceGlassReceiver && (flags & TraceMaterialDoubleSided) == 0u &&
-        traceCameraBackFace(query, tracePrimitive(floatBitsToUint(traceInstance(instance * 7u + 6u).x))))
-        return true;
     // The alpha compositor already applies the coverage of films in front of the glass.
     // A masked occluder or a transmitting surface still participates in receiver selection.
     if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
+        return true;
+    if (traceGlassReceiver && (flags & TraceMaterialDoubleSided) == 0u &&
+        traceCameraBackFace(query, tracePrimitive(floatBitsToUint(traceInstance(instance * 7u + 6u).x))))
         return true;
 #endif
 #ifdef TRACE_GLASS_REFRACTION
@@ -1067,8 +1067,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
 
     // Normals go to the world through the transpose of the inverse transform.
     vec3 normal  = normalize(w0.xyz * objectNormal.x + w1.xyz * objectNormal.y + w2.xyz * objectNormal.z);
-    vec3 pa      = traceTransformPoint(o0, o1, o2, a0.xyz);
-    vec3 areaVector = cross(traceTransformPoint(o0, o1, o2, b0.xyz) - pa, traceTransformPoint(o0, o1, o2, c0.xyz) - pa);
+    // Transform edges without the translation, which can be much larger than the triangle.
+    vec3 areaVector = cross(traceTransformDirection(o0, o1, o2, b0.xyz - a0.xyz),
+                            traceTransformDirection(o0, o1, o2, c0.xyz - a0.xyz));
     vec3 geometric = normalize(areaVector);
     if (dot(geometric, normal) < 0.0)
         geometric = -geometric;
@@ -1128,10 +1129,10 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
             bool mirrored = dot(cross(o0.xyz, o1.xyz), o2.xyz) < 0.0;
             vec3 bitangent = cross(normal, tangent) * ((objectTangent.w < 0.0) != mirrored ? -1.0 : 1.0);
             vec3 mapped    = traceHitMap(textures.z, samplers.z, coords, s.material, flags, TraceMapNormal).xyz * 2.0 - 1.0;
-            // The trace record binds the BC5 plane without the raster
-            // pass's separate Z plane. Zero blue decodes to -1 here.
-            if (mapped.z == -1.0)
-                mapped.z = sqrt(max(1.0 - dot(mapped.xy, mapped.xy), 0.0));
+            // BC5 and its filtered BC4 Z plane share the UV transform and ray footprint.
+            uint normalZ = uint(traceMaterial(s.material * TraceMaterialStride + 9u + TraceMapNormal * 2u).w);
+            if (normalZ != 0u)
+                mapped.z = traceHitMap(normalZ, samplers.z, coords, s.material, flags, TraceMapNormal).r * 2.0 - 1.0;
             mapped.xy *= surface.z;
             vec3 tilted = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z;
             float length2 = dot(tilted, tilted);
@@ -1166,7 +1167,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection)
 //
 // The glTF metallic-roughness model as the raster passes evaluate it: a Lambertian base weighted
 // by one minus the Fresnel term, under a GGX specular lobe with the height-correlated Smith
-// visibility and Schlick's Fresnel from F0 = mix(0.04 * specular, base color, metallic).
+// visibility and Schlick's Fresnel from the material IOR and metallic factor.
 
 float traceLuminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -1255,7 +1256,20 @@ float traceVisibility(float alpha, float nl, float nv)
     return sum > 0.0 ? 0.5 / sum : 0.0;
 }
 
-vec3 traceF0(TraceSurface s) { return mix(vec3(0.04 * s.specular), s.baseColor, s.metallic); }
+float traceIorF0(uint material)
+{
+    float ior = traceMaterialIor(material);
+    float ratio = (ior - 1.0) / (ior + 1.0);
+    return ratio * ratio;
+}
+
+float traceDielectricF0(TraceSurface s)
+{
+    // ReSTIR's compact receivers already store the dielectric reflectance.
+    return s.material == TraceNone ? s.specular : traceIorF0(s.material) * s.specular;
+}
+
+vec3 traceF0(TraceSurface s) { return mix(vec3(traceDielectricF0(s)), s.baseColor, s.metallic); }
 
 // Evaluates the two lobes of f(wo, wi) cos(wi) for the unit directions toward the viewer and the light:
 // `specular` with the cosine, and `albedo`, the diffuse part times Pi and without the cosine.
@@ -1295,7 +1309,7 @@ uint traceAliasChoose(uint table, uint count, float u, float v)
 }
 
 // Emissive triangle `index`: three vertices with the area, then the material and flags, then
-// the texture coordinates of its vertices. The last two components hold the
+// the vertex indices and extra stream offset. The last two components hold the
 // squared longest edge and the probability of drawing this triangle by power.
 float traceLightProbability(uint index) { return traceEmissive(index * 5u + 4u).w; }
 vec3 traceEmissiveVertex(uint index, uint corner) { return traceEmissive(index * 5u + corner).xyz; }
@@ -1306,13 +1320,23 @@ vec3 traceEmissiveRadiance(uint index, vec3 w)
     uint material = floatBitsToUint(traceEmissive(index * 5u + 1u).w);
     vec4 emission = traceMaterialEmission(material);
     vec3 radiance = emission.rgb;
+    uint flags = floatBitsToUint(emission.w);
     uint emissiveTexture = traceMaterialTextures(material).w;
+    if (emissiveTexture == 0u && (flags & TraceMaterialMasked) == 0u)
+        return radiance;
+
+    uvec4 vertices = floatBitsToUint(traceEmissive(index * 5u + 3u));
+    if ((flags & TraceMaterialMasked) != 0u)
+    {
+        vec2 coverage = traceAlphaCoverage(uvec4(0u, 0u, material, vertices.w), flags, vertices.xyz, w.yz);
+        if (coverage.x < coverage.y)
+            return vec3(0.0);
+    }
     if (emissiveTexture != 0u)
     {
-        vec4 uv01 = traceEmissive(index * 5u + 3u);
-        vec2 uv2  = traceEmissive(index * 5u + 4u).xy;
-        vec2 uv = uv01.xy * w.x + uv01.zw * w.y + uv2 * w.z;
-        uv = traceMaterialUv(uv, material, floatBitsToUint(emission.w), TraceMapEmissive);
+        vec2 uv = traceVertexUv(vertices.x) * w.x + traceVertexUv(vertices.y) * w.y + traceVertexUv(vertices.z) * w.z;
+        TraceCoordinates coords = TraceCoordinates(vertices.xyz, vertices.w, w, uv, 0.0, 0.0);
+        uv = tracePointUv(coords, material, flags, TraceMapEmissive);
         radiance *= traceSampleTexture(emissiveTexture, traceMaterialSamplers(material).w, uv).rgb;
     }
 

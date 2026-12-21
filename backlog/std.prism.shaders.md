@@ -117,163 +117,13 @@ Correctness and performance work centered on GLSL, including material sampling, 
   on the hit-heavy path without regressing misses.
 - Related: std.prism.gi.040
 
-### std.prism.shaders.034 — Reproject fog into the previous depth grid
-
-- Evidence: `volumetricfog.comp` projects a froxel center through the previous
-  camera but converts that depth to a slice with the current near and far values.
-  `declareFogColumns` keeps the history when its dimensions match, even if those
-  bounds change. With 64 slices, changing the range from 1–100 to 2–200 makes a
-  previous depth of 20 sample slice coordinate 32 instead of 41.63.
-- Next: change the fog distance or dolly until the near plane moves, keeping the
-  same froxel count. Reproject through the saved grid bounds or reject incompatible
-  history, then compare the depth and extinction of a thin illuminated layer.
-- Done when: changing the depth bounds neither moves a layer's history to another
-  world depth nor affects steady-grid accumulation.
-- Related: std.prism.032, std.prism.postprocess.002
-
-### std.prism.shaders.035 — Apply distant height fog to blended surfaces
-
-- Evidence: the opaque composite in `volumetricfog.comp` integrates the analytic
-  height profile past the froxel volume when the horizon allows it. `fogSurface`
-  in `forward.frag` clamps to the last integrated slice and applies no tail. On
-  the center ray of a uniform medium with extinction 0.01 and grid bounds 1–100,
-  a card at depth 200 receives transmittance 0.372 in the blended pass and 0.137
-  in the opaque pass, with a horizon beyond the card.
-- Next: compare identical opaque and fully covered blended cards on either side
-  of the grid limit. Apply the same analytic segment to the blended surface,
-  retaining the fog already applied to the scene behind it.
-- Done when: both cards receive the same foreground fog at the same depth and
-  partially transparent cards preserve the fog behind them.
-- Related: std.prism.032, std.prism.materials.003
-
-### std.prism.shaders.036 — Keep HDR fog scattering representable through integration
-
-- Evidence: `volumetricfog.comp` writes scattering times extinction and the
-  integrated light to Rgba16Float before the composite applies exposure. A
-  scattering term of 10,000 per unit of extinction and extinction 8 reaches
-  80,000 during injection, beyond the finite half-float range. The exposed
-  unit-length integral at exposure 0.001 is about 10 and fits the scene target.
-- Next: read injection, history and integration for a dense, brightly lit
-  volume at low exposure. Compare an exposure-aware representation with wider
-  storage, including a change of exposure between two fogged frames.
-- Done when: intermediate fog values stay finite and retain the reference
-  brightness through integration and temporal reprojection.
-- Related: std.prism.032
-
-### std.prism.shaders.037 — Keep world gather support across cell corners
-
-- Evidence: `worldGatherPrior` in `worldgather.glsl` looks up the current
-  cell and at most one neighbor across each axis. With 0.24-unit cells, points
-  at (0.239, 0.239, 0.1) and (0.241, 0.241, 0.1) are 0.0028 units apart
-  and can have the same plane and normal. The latter is in cell (1, 1, 0)
-  and its search never visits the former's cell (0, 0, 0).
-- Next: translate a settled receiver across a cell corner and read its world
-  prior support. Compare a bounded search that considers edge and corner cells
-  where the current distance and plane tests would accept them.
-- Done when: nearby coplanar receivers retain supported observations across
-  cell edges and corners within a measured lookup budget.
-- Related: std.prism.gi.029
-
-### std.prism.shaders.038 — Count black shaded hits in the probe radiance cache
-
-- Evidence: `probecache.comp` drops all near-zero RGB hits before
-  `radianceCacheAccumulate` can count them, and `tracedreflections.trace.comp`
-  also publishes only positive radiance. One shaded hit of radiance 1 and
-  three black shaded hits in the same cell produce a cached average of 1
-  instead of 0.25. An already bright cell likewise receives no samples from
-  those paths when they start reporting black hits.
-- Next: feed mixed and then fully dark shaded hits to one cell. Distinguish
-  shaded hits from the fixed placement rays that deliberately store zero
-  radiance with a positive hit distance, as well as misses and rejected faces.
-- Done when: genuine black hits count in the cache average and can darken an
-  existing cell without treating placement records as lighting measurements.
-- Related: std.prism.gi.004, std.prism.gi.029
-
-### std.prism.shaders.039 — Respect cutout coverage at sampled emissive points
-
-- Evidence: `traceEmissiveRadiance` in `raytrace.glsl` reads emission at the
-  sampled barycentrics without checking the emitter's mask. ReSTIR DI and
-  `traceMeshIrradiance` call it, then use a visibility ray that ends short
-  of the emitter. A triangle whose entire mask falls below the cutoff can
-  therefore disappear from camera and intersection rays while still lighting
-  other surfaces through its emissive samples.
-- Next: compare a fully masked emissive card with a removed card, then check
-  partially masked cards with texture and vertex alpha. Validate coverage at the
-  selected point in ReSTIR DI and secondary mesh-light sampling.
-- Done when: masked holes contribute no emission and the remaining parts of
-  the emitter retain their expected direct light and bounced light.
-- Related: std.prism.gi.027, std.prism.materials.003
-
-### std.prism.shaders.040 — Sample the filtered Z plane of traced normal maps
-
-- Evidence: `traceSurface` in `raytrace.glsl` reconstructs normal Z from the
-  BC5 XY texture, while `decodeNormalMap` reads the companion BC4 Z plane in
-  the raster shader. Filtering the unit normals (0.5, ±sqrt(0.5), 0.5)
-  gives mean (0.5, 0, 0.5). The raster result tilts 45 degrees from the
-  geometric normal; reconstructing Z from the mean XY instead gives 30 degrees.
-- Next: compare raster and secondary-hit normals on a streamed BC5 plus BC4
-  fixture at the same UV, mip and residency. Include the transitions between
-  resident mip ranges and normals with no separate Z plane.
-- Done when: a traced hit retains the authored filtered normal direction with
-  the same footprint and residency as the raster path.
-- Related: std.prism.streaming.001, std.prism.gi.037
-
-### std.prism.shaders.041 — Use the authored IOR for traced dielectric reflection
-
-- Evidence: the forward shader derives dielectric F0 from the material IOR.
-  `traceF0` in `raytrace.glsl` and the dielectric environment term in
-  `tracedreflectionlighting.glsl` use a fixed 0.04 even though the trace
-  material table already has the IOR for refraction. With a unit specular
-  factor, IOR 2.5 gives F0 0.18367 in the forward shader and 0.04 at a traced hit.
-- Next: compare a nonmetallic untextured card with IOR 1.5 and 2.5, seen
-  directly and in a mirror, under a directional light and an environment
-  separately. Reuse the packed IOR in the reflected dielectric lobes.
-- Done when: the material's IOR changes the normal-incidence reflection
-  consistently in raster lighting and secondary hit shading.
-- Related: std.prism.materials.002, std.prism.gi.027
-
-### std.prism.shaders.042 — Preserve hit geometry when translating small triangles
-
-- Evidence: `traceSurface` in `raytrace.glsl` computes the area and geometric
-  normal from differences of independently translated vertices. A triangle
-  with X coordinates -0.02, 0.02 and 0 in local space loses all X extent
-  when translated to X=1,000,000 in FP32, even when an object-space ray can
-  still intersect it. The resulting zero area invalidates facing and the
-  projected area used for the texture footprint.
-- Next: compare shading the same perpendicular hit near the origin and after
-  translating the camera and triangle together. Compute the normal and area
-  from transformed edge directions and compare both traversal paths.
-- Done when: translation within representable scene precision preserves hit
-  facing, geometric area and texture footprint.
-- Related: std.prism.gi.027, std.prism.gi.037
-
 ### std.prism.shaders.045 — Reuse froxel density between shadow marking and injection
 
-- Evidence: the `FOG_MARK` and `FOG_INJECT` variants of `volumetricfog.comp`
-  rebuild the same jittered froxel positions. The mark variant evaluates
-  `extinctionAt`, including a walk over the local volumes and up to two
-  noise octaves, to decide whether to mark virtual shadow pages. Injection
-  evaluates it again for the same froxels.
-- Next: compare publishing density or a compact visibility result from the
-  mark pass with recomputation, using moving noise and local volumes. Measure
-  both passes together and include the added memory traffic.
+- Next: time the combined mark and injection passes with dense and sparse fog
+  after reusing the marked density grid, including its allocation and bandwidth.
 - Done when: both passes retain the same page marks and integrated fog, and
   the combined GPU time drops where virtual shadow maps light the fog.
 - Related: std.prism.032, std.prism.shaders.023
-
-### std.prism.shaders.046 — Skip facing reconstruction for ignored glass camera blockers
-
-- Evidence: `traceCandidateRejected` in `raytrace.glsl` can fetch an instance,
-  primitive, triangle and three vertices to determine facing before rejecting
-  a single-sided nontransmitting blended film. The following test already
-  rejects that film from the ray-query flags alone. The software traversal
-  skips those instances before testing their triangles.
-- Next: move the unconditional film rejection ahead of facing reconstruction
-  and compare Vulkan glass receiver IDs and timings with several alpha films
-  ahead of the glass, including mirrored and masked fixtures.
-- Done when: the hardware path retains the same receiver and blocker decisions
-  while dropping the redundant triangle reads for ignored films.
-- Related: std.prism.materials.003, std.prism.shaders.003
 
 ### std.prism.shaders.047 — Scan meshlet counts once per task workgroup
 
@@ -290,20 +140,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: sparse meshlets avoid unnecessary vertex work, with equivalent
   positions, triangle identities and visibility.
 - Related: std.prism.geometry.006, std.prism.geometry.008
-
-### std.prism.shaders.049 — Keep diagonal debug line caps at the viewport edge
-
-- Evidence: `debug/draw/shaders/cull.comp` expands block bounds by the stored
-  half-width plus one pixel. `debug.glsl` also extends square caps along the
-  line tangent, so a diagonal can cover beyond that margin. A 10-pixel line
-  at 45 degrees whose nearest endpoint is 6.5 pixels outside the viewport
-  can still cover the center of the last pixel column, yet the block is culled.
-- Next: compare culling on and off for diagonal and axis-aligned lines and
-  wireframes at each edge. Bound the combined longitudinal and lateral
-  expansion in pixels, including the antialiasing fringe.
-- Done when: GPU block culling preserves every covered line pixel while still
-  dropping blocks wholly outside the viewport.
-- Related: std.prism.027
 
 ### std.prism.shaders.050 — Bound projected mesh error under sheared placements
 
@@ -333,19 +169,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: cuts and streaming requests cover the projected error in-center
   and off-axis for the same pixel budget.
 - Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
-
-### std.prism.shaders.052 — Keep caster bins tight when their first shadow slot is empty
-
-- Evidence: `virtualpages.comp` uses the first slot's projection axes for
-  both the coarse bucket and fine caster overlap tests. When the first slot
-  has no pages, both tests are bypassed even if a later slot has pages and
-  usable axes. On those jobs, casters wholly outside the live projection can
-  be emitted to its bin.
-- Next: select the shared axes from a live slot and compare bin contents,
-  shadow readbacks and GPU time for empty, partially populated and full jobs.
-- Done when: a live slot rejects spatially disjoint casters regardless of its
-  position in the job and renders the same shadows.
-- Related: std.prism.shadows.006, std.prism.geometry.006
 
 ### std.prism.shaders.053 — Match transparency along screen and traced reflection paths
 
@@ -448,16 +271,147 @@ Correctness and performance work centered on GLSL, including material sampling, 
   the masked compute pass costs less on dense quads.
 - Related: std.prism.geometry.008, std.prism.materials.003
 
-### std.prism.shaders.060 — Keep sized directional light specular finite at opposite directions
+### std.prism.shaders.061 — Apply the traced reflection facing rule to unlit hits
 
-- Evidence: `lightSunDirection` in `lights.glsl` normalizes a zero vector
-  when the mirror direction points directly away from the disk center.
-  `sunIncidence` uses that result for both base and coat reflection. With
-  a +Z shading normal and both view and light along +X, the directions are
-  exactly opposite while the disk still extends above the shading horizon.
-- Next: sweep a finite-radius directional light across the opposite
-  direction on a grazing, normal-mapped receiver. Check base and coat
-  lobes and use a defined limit where the disk rim direction is ambiguous.
-- Done when: both lobes remain finite through the alignment and the disk
-  retains its expected diffuse light at the horizon.
-- Related: std.prism.shadows.001
+- Evidence: `tracedreflections.trace.comp` and
+  `tracedreflections.glass.comp` return unlit base color before their
+  facing checks. A single-sided unlit card can therefore still appear
+  colored when reflected from its back, where a lit card returns no
+  reflected radiance.
+- Next: reflect an opaque unlit card over a black environment in both paths.
+  Compare front, back and double-sided cards and apply the existing facing
+  rule before the unlit shading branch.
+- Done when: back-facing single-sided hits follow the same reflection
+  policy for lit and unlit materials, with front and double-sided hits intact.
+- Related: std.prism.gi.024, std.prism.gi.027
+
+### std.prism.shaders.063 — Reuse complete depth reductions for streaming feedback
+
+- Evidence: `streamingdepth.comp` reads each opaque depth sample again
+  even when a screen-space or mesh-occlusion hierarchy reduces the same
+  complete depth. At 3840 by 2160 the streaming pass issues 8,294,400
+  logical depth fetches. A compatible 64-pixel hierarchy level would
+  supply 2,040 min/max pairs for an aligned feedback grid.
+- Next: compare sourcing the feedback from a compatible hierarchy level
+  with the direct pass. Keep the direct reduction for incompatible layouts
+  and paths without a complete hierarchy. Include partial edges and
+  background depth in the comparison.
+- Done when: feedback preserves conservative occlusion and reduces combined
+  GPU time on frames that already generate a compatible depth hierarchy.
+- Related: std.prism.streaming.001, std.prism.geometry.007
+
+### std.prism.shaders.064 — Skip empty post-source taps on even axes
+
+- Evidence: `postsource.frag` runs the full 16 wide and nine narrow
+  texture taps when either source extent is odd. On an even axis only
+  three wide and two narrow folded weights are nonzero. A 1920 by 1081
+  source therefore needs 18 weighted samples even though the odd-size
+  path requests 25 in source.
+- Next: specialize the tap extent independently for each axis. Compare
+  bright impulses at the edges and in the interior for even, odd and
+  mixed extents, then time the pass on mixed sizes.
+- Done when: the post source agrees with the current kernel and its
+  mixed-size path issues fewer samples and takes less GPU time.
+- Related: std.prism.postprocess.001
+
+### std.prism.shaders.065 — Validate sky history at the previous view's clear depth
+
+- Evidence: `upscale.comp` reprojects a background direction at infinity,
+  but validates history using the finite point on the current far plane.
+  During a turn in place a ray 37 degrees off the current axis and
+  30 degrees off the previous one gives that point about 1.084 times
+  the far depth in the previous view. Even with the default five percent
+  tolerance, all previous clear-depth taps fail and existing sky history
+  is discarded.
+- Next: track support through a 7-degree turn with a visible textured sky
+  in both views. Use background depth evidence on the previous raster
+  and include a foreground occluder moving away as a control.
+- Done when: sky history survives valid overlap during rotation while
+  newly revealed sky still rejects previous foreground samples.
+- Related: std.prism.postprocess.002
+
+### std.prism.shaders.066 — Preserve normal reconstruction for BC5 maps without a Z plane
+
+- Evidence: `traceSurface` reads the companion Z plane when present but
+  retains the decoded blue value otherwise. On a two-channel BC5 texture
+  with no companion, blue is zero, so a nearly flat map sends the traced
+  normal toward negative tangent-space Z. `decodeNormalMap` still
+  reconstructs positive Z for the same map in the raster path.
+- Next: trace a reflective view of the existing two-channel BC5 fixture.
+  Restore the reconstruction for maps without a Z plane and include the
+  RGB and BC5 plus BC4 paths as controls.
+- Done when: BC5 without a companion matches the raster normal, while
+  maps carrying filtered Z still use their stored value.
+- Related: std.prism.streaming.001, std.prism.gi.027
+
+### std.prism.shaders.067 — Preserve authored dielectric F0 in G-buffer ReSTIR receivers
+
+- Evidence: the traced receiver path now stores the material's dielectric
+  F0, while `drawnSurface` in `restir.comp` still assigns 0.04 to every
+  accepted dielectric. `forward.frag` already applies authored F0 and
+  specular weight to the stored diffuse reflectance. An opaque dielectric
+  with IOR 2.5 and unit specular weight therefore uses 0.04 in the
+  G-buffer receiver and about 0.184 in the ray receiver.
+- Next: compare both receiver paths under the same emissive source using
+  roughness, IOR and specular controls. Carry the matching material terms
+  into the G-buffer receiver or fall back where it lacks them.
+- Done when: switching receiver paths preserves the authored Fresnel and
+  diffuse response while keeping the ordinary dielectric fast path.
+- Related: std.prism.gi.023, std.prism.gi.027
+
+### std.prism.shaders.068 — Match the packed UV sets at traced and raster hits
+
+- Evidence: `traceExtraUv` in `raytrace.glsl` reads UV1 and UV2 from the
+  first extra record and UV3 from the second. `appendTraceExtras` writes
+  UV0 and UV1 into the first record and UV2 into the second. A texture
+  bound to UV1 in raster shading therefore reads UV0 at the traced hit,
+  affecting color and alpha coverage. UV2 reads UV1 in the same way.
+- Next: align both sides of the extra-record layout and verify all four
+  sets with distinct coordinates, including masked albedo and emissive
+  lookups and a mesh without extra coordinates.
+- Done when: raster and traced hits select the same authored UV set and
+  preserve their texture transforms and vertex color.
+- Related: std.prism.materials.003, std.prism.gi.027
+
+### std.prism.shaders.069 — Preserve small emissive triangles in the sampling table
+
+- Evidence: `RayScene.addLights` computes area and proposal weights
+  from independently translated FP32 corners, then the emissive shaders
+  derive edge directions from those same world positions. A triangle
+  spanning X from -0.02 to 0.02 loses all X extent at X=1,000,000, so
+  its proposal weight becomes zero despite preserving its local area.
+- Next: translate a small emitter, receiver and camera together and
+  compare proposal weights and shader irradiance. Preserve transformed
+  edges and compute sample directions in a shared local frame.
+- Done when: the emitter's area, facing and contribution remain stable
+  under translation at the precision supported by the traced scene.
+- Related: std.prism.gi.023, std.prism.gi.027
+
+### std.prism.shaders.070 — Preserve the link between near-emitter texture and geometry
+
+- Evidence: the near-triangle path in `restir.comp` and `raytrace.glsl`
+  multiplies point-sampled emission by the geometric average of the
+  triangle. The expected product is wrong when their variations are
+  correlated. A textured triangle with its bright patch nearest the
+  receiver is dimmed because most of the average includes farther,
+  dark parts that should contribute no radiance.
+- Next: place a bright patch near one corner of an unoccluded triangle
+  and move the receiver between corners. Compare against pointwise
+  integration, keeping a uniformly emissive control on the analytic path.
+- Done when: textured and masked near emitters agree with a point-sampled
+  reference within sampling error without losing the uniform-emitter path.
+- Related: std.prism.shaders.058, std.prism.gi.023, std.prism.gi.027
+
+### std.prism.shaders.071 — Combine radiance cache updates that target the same cell
+
+- Evidence: `probecache.comp` and `tracedreflections.trace.comp` publish
+  one update per hit. `radianceCacheUpdate` acquires a per-slot lock and
+  drops samples that contend for it. Many nearby hits can therefore issue
+  competing atomics while only one member of a concurrent group updates
+  the cell.
+- Next: count accepted samples and atomics in dense and dispersed hit
+  fixtures. Compare grouping equal full cell keys within a workgroup
+  before updating the cache, preserving radiance sums and sample counts.
+- Done when: dense hits lose fewer observations and spend less GPU time
+  updating the cache, while sparse hits keep the current response.
+- Related: std.prism.gi.004, std.prism.gi.029

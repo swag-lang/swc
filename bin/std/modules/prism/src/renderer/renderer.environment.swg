@@ -103,11 +103,6 @@ impl Renderer
         let environment = unwrap .frameEnvironment
         environment.intensity = .settings.environmentIntensity
         environment.rotation  = Quaternion.fromAxisAngle({0, 1, 0}, azimuth)
-        if solar
-        {
-            let toward = environment.rotation.rotate(-.solarSun.direction)
-            environment.sun = {toward.x, toward.y, toward.z, .solarSun.extentY}
-        }
     }
 
     internal mtd const frameSun()->RenderLight
@@ -117,9 +112,8 @@ impl Renderer
             return {}
         }
 
-        let toward = (unwrap .frameEnvironment).sun
         var result = .solarSun
-        result.direction = {-toward.x, -toward.y, -toward.z}
+        result.direction = (unwrap .frameEnvironment).rotation.rotate(.solarSun.direction)
         return result
     }
 }

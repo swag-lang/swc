@@ -1529,7 +1529,7 @@ private impl Loader
             {
                 .mutex.lock()
                 defer .mutex.unlock()
-                if not .decodeQueue.count
+                if not .decodeQueue.count or .decodesInFlight >= .options.maxDecodesInFlight
                 {
                     return
                 }

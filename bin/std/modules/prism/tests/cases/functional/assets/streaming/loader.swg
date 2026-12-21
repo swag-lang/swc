@@ -663,6 +663,54 @@ impl Streaming.ISource for ManualWaitSource
     }
 }
 
+// Manual callers share the decoder limit, including while a cancelled callback unwinds.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    for cancel in [false, true]
+    {
+        var loader  = Streaming.Loader.create({manual: true, maxDecodesInFlight: 1})
+        var entered = Core.Sync.Event.create()
+        var resume  = Core.Sync.Event.create()
+        let inside  = ref entered
+        let outside = ref resume
+        let first   = loader.request({priority: 2, decode: func|inside, outside|(_: *Streaming.DecodeContext)
+        {
+            inside.signal()
+            let released = expect outside.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+            Swag.require(released)
+        }})
+        let second = loader.request({priority: 1, decode: func(context: *Streaming.DecodeContext) { context.output.add("ready") }})
+
+        let loads = ref loader
+        var worker: Core.Threading.Thread
+        expect worker.init(func|loads, first|(_: *const Core.Threading.Thread) { loads.waitFor(first) })
+        expect worker.start()
+        let running = expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+        if cancel
+        {
+            loader.release(first)
+        }
+
+        let early   = pumped(ref loader)
+        let waiting = loader.state(second)
+        resume.signal()
+        loader.waitFor(second)
+        worker.wait()
+
+        Swag.require(running and early.isEmpty() and waiting == .Waiting)
+        Swag.require(cast(string, loader.data(second)) == "ready")
+        let finished = pumped(ref loader)
+        Swag.require(cancel ? finished.toSlice() == [second] : finished.toSlice() == [first, second])
+        loader.release(first)
+        loader.release(second)
+    }
+}
+
 // A request linked by a dependency starts beyond the budget when only the data held for its chain
 // fills it, and waits like any read while its owners hold the rest.
 #test

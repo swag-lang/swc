@@ -2027,21 +2027,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and staging storage exactly once.
 - Related: std.prism.streaming.080, std.prism.streaming.085
 
-### std.prism.streaming.094 — Enforce the decode limit across manual loader callers
-
-- Evidence: manual `pump` and `waitFor` can both take work
-  from the decode queue. They release the loader mutex before
-  running each callback and admit work without checking the
-  in-flight count. Two callers can enter callbacks together
-  with `maxDecodesInFlight` set to one.
-- Next: queue two manual decodes with a one-slot limit and
-  hold the first callback at a barrier. Gate admission on
-  capacity and wake the second caller when the slot is freed.
-- Done when: overlapping calls honor the configured limit,
-  resume queued work after a decode completes or is cancelled,
-  and still deliver each result once.
-- Related: std.prism.streaming.093
-
 ### std.prism.streaming.095 — Return a manual wait when its request is ready
 
 - Evidence: the manual `waitFor` drains the decode queue
@@ -2054,7 +2039,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drain the ready queue.
 - Done when: the first wait returns before releasing the
   second decode, and the second remains serviceable.
-- Related: std.prism.streaming.094
 
 ### std.prism.streaming.096 — Reuse verified pack chunks while opening a world
 

@@ -107,6 +107,13 @@ private impl TextureVerificationProfile
     }
 }
 
+// Transfers reserved read and decode slots out of the loader lock for submission.
+private struct ScheduledLoads
+{
+    reads:   Array!{*Read}
+    decodes: Array!{*LoadEntry}
+}
+
 // Owns batches selected by the loader until its submission thread gives them to the sources.
 #[Swag.NoCopy]
 private struct ReadDispatcher
@@ -406,7 +413,7 @@ impl Loader
     private mtd startRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||())->Request
     {
         Swag.assert(desc.size == 0 or desc.source != null, "a request that reads bytes names its source")
-        var batch:  Array!{*Read}
+        var batch:  ScheduledLoads
         var result: Request
         scope
         {
@@ -416,7 +423,7 @@ impl Loader
             .advance(ref batch)
         }
 
-        .submit(batch)
+        .submitLoads(#move batch)
         return result
     }
 
@@ -444,16 +451,16 @@ impl Loader
 
         action()
 
-        var reads: Array!{*Read}
+        var batch: ScheduledLoads
         scope
         {
             .lock()
             defer .unlock()
             .readBatches -= 1
-            .advance(ref reads)
+            .advance(ref batch)
         }
 
-        .submit(reads)
+        .submitLoads(#move batch)
     }
 
     // Runs `action` when an asynchronous loader can grant immediate access to its requests.
@@ -498,7 +505,7 @@ impl Loader
     // delivered, and a ready load frees its data. Releasing a released handle does nothing.
     mtd release(request: Request)
     {
-        var batch: Array!{*Read}
+        var batch: ScheduledLoads
         scope
         {
             .lock()
@@ -507,7 +514,7 @@ impl Loader
             .advance(ref batch)
         }
 
-        .submit(batch)
+        .submitLoads(#move batch)
     }
 
     // Changes the priority of the caller's handle; the load takes the highest priority of its
@@ -516,7 +523,7 @@ impl Loader
     // A queued load moves in the read order, and a load waiting to decode in the decode order.
     mtd setPriority(request: Request, priority: f32)
     {
-        var batch: Array!{*Read}
+        var batch: ScheduledLoads
         scope
         {
             .lock()
@@ -532,7 +539,7 @@ impl Loader
             .advance(ref batch)
         }
 
-        .submit(batch)
+        .submitLoads(#move batch)
     }
 
     // Returns where the load of a handle is.
@@ -764,7 +771,7 @@ private impl Loader
     }
 
     // Starts the reads the limits allow, unless the loader advances only when pumped.
-    mtd advance(batch: *Array!{*Read})
+    mtd advance(batch: *ScheduledLoads)
     {
         if .batchOwner.load()
         {
@@ -778,8 +785,8 @@ private impl Loader
             return
         }
 
-        .startDecodes()
-        .startReads(batch)
+        .reserveDecodes(ref batch.decodes)
+        .startReads(ref batch.reads)
     }
 
     // Joins the load of the same key, or creates one; the lock is held.
@@ -1313,6 +1320,13 @@ private impl Loader
         batch.add(ref entry.read)
     }
 
+    // Source and scheduler calls can run callbacks inline. Submit without the loader lock.
+    mtd submitLoads(batch: #move ScheduledLoads, dispatchLock: maybe *ProfileInterval = null)
+    {
+        .submit(#move batch.reads, dispatchLock)
+        .submitDecodes(batch.decodes.toSlice())
+    }
+
     // Selected reads count as in flight even while they wait for source submission. A source
     // must live until every read given to it by a loader has completed.
     mtd submit(batch: #move Array!{*Read}, dispatchLock: maybe *ProfileInterval = null)
@@ -1404,15 +1418,16 @@ private impl Loader
             pending.clear()
             if advance
             {
-                var reads: Array!{*Read}
+                var batch: ScheduledLoads
                 scope
                 {
                     .mutex.lock()
                     defer .mutex.unlock()
-                    .advance(ref reads)
+                    .advance(ref batch)
                 }
 
-                .sendReads(#move reads)
+                .sendReads(#move batch.reads)
+                .submitDecodes(batch.decodes.toSlice())
             }
         }
     }
@@ -1461,7 +1476,7 @@ private impl Loader
     {
         var reads: Array!{*Read}
         .completions.take(ref reads)
-        var batch: Array!{*Read}
+        var batch: ScheduledLoads
         scope
         {
             .mutex.lock()
@@ -1525,15 +1540,15 @@ private impl Loader
                 discard .manualRevision.add(1)
             }
 
-            .startDecodes()
-            .startReads(ref batch)
+            .reserveDecodes(ref batch.decodes)
+            .startReads(ref batch.reads)
         }
 
-        .submit(batch)
+        .submitLoads(#move batch)
     }
 
-    // Starts the decodes the limit allows, most urgent first, on the runtime pool.
-    mtd startDecodes()
+    // Reserves available decode slots in priority order while the loader lock is held.
+    mtd reserveDecodes(entries: *Array!{*LoadEntry})
     {
         if .options.manual or .closing
         {
@@ -1542,8 +1557,15 @@ private impl Loader
 
         while .decodeQueue.count and .decodesInFlight < .options.maxDecodesInFlight
         {
-            let entry  = .takeDecode()
-            let loader = me
+            entries.add(.takeDecode())
+        }
+    }
+
+    mtd submitDecodes(entries: [..] *LoadEntry)
+    {
+        let loader = me
+        for entry in entries
+        {
             entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority)
         }
     }
@@ -1669,7 +1691,7 @@ private impl Loader
             }
         }
 
-        var batch: Array!{*Read}
+        var batch: ScheduledLoads
         scope
         {
             let waiting = profile.now()
@@ -1723,15 +1745,15 @@ private impl Loader
 
             profile.publish.finish(publishing)
             let scheduling = profile.now()
-            .startDecodes()
-            .startReads(ref batch)
+            .reserveDecodes(ref batch.decodes)
+            .startReads(ref batch.reads)
             profile.schedule.finish(scheduling)
         }
 
-        if batch.count
+        if batch.reads.count or batch.decodes.count
         {
             let submitting = profile.now()
-            .submit(batch, profile.enabled ? ref profile.dispatchLock : null)
+            .submitLoads(#move batch, profile.enabled ? ref profile.dispatchLock : null)
             profile.submit.finish(submitting)
         }
     }

@@ -1981,23 +1981,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   failure does not keep spinning.
 - Related: std.prism.streaming.044, std.prism.streaming.047
 
-### std.prism.streaming.093 — Release the loader mutex before submitting automatic decodes
-
-- Evidence: the automatic loader submits background decodes
-  under its mutex, taking the scheduler mutex in that order.
-  A parked `waitFor` calls `Loader.state` from a scheduler
-  predicate with the opposite lock order. With no workers,
-  submission also runs the decode inline, where publication
-  tries to take the loader mutex again.
-- Next: reserve decode work under the loader mutex and submit
-  it after unlocking. Exercise the pool wait against read
-  completion with barriers, and exercise an automatic
-  zero-byte decode with the inline scheduler.
-- Done when: both paths reach a terminal request state and
-  cancellation during handoff still returns the decode slot
-  and staging storage exactly once.
-- Related: std.prism.streaming.080, std.prism.streaming.085
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Evidence: the renderer publishes the software proxy tables

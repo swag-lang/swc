@@ -39,13 +39,20 @@ belong to platform.portability.108 and platform.portability.109.
 ### app.scope.files.003 — Persist the index and keep it current
 
 - Evidence: `Core.Directory.Watcher` already reports normalized changes and an `Overflow` status
-  that requires a rescan, but nothing records a whole volume between sessions.
-- Next: save the index in the application cache with each volume's identity and change cursor.
-  On launch, load it, replay changes since the cursor through platform.portability.108 or
-  platform.portability.109, and fall back to a rescan of the affected folders after an overflow.
-- Done when: a restart shows complete results immediately, a file created, renamed or deleted
-  while Scope runs appears within a second, changes made while Scope was closed are applied on
-  launch, and a lost cursor triggers a visible rescan instead of stale results.
+  that requires a rescan, but nothing records a whole volume between sessions. Scope does not run
+  in the background, so the index must be usable the moment Scope opens. NTFS and Linux file
+  systems update a folder's modification time when an entry is created, deleted or renamed in it.
+- Next: save the index in the application cache with each volume's identity and change cursor,
+  in a layout that is searched directly from a memory map. On launch, map it and accept queries
+  at once on the state of the last session, then catch up in the background: replay the NTFS
+  journal from the cursor through platform.portability.108, or compare each folder's stored
+  modification time with its current one and reread only the folders that differ. Apply the
+  corrections to visible results as they arrive.
+- Done when: a query typed as Scope opens returns results from a million-entry index in under
+  200 ms after launch, results show that they are being verified until catch-up ends, changes
+  made while Scope was closed appear within seconds through the journal and within the folder
+  check otherwise, a file changed while Scope runs appears within a second, and a lost cursor
+  triggers a visible rescan instead of stale results.
 - Related: platform.portability.108, platform.portability.109, app.scope.files.001
 
 ### app.scope.files.004 — Search with a filter syntax and present results in Explorer

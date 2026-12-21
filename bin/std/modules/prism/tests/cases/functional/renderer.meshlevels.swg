@@ -165,6 +165,79 @@ func checkCookedLevels(subdivisions: u32)
     checkCookedLevels(4)
 }
 
+// A coplanar classic mesh can lose triangles at exactly zero position error.
+// A positive tolerance keeps the proxy, while zero streams and draws the original.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    const Cells = 16_u32
+    let path  = writeFacesDocument(ref files, [DocumentFace{u: {0, 0, 1}, v: {0, 1, 0}}], Cells, ["{}"])
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    camera.yaw = Angle.fromDegrees(90)
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelFade(0)
+    renderer.setMeshLevelError(1)
+
+    // Publish a valid classic pack with exact errors for a shared planar surface.
+    // The regular cook's sampled distances can round up slightly on that surface.
+    scope
+    {
+        var original  = expect Scene.load(path.toString())
+        let primitive = ref original.meshes[0].primitives[0]
+        for position in primitive.positions
+        {
+            primitive.colors.add(position.y == 0 ? Vector4{1, 0, 0, 1} : Vector4{1, 1, 1, 1})
+        }
+
+        var cooked = MeshCook.cook(primitive)
+        Swag.require(cooked.levels.count > 1)
+        for ref info in cooked.infos
+        {
+            Swag.require(info.error < 1e-5)
+            info.error = 0
+        }
+
+        let cache   = unwrap renderer.cookCache
+        let recipe  = MeshCook.recipe(ref scene.meshes[0].primitives[0].deferred, false)
+        var source  = Prism.Streaming.FileSource.create()
+        var loader  = Prism.Streaming.Loader.create({manual: true})
+        let request = cache.requestLookup(ref loader, ref source, recipe, 1)
+        loader.waitFor(request)
+        let lookup = expect Cook.Lookup.decode(loader.data(request))
+        loader.release(request)
+        Swag.require(not lookup.key.isEmpty())
+        let cook = MeshCook{key: lookup.key}
+        discard cook.write(cooked, {}, cache)
+        Swag.require(cache.lookup(MeshCook.cooker(), lookup.key).isHit())
+    }
+
+    expect renderer.upload(ref scene)
+
+    let resident = func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1
+    drawMeshesUntil(ref renderer, ref world, camera, target, resident)
+    let mesh = streamedMesh(ref renderer, 0)
+    Swag.require(not mesh.cook.paged and mesh.levels.count > 1)
+    Swag.require(mesh.levels.back().error == 0 and mesh.resident == mesh.levels.count - 1)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles == mesh.levels.back().indexCount / 3)
+
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, resident)
+    Swag.require(mesh.resident == 0)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles == 2 * Cells * Cells)
+}
+
 // The frame measures the share of the screen each streamed primitive covers and the pixels its
 // local units cover: the primitive the camera sees loads before the one behind it, and the
 // priority its caller gives scales its need.

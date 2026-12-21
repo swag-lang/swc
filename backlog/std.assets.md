@@ -252,3 +252,19 @@ acting on an entry that proposes a boundary change.
   concurrent publications and keeps the configured budget
   without serializing the codec work.
 - Related: std.assets.001, std.assets.004
+
+### std.assets.007 — Account for pack replacement and removal in local cache size
+
+- Evidence: publishing a replacement adds its entire size
+  to the local tier's counter. Removing a damaged result
+  clears its file and recency record without subtracting its
+  size. Even a serial remove and recook can make a tier look
+  larger until a full eviction scan recalculates its usage.
+- Next: repeatedly replace and remove one local pack with
+  space left in the tier. Update accounting from actual
+  file changes and compare directory scans and bytes with
+  a sequence of distinct pack additions.
+- Done when: serial replacements and removals preserve the
+  measured tier usage and trigger eviction only for real
+  growth past the budget.
+- Related: std.assets.001, std.assets.006

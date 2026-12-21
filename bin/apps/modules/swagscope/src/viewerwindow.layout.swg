@@ -176,7 +176,7 @@ impl ViewerWindow
         }
 
         if .currentFile.isEmpty() and
-           .pendingFile.isEmpty() and
+           not .hasFileRequest() and
            not .isExploring() and
            not .isLocationViewer()
         {
@@ -211,7 +211,8 @@ impl ViewerWindow
         let caption   = .cellCaption
         let exploring = .isExploring()
         let footer    = .workspace?.usesCellCaptions() orelse false
-        var path      = .logicalFile()
+        // A cell with no displayed file can still be closed while its first frame is prepared.
+        var path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
         if .isLocationViewer()
         {
             path = .locationRequest.paths[0]

@@ -239,7 +239,7 @@ impl ViewerWindow
             }
         }
 
-        .refreshFileSteps()
+        .layoutFileInfo()
         .updateLoadingIndicator()
         if .startupTimer or archiveMember.count
         {

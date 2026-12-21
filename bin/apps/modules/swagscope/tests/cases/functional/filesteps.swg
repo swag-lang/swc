@@ -357,6 +357,39 @@ func createDelayedFile(host: Viewer.Host)
         }})
 }
 
+// A cell can be closed while its viewer still waits for the first frame.
+#test
+{
+    let folder = fileStepTestFolder()
+    defer discard catch Directory.delete(folder, recurse: true)
+    let slow  = fileStepText(folder, "A.slow", "Wait for a simulated renderer")
+    let other = fileStepText(folder, "B.txt", "Keep this cell")
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    var delayed = Viewer.Plugin{key: "delayed", staticName: "Delayed", iconAtlas: viewerIcons(),
+                                create: ref createDelayedFile, smokeFixture: "txt/comprehensive.txt"}
+    delayed.addSelectors(".slow")
+    expect workspace.primary.index.register(#move delayed)
+
+    workspace.openScene([slow, other], .SideBySide)
+    let document = workspace.primary
+    let caption  = document.cellCaption
+    Swag.require(document.pendingFile == slow and document.currentFile.isEmpty())
+    Swag.require(caption.close.isVisible() and caption.title.text() == "A.slow")
+
+    completeViewerWindowClassification(ref host, document)
+    expireViewerLoadingDelay(document)
+    Swag.require(document.currentFile.isEmpty() and document.openingFile.absoluteFileName == slow)
+    Swag.require(document.loadingOverlay.isLocallyVisible())
+    Swag.require(caption.parent == document.readingLine and caption.close.isVisible() and caption.title.text() == "A.slow")
+
+    host.clickWnd(caption.close)
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.views.count == 1 and scene.views[0].path == other)
+    Swag.require(not document.hasFileRequest() and not document.recent.contains(slow))
+}
+
 // A stale renderer may still report completion or failure after another request is queued.
 #test
 {

@@ -117,59 +117,10 @@ Correctness and performance work centered on GLSL, including material sampling, 
   on the hit-heavy path without regressing misses.
 - Related: std.prism.gi.040
 
-### std.prism.shaders.034 — Reproject fog into the previous depth grid
-
-- Evidence: `volumetricfog.comp` projects a froxel center through the previous
-  camera but converts that depth to a slice with the current near and far values.
-  `declareFogColumns` keeps the history when its dimensions match, even if those
-  bounds change. With 64 slices, changing the range from 1–100 to 2–200 makes a
-  previous depth of 20 sample slice coordinate 32 instead of 41.63.
-- Next: change the fog distance or dolly until the near plane moves, keeping the
-  same froxel count. Reproject through the saved grid bounds or reject incompatible
-  history, then compare the depth and extinction of a thin illuminated layer.
-- Done when: changing the depth bounds neither moves a layer's history to another
-  world depth nor affects steady-grid accumulation.
-- Related: std.prism.032, std.prism.postprocess.002
-
-### std.prism.shaders.035 — Apply distant height fog to blended surfaces
-
-- Evidence: the opaque composite in `volumetricfog.comp` integrates the analytic
-  height profile past the froxel volume when the horizon allows it. `fogSurface`
-  in `forward.frag` clamps to the last integrated slice and applies no tail. On
-  the center ray of a uniform medium with extinction 0.01 and grid bounds 1–100,
-  a card at depth 200 receives transmittance 0.372 in the blended pass and 0.137
-  in the opaque pass, with a horizon beyond the card.
-- Next: compare identical opaque and fully covered blended cards on either side
-  of the grid limit. Apply the same analytic segment to the blended surface,
-  retaining the fog already applied to the scene behind it.
-- Done when: both cards receive the same foreground fog at the same depth and
-  partially transparent cards preserve the fog behind them.
-- Related: std.prism.032, std.prism.materials.003
-
-### std.prism.shaders.036 — Keep HDR fog scattering representable through integration
-
-- Evidence: `volumetricfog.comp` writes scattering times extinction and the
-  integrated light to Rgba16Float before the composite applies exposure. A
-  scattering term of 10,000 per unit of extinction and extinction 8 reaches
-  80,000 during injection, beyond the finite half-float range. The exposed
-  unit-length integral at exposure 0.001 is about 10 and fits the scene target.
-- Next: read injection, history and integration for a dense, brightly lit
-  volume at low exposure. Compare an exposure-aware representation with wider
-  storage, including a change of exposure between two fogged frames.
-- Done when: intermediate fog values stay finite and retain the reference
-  brightness through integration and temporal reprojection.
-- Related: std.prism.032
-
 ### std.prism.shaders.045 — Reuse froxel density between shadow marking and injection
 
-- Evidence: the `FOG_MARK` and `FOG_INJECT` variants of `volumetricfog.comp`
-  rebuild the same jittered froxel positions. The mark variant evaluates
-  `extinctionAt`, including a walk over the local volumes and up to two
-  noise octaves, to decide whether to mark virtual shadow pages. Injection
-  evaluates it again for the same froxels.
-- Next: compare publishing density or a compact visibility result from the
-  mark pass with recomputation, using moving noise and local volumes. Measure
-  both passes together and include the added memory traffic.
+- Next: time the combined mark and injection passes with dense and sparse fog
+  after reusing the marked density grid, including its allocation and bandwidth.
 - Done when: both passes retain the same page marks and integrated fog, and
   the combined GPU time drops where virtual shadow maps light the fog.
 - Related: std.prism.032, std.prism.shaders.023

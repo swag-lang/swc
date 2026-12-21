@@ -16,7 +16,7 @@ struct ScreenView
     jitter:                 Vector4       // Offset of this frame's projection in clip units, then the previous one's.
     camera:                 Vector4       // World position of the camera, then the frame index.
     exposure:               Vector4       // Exposure of this frame, of the previous one, and their ratio.
-    samplers:               [4] u32       // Nearest and linear clamped samplers, in the sampler table.
+    samplers:               [4] u32       // Nearest and linear clamped samplers, then the previous fog bounds as bits.
 }
 
 // Push constants of `renderer/visibility/shaders/hzb.comp`.
@@ -403,6 +403,7 @@ struct ScreenSpaceLighting
     using pipelines:         ScreenSpacePipelines
     prepared:                bool
     fogDispatches:           [5] ScreenDispatch
+    fogBounds:               Vector2            // Depth bounds of the last injected grid.
     fogFrame:                FogFrame           // The fog of the frame declared before its injection.
     fogCompose:              FogComposePass
     fogClock:                Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
@@ -537,6 +538,10 @@ impl ScreenSpaceLighting
         }
 
         result += LightGrid.heightIntegralSource()
+        if variant == Swag.U64.Max
+        {
+            result += cast(string, #include("../postprocess/shaders/fogtail.glsl"))
+        }
         result += cast(string, VolumetricFogSource)
         return result
     }
@@ -1015,7 +1020,7 @@ impl ScreenSpaceLighting
         record.jitter                 = {temporal.jitter.x, temporal.jitter.y, temporal.previousJitter.x, temporal.previousJitter.y}
         record.camera                 = {eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)}
         record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), 0}
-        record.samplers               = [.nearest.index, .linear.index, 0, 0]
+        record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
     }
 

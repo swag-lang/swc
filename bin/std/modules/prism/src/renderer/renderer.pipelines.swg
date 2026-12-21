@@ -673,6 +673,18 @@ internal impl Renderer
             result.fragment += cast(string, ForwardGlass)
         }
 
+        if pass == .Transparent or pass == .AlphaCapture
+        {
+            result.fragment += "#ifdef prismTexture3D\n"
+            if not lights
+            {
+                result.fragment += LightGrid.heightIntegralSource()
+            }
+
+            result.fragment += cast(string, #include("postprocess/shaders/fogtail.glsl"))
+            result.fragment += "#endif\n"
+        }
+
         result.fragment += cast(string, MaterialSource)
         result.fragment += cast(string, FragmentShader)
         return result

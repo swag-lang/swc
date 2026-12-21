@@ -1548,6 +1548,12 @@ internal impl Renderer
                     transparentPass.fog = fog.volume
                     transparentPass.frame.fogVolume = fog.words
                     transparentPass.frame.fogView   = fog.view
+                    let tail = ref me.screenSpace.fogCompose.constants
+                    transparentPass.frame.fogProfile  = tail.medium
+                    transparentPass.frame.fogExtra    = tail.extra
+                    transparentPass.frame.fogRadiance = tail.extraRadiance
+                    transparentPass.frame.fogAmbient  = tail.ambient
+                    transparentPass.frame.fogLights   = tail.lights
                 }
             }
 

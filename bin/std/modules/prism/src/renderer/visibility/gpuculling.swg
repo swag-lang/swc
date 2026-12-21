@@ -486,7 +486,7 @@ impl GpuCulling
     const Seed = Swag.U32.Max - 2
 
     // Words of the demand of one primitive in the culled buffer, and the units of its coverage.
-    const DemandWords  = 2_u64
+    const DemandWords  = 3_u64
     const CoverageUnit = 65536_f32
 
     // Returns the draws of the current frame for its passes; none when the frame has no bucket.
@@ -562,7 +562,9 @@ impl GpuCulling
         for ref demand, index in .demand
         {
             demand.scale    = cast #bit (f32, buffer.readbackData[index * DemandWords])
-            demand.coverage = cast(f32, buffer.readbackData[index * DemandWords + 1]) / CoverageUnit
+            let low  = buffer.readbackData[index * DemandWords + 1]
+            let high = buffer.readbackData[index * DemandWords + 2]
+            demand.coverage = cast(f32, (cast(u64, high) << 32) | cast(u64, low)) / CoverageUnit
         }
 
         .measured      = buffer.imageDemand

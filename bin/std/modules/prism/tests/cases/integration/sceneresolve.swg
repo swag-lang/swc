@@ -123,6 +123,8 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     let box    = scene.draw({}, dark, bright)
     let mapped = scene.draw(renderer.resolvePipeline, dark, bright)
 
+    // Equal shares of a unit surface and a brighter sample at one sixteenth coverage.
+    let fractional = scene.draw(renderer.resolvePipeline, {1, 1, 1, 1}, {0.25, 0.25, 0.25, 0.0625})
     var shares: [5] u32
     for index in EdgeSize * EdgeSize
     {
@@ -131,6 +133,11 @@ func requireTexel(actual: [4] f32, expected: Vector4)
         let covered = cast(s32, Math.round(share))
         Swag.require(Math.abs(share - cast(f32, covered)) < 0.01)
         shares[covered] += 1
+        let full = cast(f32, 4 - covered)
+        let thin = cast(f32, covered) / 16
+        let alpha = (full + thin) / 4
+        let radiance = alpha * (full / 2 + 4 * thin / 5) / (full / 2 + thin / 5)
+        requireTexel(fractional[index], {radiance, radiance, radiance, alpha})
         requireTexel(mapped[index], weightedResolve(covered, dark, bright))
 
         // A half-covered pixel shows about a fifth of the edge's radiance, not half of it.

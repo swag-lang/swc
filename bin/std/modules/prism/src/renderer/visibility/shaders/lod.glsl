@@ -25,3 +25,17 @@ float lodDistance(vec3 offset, vec3 extent, vec3 forward)
     float range = length(abs(offset) + extent);
     return z * (z / max(range, 0.0001));
 }
+
+// Each row is monotone in each coordinate. Sum the extremal products
+// in raster order, including their rounding before the translation.
+void lodBox(vec3 center, vec3 extent, vec3 x, vec3 y, vec3 z, vec3 t,
+            out vec3 middle, out vec3 reach)
+{
+    precise vec3 lo = center - extent;
+    precise vec3 hi = center + extent;
+    precise vec3 low  = min(x * lo.x, x * hi.x) + min(y * lo.y, y * hi.y) + min(z * lo.z, z * hi.z) + t;
+    precise vec3 high = max(x * lo.x, x * hi.x) + max(y * lo.y, y * hi.y) + max(z * lo.z, z * hi.z) + t;
+    precise vec3 mid = low * 0.5 + high * 0.5;
+    middle = mid;
+    reach = max(mid - low, high - mid);
+}

@@ -2539,15 +2539,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
 
-- Evidence: `ProbeFocus` selects the median of CPU visibility rays
-  to place the fine cascade. Its triangle test ignores alpha masking.
-  A front quad with alpha zero and a positive cutoff can therefore
-  capture all 25 focus rays even though the opaque view sees a wall
-  farther away.
-- Next: compare focus depth and fine-grid coverage with the quad removed
-  and with masked-out and surviving alpha controls. Apply the known
-  material cutoff for factor-only masks, and compare textured masks
-  against a focus signal that respects visible depth.
+- Next: factor-only and vertex-alpha holes are rejected by the CPU
+  rays. Compare a masked card whose texture alone cuts it out against
+  a focus signal from the rendered depth, without a synchronous readback.
 - Done when: a fully clipped quad does not change the focus or fine
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031

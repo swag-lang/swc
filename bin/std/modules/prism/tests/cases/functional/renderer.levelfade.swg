@@ -797,4 +797,11 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
     bounds.add({1000000.0625, 1, 1})
     let box = WorldBox.from(bounds).transformed(Matrix4x4.createTranslation({-1000000, 0, 0}))
     Swag.require(box.center.x + box.extent.x >= 0.0625 and box.center.x - box.extent.x <= 0)
+
+    var model = Matrix4x4.createScale({1.035, 1, 1})
+    model.m[3, 0] = -1034999.9375
+    bounds.add({999999.9375, 0, 0})
+    let thin = WorldBox.from(bounds).transformed(model)
+    Swag.require(thin.center.x + thin.extent.x >= model.transformPoint(bounds.max).x)
+    Swag.require(thin.center.x - thin.extent.x <= model.transformPoint(bounds.min).x)
 }

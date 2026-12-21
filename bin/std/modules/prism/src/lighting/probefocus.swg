@@ -125,6 +125,8 @@ private struct FocusRay
     closest:  f32
     budget:   u32 = 768
     oneSided: bool     // The instance being traced draws no back faces.
+    extra:    u32      // Optional attributes carrying the vertex alpha of a masked draw.
+    cutoff:   f32
 }
 
 private impl FocusRay
@@ -193,7 +195,25 @@ private impl FocusRay
                     continue
                 }
 
-                .oneSided = not (scene.materials[primitive.material].flags & RayScene.DoubleSidedFlag)
+                // Texture coverage can only reduce the material and vertex
+                // opacity. Reject known holes without a texture readback.
+                let material = ref scene.materials[primitive.material]
+                .extra = 0
+                if material.flags & RayScene.MaskedFlag
+                {
+                    if material.baseColor.w < material.alphaCutoff
+                    {
+                        continue
+                    }
+
+                    if material.baseColor.w > 0
+                    {
+                        .extra  = primitive.extraOffset
+                        .cutoff = material.alphaCutoff / material.baseColor.w
+                    }
+                }
+
+                .oneSided = not (material.flags & RayScene.DoubleSidedFlag)
                 let rows = instance.toObject
                 let o    = Vector4{origin.x, origin.y, origin.z, 1}
                 let d    = Vector4{direction.x, direction.y, direction.z, 0}
@@ -231,6 +251,17 @@ private impl FocusRay
             let t      = c.dot(q) / determinant
             if u >= 0 and v >= 0 and u + v <= 1 and t > 0 and t < .closest
             {
+                if .extra
+                {
+                    let alpha = scene.vertices[triangle.a + .extra].tangent.w * (1 - u - v) +
+                                scene.vertices[triangle.b + .extra].tangent.w * u +
+                                scene.vertices[triangle.c + .extra].tangent.w * v
+                    if alpha < .cutoff
+                    {
+                        continue
+                    }
+                }
+
                 .closest = t
             }
         }

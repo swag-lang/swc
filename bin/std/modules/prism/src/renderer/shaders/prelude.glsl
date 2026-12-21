@@ -37,6 +37,11 @@ struct FrameRecord
     vec4  environmentSunDisk;
     uvec4 transmissionSource;       // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     uvec4 previousTransforms;       // Previous model transform of each instance slot, for the G-buffer pass.
+    vec4 fogProfile;
+    vec4 fogExtra;
+    vec4 fogRadiance;
+    vec4 fogAmbient;
+    uvec4 fogLights;
 };
 
 PRISM_BUFFER(FrameRecords) { FrameRecord frameRecord; } PRISM_BUFFER_INSTANCE(prismFrameRecords);

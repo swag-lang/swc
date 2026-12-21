@@ -88,6 +88,15 @@ vec3 fogSurface(vec3 color, vec3 position)
     vec4  medium = textureLod(prismTexture3D(fogVolume.x, fogVolume.y), vec3(uv, (max(s, 1.0) - 0.5) / slices), 0.0);
     if (s < 1.0)
         medium = mix(vec4(0.0, 0.0, 0.0, 1.0), medium, s);
+    medium.rgb *= 256.0;
+    if (prismFrame.fogExtra.w > far && depth > far)
+    {
+        vec3 delta = position - cameraPosition.xyz;
+        float start = far / depth;
+        medium = extendFog(medium, cameraPosition.xyz + delta * start, normalize(delta), length(delta) * (1.0 - start), far,
+                           prismFrame.fogProfile, prismFrame.fogExtra, prismFrame.fogRadiance.xyz,
+                           prismFrame.fogAmbient, prismFrame.fogLights, fogVolume.y);
+    }
     return color * medium.a + medium.rgb;
 }
 #endif

@@ -33,6 +33,11 @@ struct FrameRecord
     sunDisk:                  Vector4
     transmissionSource:       [4] u32     // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
     previousTransforms:       [4] u32     // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
+    fogProfile:                Vector4
+    fogExtra:                  Vector4
+    fogRadiance:               Vector4
+    fogAmbient:                Vector4
+    fogLights:                 [4] u32
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)

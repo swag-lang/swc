@@ -160,6 +160,9 @@ float groupReach(ivec2 first, ivec2 last)
 }
 #endif
 
+#ifdef FOG_MARK
+PRISM_IMAGE(r32f, image3D, fogExtinction);
+#endif
 PRISM_IMAGE(rgba16f, image3D, prismVolumesRgba16f);
 
 PRISM_PUSH_CONSTANTS
@@ -749,7 +752,14 @@ void main()
 
     vec3 position = cellPosition(view, vec2(cell.xy) + across, float(cell.z) + along, near, far);
     float depth = fogSliceDepth(float(cell.z) + along, float(fogSlices()), near, far);
+#ifdef FOG_MARK
     float extinction = extinctionAt(position);
+    imageStore(prismImage(fogExtinction, pc.history), ivec3(cell), vec4(extinction));
+#else
+    float extinction = (pc.lights.z & FogPagesMarked) != 0u
+        ? texelFetch(prismTextures3D[nonuniformEXT(pc.volumes)], ivec3(cell), 0).x
+        : extinctionAt(position);
+#endif
     vec3 ray = normalize(position - view.camera.xyz);
 
     // A cell whose medium is too thin to show, such as one high above the fog layer, needs no light.
@@ -778,16 +788,19 @@ void main()
 
     light += ambientLight(probes ? blockAmbient[block.y * 4u + block.x] : vec4(0.0));
 
-    vec4 current = vec4(light * extinction, extinction);
+    // Keep eight stops of headroom in the half-float volumes. Both history
+    // and integration stay in these linear units, independently of exposure.
+    vec4 current = min(vec4(light * (extinction / 256.0), extinction), vec4(65504.0));
     if ((pc.lights.z & FogHistory) != 0u)
     {
         vec3 center = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
         vec4 clip = view.previousViewProjection * vec4(center, 1.0);
-        if (clip.w >= near && clip.w < far && all(lessThanEqual(abs(clip.xy), vec2(clip.w))))
+        vec2 bounds = uintBitsToFloat(view.samplers.zw);
+        if (clip.w >= bounds.x && clip.w < bounds.y && all(lessThanEqual(abs(clip.xy), vec2(clip.w))))
         {
             vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
             float slices = float(fogSlices());
-            float previous = fogSliceOf(clip.w, slices, near, far) / slices;
+            float previous = fogSliceOf(clip.w, slices, bounds.x, bounds.y) / slices;
             // Do not interpolate the negative sentinel with lit neighbors.
             // Reconstruct trilinear weights using only valid taps.
             ivec3 last = textureSize(prismTexture3D(pc.history, view.samplers.y), 0) - 1;
@@ -862,12 +875,12 @@ void main()
         light += transmittance * cell.rgb * ((1.0 - segment) / extinction);
         transmittance *= segment;
         start = end;
-        imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(column, z), vec4(light, transmittance));
+        imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(column, z), vec4(min(light, vec3(65504.0)), transmittance));
     }
 
     // Beyond what the column shows, only the filtering of a neighbor reads: it sees the last cell.
     for (; z < pc.slices; ++z)
-        imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(column, z), vec4(light, transmittance));
+        imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(column, z), vec4(min(light, vec3(65504.0)), transmittance));
 }
 
 #endif
@@ -877,31 +890,6 @@ void main()
 // Returns the light scattered toward the camera along the unit `ray` at `position`, beyond the
 // volume, per unit of extinction: the directional lights without their shadows, the light outside
 // the light data, and the sky's average radiance. The probes do not reach that far.
-vec3 distantLight(vec3 position, vec3 ray)
-{
-    vec3 result = pc.ambient.y > 0.0
-        ? fetchTexel(floatBitsToUint(pc.ambient.x), ivec2(0), 0).rgb * (0.282095 * pc.ambient.y)
-        : vec3(0.0);
-    if ((pc.lights.z & FogLightData) != 0u && pc.ambient.z > 0.0)
-    {
-        uvec4 counts = lightTexel(2u);
-        for (uint slot = 0u; slot < counts.w; ++slot)
-        {
-            FogLight light = fogLight(lightTexel(4u + slot).x);
-            vec3 towardLight = -light.direction;
-            result += scatteredLight(light.intensity, towardLight, ray, opticalDepth(position, towardLight, pc.far)) * pc.ambient.z;
-        }
-    }
-
-    if (dot(pc.extraRadiance.rgb, vec3(1.0)) > 0.0)
-    {
-        vec3 towardLight = normalize(pc.extra.xyz);
-        result += pc.extraRadiance.rgb * phaseHenyeyGreenstein(dot(ray, towardLight), clamp(pc.medium.w, -0.95, 0.95));
-    }
-
-    return result;
-}
-
 // A full-screen draw over the scene color, blended with premultiplied alpha: it adds the light
 // the medium scatters in front of the opaque surface of each pixel and keeps the transmittance.
 void main()
@@ -924,7 +912,7 @@ void main()
     // Past the volume, the medium goes on as its height profile, to the surface or to the horizon,
     // lit as one segment: the light it scatters per unit of extinction, constant along it, times
     // the share of the segment's transmittance it loses (Hillaire 2015).
-    vec3 light = medium.rgb;
+    vec3 light = medium.rgb * 256.0;
     float transmittance = medium.a;
     if (pc.extra.w > pc.far && depth >= pc.far)
     {
@@ -936,13 +924,14 @@ void main()
         if (end > start)
         {
             vec3 origin = view.camera.xyz + ray * start;
-            float segment = exp(-opticalDepth(origin, ray, end - start));
-            light += transmittance * (1.0 - segment) * distantLight(origin, ray);
-            transmittance *= segment;
+            vec4 extended = extendFog(vec4(light, transmittance), origin, ray, end - start, pc.far,
+                                      pc.medium, pc.extra, pc.extraRadiance.rgb, pc.ambient, pc.lights, view.samplers.y);
+            light = extended.rgb;
+            transmittance = extended.a;
         }
     }
 
-    fragment = vec4(light * pc.exposure, 1.0 - transmittance);
+    fragment = vec4(min(light * pc.exposure, vec3(65504.0)), 1.0 - transmittance);
 }
 
 #endif

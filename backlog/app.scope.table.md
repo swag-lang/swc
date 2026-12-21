@@ -6,17 +6,20 @@ fixed-width records. Spreadsheet document viewers have separate
 
 Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.table.001 — The table viewer is bounded to 32 MiB
+### app.scope.table.001 — Read large tables through a bounded row window
 
-- Evidence: the table viewer detects comma, semicolon, tab or pipe separators, understands quoted
-  fields and embedded line breaks, keeps its header visible, and virtualizes the GUI rows. It reads
-  at most 32 MiB (`FileLimit`) because the parsed source rows are still resident; the streamed
-  basic-text viewer remains selectable for a larger file instead of the table exhausting memory.
-- Next: stream source rows through a bounded window that resumes quoting state across chunk
-  boundaries, and update the row count as the file is indexed. Use a CSV above 32 MiB with a
-  multiline quoted field to verify opening, counting and navigation without retaining all rows.
-- Done when: source rows are themselves streamed through a bounded window and the row count is
-  updated as the file is indexed, without weakening quoting across chunk boundaries.
+- Evidence: the reader can publish complete rows from its first chunk and continues parsing in
+  the worker. It still retains every decoded cell and row, with a 512 MiB input limit and a 1 GiB
+  row and cell index limit. Sorting, search and summaries selected after opening can still walk
+  the full resident table on the UI thread.
+- Next: build a sparse index of complete record offsets and decode visible row windows from the
+  same file revision. Extend the visible row count as indexing progresses. Move summaries,
+  whole-file search and sort to cancellable, bounded jobs with explicit partial-result behavior.
+- Done when: large quoted multiline CSV and TSV fixtures have a usable first viewport before EOF,
+  distant rows stay addressable and retained decoded memory stays within a fixed window.
+  Search, sorting, copying and counts retain exact row identity across chunk boundaries.
+  Closing or replacing a file retires indexing and pending jobs without blocking the interface.
+- Related: app.scope.table.003, app.scope.table.006, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.table.002 — Most table import decisions cannot be corrected
 

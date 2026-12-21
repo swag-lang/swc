@@ -22,6 +22,11 @@ impl ViewerWindow
             return null
         }
 
+        if view is Viewers.Pptx.Panel as presentation where presentation.load.isPending()
+        {
+            return null
+        }
+
         return view
     }
 

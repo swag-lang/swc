@@ -116,3 +116,13 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   authored columns, and the overflow column starts at the paragraph Writer chose on the Base
   reference's first page.
 - Related: app.scope.odt.001, app.scope.odt.003, app.scope.viewers.009
+
+### app.scope.odt.006 — Present the first page of a large ODT before projecting the full body
+
+- Evidence: the loader validates and reads all of `content.xml`, scans it for automatic styles,
+  then builds the document before the viewer can display it.
+- Next: resolve automatic styles independently of body projection and build the selected page
+  and its referenced assets from a bounded source.
+- Done when: later body content and unrelated images do not delay first content, and navigation,
+  search, print and cancellation preserve the opened revision.
+- Related: app.scope.odt.001, app.scope.docx.011, app.scope.viewers.009

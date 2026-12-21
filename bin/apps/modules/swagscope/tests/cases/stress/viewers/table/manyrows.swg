@@ -2,6 +2,61 @@
 
 using Core, Pixel, Gui, Viewers
 
+// A UTF-8 table above the old 32 MiB cap retains an escaped quote split across reads.
+#[Swag.TestTag("stress")]
+#test
+{
+    let file = Testing.tempFilePath("scope-streamed-table-", ".csv")
+    defer discard catch File.delete(file)
+    var stream = expect File.open(file, .CreateNew, .Write, .Delete)
+    const Start = "\uFEFFid,note\r\n1,ready\r\n2,\""
+    expect stream.writeAll(cast([..] const u8, Start))
+    var block: Array!{u8}
+    block.resize(256 * 1024 - Start.count - 1)
+    Memory.set(block.storage(), 'x'_u8, block.count)
+    expect stream.writeAll(block.toSlice())
+    expect stream.writeAll(cast([..] const u8, "\"\"\r\nend\"\r\n"))
+    for 130
+    {
+        expect stream.writeAll(cast([..] const u8, "3,"))
+        expect stream.writeAll(block.toSlice())
+        expect stream.writeAll(cast([..] const u8, "\n"))
+    }
+
+    expect stream.writeAll(cast([..] const u8, "4,café"))
+    stream.close()
+
+    var host: Testing.HeadlessHost
+    host.setup(820, 520)
+    let session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
+    Swag.require(session.view != null)
+    let view = assume cast(*Table.Panel, session.view)
+    var handlePreview = unwrap view.hookOnEvent
+    var sawOpeningRows = false
+    view.hookOnEvent = func|ref handlePreview, view, ref sawOpeningRows|(wnd, event)->bool
+    {
+        let handled = handlePreview(wnd, event)
+        if handled and view.load.isPending()
+        {
+            sawOpeningRows = view.document.rows.count == 1 and
+                             view.document.cell(view.document.rows[0], 1) == "ready"
+        }
+
+        return handled
+    }
+
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    view.hookOnEvent = handlePreview
+    Swag.require(view.failure.kind == .None, view.failure.text())
+    Swag.require(sawOpeningRows)
+    Swag.require(view.document.rows.count == 133,
+                 Format.toString("expected 133 rows, got %", view.document.rows.count))
+    Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0) == 397)
+    Swag.require(view.document.cell(view.document.rows[0], 1) == "ready")
+    Swag.require(Utf8.endsWith(view.document.cell(view.document.rows[1], 1), "\"\nend"))
+    Swag.require(view.document.cell(view.document.rows[132], 1) == "café")
+}
+
 // Open a table far larger than its viewport, sort it twice, and reveal its last row by search.
 #[Swag.TestTag("stress")]
 #test

@@ -2,6 +2,33 @@
 
 using Core, Gui, Viewers
 
+// The first slide is usable before the worker reads the next one.
+#test
+{
+    let path = scopeTestFixturePath("pptx/slides.pptx")
+    let name = path.toString()
+    var task: Swag.Task!{bool}
+    let self = ref task
+    task.submit(func|self, name|()->bool
+    {
+        var first: String
+        let publish = func|self, ref first|(page: *const Pptx.SlidePage, size: Math.Point)
+        {
+            if size.x > 0 and size.y > 0
+            {
+                first = page.readingHtml()
+            }
+
+            self.cancel()
+        }
+
+        let deck = catch Pptx.Presentation.load(name, publishFirst: publish) { return false }
+        return Utf8.contains(first, "Opens first") and deck.slides.isEmpty()
+    })
+
+    Swag.require(expect task.take())
+}
+
 // Each package reader retires a cancelled load without publishing a new deck or an error.
 #test
 {

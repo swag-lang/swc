@@ -116,3 +116,13 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 - Done when: annotation dates and Calc's own note markers match, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009
+
+### app.scope.ods.004 — Open the selected Calc sheet without projecting the full workbook
+
+- Evidence: ODS loads and validates the whole `content.xml` part, reads styles and then projects
+  the workbook before the shared sheet viewer opens.
+- Next: index sheet and style ranges with bounded reads, then load the active grid and its
+  referenced assets without materializing other sheets.
+- Done when: adding large unrelated sheets leaves first-grid projection and memory bounded,
+  and sheet switching, search, printing and cancellation keep the same workbook revision.
+- Related: app.scope.xlsx.029, app.scope.viewers.004, app.scope.viewers.009

@@ -156,6 +156,7 @@ struct VulkanDevice
     meshShaders:                bool         // Task and mesh stages: `meshShaders`.
     meshLimits:                 VkPhysicalDeviceMeshShaderPropertiesEXT     // Limits of the task and mesh stages, with `meshShaders`.
     blockFormats:               [3] bool     // Sampled BC, ASTC 4x4 and ETC2 textures: `bcTextures`, `astcTextures`, `etc2Textures`.
+    maxAccelerationInstances:   u64          // Maximum top-level instance count of the device.
     scratchAlignment:           u64          // Alignment of the scratch memory of acceleration structure builds.
     prelude:                    String       // Version line and prelude inserted in every stage, for the features of the device.
     meshPrelude:                String       // The prelude of the task and mesh stages, which enables their extension.
@@ -668,7 +669,8 @@ internal impl VulkanDevice
             var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
             var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
             .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
-            .scratchAlignment = Math.max(cast(u64, accelProperties.minAccelerationStructureScratchOffsetAlignment), 1)
+            .maxAccelerationInstances = accelProperties.maxInstanceCount
+            .scratchAlignment         = Math.max(cast(u64, accelProperties.minAccelerationStructureScratchOffsetAlignment), 1)
         }
 
         // Mesh pipelines need both stages: a task stage is optional in a pipeline, not in Prism.

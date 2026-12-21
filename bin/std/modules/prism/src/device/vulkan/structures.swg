@@ -607,6 +607,11 @@ impl VulkanDevice
                 fail Errors.BadParameterError{"a top level holds at least one instance, from an offset that is a multiple of 16"}
             }
 
+            if desc.maxInstances > .maxAccelerationInstances
+            {
+                fail Errors.BadParameterError{"the top-level instance capacity exceeds the Vulkan device limit"}
+            }
+
             discard try .inputAddress(desc.instanceBuffer, desc.instanceOffset)
             structure.instanceBuffer = desc.instanceBuffer
             structure.instanceOffset = desc.instanceOffset

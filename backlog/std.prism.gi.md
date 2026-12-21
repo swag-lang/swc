@@ -2862,23 +2862,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   in both traversal modes.
 - Related: std.prism.geometry.055
 
-### std.prism.gi.118 — Bound hardware ray instance capacity by the device limit
-
-- Evidence: hardware tracing rounds the top-level capacity
-  up by repeated doubling and forwards it to the Vulkan size
-  query without keeping the device's maximum instance count.
-  On a device advertising 16,777,215 instances, a count of
-  8,388,609 requests space for 16,777,216. The packed custom
-  index also shares its upper eight bits with the ray mask.
-- Next: use a small injected limit between two powers of two
-  and test both sides of the limit. Bound capacity before the
-  size query and select a supported traversal before an
-  instance index can overlap the visibility mask.
-- Done when: counts within the device limit still use hardware
-  queries and larger counts never send an oversized hardware
-  build or change an instance's ray mask.
-- Related: std.prism.gi.117
-
 ### std.prism.gi.119 — Keep static punctual lights resident across traced views
 
 - Evidence: every traced view rebuilds the punctual-light list,

@@ -194,7 +194,7 @@ impl RayTracingScene
     // Reports whether the bottom levels exist.
     mtd const isBuilt()->bool => .positions.isValid()
 
-    // Returns the address of the top level of the frame, zero when the frame places nothing.
+    // Returns the address of the top level of the frame, zero when using the software hierarchy.
     mtd const frameTopAddress()->u64 => .placements.count ? .topAddress : 0
 
     // Destroys every structure and buffer.
@@ -590,6 +590,19 @@ impl RayTracingScene
         defer #fail .placements.clear()
         .rebuild = false
 
+        // The instance record packs its custom index into the 24 bits below the ray mask.
+        var limit = 0x1000000_u32
+        if device is VulkanDevice as vulkan
+        {
+            limit = cast(u32, Math.min(cast(u64, limit), vulkan.maxAccelerationInstances))
+        }
+
+        // Retain every placement in the software hierarchy when the top level cannot fit.
+        if scene.ordered.isEmpty() or scene.ordered.count > limit
+        {
+            return
+        }
+
         // A primitive without triangles is placed by an instance that hits nothing: a mask of
         // zero, over the bottom level of any other primitive.
         var anyBottom: AccelerationStructureHandle
@@ -624,10 +637,10 @@ impl RayTracingScene
         if count > .capacity
         {
             .releaseTop(device)
-            var capacity = 64_u32
+            var capacity = Math.min(64_u32, limit)
             while capacity < count
             {
-                capacity *= 2
+                capacity = Math.min(capacity * 2, limit)
             }
 
             .instanceBuffer = try device.createBuffer(BufferDesc{size: cast(u64, capacity) * #sizeof(AccelerationInstance), usage: .AccelerationInput}, [])

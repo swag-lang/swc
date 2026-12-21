@@ -891,6 +891,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   at least 128 such calls, accounting for 862,180 bytes with adjacent stack adjustments.
   Measure bounded lifecycle loops and shared cleanup separately. Use valid DOCX files and
   early and late failure paths to check load time, drop order, and stack use.
+- Lifecycle loop proof. A native Linux Release fixture with a 63-element drop verifies
+  the call count, aggregate values, and element order. The unrolled array drop emits
+  761 code bytes, the counted loop 55 bytes, and groups of seven with a dynamic tail
+  251 bytes. Ten runs of each variant pinned to one CPU, with variant order reversed
+  halfway through each run, have median times of 560.42, 566.71, and 588.97 ms for
+  four million drops of the whole array. These measurements exercise a small synthetic
+  hook. They establish the size trade-off and do not establish parity for the DOCX viewer.
 - Next: share cleanup between sites only when the live actions match and every triggering source
   location remains visible in runtime stack traces. Check the cleanup and source-location records
   together. The runtime can report source locations even when full debug information is disabled.

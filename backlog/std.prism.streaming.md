@@ -895,19 +895,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
 - Related: std.prism.streaming.001, std.prism.141
 
-### std.prism.streaming.004 — Keep GPU streaming coverage from wrapping
-
-- Evidence: `instancecull.comp` adds per-instance coverage to a 32-bit word per primitive in
-  units of 1/65,536. With 65,536 measured instances of the same primitive at full coverage,
-  the sum wraps to zero while the separate maximum scale remains positive. `GpuCulling.readDemand`
-  forwards that zero to the image and mesh priority calculations.
-- Next: read back demand for a shared primitive below, at and above the wrap point. Compare
-  a saturating sum with a wider accumulator, keeping the coverage available for the host's
-  per-view weighting before the priority cap.
-- Done when: adding measured coverage cannot lower the reported coverage, including in
-  low-weight views, and ordinary scenes keep their current streaming priorities.
-- Related: std.prism.streaming.001, std.prism.geometry.007
-
 ### std.prism.streaming.005 — Include the full extent of odd-sized cooked texture levels
 
 - Evidence: `TextureCook.halve` floors the destination dimensions but
@@ -920,4 +907,4 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   sRGB color, normal channels and cutout alpha, and account for existing cooked packs.
 - Done when: every source texel contributes to the coarse levels, and even-sized
   inputs retain their expected output and fast path.
-- Related: std.prism.materials.002, std.prism.streaming.001, std.prism.shaders.020
+- Related: std.prism.materials.002, std.prism.streaming.001

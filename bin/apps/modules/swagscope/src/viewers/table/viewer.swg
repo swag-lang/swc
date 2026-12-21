@@ -105,7 +105,10 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
 
 private
 {
-    const FileLimit      = 32 * 1024 * 1024_u64
+    const InputLimit     = 512 * 1024 * 1024_u64
+    const IndexLimit     = 1024 * 1024 * 1024_u64
+    const ReadSize       = 256 * 1024_u64
+    const ProgressiveSize = 32 * 1024 * 1024_u64
     const ColumnLimit    = 256_u64
     const ColumnMinWidth = 96.0
     const ColumnMaxWidth = 320.0
@@ -136,9 +139,11 @@ struct Document
 
     private
     {
-        firstRecord: Row
-        cells:       Array!{Cell}
-        bytes:       Array!{u8}
+        firstRecord:      Row
+        cells:            Array!{Cell}
+        bytes:            Array!{u8}
+        openingSumColumn: u64 = Swag.U64.Max
+        openingSum:       f64
     }
 }
 
@@ -218,21 +223,168 @@ impl Document
         return true
     }
 
+    // Infers layout from the same opening sample for the reader and its worker.
+    mtd const columnLayout(index: u64)->{kind: ColumnKind, longest: u64}
+    {
+        let sample  = .rows.toSlice()[until Math.min(.rows.count, 128)]
+        var result: #returntype
+        result.longest = .columns[index].length
+        var numeric = false
+        var textual = false
+        var hasDates = false
+        var dates = true
+        for row in sample where index < row.count
+        {
+            let value = .cell(row, index)
+            result.longest = Math.max(result.longest, value.count)
+            if not value.count
+            {
+                continue
+            }
+
+            if isNumericCell(value)
+            {
+                numeric = true
+            }
+            else
+            {
+                textual = true
+            }
+
+            // Year-first dates can contain only digits and dashes.
+            hasDates = true
+            dates    = dates and isDateCell(value)
+        }
+
+        if hasDates and dates
+        {
+            result.kind = .Date
+        }
+        else if numeric and not textual
+        {
+            result.kind = .Integer
+            for row in sample where index < row.count
+            {
+                let value = .cell(row, index)
+                if Utf8.contains(value, ".") or (Utf8.contains(value, ",") and not isThousands(value))
+                {
+                    result.kind = .Decimal
+                    break
+                }
+            }
+        }
+
+        return result
+    }
+
+    mtd const displaySum(column: u64)->f64
+    {
+        if .firstRecordIsHeader and .openingSumColumn == column
+        {
+            return .openingSum
+        }
+
+        return .sumValues(column)
+    }
+
+    private mtd const sumValues(column: u64)->f64
+    {
+        var total = 0.0_f64
+        for row, index in .rows
+        {
+            if index % 1024 == 0 and Swag.isCancelled()
+            {
+                break
+            }
+
+            var value: f64
+            if column < row.count and quantityOf(.cell(row, column), ref value)
+            {
+                total += value
+            }
+        }
+
+        return total
+    }
+
+    mtd prepareOpeningSum()
+    {
+        for column in .columns.count
+        {
+            let kind = .columnLayout(column).kind
+            if kind == .Integer or kind == .Decimal
+            {
+                .openingSumColumn = column
+                .openingSum       = .sumValues(column)
+                return
+            }
+        }
+    }
+
     mtd finishCell(start, end: u64) => .cells.add({start, end - start})
     mtd finishRow(first: u64)       => .rows.add({first, .cells.count - first})
 }
 
-private func loadDocument(fileName: string)->Document fail
+private struct TablePreviewReadyEvent
 {
-    let info = try File.info(fileName)
-    if info.size > FileLimit
+    using base: Event
+    document:   Document
+}
+
+impl IEvent for TablePreviewReadyEvent {}
+
+private func loadDocument(fileName: string,
+                          publishPreview: maybe func||(preview: *Document) = null)->Document fail
+{
+    var stream = try File.openRead(fileName)
+    let size   = try stream.size()
+    if size > InputLimit
     {
         fail UnsupportedFormatError{Errors.mkString(texts().err_TooLarge)}
     }
 
-    let source    = try File.readAllText(fileName)
-    let delimiter = detectDelimiter(fileName, source)
-    return try parseDocument(source, delimiter)
+    let sample = try stream.readUtf8Chunk(ReadSize)
+    let skip   = Text.hasBom(cast([..] const u8, sample.toString()), .Utf8) ? Text.bomLength(.Utf8) : 0
+    let prefix = sample.toString()[skip to]
+    var parser: Parser
+    parser.document.delimiter = detectDelimiter(fileName, prefix)
+    try parser.consume(prefix)
+
+    // Expose complete records from the first read while the rest is indexed.
+    if publishPreview and size > ProgressiveSize and parser.document.rows.count >= 2 and not Swag.isCancelled()
+    {
+        var preview = parser.document
+        preview.cells.resize(parser.firstCell)
+        preview.bytes.resize(parser.cellStart)
+        discard preview.promoteHeader()
+        publishPreview(ref preview)
+    }
+
+    var inputBytes = sample.length
+    while not Swag.isCancelled()
+    {
+        let chunk = try stream.readUtf8Chunk(ReadSize)
+        if chunk.isEmpty()
+        {
+            var document = try parser.finish()
+            if size > ProgressiveSize
+            {
+                document.prepareOpeningSum()
+            }
+
+            return #move document
+        }
+
+        inputBytes += chunk.length
+        if inputBytes > InputLimit
+        {
+            fail UnsupportedFormatError{Errors.mkString(texts().err_TooLarge)}
+        }
+
+        try parser.consume(chunk.toString())
+    }
+
+    return {}
 }
 
 // Bounds the text handed to the single-line rich-text renderer. A table keeps the complete cell
@@ -266,124 +418,159 @@ func cellPreviewRange(value: string, focus = Swag.U64.Max)->{ start, end: u64 }
     return result
 }
 
-// Parses RFC-4180 quoting and the line-ending forms commonly found in CSV and TSV files.
-func parseDocument(text: string, delimiter: u8)->Document fail
+private enum FieldState
 {
-    var result: #returntype
-    result.delimiter = delimiter
+    Unquoted,
+    Quoted,
+    ClosingQuote,
+    ClosedQuote
+}
 
-    // Removing quotes and normalizing CRLF can only shorten the source. Store each cell's
-    // byte range so neither short fields nor short rows need their own allocation.
-    result.bytes.resize(text.count)
-    let bytes = result.bytes.storage()
-    var firstCell, cellStart, written: u64
-    var quoted:      bool
-    var closedQuote: bool
-    var touched:     bool
-    var at    = 0_u64
-    while at < text.count
+// Carries a record across UTF-8 chunks. An escaped quote and a CRLF can straddle two reads.
+private struct Parser
+{
+    document:   Document
+    firstCell:  u64
+    cellStart:  u64
+    written:    u64
+    field:      FieldState
+    skipLf:     bool
+    touched:    bool
+    orphanQuote: bool
+}
+
+private impl Parser
+{
+    mtd finishCell() fail
     {
-        let value = text[at]
-        if quoted
+        if .document.cells.count - .firstCell == ColumnLimit
         {
-            if value == '"'
+            fail UnsupportedFormatError{Errors.mkString(texts().err_TooManyColumns)}
+        }
+
+        .document.finishCell(.cellStart, .written)
+        .cellStart = .written
+    }
+
+    mtd consume(text: string) fail
+    {
+        // Decoding never writes more bytes than this chunk supplies.
+        .document.bytes.resize(.written + text.count)
+        let delimiter = .document.delimiter
+        for index in text.count
+        {
+            let value = text[index]
+            .orphanQuote = false
+            if .skipLf
             {
-                if at + 1 < text.count and text[at + 1] == '"'
+                .skipLf = false
+                if value == '\n'
                 {
-                    bytes[written] = '"'
-                    written        += 1
-                    at             += 2
+                    continue
+                }
+            }
+
+            if .field == .ClosingQuote
+            {
+                if value == '"'
+                {
+                    .document.bytes[.written] = '"'
+                    .written += 1
+                    .field = .Quoted
                     continue
                 }
 
-                quoted      = false
-                closedQuote = true
-                at          += 1
+                .field = .ClosedQuote
+            }
+
+            if .field == .Quoted
+            {
+                if value == '"'
+                {
+                    .field = .ClosingQuote
+                }
+                else
+                {
+                    .skipLf = value == '\r'
+                    .document.bytes[.written] = .skipLf ? '\n'_u8 : value
+                    .written += 1
+                }
+
                 continue
             }
 
-            if value == '\r'
+            if value == delimiter
             {
-                bytes[written] = '\n'
-                written        += 1
-                at             += at + 1 < text.count and text[at + 1] == '\n' ? 2 : 1
+                try .finishCell()
+                .touched = true
+                .field = .Unquoted
                 continue
             }
 
-            bytes[written] = value
-            written        += 1
-            at             += 1
-            continue
-        }
-
-        if value == delimiter
-        {
-            result.finishCell(cellStart, written)
-            cellStart   = written
-            touched     = true
-            closedQuote = false
-            at          += 1
-            continue
-        }
-
-        if value == '\r' or value == '\n'
-        {
-            result.finishCell(cellStart, written)
-            result.finishRow(firstCell)
-            firstCell   = result.cells.count
-            cellStart   = written
-            touched     = false
-            closedQuote = false
-            at          += value == '\r' and at + 1 < text.count and text[at + 1] == '\n' ? 2 : 1
-            continue
-        }
-
-        if value == '"' and written == cellStart and not closedQuote
-        {
-            // An orphan quote on its own final line is an incomplete record, not a cell.
-            if at + 1 == text.count and not touched and result.rows.count
+            if value == '\r' or value == '\n'
             {
-                break
+                try .finishCell()
+                .document.finishRow(.firstCell)
+                .firstCell = .document.cells.count
+                .touched = false
+                .field = .Unquoted
+                .skipLf = value == '\r'
+                continue
             }
 
-            quoted  = true
-            touched = true
-            at      += 1
-            continue
+            if value == '"' and .written == .cellStart and .field == .Unquoted
+            {
+                .orphanQuote = not .touched and .document.rows.count != 0
+                .touched = true
+                .field = .Quoted
+                continue
+            }
+
+            if .field == .ClosedQuote and (value == ' ' or value == '\t')
+            {
+                continue
+            }
+
+            .document.bytes[.written] = value
+            .written += 1
+            .touched = true
+            .field = .Unquoted
         }
 
-        // Spaces after a closing quote are presentation whitespace, not part of the field.
-        if closedQuote and (value == ' ' or value == '\t')
+        .document.bytes.resize(.written)
+        let indexBytes = .document.rows.count * #sizeof(Row) + .document.cells.count * #sizeof(Cell)
+        if indexBytes > IndexLimit
         {
-            at += 1
-            continue
+            fail UnsupportedFormatError{Errors.mkString(texts().err_TooLarge)}
+        }
+    }
+
+    mtd finish()->Document fail
+    {
+        if .field == .Quoted and not .orphanQuote
+        {
+            fail InvalidFormatError{Errors.mkString(texts().err_UnclosedQuote)}
         }
 
-        bytes[written] = value
-        written        += 1
-        touched        = true
-        closedQuote    = false
-        at             += 1
-    }
+        // An orphan quote on its own final line is an incomplete record.
+        if .touched and not .orphanQuote
+        {
+            try .finishCell()
+            .document.finishRow(.firstCell)
+        }
 
-    if quoted
-    {
-        fail InvalidFormatError{Errors.mkString(texts().err_UnclosedQuote)}
+        discard .document.promoteHeader()
+        return #move .document
     }
+}
 
-    if touched or written != cellStart or result.cells.count != firstCell
-    {
-        result.finishCell(cellStart, written)
-        result.finishRow(firstCell)
-    }
-
-    result.bytes.resize(written)
-    if not result.promoteHeader()
-    {
-        fail UnsupportedFormatError{Errors.mkString(texts().err_TooManyColumns)}
-    }
-
-    return result
+// Parses RFC-4180 quoting and the line-ending forms commonly found in CSV and TSV files.
+func parseDocument(text: string, delimiter: u8)->Document fail
+{
+    var parser: Parser
+    parser.document.delimiter = delimiter
+    try parser.consume(text)
+    return try parser.finish()
 }
 
 // Counts `delimiter` outside quotes in the first records of `text`, a sample bounded in bytes and records.
@@ -852,6 +1039,8 @@ private impl IWnd for Panel
             return
         }
 
+        let focused = .list.focusIndex < .document.rows.count ? .documentRow(.list.focusIndex) : Swag.U64.Max
+        let header  = .document.columns.isEmpty() or .document.firstRecordIsHeader
         .failure = .load.finishDiagnostic(ref .document)
         if .failure.kind != .None
         {
@@ -859,7 +1048,16 @@ private impl IWnd for Panel
             return
         }
 
-        .publishDocument()
+        .clearSearch()
+        discard .document.setFirstRecordAsHeader(header)
+        .rebuildColumns()
+        if focused < .document.rows.count
+        {
+            .revealLine(.lineOfRow(focused))
+        }
+
+        .services.informationChanged(me)
+        .services.searchChanged(me)
         .services.loadingChanged(me)
     }
 
@@ -878,6 +1076,20 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    mtd rebuildColumns()
+    {
+        .list.clear()
+        .list.header.clearColumns()
+        .numeric.clear()
+        .kinds.clear()
+        .profiles.clear()
+        .publishDocument()
+        if .sortColumn < .document.columns.count
+        {
+            .applySort(.sortColumn, .descending)
+        }
+    }
+
     mtd refreshColumnNames()
     {
         for index in .document.generatedColumns
@@ -900,67 +1112,15 @@ private impl Panel
         .refreshColumnNames()
         for column, index in .document.columns
         {
-            var longest = column.length
-            var numeric = false
-            var textual = false
-            for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.count
-            {
-                let cell = .document.cell(row, index)
-                longest = Math.max(longest, cell.count)
-                if isNumericCell(cell)
-                {
-                    numeric = true
-                }
-                else if cell.count
-                {
-                    textual = true
-                }
-            }
-
-            // Year-first dates can contain only digits and dashes, so recognize a complete date
-            // column before treating its punctuation as a numeric sign.
-            var kind     = ColumnKind.Text
-            var hasDates = false
-            var dates    = true
-            for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)]
-            {
-                let cell = .document.cell(row, index)
-                if not cell.count
-                {
-                    continue
-                }
-
-                hasDates = true
-                if not isDateCell(cell)
-                {
-                    dates = false
-                }
-            }
-
-            if hasDates and dates
-            {
-                kind = .Date
-            }
-            else if numeric and not textual
-            {
-                kind = .Integer
-                for row in .document.rows.toSlice()[until Math.min(.document.rows.count, 128)] where index < row.count
-                {
-                    let cell = .document.cell(row, index)
-                    if Utf8.contains(cell, ".") or (Utf8.contains(cell, ",") and not isThousands(cell))
-                    {
-                        kind = .Decimal
-                    }
-                }
-            }
-
-            .numeric.add(numeric and not textual and kind != .Date)
-            .kinds.add(kind)
-            let width = Math.clamp(cast(f32, longest) * CellWidth + 32, ColumnMinWidth, ColumnMaxWidth)
+            let layout = .document.columnLayout(index)
+            let numeric = layout.kind == .Integer or layout.kind == .Decimal
+            .numeric.add(numeric)
+            .kinds.add(layout.kind)
+            let width = Math.clamp(cast(f32, layout.longest) * CellWidth + 32, ColumnMinWidth, ColumnMaxWidth)
             let range = cellPreviewRange(column.toString())
-            let align = numeric and not textual and kind != .Date ? StringHorzAlignment.Right : StringHorzAlignment.Left
+            let align = numeric ? StringHorzAlignment.Right : StringHorzAlignment.Left
             let item  = .list.header.addColumn(column.toString()[range.start until range.end], width, {}, align)
-            item.detail = kindName(kind)
+            item.detail = kindName(layout.kind)
         }
 
         .list.header.fitHeight()
@@ -986,16 +1146,7 @@ private impl Panel
         }
 
         .clearSearch()
-        .list.clear()
-        .list.header.clearColumns()
-        .numeric.clear()
-        .kinds.clear()
-        .profiles.clear()
-        .publishDocument()
-        if .sortColumn < .document.columns.count
-        {
-            .applySort(.sortColumn, .descending)
-        }
+        .rebuildColumns()
 
         let first = cast(u64, enabled)
         if record >= first and record - first < .document.rows.count
@@ -1083,26 +1234,9 @@ private impl Panel
         return Swag.U64.Max
     }
 
-    // Writes the sum of the quantities of `column`, grouped by thousands.
     mtd sumText(column: u64)->String
     {
-        var total   = 0.0_f64
-        var decimal = false
-        for row in .document.rows where column < row.count
-        {
-            var value: f64
-            if quantityOf(.document.cell(row, column), ref value)
-            {
-                total += value
-            }
-        }
-
-        if column < .kinds.count
-        {
-            decimal = .kinds[column] == .Decimal
-        }
-
-        return groupThousands(total, decimal)
+        return groupThousands(.document.displaySum(column), .kinds[column] == .Decimal)
     }
 
     // Returns the selected rows, or the focused one, as tab-separated text in the order on screen,
@@ -1278,7 +1412,11 @@ private impl Panel
     // Reports structure, selected row and numeric summary together on the host's reading line.
     mtd refreshDetails()
     {
-        let rows    = countText(.document.rows.count, texts().ui_Row, texts().ui_Rows)
+        var rows    = countText(.document.rows.count, texts().ui_Row, texts().ui_Rows)
+        if .load.isPending()
+        {
+            rows = Format.toString(texts().ui_IndexingRows, rows)
+        }
         let columns = countText(.document.columns.count, texts().ui_OneColumn, texts().ui_Columns)
         var foot    = Format.toString("% · % · % · UTF-8", rows, columns, delimiterKind(.document.delimiter))
         if .list.focusIndex < .document.rows.count
@@ -1292,7 +1430,7 @@ private impl Panel
         }
 
         let column = .sumColumn()
-        if column != Swag.U64.Max and column < .document.columns.count
+        if not .load.isPending() and column != Swag.U64.Max and column < .document.columns.count
         {
             if .footSumColumn != column
             {
@@ -1606,7 +1744,41 @@ impl Panel
         with let result = Panel.createBase(parent)
         {
             .services = services
-            .load.start(fileName, ref loadDocument, result)
+            .load.fileName = fileName
+            .hookOnEvent = func|result|(_, event)->bool
+            {
+                if event is TablePreviewReadyEvent as ready
+                {
+                    if result.load.isPending() and not result.load.retiring
+                    {
+                        result.document = #move ready.document
+                        result.publishDocument()
+                        result.services.loadingChanged(result)
+                    }
+
+                    return true
+                }
+
+                return false
+            }
+
+            let app = .app()
+            .load.start(func|result, app|()->Document fail
+            {
+                let publish = func|result, app|(preview: *Document)
+                {
+                    if not Swag.isCancelled()
+                    {
+                        let event = Event.create!{TablePreviewReadyEvent}()
+                        event.target   = ref result.wnd
+                        event.document = #move deref preview
+                        app.postEvent(event)
+                    }
+                }
+
+                return try loadDocument(result.load.fileName, publish)
+            },
+                        result)
         }
 
         return result
@@ -1756,5 +1928,7 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
 
-    host.setLifecycle(Viewer.loadLifecycle(view))
+    var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and view.document.columns.isEmpty()
+    host.setLifecycle(lifecycle)
 }

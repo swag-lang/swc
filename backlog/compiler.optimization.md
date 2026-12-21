@@ -675,6 +675,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   link and Vulkan viewer before extending reachability to other selection modes or to
   unused functions in already selected members. Scope uses the GLSL frontend of
   Shaderc, so include a GLSL-only MSVC archive in the comparison.
+- Windows sizing probe. LLD 19 linked the bundled Shaderc archive from
+  `scope_shaderc_symbol` with identical COMDAT selection and `/OPT:NOICF`.
+  Switching from `/OPT:NOREF` to `/OPT:REF` reduced the image from 10,234,368 to
+  5,898,752 bytes. Section-backed placeholders stood in for the missing MSVC
+  runtime symbols. This measures the opportunity in the archive; the resulting
+  PE is only a sizing fixture. Validate init and TLS roots, unwind associations,
+  and Vulkan shader compilation in the full static-runtime Scope link before
+  enabling this removal in the Swag linker.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
   its effects permit; recover granularity where unrelated writable globals share an object.
   Evaluate semantic merging of specialized/generic bodies beyond byte equality while preserving

@@ -163,7 +163,7 @@ const uint SeedWords  = 3u;
 const uint GatedSeeds = 24u;
 
 // Words of the demand of one primitive, and the units of its coverage.
-const uint  DemandWords  = 2u;
+const uint  DemandWords  = 3u;
 const float CoverageUnit = 65536.0;
 
 // Word of the frustum where the eye, the pixels and the output area start.
@@ -296,7 +296,11 @@ void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
     float coverage = min(3.14159265 * span * span / area, 1.0);
     uint  word     = push.demand + primitive * DemandWords;
     atomicMax(WORD(push.outputs, word), floatBitsToUint(scale));
-    atomicAdd(WORD(push.outputs, word + 1u), uint(coverage * CoverageUnit + 0.5));
+    // Only the invocation crossing a 32-bit boundary carries into the high word.
+    uint units = uint(coverage * CoverageUnit + 0.5);
+    uint prior = atomicAdd(WORD(push.outputs, word + 1u), units);
+    if (prior + units < prior)
+        atomicAdd(WORD(push.outputs, word + 2u), 1u);
 }
 
 // Words of the views of the cut (Prism.GpuClusterCut): in the frame's camera, the records of the

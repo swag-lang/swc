@@ -3,6 +3,15 @@
 
 using Core, Gui, Pixel
 
+private struct FirstSlideReadyEvent
+{
+    using event: Event
+    page: SlidePage
+    size: Math.Point
+}
+
+impl IEvent for FirstSlideReadyEvent {}
+
 // Offers a presentation's slides before the generic ZIP package structure.
 func viewerPlugin()->Viewer.Plugin
 {
@@ -32,6 +41,7 @@ struct Panel
     presentation:     Presentation
     drawingMode:      bool
     load:             Viewer.BackgroundLoad!{Presentation}
+    earlySlideVisible: bool
     services:         Viewer.HostServices
     view:             maybe *HtmlView
     slide:            u64 = Swag.U64.Max
@@ -77,6 +87,7 @@ private impl IWnd for Panel
 
         let cancelled = .load.task.isCancelled()
         let failure   = .load.finishDiagnostic(ref .presentation)
+        .earlySlideVisible = false
         if cancelled
         {
             return
@@ -104,11 +115,14 @@ private impl IWnd for Panel
         }
 
         .outline.publish(headings.toSlice())
+        .clearPreviews()
         .navigation.pageCount   = .presentation.slides.count
         .navigation.slideAspect = .presentation.width / .presentation.height
         .previews.resize(.presentation.slides.count)
         .setNavigationMode(not hasTitles)
         .showSlide(0)
+        .outline.markReading(.slide)
+        .refreshNavigation()
         .services.loadingChanged(me)
     }
 
@@ -429,12 +443,13 @@ private impl Panel
 
 func createViewer(host: Viewer.Host)
 {
-    createPresentationViewer(host, ref loadPresentationFile)
+    createPresentationViewer(host, ref loadPresentationFile, progressive: true)
 }
 
 // Reject package families that share PowerPoint's brand and filename patterns but use structures
 // the Open XML slide reader cannot decode.
-func loadPresentationFile(fileName: string)->Presentation fail
+private func readPresentationFile(fileName: string,
+                                 publishFirst: maybe func||(page: *const SlidePage, size: Math.Point) = null)->Presentation fail
 {
     let extension = Path.extension(fileName) orelse ""
     if Latin1.compare(extension, ".ppt", ignoreCase: true) == 0 or
@@ -450,8 +465,10 @@ func loadPresentationFile(fileName: string)->Presentation fail
         fail Errors.UnsupportedFormatError{texts().err_TemplateFormat}
     }
 
-    return try Presentation.load(fileName)
+    return try Presentation.load(fileName, publishFirst: publishFirst)
 }
+
+func loadPresentationFile(fileName: string)->Presentation fail => try readPresentationFile(fileName)
 
 impl Panel
 {
@@ -465,7 +482,8 @@ impl Panel
     }
 }
 
-func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentation fail, drawingMode = false)
+func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentation fail,
+                              drawingMode = false, progressive = false)
 {
     let view = Panel.create(host, drawingMode)
     host.attachView(view)
@@ -475,11 +493,58 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
     view.outline.sigSelected += func|view|(_, index) { view.showSlide(index) }
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     view.load.fileName = host.fileName()
-    let readPresentation = func|view, loader|()->Presentation fail
+    let app = view.app()
+    if progressive
+    {
+        view.hookOnEvent = func|view|(_, event)->bool
+        {
+            if event is FirstSlideReadyEvent as ready
+            {
+                if view.load.isPending() and not view.load.retiring and not view.view
+                {
+                    view.presentation.width  = ready.size.x
+                    view.presentation.height = ready.size.y
+                    view.presentation.slides.add(#move ready.page)
+                    view.navigation.pageCount   = 1
+                    view.navigation.slideAspect = ready.size.x / ready.size.y
+                    view.previews.resize(1)
+                    view.showSlide(0)
+                    view.earlySlideVisible = true
+                    view.services.loadingChanged(view)
+                }
+
+                return true
+            }
+
+            return false
+        }
+    }
+
+    let readPresentation = func|view, loader, progressive, app|()->Presentation fail
     {
         let name   = view.load.fileName.toString()
         let before = catch File.version(name) orelse {}
-        var deck   = try loader(name)
+        var deck: Presentation
+        if progressive
+        {
+            let publish = func|app, view|(page: *const SlidePage, size: Math.Point)
+            {
+                if not Swag.isCancelled()
+                {
+                    let event = Event.create!{FirstSlideReadyEvent}()
+                    event.target = ref view.wnd
+                    event.page   = deref page
+                    event.size   = size
+                    app.postEvent(event)
+                }
+            }
+
+            deck = try readPresentationFile(name, publish)
+        }
+        else
+        {
+            deck = try loader(name)
+        }
 
         // The package reader opens members by path. A changed package has no stable resume identity.
         let after = catch File.version(name) orelse {}
@@ -493,6 +558,7 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
 
     view.load.start(readPresentation, view)
     var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and not view.earlySlideVisible
     lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress
     {
         return view.load.isPending() ? Viewer.LoadingProgress{phase: .IndexingDocument} : Viewer.LoadingProgress{}

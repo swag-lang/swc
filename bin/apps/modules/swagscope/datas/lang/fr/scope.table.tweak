@@ -3,11 +3,12 @@
 ui_Column          Colonne %
 ui_Row             1 ligne
 ui_Rows            % lignes
+ui_IndexingRows    % à l'écran · Indexation…
 ui_OneColumn       1 colonne
 ui_Columns         % colonnes
 ui_SemicolonKind   Séparé par des points-virgules
 ui_PipeKind        Séparé par des barres verticales
-err_TooLarge       la visionneuse tabulaire accepte les fichiers jusqu'à 32 Mio
+err_TooLarge       le tableau dépasse la limite de 512 Mio pour le fichier ou de 1 Gio pour l'index des lignes
 err_TooManyColumns la visionneuse tabulaire accepte jusqu'à 256 colonnes
 err_UnclosedQuote  un champ entre guillemets atteint la fin du fichier
 ui_KindText        texte

@@ -398,7 +398,7 @@ void main()
         vec4 previousLock = sampleTexture(pc.weights, view.samplers.y, previous, 0.0);
         // Interpolate the locked luminance in proportion to the remaining
         // lifetime. Expired neighbors carry no evidence of a thin feature.
-        float lockedLuma   = previousLock.z * view.exposure.z / max(previousLock.y, 1e-5);
+        float lockedLuma   = previousLock.z * 16.0 * view.exposure.z / max(previousLock.y, 1e-5);
         float compressed   = compressLuma(lockedLuma);
         bool  holds        = compressed * SimilarRatio + 1e-3 >= compressLuma(lumaLow) && compressed <= compressLuma(lumaHigh) * SimilarRatio + 1e-3;
         if (!locks)
@@ -556,8 +556,10 @@ void main()
         result = mix(current, history, keep * historyWeight / max(currentWeight + historyWeight, 1e-30));
     }
 
-    imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, lifetime * lockedAt, reactive));
+    // Leave four stops of headroom while preserving linear, lifetime-weighted interpolation.
+    float packedLock = lifetime > 0.0 ? min(lifetime * (lockedAt / 16.0), 65504.0) : 0.0;
+    imageStore(IMAGE_RGBA16F(pc.destination), p, min(result, vec4(65504.0)));
+    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, packedLock, reactive));
 }
 
 #endif

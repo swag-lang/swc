@@ -87,7 +87,7 @@ impl TextureCook
 
         if vulkanBc7
         {
-            result.addNumber("vulkanBc7", VulkanBc7Encoder.identity())
+            result.addNumber("vulkanBc7Opaque", VulkanBc7Encoder.identity())
         }
 
         let build = buildIdentity()
@@ -196,7 +196,8 @@ impl TextureCook
         for index in count
         {
             var bytes: Array!{u8}
-            if encoder and format == .Bc7 and index == 0
+            // The fast encoder shares endpoint parity across RGBA and can cross a mask cutoff.
+            if encoder and format == .Bc7 and index == 0 and opaqueRgba(level)
             {
                 bytes = encoder.tryEncode(deref level)
                 result.vulkanBc7 = not bytes.isEmpty()

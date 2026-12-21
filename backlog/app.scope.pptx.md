@@ -63,11 +63,18 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   in slide and reading views and unsupported effects are named.
 - Related: app.scope.pptx.002
 
-### app.scope.pptx.005 — Load large presentations on demand
+### app.scope.pptx.005 — Decode requested slides in large presentations
 
-- Evidence: the viewer creates visible slide previews on demand, but `Presentation.load` decodes every slide before the first slide is shown. Large decks therefore pay the full parsing cost up front.
-- Next: separate slide order/metadata discovery from slide decoding and load the selected slide plus preview window on demand.
-- Done when: opening slide 1 does not decode later slide XML, navigation loads the selected slide without duplicate decoding, and memory remains bounded by the current slide and preview window.
+- Evidence: the viewer can display the first visible slide while the worker decodes later slides.
+  It still walks the entire presentation and retains all decoded slide content before the full
+  deck can be navigated or printed, and the declared slide list is capped at 200 items.
+- Next: index slide paths and visibility separately, then load the selected slide and its visible
+  previews on demand. Share layout, master and theme data across loads of the same file revision.
+  Defer notes and full-deck printing work to their respective consumers.
+- Done when: opening the first slide does not decode content from unrelated slides, a distant
+  slide is directly reachable, and slide memory is bounded by the active view and preview cache.
+  Cancellation, hidden slides, saved positions and printing honor the same declared slide order.
+- Related: app.scope.odp.002, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.pptx.006 — Add a full-screen reading mode
 

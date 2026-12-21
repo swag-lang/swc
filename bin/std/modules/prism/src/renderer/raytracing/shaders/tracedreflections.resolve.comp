@@ -108,6 +108,8 @@ void main()
     ReflectionSum allRays   = ReflectionSum(vec3(0.0), 0.0, 0.0);
     ReflectionSum uncovered = allRays;
     WeightedRay peak = WeightedRay(vec3(0.0), 0.0, 0.0, 0.0);
+    // Rotating the unit-spread disk can round two taps to the same address.
+    uvec2 visited = uvec2(0u);
     float brightest = -1.0;
     float second    = 0.0;
     float sum       = 0.0;
@@ -117,6 +119,12 @@ void main()
         ivec2 other = cell + ivec2(round(rotate * Pattern[k] * parameters.spread));
         if (any(lessThan(other, ivec2(0))) || any(greaterThan(other, rayLast)))
             continue;
+        ivec2 offsetInDisk = other - cell + 3;
+        uint index = uint(offsetInDisk.y * 7 + offsetInDisk.x);
+        uint bit = 1u << (index & 31u);
+        if ((visited[index >> 5u] & bit) != 0u)
+            continue;
+        visited[index >> 5u] |= bit;
         vec4  ray   = fetchTexel(pc.rays, other, 0);
         if (ray.w < 0.0)
             continue;

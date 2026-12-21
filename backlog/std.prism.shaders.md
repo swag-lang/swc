@@ -53,102 +53,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   or blended hits, and guarded frames spend less GPU time in transparent visibility.
 - Related: std.prism.materials.003, std.prism.gi.015, std.prism.gi.040
 
-### std.prism.shaders.004 — Keep reused emissive samples tied to their light
-
-- Evidence: `RayScene.place` rebuilds the emissive triangle array in live slot and primitive
-  order. `restir.comp` stores an array index and barycentrics in the reservoir, then merges the
-  previous sample and weight using that index in the new array. Removing emitter A from
-  `[A, B]` makes A's saved index zero name B, so the count and weight from A's proposal can
-  enter the new reservoir as a sample of B. A bounds check still accepts zero.
-- Next: converge two differently colored emissive meshes, remove the first while the receiver
-  stays put, and compare the immediate reservoir with a cold control. Validate the light's
-  identity across frames or invalidate reservoir reuse when triangle indices are reassigned.
-- Done when: inserting, removing or reusing an emitter slot cannot attach its saved weights to
-  another triangle, and a stable light list retains reuse.
-- Related: std.prism.gi.002, std.prism.gi.023, std.prism.gi.044
-
-### std.prism.shaders.005 — Choose transparent visibility taps by lobe before depth
-
-- Evidence: `transparentVisibility` in `forwardocclusion.glsl` picks the closest depth from
-  the two grid receivers before checking whether the tap stores diffuse or reflected visibility.
-  At fragment depth 10, a diffuse tap at 10.01 suppresses a reflected tap at 10.02 even with a
-  reach of 0.1. The spatial filter in `transparentvisibility.filter.comp` similarly picks
-  by placement and depth before checking the lobe.
-- Next: exercise crossing diffuse and metallic blended cards whose depth order changes within
-  the filter footprint. Select the nearest compatible tap and compare against isolated cards.
-- Done when: each visible card retains valid visibility on either side of the crossing and
-  the filter never borrows the other lobe's signal.
-- Related: std.prism.materials.003
-
-### std.prism.shaders.006 — Match raster sidedness when choosing transparent ray receivers
-
-- Evidence: the transparent and alpha-capture pipelines cull back faces for single-sided
-  materials. `traceVisibilityReceivers` traces the camera leg without a facing test and can
-  spend its receiver budget on a back-facing blended card that the camera never draws.
-  `measureVisibility` finds which side the hit faces after the receiver has already been chosen.
-- Evidence: `tracedreflections.glass.comp` also chooses its receiver with a two-sided
-  `traceClosest` on the camera leg, then discards a single-sided back face. A hidden back
-  face of a near pane can prevent the farther pane from receiving a reflection sample.
-- Next: put a one-sided blended card facing away from the camera in front of two visible
-  receivers, and compare the selected placements with the raster result. Repeat with a
-  back-facing pane in front of a visible reflecting pane. Apply the raster sidedness rule
-  during receiver selection on software traversal and ray queries, including mirrored draws.
-- Done when: single-sided back faces neither take a receiver slot nor hide a visible receiver,
-  while double-sided cards retain their expected visibility and panes retain their reflections.
-- Related: std.prism.materials.003
-
-### std.prism.shaders.007 — Count each reused reflection ray once
-
-- Evidence: `tracedreflections.resolve.comp` rejects off-grid sample addresses to keep clamping
-  from counting a bright ray twice. The rotated pattern can repeat an interior address after
-  rounding. At 75 degrees and unit spread, zero-based taps 6 and 11 both round to `(1, -2)`.
-  The duplicate can count as the second brightest ray and defeat the isolated-firefly bound.
-- Next: inject a single bright ray at the repeated address of an interior 12-tap resolve.
-  Compare a unique-address pattern or a deduplicated gather at matching sample budgets.
-- Done when: a repeated address cannot disable the firefly bound, and distinct bright rays
-  still retain their light.
-- Related: std.prism.gi.024
-
-### std.prism.shaders.008 — Keep temporal upscaler locks finite across exposure changes
-
-- Evidence: `upscale.comp` rescales the saved lock luminance by the current-to-previous
-  exposure ratio and writes the product of luminance and remaining lifetime to `Rgba16Float`.
-  A retained lock of 40,000 with a twofold exposure increase and a decay of one eighth writes
-  70,000, beyond the finite range of the history format. Its next bilinear read can carry an
-  infinity into the lock comparison, or a NaN when the lifetime reaches zero.
-- Next: build a narrow HDR feature that leaves a lock, then step exposure by one stop as the
-  feature flattens. Read both the weight and color histories before tone mapping.
-- Done when: the history stays finite and a valid HDR lock keeps its intended lifetime and
-  color through the exposure step.
-- Related: std.prism.postprocess.002
-
-### std.prism.shaders.009 — Reconstruct local exposure at the actual edge cell centers
-
-- Evidence: `exposure.local.comp` clips a partial cell's sample center to the last source texel.
-  `tonemap.frag` reconstructs on the nominal uniform grid and clamps the cell indices only.
-  With a 17-texel source and an 8-texel step, the last two centers are at 12.5 and 16.5 in
-  source pixel coordinates. At 16.5, the reconstruction still gives both cells half of the
-  spatial weight, before applying the luminance weights.
-- Next: compare reconstruction with interpolation between the actual centers for source sizes
-  whose last cell is clipped along either axis. Include a one-cell map and a high-contrast
-  feature at the right and bottom edges.
-- Done when: reconstruction places every cell at its sampled center and the border response
-  stays consistent as output dimensions change.
-- Related: std.prism.postprocess.001
-
-### std.prism.shaders.010 — Preserve local exposure when bilateral weights are tiny
-
-- Evidence: `localLuminance` in `tonemap.frag` floors the denominator at 1e-6 while keeping
-  the weighted log luminance unchanged. When the four cells all have center and filtered logs
-  of -4 and the pixel has log luminance 8, the weights sum to 2^-24. The shader returns
-  about -0.238 instead of -4. With a global log of -4 and local strength 1, the shader
-  applies a two-stop darkening although the local and global estimates agree.
-- Next: exercise a small HDR highlight between map samples. Compare stable normalization
-  with an explicit global fallback when there is too little support for a local estimate.
-- Done when: equal local and global estimates produce no exposure correction at any pixel
-  luminance, and the low-support case stays finite and stable.
-- Related: std.prism.postprocess.001, std.prism.shaders.009
-
 ### std.prism.shaders.011 — Reuse triangle classification across cluster raster routing
 
 - Evidence: `visibilityraster.comp` classifies every chunk to choose compute or hardware
@@ -189,22 +93,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: direction reuse lowers GPU time while retaining placement, distance and
   irradiance within the established precision of the current trace.
 - Related: std.prism.gi.001, std.prism.gi.032, std.prism.gi.040
-
-### std.prism.shaders.014 — Keep per-sample coverage in the tone-mapped MSAA resolve
-
-- Evidence: `sceneresolve.frag` accumulates premultiplied samples with weight
-  `1 / (alpha + luma)`. Its accumulated alpha is therefore `1 / (1 + straightLuma)`
-  per nonzero sample, independent of how much that sample covers. The sorted transparent
-  pass can leave fractional alpha in the multisampled scene target. In a pixel split
-  evenly between samples with straight luminance 1 at full alpha and 4 at alpha 1/16,
-  the shader resolves premultiplied luminance 0.987. Weighting each premultiplied sample
-  by the intended `alpha / (alpha + luma)` gives 0.570 at the same resolved alpha of 0.53125.
-- Next: extend the MSAA resolve fixture to exercise unequal, nonzero sample coverage.
-  Compare against the coverage-weighted reference, including transparent edges over clear
-  and opaque backgrounds.
-- Done when: fractional samples contribute in proportion to coverage and tone-mapped
-  weight, while fully covered and empty samples retain the existing resolve.
-- Related: std.prism.materials.001, std.prism.materials.003
 
 ### std.prism.shaders.015 — Clip glossy glass history against the current receiver surface
 
@@ -266,37 +154,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   dense case without increasing the cost of the sparse case.
 - Related: std.prism.materials.003, std.prism.shaders.015
 
-### std.prism.shaders.019 — Keep near ray hits under scene translation
-
-- Evidence: `traceOffset` in `raytrace.glsl` pushes the start along the surface normal
-  by 1e-4 times the distance from the world origin, with a minimum scale of one.
-  Translating a receiver and its camera and caster together from world X=0 to X=1,000
-  raises the offset from 0.1 mm to 100 mm in meter units. An upward ray from the
-  translated receiver starts above a parallel blocker 50 mm away that the original
-  ray hits. Both traced occlusion and traced directional shadows use this offset.
-- Next: translate a receiver and a nearby blocker together with the camera. Compare
-  an offset based on the hit-position error and representable world coordinates,
-  keeping the G-buffer reconstruction error and the proxy guard in the test.
-- Done when: both traversal paths retain the blocker under translation within
-  representable scene precision, without reintroducing self-intersections.
-- Related: std.prism.shadows.001, std.prism.gi.001, std.prism.gi.015
-
-### std.prism.shaders.020 — Preserve cutout coverage in the Vulkan BC7 base level
-
-- Evidence: `texturecook.bc7.comp` chooses a shared parity bit per endpoint by
-  minimizing RGBA error. For a uniform RGBA8 block of (17, 33, 65, 128), the odd
-  endpoint (17, 33, 65, 127) scores 1, and the even endpoint (16, 32, 64, 128) scores
-  3. The block decodes to alpha 127, so a mask with cutoff 0.5 discards the whole
-  block even though the source passes. The host can choose this opt-in encoder for
-  the base level of an alpha-bearing BC7 texture.
-- Next: cook a cutout around its threshold through the real streaming path and read
-  back coverage at the base level and across the first mip transition. Compare an
-  alpha-aware fit with routing affected textures to the established fallback, including
-  textures shared by materials with different cutoffs.
-- Done when: the Vulkan base level retains the authored coverage of the threshold
-  fixture, and opaque color textures can still use the fast path.
-- Related: std.prism.materials.002, std.prism.streaming.001
-
 ### std.prism.shaders.021 — Keep narrow directional shadow disks from collapsing to a ray
 
 - Evidence: `tracedshadow.comp` reconstructs the disk radius from its cosine in
@@ -311,33 +168,10 @@ Correctness and performance work centered on GLSL, including material sampling, 
   light traces once per signal texel with matching visibility.
 - Related: std.prism.shadows.001, std.prism.gi.003
 
-### std.prism.shaders.022 — Accumulate open-ray moments for traced bent normals
-
-- Evidence: `tracedocclusion.comp` normalizes each frame's sum of open directions
-  and substitutes the surface normal when all its rays are blocked. The shared
-  `temporal.comp` occlusion path averages RGB without using the open fraction. With
-  one ray per frame and equal filter weights, three blocked frames and one open ray
-  at 60 degrees yield a bent direction about 14 degrees from the normal. The only
-  open ray points at 60 degrees. The scalar visibility of one quarter is still correct.
-- Next: compare accumulating the unnormalized directional moment through both
-  spatial and temporal filters and normalizing for shading. Use a receiver with a
-  known narrow opening beside a diffuse and a glossy patch, with one and several rays.
-- Done when: the direction converges toward the cosine-weighted opening, including
-  when several visits see no open ray, while scalar visibility and the horizon
-  occlusion path retain their behavior.
-- Related: std.prism.gi.001, std.prism.gi.003, std.prism.gi.008
-
 ### std.prism.shaders.023 — Mark each virtual shadow page once per guard rectangle
 
-- Evidence: `virtualMarkAround` in `lights.glsl` looks up and marks four corners
-  at offsets of two texels. At 11,664 of the 12,544 texel centers in a 112-by-112
-  page interior, all four corners address the same page. Each corner repeats the
-  page-coordinate and window work and tests the same mark word, even when the guarded
-  atomic write has already been avoided.
-- Next: compare finding the bounds of the guard rectangle in page coordinates and
-  visiting each intersected page once. Compare mark buffers including negative
-  coordinates, clipmap boundaries, level transitions and wide penumbrae, then time
-  the marking pass in the stationary and moving Bistro views.
+- Next: time page marking on the stationary and moving Bistro views across window
+  boundaries. Compare the clipped page loop to the previous four-corner path.
 - Done when: the mark buffers match and redundant page tests decrease without a
   frame-time regression at page or window boundaries.
 - Related: std.prism.shadows.005, std.prism.shadows.006

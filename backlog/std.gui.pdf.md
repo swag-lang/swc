@@ -546,3 +546,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Done when: scan strokes remain legible down to thumbnail size for upright and turned images,
   and supported mask edges match the independent reference in fitted and tiled views.
 - Related: std.gui.pdf.045
+
+### std.gui.pdf.056 — Open large PDFs without copying the entire file before first paint
+
+- Evidence: the mapped PDF reader copies the complete source into a private snapshot before
+  indexing the PDF or decoding its first visible page. The snapshot keeps pages, text and
+  printing consistent if the original file changes.
+- Next: measure copy time and bytes read separately on local and mounted inputs. Evaluate cheap
+  immutable snapshots where the platform supports them and bounded reads from a revision-checked
+  source where it does not.
+- Done when: the first page can render without a full upfront copy on supported storage, and
+  replacement, truncation or modification cannot mix revisions across page workers or printing.
+- Related: std.gui.pdf.029, std.gui.pdf.031, std.gui.pdf.050, app.scope.viewers.009

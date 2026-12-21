@@ -697,6 +697,10 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             // Moller and Trumbore 1997, both faces.
             vec3 p    = cross(direction, e2);
             float det = dot(e1, p);
+#ifdef TRACE_GLASS_REFLECTION
+            if (traceGlassReceiver && (flags & TraceMaterialDoubleSided) == 0u && det <= 0.0)
+                continue;
+#endif
             if (abs(det) < 1e-12)
                 continue;
             float inv = 1.0 / det;
@@ -811,6 +815,17 @@ uint traceCandidateFlags(rayQueryEXT query)
 }
 
 // Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
+// Mirrored draws reverse the raster winding. Testing in object space cancels that reversal.
+bool traceCameraBackFace(rayQueryEXT query, uvec4 primitive)
+{
+    uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+    uvec3 tri = traceTriangleRecord(triangle).xyz;
+    vec3 a = traceVertex(tri.x * 3u).xyz;
+    vec3 e1 = traceVertex(tri.y * 3u).xyz - a;
+    vec3 e2 = traceVertex(tri.z * 3u).xyz - a;
+    return dot(cross(e1, e2), rayQueryGetIntersectionObjectRayDirectionEXT(query, false)) >= 0.0;
+}
+
 bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
 {
 #ifdef PROBE_DIFFUSE_ONLY
@@ -820,6 +835,9 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
+    if (traceGlassReceiver && (flags & TraceMaterialDoubleSided) == 0u &&
+        traceCameraBackFace(query, tracePrimitive(floatBitsToUint(traceInstance(instance * 7u + 6u).x))))
+        return true;
     // The alpha compositor already applies the coverage of films in front of the glass.
     // A masked occluder or a transmitting surface still participates in receiver selection.
     if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
@@ -918,6 +936,10 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
     // exact opaque instances through the candidate loop.
     rayQueryEXT query;
     uint flags = anyHit ? gl_RayFlagsTerminateOnFirstHitEXT : gl_RayFlagsNoneEXT;
+#ifdef TRACE_GLASS_REFLECTION
+    if (traceGlassReceiver)
+        flags |= gl_RayFlagsNoOpaqueEXT;
+#endif
 #ifdef PROBE_TRACES
     const uint mask = 1u; // Persistent probe lighting excludes deforming instances (bit 1).
 #else
@@ -1373,10 +1395,12 @@ TraceLightSample tracePunctual(uint index, vec3 position)
     return result;
 }
 
-// Returns the point `distance` along the direction, pushed off the surface.
+// Allow for rounding along the normal. A large translation parallel to a surface
+// should not push the ray past nearby blockers. Depth reconstruction is handled at the caller.
 vec3 traceOffset(vec3 position, vec3 geometric, vec3 direction)
 {
-    return position + geometric * (dot(geometric, direction) >= 0.0 ? TraceEpsilon : -TraceEpsilon) * max(1.0, length(position));
+    float error = max(TraceEpsilon, dot(abs(position), abs(geometric)) * 9.53674316e-7);
+    return position + geometric * (dot(geometric, direction) >= 0.0 ? error : -error);
 }
 
 // Reports whether a surface point sees `target`, a point on an emissive triangle. The ray aims

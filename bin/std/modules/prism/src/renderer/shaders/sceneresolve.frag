@@ -28,7 +28,7 @@ void main()
         vec4  value  = min(texelFetch(prismTexture2DMS(resolve.samples), texel, i), vec4(65504.0));
         float alpha  = clamp(value.a, 0.0, 1.0);
         float luma   = max(dot(value.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
-        float weight = alpha + luma > 0.0 ? 1.0 / (alpha + luma) : 0.0;
+        float weight = alpha > 0.0 ? alpha / (alpha + luma) : 0.0;
         weighted += vec4(value.rgb, alpha) * weight;
         coverage += alpha;
     }

@@ -310,6 +310,46 @@ impl Book
         result.pageProgressionDirection = index.pageProgressionDirection
         result.renditionSpread          = index.renditionSpread
         result.renditionOrientation     = index.renditionOrientation
+        if report
+        {
+            report({phase: .ExtractingResources, percent: 0})
+        }
+
+        let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
+        try Directory.create(root)
+        result.root = #move root
+        var completed = 0_u64
+        var percent   = 0_s32
+        for ref entry in archive.entries where not entry.isDirectory
+        {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
+            let safe = try requiredPath("", entry.path)
+            if safe != entry.path
+            {
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            let output = Path.combine(result.root, safe)
+            let parent = unwrap Path.directoryName(output)
+            try Directory.create(parent, recurse: true)
+            try Archive.Zip.extractEntry(fileName, entry, output)
+            completed += entry.uncompressedSize
+            if report
+            {
+                // Every valid package contains a nonempty mimetype entry.
+                let current = cast(s32, completed * 100 / archive.uncompressedSize)
+                if current != percent and current < 100
+                {
+                    percent = current
+                    report({phase: .ExtractingResources, percent})
+                }
+            }
+        }
+
         let spine = result.chapters.toSlice()
         for chapter, sourceChapter in spine
         {
@@ -338,10 +378,12 @@ impl Book
                 continue
             }
 
-            let bytes = try Archive.Zip.loadEntry(fileName, sourceEntry)
+            // The chapter was already validated and expanded into this private directory.
+            let bytes = try File.readAllBytes(Path.combine(result.root, sourceEntry.path),
+                                              Math.max(EpubViewportSourceLimit, EpubFootnoteSourceLimit))
+            let source = cast(string, bytes.toSlice())
             if sourceChapter == 0 and bytes.count <= CoverDocumentLimit
             {
-                let source = cast(string, bytes.toSlice())
                 result.calibreRasterCover = chapter.renditionLayout == .Reflowable and isCalibreRasterCover(source)
                 if not result.calibreRasterCover and isSvgCoverDocument(source)
                 {
@@ -351,13 +393,14 @@ impl Book
 
             if hasViewport
             {
-                result.chapters[sourceChapter].readViewport(cast(string, bytes.toSlice()))
+                result.chapters[sourceChapter].readViewport(source)
             }
 
-            if hasFootnotes
+            // Attribute names are literal XML. The scanner still handles encoded values.
+            if hasFootnotes and (Utf8.contains(source, "epub:type") or Utf8.contains(source, "role"))
             {
                 var scanError: Swag.Error
-                let scanned = catch FootnoteCatalog.parse(fileName, cast(string, bytes.toSlice()), chapter.path.toString(), sourceChapter, spine, index.htmlPaths.toSlice(), ref archive) into scanError orelse {}
+                let scanned = catch FootnoteCatalog.parse(fileName, source, chapter.path.toString(), sourceChapter, spine, index.htmlPaths.toSlice(), ref archive) into scanError orelse {}
                 if not scanError.value()
                 {
                     result.footnotes.append(scanned.references.toSlice())
@@ -393,49 +436,14 @@ impl Book
             result.navigation.bind(result.chapters.toSlice())
         }
 
-        if report
-        {
-            report({phase: .ExtractingResources, percent: 0})
-        }
-
-        let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
-        try Directory.create(root)
-        result.root = #move root
-        var completed = 0_u64
-        var percent   = 0_s32
-        for ref entry in archive.entries where not entry.isDirectory
-        {
-            if Swag.isCancelled()
-            {
-                return {}
-            }
-
-            let safe = try requiredPath("", entry.path)
-            if safe != entry.path
-            {
-                fail Errors.InvalidFormatError{texts().err_Invalid}
-            }
-
-            let output = Path.combine(result.root, safe)
-            let parent = unwrap Path.directoryName(output)
-            try Directory.create(parent, recurse: true)
-            try Archive.Zip.extractEntry(fileName, entry, output)
-            completed += entry.uncompressedSize
-            if report
-            {
-                // Every valid package contains a nonempty mimetype entry.
-                let current = cast(s32, completed * 100 / archive.uncompressedSize)
-                if current != percent
-                {
-                    percent = current
-                    report({phase: .ExtractingResources, percent})
-                }
-            }
-        }
-
         if Swag.isCancelled()
         {
             return {}
+        }
+
+        if report
+        {
+            report({phase: .ExtractingResources, percent: 100})
         }
 
         return result

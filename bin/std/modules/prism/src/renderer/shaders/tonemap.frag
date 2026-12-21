@@ -139,9 +139,12 @@ float localLuminance(vec2 fragment, float pixelLog)
 {
     vec2 outputSize = vec2(textureSize(sceneColor, 0));
     vec2 sourcePosition = fragment * local.yz / outputSize;
-    vec2 position = (sourcePosition - vec2(local.w * 0.5 + 0.5)) / local.w;
-    ivec2 base = ivec2(floor(position));
-    vec2 f = position - vec2(base);
+    // A partial last cell samples the last texel instead of its nominal center.
+    vec2 first = vec2(floor(local.w * 0.5) + 0.5);
+    ivec2 base = ivec2(floor((sourcePosition - first) / local.w));
+    vec2 lower = first + vec2(base) * local.w;
+    vec2 upper = min(lower + local.w, local.yz - 0.5);
+    vec2 f = clamp((sourcePosition - lower) / max(upper - lower, vec2(1.0)), 0.0, 1.0);
     vec4 cells[4] = vec4[4](localCell(base), localCell(base + ivec2(1, 0)),
                             localCell(base + ivec2(0, 1)), localCell(base + ivec2(1, 1)));
     vec4 spatial = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
@@ -156,7 +159,7 @@ float localLuminance(vec2 fragment, float pixelLog)
         total += weight;
     }
 
-    return sum / max(total, 1e-6);
+    return total > 1e-30 ? sum / total : prismBuffer(exposureStates, resources.z).state.z;
 }
 
 vec3 toneMap(vec3 color)

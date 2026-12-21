@@ -1057,31 +1057,19 @@ void virtualMark(uint marks, uint first, int level, ivec2 page)
         atomicOr(prismBuffer(virtualMarks, marks).words[index >> 5u], bit);
 }
 
-// Cover the displacement applied in lightVirtualPlace. Four corners
-// suffice while the guard spans at most one page along each axis.
+// Intersect the receiver guard with the level window and mark each page only once.
 void virtualMarkAround(uint marks, uint first, uint record, int level, vec2 meters)
 {
     float radius = max(2.0, abs(uintBitsToFloat(lightTexel(record + 6u).z)));
     float texel = lightVirtualTexel(record, level);
     float guard = radius * texel;
-    if (2.0 * radius > VirtualPageInterior)
-    {
-        ivec2 origin = ivec2(lightTexel(record + VirtualRecordTexels + uint(level)).xy);
-        float pitch = texel * VirtualPageInterior;
-        ivec2 lo = max(origin, ivec2(floor((meters - guard) / pitch)));
-        ivec2 hi = min(origin + VirtualPagesAcross - 1, ivec2(floor((meters + guard) / pitch)));
-        for (int y = lo.y; y <= hi.y; ++y)
-            for (int x = lo.x; x <= hi.x; ++x)
-                virtualMark(marks, first, level, ivec2(x, y));
-        return;
-    }
-    for (int corner = 0; corner < 4; corner++)
-    {
-        vec2 offset = vec2((corner & 1) != 0 ? guard : -guard, (corner & 2) != 0 ? guard : -guard);
-        ivec2 near;
-        if (lightVirtualPage(record, level, meters + offset, near))
-            virtualMark(marks, first, level, near);
-    }
+    ivec2 origin = ivec2(lightTexel(record + VirtualRecordTexels + uint(level)).xy);
+    float pitch = texel * VirtualPageInterior;
+    ivec2 lo = max(origin, ivec2(floor((meters - guard) / pitch)));
+    ivec2 hi = min(origin + VirtualPagesAcross - 1, ivec2(floor((meters + guard) / pitch)));
+    for (int y = lo.y; y <= hi.y; ++y)
+        for (int x = lo.x; x <= hi.x; ++x)
+            virtualMark(marks, first, level, ivec2(x, y));
 }
 
 // Marks the pages a surface at the world point `position` samples from the light of slot `slot`

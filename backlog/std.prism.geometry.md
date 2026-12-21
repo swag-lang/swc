@@ -916,22 +916,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.039 — Include rigid primitives in partly skinned mesh bounds
-
-- Evidence: a mesh is treated as skinned if any primitive has
-  joint influences. Rigid primitives still draw in mesh space.
-  The rig's tight boxes cover only influenced vertices, and
-  extracted-node refresh only unions the joint-transformed
-  boxes. A joint moving far away can leave a rigid primitive
-  outside the mesh's culling box.
-- Next: build a mesh with a rigid triangle in the camera and a
-  skinned triangle on a joint that moves out of view. Check both
-  rig evaluation and extracted-node refresh. Union the rigid
-  part's bounds, including its morphs when present.
-- Done when: each path keeps the rigid triangle visible and
-  retains conservative bounds for the animated part.
-- Related: std.prism.geometry.024
-
 ### std.prism.geometry.040 — Publish deformation changes only when the pose or bounds move
 
 - Evidence: extracted-node refresh revisits every deformed node

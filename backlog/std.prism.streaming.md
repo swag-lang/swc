@@ -1023,3 +1023,47 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   root, and admitted roots can become drawable without exceeding the
   residency budget.
 - Related: std.prism.geometry.006, std.prism.streaming.010
+
+### std.prism.streaming.015 — Retire superseded asynchronous image replacements
+
+- Evidence: a Vulkan mip upgrade stores the new textures in
+  `image.transfer` until a later admission publishes them. Cancelling
+  the finer requests or pausing the image leaves this transfer intact.
+  If no new raise or drop follows, the finished replacement still owns
+  GPU memory outside the image's reported resident bytes.
+- Next: pause an image and reverse its requested mip while an upgrade is
+  in flight. Retire replacements that no longer serve the current target
+  after their tickets complete, keeping the published texture available.
+- Done when: both cases recover the replacement memory at the device
+  boundary and the old texture remains drawable until a valid new
+  residency is published.
+- Related: std.prism.streaming.001, std.prism.streaming.003
+
+### std.prism.streaming.016 — Choose a consistent upload format for streamed KTX2 mips
+
+- Evidence: `appendLevel` selects native blocks or RGBA8 separately for
+  each mip. A bottom-up BC1 texture with heights 8, 4, 2 and 1 can
+  turn the first two levels in block form only. The tail decode then
+  sees both formats and rejects the texture even though every level
+  can be decoded.
+- Next: choose the representation for the entire chain before publishing
+  its tail, as the eager importer does. Compare eager and deferred loads
+  of an asymmetric, bottom-up texture at each mip, and retain a
+  top-down native-block control.
+- Done when: the whole streamed chain uploads with one format and
+  renders the same orientation as eager loading at every mip.
+- Related: std.prism.streaming.001
+
+### std.prism.streaming.017 — Read back only measured instance demand
+
+- Evidence: GPU instance culling allocates, clears and copies three
+  demand words per scene primitive for each measured view.
+  `GpuCulling.readDemand` then scans every record, including ones left
+  at zero. A catalog of one million primitives copies 12 MB per view
+  even if only a few hundred primitives contribute demand.
+- Next: benchmark compacting nonzero primitive IDs and their accumulated
+  demand against the dense path on sparse and dense views. Preserve
+  coverage across both culling phases and the existing per-view weights.
+- Done when: sparse views transfer and scan fewer records, with the same
+  texture and geometry priorities as the dense path.
+- Related: std.prism.streaming.003, std.prism.geometry.001

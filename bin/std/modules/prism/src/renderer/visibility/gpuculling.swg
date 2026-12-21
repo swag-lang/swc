@@ -1088,6 +1088,7 @@ impl Renderer
         var source = String.from("#version 450\n#define ")
         source += mode
         source += "\n"
+        source += cast(string, #include("shaders/lod.glsl"))
         source += cast(string, InstanceCullSource)
         return source
     }

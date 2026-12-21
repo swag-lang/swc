@@ -94,6 +94,7 @@ internal impl Renderer
             let eye     = camera.position()
             let forward = (camera.target - eye).normalized()
             renderer.lodEye    = eye
+            renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
@@ -321,7 +322,7 @@ private impl Renderer
                 discard .viewSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
             }
 
-            .measureImageDemand(world, items, eye, scale, size, size / area)
+            .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
             .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
             .measureCulledDemand(ref state.gpuCulling, size / area)
         }

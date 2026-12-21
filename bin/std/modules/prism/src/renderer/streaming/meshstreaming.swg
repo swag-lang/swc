@@ -1750,7 +1750,7 @@ internal impl Renderer
                 continue
             }
 
-            let view = .screenMeasure(world, item.instance, item.primitive, eye, pixels, screenArea)
+            let view = .screenMeasure(world, item.instance, item.primitive, eye, cameraLodDepth(viewProjection), pixels, screenArea)
             if not view.seen
             {
                 continue
@@ -1780,7 +1780,7 @@ internal impl Renderer
     // local unit covers at the nearest point of its box and the share of the screen its box
     // covers, for a view where a unit at a distance of one covers `pixels`; not seen when it has
     // no box.
-    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, pixels, screenArea: f32)->{scale: f32, coverage: f32, seen: bool}
+    mtd const screenMeasure(world: *const RenderWorld, instance, primitive: u32, eye: Vector3, depth: Vector4, pixels, screenArea: f32)->{scale: f32, coverage: f32, seen: bool}
     {
         var result: #returntype
         let transform = world.transforms[instance]
@@ -1797,7 +1797,7 @@ internal impl Renderer
 
         let radius   = box.extent.length()
         let distance = (box.center - eye).length()
-        let nearest  = Math.max(distance - radius, 0.0001)
+        let nearest  = Math.max(lodDistance(box.center - eye, box.extent, depth), 0.0001)
         let span     = pixels * radius / Math.max(distance, radius)
         result.scale    = pixels * largestScale(transform) / nearest
         result.coverage = Math.min(Math.ConstF32.Pi * span * span / screenArea, 1)
@@ -1819,7 +1819,7 @@ internal impl Renderer
 
         // Before the first measure, the finest resident level.
         let levels = .meshLevels.toSlice()[gpu.levelFirst until gpu.levelFirst + gpu.levelCount]
-        let scale  = .lodPixels > 0 ? .screenMeasure(world, instance, primitive, .lodEye, .lodPixels, 1).scale : Swag.F32.Inf
+        let scale  = .lodPixels > 0 ? .screenMeasure(world, instance, primitive, .lodEye, .lodDepth, .lodPixels, 1).scale : Swag.F32.Inf
         let key    = (cast(u64, instance) << 32) | primitive
         var result: LevelChoice
         if advance

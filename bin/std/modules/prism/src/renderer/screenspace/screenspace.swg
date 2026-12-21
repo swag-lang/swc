@@ -403,6 +403,7 @@ struct ScreenSpaceLighting
     using pipelines:         ScreenSpacePipelines
     prepared:                bool
     fogDispatches:           [5] ScreenDispatch
+    clearDepth:              f32                // Linear depth of the last clear sample.
     fogBounds:               Vector2            // Depth bounds of the last injected grid.
     fogFrame:                FogFrame           // The fog of the frame declared before its injection.
     fogCompose:              FogComposePass
@@ -1019,9 +1020,10 @@ impl ScreenSpaceLighting
         record.viewport               = {cast(f32, temporal.width), cast(f32, temporal.height), 1 / cast(f32, temporal.width), 1 / cast(f32, temporal.height)}
         record.jitter                 = {temporal.jitter.x, temporal.jitter.y, temporal.previousJitter.x, temporal.previousJitter.y}
         record.camera                 = {eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)}
-        record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), 0}
+        record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth}
         record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
+        .clearDepth = record.projection.w / (1 + record.projection.z)
     }
 
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first

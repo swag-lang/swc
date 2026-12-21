@@ -141,35 +141,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   positions, triangle identities and visibility.
 - Related: std.prism.geometry.006, std.prism.geometry.008
 
-### std.prism.shaders.050 — Bound projected mesh error under sheared placements
-
-- Evidence: `clustercut.comp` and `instancecull.comp` use the longest linear
-  transform column to scale object-space LOD error. A child rotated 45 degrees
-  under a parent scaled by (4, 1, 1) has a longest column of sqrt(8.5), while
-  a displacement along its most stretched direction grows by 4. Cut selection
-  and streaming can both keep a level whose actual error exceeds the threshold.
-- Next: compare projected endpoints for a known displacement in a sheared
-  hierarchy with the errors used for cluster cuts and streaming demand. Share
-  a conservative affine bound with CPU decisions that use the same estimate.
-- Done when: the cut and streaming bounds cover the actual displacement under
-  shear and keep the tight bound for orthogonal placements.
-- Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
-
-### std.prism.shaders.051 — Include off-axis perspective in mesh LOD error bounds
-
-- Evidence: `clustercut.comp` uses Euclidean range for its perspective error
-  and group pruning, while projected coordinates divide by camera-space
-  depth. At camera-space (8, 0, 10), a 0.05-unit lateral displacement with
-  a 500-pixel focal length moves 2.5 pixels. The range-based estimate is
-  about 1.95 pixels and misses a 2.2-pixel threshold. The classic fallback
-  gate and `instancecull.comp` derive a similar range from the sphere.
-- Next: compare projected error endpoints at the center and edges under
-  different fields of view and aspect ratios. Include displacements along
-  depth and bring CPU and GPU range-based decisions under the same bound.
-- Done when: cuts and streaming requests cover the projected error in-center
-  and off-axis for the same pixel budget.
-- Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
-
 ### std.prism.shaders.054 — Limit light-grid scans to spatially relevant candidates
 
 - Evidence: the count and list variants of `lightclusters.comp` scan all
@@ -278,22 +249,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: the post source agrees with the current kernel and its
   mixed-size path issues fewer samples and takes less GPU time.
 - Related: std.prism.postprocess.001
-
-### std.prism.shaders.065 — Validate sky history at the previous view's clear depth
-
-- Evidence: `upscale.comp` reprojects a background direction at infinity,
-  but validates history using the finite point on the current far plane.
-  During a turn in place a ray 37 degrees off the current axis and
-  30 degrees off the previous one gives that point about 1.084 times
-  the far depth in the previous view. Even with the default five percent
-  tolerance, all previous clear-depth taps fail and existing sky history
-  is discarded.
-- Next: track support through a 7-degree turn with a visible textured sky
-  in both views. Use background depth evidence on the previous raster
-  and include a foreground occluder moving away as a control.
-- Done when: sky history survives valid overlap during rotation while
-  newly revealed sky still rejects previous foreground samples.
-- Related: std.prism.postprocess.002
 
 ### std.prism.shaders.069 — Preserve small emissive triangles in the sampling table
 

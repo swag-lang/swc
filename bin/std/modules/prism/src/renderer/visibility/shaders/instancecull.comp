@@ -289,9 +289,10 @@ void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
     float area     = frustumFloat(ViewWords + 4u);
     float radius   = length(extent);
     float distance = length(center - eye);
-    float nearest  = max(distance - radius, 0.0001);
+    vec3 forward   = vec3(frustumFloat(27u), frustumFloat(31u), frustumFloat(35u));
+    float nearest  = max(lodDistance(center - eye, extent, forward), 0.0001);
     float span     = pixels * radius / max(distance, radius);
-    float largest  = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+    float largest  = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
     float scale    = pixels * largest / nearest;
     float coverage = min(3.14159265 * span * span / area, 1.0);
     uint  word     = push.demand + primitive * DemandWords;
@@ -345,7 +346,7 @@ void appendClassic(uint slot, uint primitive, uint mirrored, uint view)
         bucket = WORD(push.cutTable, shadow + ShadowClassic) + WORD(push.cutTable, gate + 2u);
         uint record = slot * 8u;
         vec4 rows[3] = vec4[3](ELEMENT(push.drawTable, record), ELEMENT(push.drawTable, record + 1u), ELEMENT(push.drawTable, record + 2u));
-        float scale = max(length(rows[0].xyz), max(length(rows[1].xyz), length(rows[2].xyz)));
+        float scale = lodStretch(rows[0].xyz, rows[1].xyz, rows[2].xyz);
         // A virtual level is orthographic. Even on seed overflow use its normal
         // classic tolerance, so it needs no extra finest-level command per page.
         if (WORD(push.cutTable, shadow + 26u) != 0u)

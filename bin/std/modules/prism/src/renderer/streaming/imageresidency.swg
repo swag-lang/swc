@@ -815,10 +815,13 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
 internal func largestScale(transform: Matrix4x4)->f32
 {
     let m = transform.m
-    let x = Vector3{m[0, 0], m[0, 1], m[0, 2]}.length()
-    let y = Vector3{m[1, 0], m[1, 1], m[1, 2]}.length()
-    let z = Vector3{m[2, 0], m[2, 1], m[2, 2]}.length()
-    return Math.max(x, Math.max(y, z))
+    let x  = Vector3{m[0, 0], m[0, 1], m[0, 2]}
+    let y  = Vector3{m[1, 0], m[1, 1], m[1, 2]}
+    let z  = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+    let xy = Math.abs(x.dot(y))
+    let yz = Math.abs(y.dot(z))
+    let zx = Math.abs(z.dot(x))
+    return Math.sqrt(Math.max(x.dot(x) + xy + zx, Math.max(y.dot(y) + xy + yz, z.dot(z) + yz + zx)))
 }
 
 // Returns the textures of an image: one for its color use, one for its data use.
@@ -862,7 +865,7 @@ internal impl Renderer
     // from its box, its transform and the coordinates of its primitive, and the fraction of the
     // screen its box covers, weighted by its output area. Draws of primitives whose geometry
     // is still loading count too, so that their images load beside it.
-    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, eye: Vector3, pixels, screenArea, weight: f32)
+    mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
     {
         let streaming = .imageStreaming
         if not streaming or streaming.uses.isEmpty()
@@ -880,7 +883,7 @@ internal impl Renderer
 
             // The pixels one local unit covers at the nearest point of the box, and the share of
             // the screen the box covers.
-            let view = .screenMeasure(world, item.instance, item.primitive, eye, pixels, screenArea)
+            let view = .screenMeasure(world, item.instance, item.primitive, eye, cameraLodDepth(viewProjection), pixels, screenArea)
             if view.seen
             {
                 .addImageDemand(streaming, item.primitive, view.scale, view.coverage * weight)

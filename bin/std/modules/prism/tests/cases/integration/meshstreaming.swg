@@ -36,6 +36,38 @@ func requireSameFrame(a, b: Pixel.Image)
     Swag.require(a.pixels.toSlice() == b.pixels.toSlice(), "the streamed frame differs from the synchronous one")
 }
 
+// Even when every maintenance phase exceeds the frame allowance, a
+// visible mesh must get its first upload without a separate frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Prism.Renderer.create(device, {quality: .Reference})
+    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"), {deferMeshBuffers: true})
+    expect renderer.upload(ref scene)
+    let meshes = unwrap renderer.meshStreaming
+    meshes.meshes[0].seen = true
+    meshes.missing = 1
+    let expired = Prism.StreamingFrameBudget.start(true, 33)
+    Threading.Thread.sleep(5_ms)
+    Swag.require(not expired.hasRoom())
+    var clock: Time.Stopwatch
+    clock.start()
+    while renderer.meshStreamingStats().resident == 0 and clock.elapsedMilliseconds() < 5000
+    {
+        expect renderer.admitStreaming(null, meshes, false, true, expired)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(renderer.meshStreamingStats().resident > 0)
+}
+
 // A scene whose primitives stream from their files draws none of them while they are paused,
 // gains at most one per frame under a budget of one byte, and once all are resident draws the
 // frame of the same scene read at import, pixel for pixel: a local GLB and generated meshopt

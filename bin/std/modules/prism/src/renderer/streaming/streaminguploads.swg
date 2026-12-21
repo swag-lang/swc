@@ -46,7 +46,7 @@ internal impl Renderer
         if let textures = images where textures.planner
         {
             if textures.planAvailable() and
-               budget.hasRoom() and
+               (budget.hasRoom() or textures.planner!.stats.visibleMissing) and
                try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, ref budget|() fail
             {
                 try renderer.admitMeshBatch(textures, meshes, capped, viewDemandOnly, budget)
@@ -67,7 +67,7 @@ internal impl Renderer
         let renderer = me
         if let geometry = meshes where geometry.planner
         {
-            if budget.hasRoom() and
+            if (budget.hasRoom() or geometry.missing) and
                try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, ref budget|() fail
             {
                 try renderer.pumpStreaming(images, geometry, capped, viewDemandOnly, budget)
@@ -167,9 +167,13 @@ internal impl Renderer
         let baseOnly     = capped and imageBaseReady and meshBaseReady
         var meshUploaded = 0_u64
         var blockedBase  = false
+        // Maintenance or planning may consume the entire window. Allow
+        // one visible base attempt, never an extra detail upload.
+        var attempted = false
         for upload in .streamUploads
         {
-            if not budget.hasRoom()
+            let expired = not budget.hasRoom()
+            if expired and (attempted or not upload.urgent)
             {
                 break
             }
@@ -183,7 +187,8 @@ internal impl Renderer
                 }
 
                 var raise = textures.raises[upload.index]
-                if baseOnly and upload.urgent and raise.partCount > 1
+                attempted = true
+                if (expired or baseOnly) and upload.urgent and raise.partCount > 1
                 {
                     raise.first     = textures.images[raise.image].tailFirst
                     raise.partFirst += raise.partCount - 1
@@ -211,7 +216,8 @@ internal impl Renderer
                 continue
             }
 
-            catch .writeDelivery(geometry, delivery, ref meshUploaded, baseOnly: baseOnly and upload.urgent) as error
+            attempted = true
+            catch .writeDelivery(geometry, delivery, ref meshUploaded, baseOnly: (expired or baseOnly) and upload.urgent) as error
             {
                 if not (error is GpuMemoryBudgetError)
                 {

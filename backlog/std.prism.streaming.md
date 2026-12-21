@@ -2146,22 +2146,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   ordered with their readers and writers.
 - Related: std.prism.streaming.003, std.prism.streaming.083
 
-### std.prism.streaming.110 — Guarantee service to ready bases when preparation exhausts the window
-
-- Evidence: the three-millisecond admission clock starts
-  before device maintenance and loader preparation. A
-  recurring reclaim or preparation cost can consume the
-  entire window on every service tick, leaving a ready
-  base mesh with no upload attempt despite available memory.
-- Next: inject a constant maintenance cost above the window
-  with one visible base ready and no loader contention.
-  Reserve bounded progress for bases while keeping expensive
-  maintenance and optional detail paced.
-- Done when: a fitting base starts and completes across
-  repeated service ticks even while the maintenance cost
-  persists, and detail does not monopolize publication.
-- Related: std.prism.streaming.003, std.prism.streaming.052
-
 ### std.prism.streaming.111 — Count drawable paged geometry in the visible mesh indicator
 
 - Evidence: GPU cut feedback can report a visible primitive

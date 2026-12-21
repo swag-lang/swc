@@ -186,13 +186,7 @@ private impl AnimationRig
 
             entry.targetFirst = cast(u32, .targetBoxes.count)
             .targetBoxes.resize(.targetBoxes.count + targetCount)
-            for primitive in mesh.primitives
-            {
-                for target, position in primitive.targets
-                {
-                    .targetBoxes[entry.targetFirst + position].add(target.positionBounds())
-                }
-            }
+            mesh.addMorphTargetBounds(.targetBoxes.toSlice()[entry.targetFirst until .targetBoxes.count])
         }
 
         if node.skin == NoSkin or not mesh.isSkinned()

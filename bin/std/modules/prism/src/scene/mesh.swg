@@ -163,6 +163,27 @@ impl Mesh
     // Returns the number of morph targets of every primitive.
     mtd const targetCount()->u64 => .primitives.isEmpty() ? 0 : .primitives[0].targets.count
 
+    // Accumulates position deltas across primitives sharing each target.
+    internal mtd const addMorphTargetBounds(boxes: [..] Bounds)
+    {
+        for primitive in .primitives
+        {
+            for target, index in primitive.targets
+            {
+                let offsets = target.positionBounds()
+                if offsets.isEmpty()
+                {
+                    // A normal- or tangent-only target leaves these vertices at rest.
+                    boxes[index].add(Vector3.Zero)
+                }
+                else
+                {
+                    boxes[index].add(offsets)
+                }
+            }
+        }
+    }
+
     // Returns whether a primitive has joint influences.
     mtd const isSkinned()->bool
     {

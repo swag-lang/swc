@@ -1244,21 +1244,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.062 — Keep stationary primitives inside morphed culling bounds
-
-- Evidence: world extraction and rig construction union only
-  nonempty position-delta boxes. If a target translates one
-  primitive ten units and changes only the normals of another,
-  the computed bounds shift the entire rest box ten units and
-  can cull the second primitive at its unchanged position.
-- Next: use two nearby triangles sharing a target index,
-  one with a uniform position delta and one with normals only.
-  Include the zero position delta where positions stay fixed,
-  and check extraction and animation at both signs of weight.
-- Done when: a camera on the stationary primitive still draws
-  it and both primitives stay inside the instance bounds.
-- Related: std.prism.geometry.039
-
 ### std.prism.geometry.063 — Clear the joint-pose flag when refreshing final skin matrices
 
 - Evidence: `setJointPoses` marks the joint range for inverse

@@ -176,34 +176,97 @@ private const TableStyleOrder: [13] TableStylePart = [.Whole,
 private const PivotPresets = #include("presets/pivot-presets.xml")
 private const TablePresets = #include("presets/table-presets.xml")
 
+private struct StylePreset
+{
+    name:       string
+    start, end: u64
+    size:       u64
+}
+
+private struct PackedStylePresets
+{
+    pivots, tables: [..] const StylePreset
+    bytes:          [..] const u8
+    maxSize:        u64
+}
+
+// Pack each preset independently so a workbook only decodes the styles it uses.
+private func packStylePresets(source: string, index: [..] StylePreset, bytes: [..] u8, offset: u64)->u64
+{
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var depth, start, count: u64
+    var name: string = ""
+    var end = offset
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and not token.empty
+        {
+            if depth == 1
+            {
+                name  = source[token.nameStart until token.nameStart + token.name.count]
+                start = scan.offset
+            }
+
+            depth += 1
+        }
+        else if token.kind == .End
+        {
+            depth -= 1
+            if depth == 1
+            {
+                let xml    = source[start until token.nameStart - 2]
+                let packed = expect Compress.Lz4.compressCompact(cast([..] const u8, xml))
+                let next   = end + packed.count
+                Swag.require(token.name == name and count < index.count and next <= bytes.count)
+                Memory.copy(bytes.buffer + end, packed.storage(), packed.count)
+                index[count] = {name: name, start: end, end: next, size: xml.count}
+                count += 1
+                end    = next
+            }
+        }
+    }
+
+    Swag.require(not scan.damaged and count == index.count)
+    return end
+}
+
+private const StylePresets = #run
+{
+    var pivots: [84] StylePreset
+    var tables: [60] StylePreset
+    var bytes:  [PivotPresets.count + TablePresets.count] u8
+    let pivotEnd = packStylePresets(cast(string, PivotPresets), pivots, bytes, 0)
+    let end      = packStylePresets(cast(string, TablePresets), tables, bytes, pivotEnd)
+    var maxSize: u64
+    for preset in pivots
+    {
+        maxSize = Math.max(maxSize, preset.size)
+    }
+
+    for preset in tables
+    {
+        maxSize = Math.max(maxSize, preset.size)
+    }
+
+    return PackedStylePresets{pivots, tables, bytes[until end], maxSize}
+}
+
 private func readPresetTableStyle(name: string, colors: *const CellColors, pivot: bool)->TableStyleDefinition
 {
-    let prefix = pivot ? "PivotStyle" : "TableStyle"
-    if name.count > 24 or not Utf8.startsWith(name, prefix)
+    let presets = pivot ? StylePresets.pivots : StylePresets.tables
+    for ref preset in presets where preset.name == name
     {
-        return {}
+        var buffer: [StylePresets.maxSize] u8
+        let xml = buffer[until preset.size]
+        expect Compress.Lz4.decompressInto(xml, StylePresets.bytes[preset.start until preset.end])
+        let source  = cast(string, xml)
+        let styles  = readDifferentialStyles(source, colors)
+        var catalog = readTableStyles(source, styles.toSlice())
+        return catalog.styles.isEmpty() ? TableStyleDefinition{} : catalog.styles.popBack()
     }
 
-    let presets = pivot ? PivotPresets[0 to] : TablePresets[0 to]
-    let opening = Format.toString("<%>", name)
-    let closing = Format.toString("</%>", name)
-    let start   = Utf8.indexOf(presets, opening)
-    if start == Swag.U64.Max
-    {
-        return {}
-    }
-
-    let content = start + opening.count
-    let end     = Utf8.indexOf(presets, closing, startByteIndex: content)
-    if end == Swag.U64.Max
-    {
-        return {}
-    }
-
-    let source  = cast(string, presets[content until end])
-    let styles  = readDifferentialStyles(source, colors)
-    var catalog = readTableStyles(source, styles.toSlice())
-    return catalog.styles.isEmpty() ? TableStyleDefinition{} : catalog.styles.popBack()
+    return {}
 }
 
 impl TableStyleCatalog

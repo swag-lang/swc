@@ -447,6 +447,11 @@ acting on an entry that proposes a boundary change.
 - Evidence: Scope's Linux Release runtime symbols attribute 1,432,438 code bytes
   to `array.swg`, including 363,714 bytes in 614 `Array.realloc` bodies and
   234,689 bytes in 740 `Array.free` bodies. These are size totals, not savings.
+- A Release trial sharing the allocator's release request and removing the zero
+  reallocation branch saves 252,872 bytes. Twelve pinned alternating pairs have a
+  median +23.21% append time with capacity available. The caller and fast path
+  have the same instructions and different call target addresses. Removing
+  only the zero branch still gives +6.86% in that control.
 - Next: prototype a shared non-generic helper for buffer growth and release, with
   typed wrappers for element lifecycle and byte counts. Start with growth on
   capacity misses and keep the append path for spare capacity independent of it.

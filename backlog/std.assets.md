@@ -284,3 +284,36 @@ acting on an entry that proposes a boundary change.
   genuinely damaged current pack is still recovered and the
   next cold lookup reuses the repaired result.
 - Related: std.assets.003, std.assets.007, std.prism.streaming.034
+
+### std.assets.009 — Publish completed file-lane reads before unrelated slow reads
+
+- Evidence: the threaded file lane completes its reads
+  sequentially and publishes the results only at the end of
+  a group sharing one completion queue. The loader cannot
+  start a ready decode when a following independent read in
+  the group is slow. The Windows automatic backend uses
+  these file lanes.
+- Next: hold the second read in a one-lane batch while an
+  urgent first read has already completed. Bound the
+  notification delay without losing the throughput of
+  short reads that can complete together.
+- Done when: an urgent completed read starts its decode
+  without waiting for the unrelated read to finish.
+- Related: std.assets.002, std.prism.streaming.147
+
+### std.assets.010 — Bound loader bookkeeping for highly shared source ranges
+
+- Evidence: attaching a ticket or decode dependency to a
+  keyed read rescans all current tickets to recompute its
+  priority, even for equal priorities. Retiring dependents
+  searches and removes their links and repeats the priority
+  scan. Many primitives sharing one range can therefore
+  perform quadratic work under the loader mutex.
+- Next: measure held time with increasing counts of distinct
+  mesh decodes sharing one source range. Avoid full rescans
+  on equal-priority joins and keep efficient reverse links
+  for retirement while preserving accurate priority changes.
+- Done when: attachment and retirement no longer scale
+  quadratically, and a priority change reaches every queued
+  dependency that needs it.
+- Related: std.prism.streaming.050, std.prism.streaming.124

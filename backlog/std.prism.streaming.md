@@ -1596,9 +1596,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: bind publication to the same source generation as
   lookup, or retry when the source changes. Replace a same-size
   source after a miss and verify both source versions through
-  independent cache lookups.
-- Done when: bytes from one source version never populate the
-  other version's recipe entry.
+  independent cache lookups. With an unchanged source and an
+  empty source index, also count the identical ranges read first
+  to compute the key and again to cook. Reuse the read data
+  under a bounded lease where practical.
+- Done when: one source generation never populates the other
+  version's recipe entry, and the cold miss avoids a second
+  logical read of unchanged ranges it already holds.
 - Related: std.prism.streaming.047, std.assets.001
 
 ### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
@@ -2524,3 +2528,21 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   replacement streams or cooks, without a frame-path wait.
 - Related: std.prism.geometry.021, std.prism.geometry.083,
   std.prism.geometry.084
+
+### std.prism.streaming.148 — Deliver cooked assets before slow cache persistence completes
+
+- Evidence: the mesh and texture decoders write the cooked
+  result to the cache before returning their drawable payload.
+  Publication writes each local tier synchronously and may
+  then run eviction. A finished payload waits for disk work,
+  and a busy cache can occupy every dedicated decode worker
+  while other visible bases wait to decode.
+- Next: delay local writes or eviction after a raster payload
+  has been produced and trace readiness for that payload and
+  an independent small mesh. Bound background persistence
+  and track its acknowledgement separately from drawable data,
+  including paged levels that must reopen the committed pack.
+- Done when: completed raster payloads and unrelated decodes
+  can advance during slow cache writes, and the paged path
+  only reopens a published pack.
+- Related: std.prism.geometry.013, std.prism.streaming.061

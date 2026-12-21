@@ -2551,21 +2551,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.079 — Apply reflected sky occlusion to the sky contribution
-
-- Evidence: probe updates calculate an occluded sky deficit in
-  luminance, divide it by the luminance of total irradiance and
-  multiply all RGB channels by the resulting fraction in the
-  specular lookup. An occluded red sky can therefore dim blue
-  local lighting while retaining red in the reflected lobe.
-- Next: compare the lobe facing a wall with a red sky and blue
-  local emitter, then swap the colors and repeat with a grey
-  sky. Track the sky contribution separately when applying
-  directional visibility.
-- Done when: the lobe loses the occluded sky color and preserves
-  the contribution of the local emitter and the diffuse control.
-- Related: std.prism.gi.037, std.prism.gi.044
-
 ### std.prism.gi.086 — Detect panorama changes when Vulkan reuses a radiance handle
 
 - Evidence: the probe lighting revision uses the radiance

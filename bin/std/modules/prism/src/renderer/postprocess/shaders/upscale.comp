@@ -504,7 +504,10 @@ void main()
         // Fast motion resamples the history every frame, which blurs it: it keeps less.
         // Pure rotation keeps the same visible samples even at high
         // speed. Retain enough phases to resolve a subpixel railing.
-        float capacity = max(pc.maxWeight / (1.0 + speed * 0.125), rotating ? 4.0 : 1.0 + lock);
+        // Translating silhouettes accumulate parallax error on each resample.
+        // Count their history in the same fractional samples as confidence.
+        float decay = rotating ? 0.125 : 2.0;
+        float capacity = max(pc.maxWeight / (1.0 + speed * decay), rotating ? 4.0 : 0.65 + lock);
         accumulated = previousLock.x;
         accumulated = min(accumulated / (1.0 + max(worst - 1.0, 0.0)), capacity);
 

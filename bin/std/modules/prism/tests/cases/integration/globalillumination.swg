@@ -267,7 +267,7 @@ const ClearProbeMoments = [0x5400_u16, 0x6C00_u16]
 
 // Every tile has isotropic irradiance 1.5 and the supplied visibility moments. The defaults
 // describe clear visibility. For the orbit test the even columns stay dark.
-func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = ClearProbeMoments, reflection: u16 = 0x3C00, openColumn = Swag.U32.Max)
+func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u32 = 2, alternateColumns = false, moments: [2] u16 = ClearProbeMoments, blockedChannels: u32 = 0, openColumn = Swag.U32.Max)
 {
     let gi     = ref renderer.globalIllumination
     let volume = ref gi.volume
@@ -290,10 +290,21 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     {
         let column     = (pixel % irradiance.width) / (ProbeVolume.IrradianceTexels + 2)
         let value: u16 = alternateColumns and column % 2 == 0 ? 0 : 0x3E00
-        texels.add([value, value, value, reflection])
+        texels.add([value, value, value, 0x3C00])
     }
 
-    texels.resize(irradiance.width * irradiance.height * 4)
+    texels.resize(irradiance.width * (irradiance.height - mapRows) * 4)
+    for pixel in irradiance.width * mapRows
+    {
+        let blocked = texels[pixel * 4]
+        for channel in 3
+        {
+            texels.add((blockedChannels & (1 << channel)) != 0 ? blocked : 0)
+        }
+
+        texels.add(0)
+    }
+
     assume gpu.writeTexture({texture: gi.irradiance}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
 
     let visibility = volume.atlasSize(ProbeVolume.VisibilityTexels)
@@ -344,8 +355,20 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         Swag.require(light > 0.02 and Math.abs(light - reference) < 0.006, "the orbit changed the probes lighting the same metal surface")
     }
 
-    // The alpha of the irradiance atlas excludes sky outside the reflected lobe.
-    fillProbes(gpu, ref renderer, .Active, alternateColumns: true, reflection: 0)
+    // Occluding one sky channel leaves local light in the other channels intact.
+    let clear = expect gpu.readTarget(target)
+    for channel in [0_u32, 2_u32]
+    {
+        fillProbes(gpu, ref renderer, .Active, alternateColumns: true, blockedChannels: 1 << channel)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let mixed = expect gpu.readTarget(target)
+        let local = 2 - channel
+        Swag.require(giLinear(mixed, center, center, channel) < giLinear(clear, center, center, channel) * 0.05)
+        Swag.require(Math.abs(giLinear(mixed, center, center, local) - giLinear(clear, center, center, local)) < 0.006)
+    }
+
+    // A fully occluded sky contributes nothing to the reflected lobe.
+    fillProbes(gpu, ref renderer, .Active, alternateColumns: true, blockedChannels: 7)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let blocked = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(blocked < reference * 0.05, "a blocked reflection sees the diffuse hemisphere's sky")
@@ -399,7 +422,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     Swag.require(Math.abs(lit - 1.5 / Math.ConstF32.Pi) < 0.02, "the probes do not light the floor with their irradiance")
 
     // Blocking the sky in the reflection leaves the diffuse hemisphere intact.
-    fillProbes(gpu, ref renderer, .Active, reflection: 0)
+    fillProbes(gpu, ref renderer, .Active, blockedChannels: 7)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     let diffuse = giLinear(expect gpu.readTarget(target), center, center)
     Swag.require(Math.abs(diffuse - lit) < 0.025, "specular sky visibility changed the diffuse irradiance")

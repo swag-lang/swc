@@ -296,7 +296,8 @@ impl GlobalIllumination
                 let bytes      = cast(u64, irradiance.width) * irradiance.height * 8 +
                                  cast(u64, visibility.width) * visibility.height * 4 +
                                  cast(u64, .volume.storageCount()) * ProbeBytes
-                if visibility.width > limit or
+                if irradiance.height > limit or
+                   visibility.width > limit or
                    visibility.height > limit or
                    bytes > vulkan.memory.available()
                 {

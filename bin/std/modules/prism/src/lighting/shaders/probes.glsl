@@ -381,6 +381,12 @@ vec3 probeRayDirection(uint probe, uint ray)
 }
 
 // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
+// The bordered directional sky deficit follows irradiance and unbordered direct history.
+uint probeDeficitOffset()
+{
+    return probeStorage().z * probeCounts().w * (ProbeIrradianceTexels * 2u + 2u);
+}
+
 uvec2 probeTileOrigin(uint index, uint texels)
 {
     uvec3 counts  = probeStorage().xyz;
@@ -586,7 +592,14 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         {
             vec4 incoming = probeSampleAtlas(atlases.x, atlases.z, (irradianceOrigin + specularUv) * scale.xy);
             // Fog uses the second lobe as another diffuse hemisphere.
-            vec3 reflected = incoming.rgb * (directional ? incoming.a : 1.0);
+            vec3 reflected = incoming.rgb;
+            if (directional)
+            {
+                vec2 offset = vec2(0.0, float(probeDeficitOffset()));
+                vec2 uv = (irradianceOrigin + specularUv + offset) * scale.xy;
+                vec3 deficit = probeSampleAtlas(atlases.x, atlases.z, uv).rgb;
+                reflected -= max(deficit, vec3(0.0));
+            }
             specular += sqrt(max(reflected, vec3(0.0))) * weight;
         }
         weightSum += weight;

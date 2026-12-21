@@ -875,26 +875,31 @@ internal impl RenderWorld
     // slot it names.
     //
     // Items write only their own slot, so jobs may place disjoint items at the same time.
-    // The caller publishes the transform revision for the batch.
-    mtd placeItem(item: NodeItem, offset, nodeWorld: Matrix4x4)
+    // Returns whether a mesh placement changed. The caller publishes the batch revision.
+    #[Swag.Discardable]
+    mtd placeItem(item: NodeItem, offset, nodeWorld: Matrix4x4)->bool
     {
         if not .containsItem(item)
         {
-            return
+            return false
         }
 
         let placed = offset.multiplied(nodeWorld)
         switch item.kind
         {
         case .Instance:
-            if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) != 0
+            if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) == 0
             {
-                .noteMotion(item.slot)
-                .place(item.slot, placed)
+                return false
             }
+
+            .noteMotion(item.slot)
+            .place(item.slot, placed)
+            return true
 
         case .Light:
             .setLightTransform(item.light(), placed)
+            return false
         }
     }
 

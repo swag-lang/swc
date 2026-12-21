@@ -81,7 +81,7 @@ impl AnimationInstance
             }
         }
 
-        .write(world)
+        discard .write(world)
     }
 
     // Takes over the instances and lights that [[Prism.RenderWorld.extract]] made for the rig's
@@ -115,18 +115,17 @@ impl AnimationInstance
             return
         }
 
-        .evaluatePose(world)
-        if .rig.meshes.count
+        if .evaluatePose(world)
         {
             world.notePlacementChange()
         }
     }
 
-    // Evaluates an instance as part of a batch that publishes the transform revision.
-    internal mtd evaluatePose(world: *RenderWorld)
+    // Writes the pose and returns whether the batch needs a new placement revision.
+    internal mtd evaluatePose(world: *RenderWorld)->bool
     {
         .pose()
-        .write(world)
+        return .write(world)
     }
 
     // Samples the players and updates node transforms without writing to a render world.
@@ -305,13 +304,17 @@ private impl AnimationInstance
     }
 
     // Writes the pose into the render world: moves every item the nodes place, then deforms the
-    // instances of skinned and morphed meshes.
-    mtd write(world: *RenderWorld)
+    // instances of skinned and morphed meshes. Returns whether a mesh placement moved.
+    mtd write(world: *RenderWorld)->bool
     {
-        let rig = unwrap .rig
+        let rig   = unwrap .rig
+        var moved = false
         for item, index in rig.items
         {
-            world.placeItem(.items[index], item.offset, .worlds[item.node])
+            if world.placeItem(.items[index], item.offset, .worlds[item.node])
+            {
+                moved = true
+            }
         }
 
         for mesh in rig.meshes where mesh.skin != NoSkin or mesh.weightCount
@@ -367,5 +370,7 @@ private impl AnimationInstance
             world.setJointPoses(handle, mesh.skin, .poses.toSlice()[0 until skin.joints.count])
             world.setLocalBounds(handle, bounds)
         }
+
+        return moved
     }
 }

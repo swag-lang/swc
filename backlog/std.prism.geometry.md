@@ -1336,22 +1336,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and world bounds match the original evaluation.
 - Related: std.prism.025, std.prism.geometry.071
 
-### std.prism.geometry.073 — Keep placement revisions stable after an unchanged animation pose
-
-- Evidence: the single-instance and batch animation paths
-  advance the world placement revision whenever a rig has
-  mesh entries, even if its item writes change no placement.
-  The handoff can publish an empty packet and the ray scene
-  can rescan all placement slots.
-- Next: evaluate the same rig pose twice in a world with many
-  static ray instances. Count handoff packets and placement scans.
-  Publish the placement revision only for changed placements
-  and exercise both a real movement and a pose-only change.
-- Done when: identical evaluations avoid redundant packets
-  and ray placement scans while actual pose and placement
-  updates reach their consumers.
-- Related: std.prism.025, std.prism.geometry.071
-
 ### std.prism.geometry.074 — Preserve cooked HLOD alignment when changing the grid origin
 
 - Evidence: a cooked proxy has its children's relative offsets

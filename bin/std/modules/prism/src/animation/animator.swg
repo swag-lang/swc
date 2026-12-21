@@ -38,22 +38,23 @@ impl Animator
         let batch   = cast(u64, Math.max(.batchSize, 1))
         let batches = (instances.count + batch - 1) / batch
         let context = me
+        var moved: Swag.AtomicFlag
+        let changed = ref moved
         .graph.reset()
         for job in batches
         {
-            discard .graph.add(func|context, job, seconds|(_) { context.evaluateBatch(job, seconds) })
-        }
-
-        var movesInstances = false
-        for instance in instances where instance.animationRig().meshes.count
-        {
-            movesInstances = true
-            break
+            discard .graph.add(func|context, job, seconds, changed|(_)
+            {
+                if context.evaluateBatch(job, seconds)
+                {
+                    changed.raise()
+                }
+            })
         }
 
         defer
         {
-            if movesInstances
+            if moved.isRaised()
             {
                 world.notePlacementChange()
             }
@@ -65,13 +66,14 @@ impl Animator
 
 private impl Animator
 {
-    // Advances and evaluates the instances of batch `job`.
-    mtd evaluateBatch(job: u64, seconds: f32)
+    // Advances the instances of batch `job` and reports changed mesh placements.
+    mtd evaluateBatch(job: u64, seconds: f32)->bool
     {
         let batch = cast(u64, Math.max(.batchSize, 1))
         let first = job * batch
         let end   = Math.min(first + batch, .instances.count)
         let world = unwrap .world
+        var moved = false
         for index in first until end
         {
             let instance = .instances[index]
@@ -81,7 +83,12 @@ private impl Animator
                 player.advance(seconds, rig.duration(player.clip))
             }
 
-            instance.evaluatePose(world)
+            if instance.evaluatePose(world)
+            {
+                moved = true
+            }
         }
+
+        return moved
     }
 }

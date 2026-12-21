@@ -279,6 +279,66 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(world.changeCursor().serial == evaluated.serial)
 }
 
+// Animation only publishes a placement revision for an actual model transform change.
+// A joint-only pose still reaches the reader without invalidating the static placements.
+#test
+{
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    let rig   = AnimationRig.create(ref scene)
+    var world, mirror: RenderWorld
+    world.extract(ref scene)
+    for index in 32
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, index), 2, 0}))
+    }
+
+    var first = AnimationInstance.create(ref rig)
+    first.players.add(AnimationPlayer{clip: 0, looping: false})
+    first.bind(ref world)
+    first.evaluate(ref world)
+    let handle = world.instancesOf(0)[0]
+    var second = AnimationInstance.create(ref rig)
+    second.attach(ref world)
+    let other = second.items[0].instance()
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    let revision = world.placementRevision
+
+    first.evaluate(ref world)
+    Swag.check(world.placementRevision == revision)
+    Swag.check(handoff.publish(ref world) and handoff.receive(ref mirror) == 0)
+
+    var animator = Animator{batchSize: 1}
+    let instances: [2] *AnimationInstance = [ref first, ref second]
+    expect animator.evaluate(instances, ref world)
+    Swag.check(world.placementRevision == revision)
+    Swag.check(handoff.publish(ref world) and handoff.receive(ref mirror) == 0)
+
+    let before    = world.changeCursor()
+    let transform = world.transform(handle)
+    first.players[0].time = 0.5
+    expect animator.evaluate(instances, ref world)
+    var slots: Array!{u32}
+    Swag.check(world.changedSlots(before, ref slots) and slots.count > 0)
+    for slot in slots
+    {
+        Swag.check(slot == handle.slot)
+    }
+
+    Swag.check(world.placementRevision == revision)
+    Swag.check(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    requireMatrix(mirror.transform(handle), transform, 0)
+    Swag.check(mirror.deformationData() == world.deformationData())
+
+    let root  = Matrix4x4.createTranslation({4, 0, 0})
+    let moved = world.transform(other).multiplied(root)
+    second.root = root
+    expect animator.evaluate(instances, ref world)
+    Swag.check(world.placementRevision != revision)
+    Swag.check(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    requireMatrix(mirror.transform(other), moved, 0)
+}
+
 // Reapplying weights and local bounds leaves the change log at the same slot revision.
 #test
 {

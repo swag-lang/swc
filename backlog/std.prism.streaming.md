@@ -1836,3 +1836,35 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the new catalog rows and actual slot changes, and later handoffs
   render the new meshes with matching bounds.
 - Related: std.prism.geometry.042
+
+### std.prism.streaming.079 — Trim completed Vulkan transfer staging after a burst
+
+- Evidence: Vulkan keeps the upload blocks added by each
+  streaming burst. Fence completion makes them reusable but
+  schedules no trim. With an explicit memory cap a later
+  denial can free a completed block. Without a cap, an idle
+  burst's high watermark can stay allocated and compete for
+  shared memory on an integrated GPU.
+- Next: stream a large temporary asset, retire it and service
+  transfers until its fence completes. Measure retained staging
+  while rendering a small stable set. Trim idle blocks above
+  a bounded cache while continuing to reuse active sizes.
+- Done when: staging shrinks after the burst without freeing
+  blocks still referenced by transfers or reallocating on
+  every steady-state upload.
+- Related: std.prism.streaming.027, std.prism.streaming.028
+
+### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
+
+- Evidence: cold texture cooks and ready mip decodes share the
+  texture loader's decode slots. The optional Vulkan BC7 encoder
+  serializes its calls through a mutex held through GPU completion
+  and readback. Several cold cooks can fill the slots while only
+  one encodes, leaving a higher-priority texture tail waiting.
+- Next: hold the first BC7 encode ticket, fill the cook queue
+  and introduce a ready tail from a cached texture. Schedule
+  encoder waits separately from short decodes or reserve bounded
+  decode capacity for residency.
+- Done when: the independent tail can become resident before
+  the blocked encode finishes and the cook queue stays bounded.
+- Related: std.prism.streaming.054, std.prism.streaming.064

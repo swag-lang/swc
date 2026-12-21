@@ -1072,3 +1072,33 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   bounded under churn, and other placements keep valid poses
   and motion.
 - Related: std.prism.geometry.024, std.prism.geometry.040
+
+### std.prism.geometry.047 — Dispatch late cluster tests for the emitted cut
+
+- Evidence: phase two dispatches against the allocated test
+  capacity, which includes all clusters of eligible meshes
+  and space for GPU seeds. The shader reads the actual count
+  and exits unused lanes. A mesh with 16,384 clusters and a
+  distant cut emitting 16 tests can launch 256 groups for
+  work that fits in one group.
+- Next: build bounded indirect arguments from the emitted
+  count and capacity and compare results at empty, small
+  and large cut sizes. Include seeded views and the tests
+  added after hidden groups are revisited.
+- Done when: phase two does work proportional to the emitted
+  tests and matches the current visibility and draw results.
+- Related: std.prism.geometry.006, std.prism.geometry.007
+
+### std.prism.geometry.048 — Gather the first occlusion depth footprint at once
+
+- Evidence: the first HZB occlusion level fetches four separate
+  depth texels per footprint in single-sample rendering. The
+  G-buffer reduction already gathers the equivalent clamped
+  2-by-2 footprint in one texture instruction.
+- Next: use a gather for single-sample occlusion depth and
+  compare every reduced mip at odd dimensions and the
+  viewport edges. Include the hybrid visibility buffer and
+  multisample paths in the comparison.
+- Done when: single-sample occlusion issues fewer depth fetch
+  instructions with identical pyramids and draw results.
+- Related: std.prism.geometry.007, std.prism.shaders.063

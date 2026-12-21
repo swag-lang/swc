@@ -105,6 +105,14 @@ float worldGatherPrior(vec3 position, vec3 normal, out uint index)
         worldGatherLookup(coordinate + ivec3(0, direction.y, 0), key, position, normal, index, weight);
         worldGatherLookup(coordinate + ivec3(0, 0, direction.z), key, position, normal, index, weight);
     }
+    if (weight < 0.95)
+    {
+        // At an edge or a corner the closest sample can lie across two or three faces.
+        worldGatherLookup(coordinate + ivec3(direction.xy, 0), key, position, normal, index, weight);
+        worldGatherLookup(coordinate + ivec3(direction.x, 0, direction.z), key, position, normal, index, weight);
+        worldGatherLookup(coordinate + ivec3(0, direction.yz), key, position, normal, index, weight);
+        worldGatherLookup(coordinate + direction, key, position, normal, index, weight);
+    }
 
     return weight;
 }

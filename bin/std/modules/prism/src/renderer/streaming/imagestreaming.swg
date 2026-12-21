@@ -1542,7 +1542,7 @@ internal impl Renderer
             .markMaterial(material)
             if .rayScene.uploaded
             {
-                .rayScene.retexture(material, slot, entry)
+                .rayScene.retexture(material, slot, entry, .materialTable[material].textures[slot].row1.w)
             }
         }
 

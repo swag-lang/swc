@@ -97,9 +97,10 @@ void main()
     float footprint = (depth + hit.t) * pixelAngle + hit.t * min(0.1 * alpha, 0.02);
     TraceSurface s = traceSurface(hit, l, false, footprint);
     vec3 radiance  = vec3(0.0);
+    bool shaded = s.unlit || s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u;
     if (s.unlit)
         radiance = s.baseColor;
-    else if (s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u)
+    else if (shaded)
     {
         radiance = reflectedDirectLight(s, -l, traceFrame.counts.y) + reflectedIndirectLight(s, -l);
 
@@ -113,7 +114,7 @@ void main()
     }
 
     // Let reflected hits improve the persistent cache used by the probe and reflection bounces.
-    if (passParams.w != 0xffffffffu && any(greaterThan(radiance, vec3(0.0))))
+    if (passParams.w != 0xffffffffu && shaded)
         radianceCacheUpdate(passParams.w, radianceCacheCell(s.position), radiance);
 
     // Whether the screen shows the hit, as its tracer would find it.

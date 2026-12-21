@@ -1040,3 +1040,35 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: tree construction lowers measured CPU work and
   keeps the same leaf membership, bounds and culling results.
 - Related: std.prism.geometry.018, std.prism.geometry.042
+
+### std.prism.geometry.045 — Keep existing deformation motion when the palette grows
+
+- Evidence: a new joint or morph range can append to the frame's
+  palette without changing the existing ranges. When the total
+  lengths differ, `Deformation.captured` uses the current palette
+  as previous for every draw. Unrelated animated placements
+  then report zero deformation motion for that frame.
+- Next: animate a skinned character with a fixed model transform
+  and add a second deformed instance between two frames. Compare
+  the first character's G-buffer motion with a run without the
+  addition. Select previous data per continuing placement range.
+- Done when: existing characters retain their deformation
+  motion across growth and new ranges use the current pose.
+- Related: std.prism.geometry.024, std.prism.geometry.033
+
+### std.prism.geometry.046 — Reclaim deformation ranges of removed tail instances
+
+- Evidence: removing a tail instance drops its slot and range
+  metadata but leaves the palette array at its previous length.
+  Adding the same skinned placement back into that slot appends
+  a fresh range. Repeating this with one 128-joint skin adds
+  6 KiB per cycle, and the renderer uploads the abandoned
+  ranges with the live palette.
+- Next: repeatedly add and remove the last skinned placement
+  beside a persistent instance. Track palette allocation and
+  upload bytes. Reuse or retire abandoned ranges with their
+  ownership intact across frames in flight.
+- Done when: the palette and its per-frame upload remain
+  bounded under churn, and other placements keep valid poses
+  and motion.
+- Related: std.prism.geometry.024, std.prism.geometry.040

@@ -87,10 +87,18 @@ using Core
     let pack = Memory.new!{Streaming.Pack.Source}()
     pack.open(index, "last", ref files, localCook: false, directLocalRead: false)
     header.pack = pack
-    header.levels.add({part: index.part(index.find(MeshCook.Resource), 0), indexCount: 3, bytes: 4})
+    mesh.proxyBound = 0
+    for 3
+    {
+        header.levels.add({part: index.part(index.find(MeshCook.Resource), 0), indexCount: 3, bytes: 4})
+    }
+
     streaming.installHeader(ref header)
-    let request = mesh.levels[0].request
+    Swag.require(mesh.target == 0 and not mesh.levels[0].request.isValid() and not mesh.levels[1].request.isValid())
+    let request = mesh.levels[2].request
     Swag.require(request.isValid())
     streaming.loader.waitFor(request)
     Swag.require(cast(string, streaming.loader.data(request)) == "mesh")
+    streaming.followDemandOf(64)
+    Swag.require(mesh.levels[0].request.isValid() and mesh.levels[1].request.isValid())
 }

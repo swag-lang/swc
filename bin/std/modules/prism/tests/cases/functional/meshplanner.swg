@@ -95,3 +95,32 @@ using Core
     let missing = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(missing == 8 and meshes[1].target == 1)
 }
+
+// A current GPU root covers the primitive while its classic merge is pending.
+#test
+{
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.meshes.resize(1)
+    streaming.active.add(0)
+    streaming.clusterRevision = 1
+    let mesh = ref streaming.meshes[0]
+    mesh.levels.add(StreamedMeshLevel{bytes: 32})
+    mesh.resident = 1
+    mesh.clusters.groups.add(MeshClusterGroup{childCount: 1})
+    var tables = ClusterCutTables{revision: 1}
+    tables.meshes.add(ClusterCutMesh{groupCount: 1})
+    tables.residencyWords.add(1)
+    mesh.seen = true
+    streaming.resetCameraDemand(ref tables)
+    Swag.require(streaming.visible == 1 and streaming.missing == 0)
+    tables.residencyWords[0] = 0
+    mesh.seen = true
+    streaming.resetCameraDemand(ref tables)
+    Swag.require(streaming.missing == 1)
+    tables.residencyWords[0] = 1
+    streaming.clusterRevision += 1
+    mesh.seen = true
+    streaming.resetCameraDemand(ref tables)
+    Swag.require(streaming.missing == 1)
+}

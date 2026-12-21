@@ -853,7 +853,7 @@ internal impl MeshStreaming
         // step. Issue its first drawable level while the header is live.
         if mesh.resident == mesh.levels.count
         {
-            .updateLevels(index)
+            .updateLevels(index, baseOnly: true)
         }
     }
 
@@ -955,7 +955,23 @@ internal impl MeshStreaming
         }
     }
 
-    mtd resetCameraDemand()
+    // A seeded GPU cut can cover the mesh before the classic merge arrives.
+    // Ignore residency words from a hierarchy that has since been replaced.
+    mtd const hasDrawableBase(index: u32, tables: *const ClusterCutTables)->bool
+    {
+        let mesh = ref .meshes[index]
+        if mesh.whole or mesh.resident < mesh.levels.count
+        {
+            return true
+        }
+
+        return not mesh.clustersFailed and not mesh.clusters.isEmpty() and
+               tables.revision == .clusterRevision and index < tables.meshes.count and
+               tables.meshes[index].groupCount == mesh.clusters.groups.count and
+               tables.isResident(index, mesh.clusters.root())
+    }
+
+    mtd resetCameraDemand(tables: *const ClusterCutTables)
     {
         .visible = 0
         .missing = 0
@@ -966,7 +982,7 @@ internal impl MeshStreaming
             if streamed.seen
             {
                 .visible += 1
-                if not streamed.whole and streamed.resident >= streamed.levels.count
+                if not .hasDrawableBase(index, tables)
                 {
                     .missing += 1
                 }
@@ -1066,7 +1082,7 @@ internal impl MeshStreaming
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
     // priorities of its current need; releases the loads of those finer, delivered or not. A
     // primitive that kept only some of the levels it cooked reads its pack again for the others.
-    mtd updateLevels(index: u32)
+    mtd updateLevels(index: u32, baseOnly = false)
     {
         let streamed = ref .meshes[index]
         if streamed.stage == .Resident and
@@ -1086,7 +1102,9 @@ internal impl MeshStreaming
         }
 
         let resident = Math.min(streamed.resident, cast(u32, streamed.levels.count))
-        let first    = Math.min(streamed.target, resident)
+        // The trace proxy may demand the original surface. Its finer cuts
+        // belong to the demand pass, never to the header publication.
+        let first = baseOnly and resident ? resident - 1 : Math.min(streamed.target, resident)
         for level in first
         {
             let slot = ref streamed.levels[level]

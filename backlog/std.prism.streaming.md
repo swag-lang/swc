@@ -2115,23 +2115,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   immediately and a stationary panel still suppresses demand.
 - Related: std.prism.streaming.087
 
-### std.prism.streaming.108 — Present the cold view while unrelated base meshes load
-
-- Evidence: interactive scene upload waits up to three
-  seconds for any active mesh to acquire a base level.
-  The priming loop has no first-view frustum, so a single
-  delayed off-screen mesh can block a camera whose visible
-  bases are already drawable. The same wait can run when
-  processing an upload without a frame request.
-- Next: hold an off-screen mesh read beyond the priming
-  window while the first camera faces ready geometry.
-  Limit pre-presentation work to that camera's useful bases
-  and keep later requests responsive during background loads.
-- Done when: delaying the off-screen mesh does not delay
-  the first visible frame or prevent a new view request,
-  and the mesh still arrives when its read finishes.
-- Related: std.prism.streaming.003, std.prism.148
-
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
 - Evidence: every Vulkan streaming batch on the graphics
@@ -2149,39 +2132,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   ordered with their readers and writers.
 - Related: std.prism.streaming.003, std.prism.streaming.083
 
-### std.prism.streaming.111 — Count drawable paged geometry in the visible mesh indicator
-
-- Evidence: GPU cut feedback can report a visible primitive
-  with resident pages and no classic level. The visible mesh
-  counter tests only whole or classic residency, so it marks
-  that primitive missing even while its pages are drawn.
-- Next: hold the classic merge for an opaque streamed mesh
-  with a drawable GPU cut. Compare the indicator with the
-  emitted page draws at a fixed camera, then withdraw its
-  root pages for a missing-geometry control.
-- Done when: a visible paged draw counts as ready without a
-  classic level, while a visible primitive with no drawable
-  representation counts as missing.
-- Related: std.prism.geometry.064, std.prism.streaming.108
-
-### std.prism.streaming.112 — Request only the drawable base while installing a dense mesh header
-
-- Evidence: installing a header immediately starts its level
-  requests. The target is the trace proxy, which can be level
-  zero, so this path can request every classic level. Each
-  paged level expands its hierarchy and creates dependent
-  loader requests on the device thread. The header's time
-  check runs only between headers.
-- Next: install a dense paged pack with an exact trace proxy
-  and no classic residency. Time header publication and
-  count the requests issued before the coarsest level starts.
-  Issue the base immediately and schedule other cut work in
-  bounded batches.
-- Done when: the first base request still starts without
-  another frame, and the number of finer levels no longer
-  determines the device time spent on header installation.
-- Related: std.prism.geometry.013, std.prism.streaming.103
-
 ### std.prism.streaming.113 — Cancel abandoned mesh cooks before waiting on scene release
 
 - Evidence: `MeshStreaming.clear` replaces its loader while
@@ -2197,7 +2147,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: teardown stops abandoned work at the next safe
   boundary without starting a cache write, and borrowed files
   and packs stay alive until their last reader exits.
-- Related: std.prism.streaming.054, std.prism.streaming.108
+- Related: std.prism.streaming.054
 
 ### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
 
@@ -2267,7 +2217,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Use current missing demand or ready base work at the gate.
 - Done when: both assets publish without another visibility
   sample, and an expired window still bounds optional uploads.
-- Related: std.prism.streaming.055, std.prism.streaming.108
+- Related: std.prism.streaming.055
 
 ### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
 
@@ -2334,7 +2284,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: ready geometry and image tails publish during
   continuous requests, and in-flight frames keep the resources
   with which they were recorded.
-- Related: std.prism.streaming.003, std.prism.streaming.108
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.122 — Publish ready traced proxies past an unrelated build
 

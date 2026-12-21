@@ -54,14 +54,7 @@ internal impl ViewSceneWork
         {
             let uploading = renderer.profiler().beginJob("upload")
             renderer.settings = .settings
-            catch
-            {
-                try renderer.uploadScene(scene)
-                if view.fallbacks
-                {
-                    try renderer.primeViewGeometry()
-                }
-            } as error
+            catch renderer.uploadScene(scene) as error
             {
                 result = Format.toString("cannot upload the scene: %", Errors.message(error))
             }

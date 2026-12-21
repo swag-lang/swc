@@ -2855,3 +2855,51 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   and supported placements remain visible through the boundary
   in both traversal modes.
 - Related: std.prism.geometry.055
+
+### std.prism.gi.118 — Bound hardware ray instance capacity by the device limit
+
+- Evidence: hardware tracing rounds the top-level capacity
+  up by repeated doubling and forwards it to the Vulkan size
+  query without keeping the device's maximum instance count.
+  On a device advertising 16,777,215 instances, a count of
+  8,388,609 requests space for 16,777,216. The packed custom
+  index also shares its upper eight bits with the ray mask.
+- Next: use a small injected limit between two powers of two
+  and test both sides of the limit. Bound capacity before the
+  size query and select a supported traversal before an
+  instance index can overlap the visibility mask.
+- Done when: counts within the device limit still use hardware
+  queries and larger counts never send an oversized hardware
+  build or change an instance's ray mask.
+- Related: std.prism.gi.117
+
+### std.prism.gi.119 — Keep static punctual lights resident across traced views
+
+- Evidence: every traced view rebuilds the punctual-light list,
+  sorts the directional lights and uploads the buffer even
+  when the world lighting and sun are unchanged. A static
+  world with 1,024 punctual lights uploads 64 KiB for every
+  such view, in addition to the per-view trace constants.
+- Next: profile light-list preparation and uploaded bytes
+  with fixed lights and a moving camera. Reuse the published
+  list when its inputs match and include the view-dependent
+  headlight only when the world uses it.
+- Done when: camera motion over fixed authored lights reuses
+  the light upload, while an edited light, solar state or
+  active headlight reaches the next relevant trace.
+
+### std.prism.gi.120 — Upload trace constants after selecting the traversal
+
+- Evidence: a traced view first uploads its constants with
+  a zero top-level address. Once a hardware top level has
+  been selected, it uploads the same constants again with
+  that address. Vulkan stages both copies and records their
+  buffer barriers even when the top level is reused.
+- Next: count constant-buffer writes on a fixed scene in
+  software and hardware modes. Assemble the final frame
+  record before uploading it, including exits that use the
+  software traversal during warmup or restore.
+- Done when: each prepared view uploads its constants once,
+  with the address appropriate to that view, including the
+  first frame that switches traversal.
+- Related: std.prism.gi.119

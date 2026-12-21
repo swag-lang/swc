@@ -87,10 +87,11 @@ impl MeshPackHeader
 #[Swag.NoCopy]
 struct MeshHeaderQueue
 {
-    work:    Swag.Work
-    waiting: Array!{MeshPackHeader}
-    batch:   Array!{MeshPackHeader}
-    next:    u64
+    work:     Swag.Work
+    executor: Swag.Executor
+    waiting:  Array!{MeshPackHeader}
+    batch:    Array!{MeshPackHeader}
+    next:     u64
 }
 
 impl MeshHeaderQueue
@@ -161,7 +162,7 @@ impl MeshHeaderQueue
             let queue  = me
             let loader = ref streaming.loader
             let source: Streaming.ISource = streaming.source
-            scheduler.submit(ref .work, func|queue, loader, source, scheduler|()
+            .work.submit(func|queue, loader, source, scheduler|()
             {
                 let span = scheduler.beginWork("Prepare streamed mesh headers")
                 defer span.finish()
@@ -170,7 +171,7 @@ impl MeshHeaderQueue
                     header.prepare(loader, source)
                     loader.release(header.request)
                 }
-            })
+            }, executor: ref .executor)
         }
     }
 }

@@ -980,20 +980,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   its original hit coverage, with an explicit residency fallback.
 - Related: std.prism.geometry.022, std.prism.geometry.023
 
-### std.prism.geometry.036 — Draw only the outgoing LOD at zero fade progress
-
-- Evidence: switching a settled renderer from frame-based to
-  time-based LOD fades can give the next transition a zero step.
-  The draw path emits both levels with signed zero masks, which
-  the shader treats as full coverage. Two coincident half-alpha
-  draws then produce opacity 0.75 instead of 0.5.
-- Next: keep the pending transition and emit only the outgoing
-  level at progress zero. Cross a LOD threshold on the first
-  time-based frame with a translucent fixture.
-- Done when: the first frame keeps the outgoing coverage and
-  the next frames use complementary masks.
-- Related: std.prism.streaming.001
-
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
 - Evidence: the GPU cluster gate's classic draw uses one error
@@ -1006,4 +992,4 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   previous drawable level for the view and instance generation.
 - Done when: the fallback follows the configured hysteresis
   and still switches after crossing the actual exit threshold.
-- Related: std.prism.geometry.001, std.prism.geometry.036
+- Related: std.prism.geometry.001

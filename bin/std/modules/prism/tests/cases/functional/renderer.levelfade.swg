@@ -27,6 +27,9 @@ func fadeLevels()->[4] GpuMeshLevel
     Swag.require(chooseLevel(slice, 0, NoLevel, 200, 1, 0.25) == 0)
     Swag.require(chooseLevel(slice, 2, NoLevel, 200, 1, 0.25) == 2)
     Swag.require(chooseLevel(slice, 0, NoLevel, 5, 0, 0.25) == 0)
+    let flat: [3] GpuMeshLevel = [{}, {}, {}]
+    Swag.require(chooseLevel(flat[0 until 3], 0, 2, 5, 0, 0.25) == 0)
+    Swag.require(chooseLevel(flat[0 until 3], 1, 2, 5, 0, 0.25) == 1)
 
     // At 5.5 units a pixel, level 3 covers 0.88 pixels: within one, not within three quarters,
     // so a draw of level 2 keeps it; at 4.5 (0.72 pixels) it moves.
@@ -57,6 +60,14 @@ func fadeLevels()->[4] GpuMeshLevel
     fades.beginFrame()
     var choice = fades.advance(1, slice, 0, 5, 1)
     Swag.require(choice.level == 3 and choice.next == NoLevel and fades.fading == 0)
+
+    // A clock that just started has no elapsed time. The incoming level
+    // stays pending until the next nonzero step, with no second full draw.
+    fades.unit = .Seconds
+    fades.beginFrame()
+    choice = fades.advance(1, slice, 0, 10, 1)
+    Swag.require(choice.level == 3 and choice.next == NoLevel and fades.fading == 1)
+    fades.unit = .Frames
 
     // Closer: level 2 fades in over four frames.
     for frame in 1 until 4

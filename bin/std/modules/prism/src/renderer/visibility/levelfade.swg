@@ -158,7 +158,7 @@ internal impl LevelFades
 
         // A level that covers plainly more pixels than allowed does not fade out: showing it for
         // the length of a crossfade is worse than the pop to the level that suits.
-        if t.target < t.shown and levels[t.shown].error * scale > allowed * PlainError
+        if allowed == 0 or (t.target < t.shown and levels[t.shown].error * scale > allowed * PlainError)
         {
             t.shown    = t.target
             t.progress = 0
@@ -185,7 +185,9 @@ internal impl LevelFades
     // Returns what transition `t` draws.
     func choiceOf(t: *const LevelTransition)->LevelChoice
     {
-        if t.target == t.shown
+        // Both signs of zero mean full coverage to the shader. Keep the
+        // pending target in the transition until it covers a nonzero area.
+        if t.target == t.shown or t.progress <= 0
         {
             return {level: t.shown}
         }
@@ -228,7 +230,7 @@ internal func coarsestWithin(levels: [..] const GpuMeshLevel, resident: u32, sca
 {
     let coarsest = cast(u32, levels.count - 1)
     var level    = Math.min(resident, coarsest)
-    while level < coarsest and levels[level + 1].error * scale <= allowed
+    while allowed > 0 and level < coarsest and levels[level + 1].error * scale <= allowed
     {
         level += 1
     }

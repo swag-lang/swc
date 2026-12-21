@@ -1243,3 +1243,49 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: each group resolves its view range once and
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
+
+### std.prism.geometry.061 — Return the first live placement from a node lookup
+
+- Evidence: `RenderWorld.instanceOf` returns the first entry
+  in the authored placement slice. Removing that instance
+  leaves the entry in place, so the lookup can return a
+  handle whose `isValid` is true even when the scene has a
+  second live placement and the old slot has been reused.
+- Next: remove the first of two placements, reuse its slot
+  for a different mesh, then remove the second. Validate
+  liveness in the single-instance lookup and share the first
+  live search with node deformation.
+- Done when: the lookup returns the remaining live instance
+  or an invalid handle when none remain, while placement
+  ordinals in `instancesOf` stay stable.
+
+### std.prism.geometry.062 — Keep stationary primitives inside morphed culling bounds
+
+- Evidence: world extraction and rig construction union only
+  nonempty position-delta boxes. If a target translates one
+  primitive ten units and changes only the normals of another,
+  the computed bounds shift the entire rest box ten units and
+  can cull the second primitive at its unchanged position.
+- Next: use two nearby triangles sharing a target index,
+  one with a uniform position delta and one with normals only.
+  Include the zero position delta where positions stay fixed,
+  and check extraction and animation at both signs of weight.
+- Done when: a camera on the stationary primitive still draws
+  it and both primitives stay inside the instance bounds.
+- Related: std.prism.geometry.039
+
+### std.prism.geometry.063 — Clear the joint-pose flag when refreshing final skin matrices
+
+- Evidence: `setJointPoses` marks the joint range for inverse
+  bind completion. An extracted-scene refresh writes already
+  completed skin matrices into the range, including the copies
+  for instanced placements, but leaves that flag set. Palette
+  preparation then applies the inverse bind a second time.
+- Next: give a live extracted instance raw poses with a
+  nonidentity inverse bind, then refresh a joint from the
+  authored scene. Check the source placement and its sibling
+  with both CPU and GPU palette completion.
+- Done when: the refreshed palette applies each inverse bind
+  exactly once and current culling bounds still match the
+  rendered pose.
+- Related: std.prism.geometry.040, std.prism.geometry.061

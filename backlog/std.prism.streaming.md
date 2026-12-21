@@ -1478,3 +1478,34 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pages survive an abandoned trim and already queued transfers
   preserve correct ownership until they finish.
 - Related: std.prism.streaming.030, std.prism.streaming.031, std.prism.streaming.041
+
+### std.prism.streaming.046 — Skip cancelled mesh header jobs before worker dispatch
+
+- Evidence: a ready mesh prefix moves to `MeshHeaderQueue.waiting`.
+  Deactivating its cell clears the mesh's request identity,
+  but dispatch still sends the obsolete prefix to the worker.
+  The worker parses the index and hierarchy, and publication
+  discards the result only after the whole batch has run.
+- Next: remove obsolete waiting items and release their prefix
+  tickets before submitting a batch. Deactivate a set of meshes
+  with prepared prefixes while a header worker is occupied,
+  then queue one still-visible mesh.
+- Done when: cancelled prefixes release their staging without
+  parsing and the visible mesh installs normally.
+- Related: std.prism.streaming.003, std.prism.streaming.039
+
+### std.prism.streaming.047 — Read replaced source files through current file handles
+
+- Evidence: a scene reload clears streamed entries and retains
+  the file source, whose ring and worker lanes reuse open files
+  by path. After an atomic file replacement, that handle can
+  still read the old file. The cooking lookup compares two
+  stable path stamps for the new file and can associate its
+  stamp with bytes from the old handle.
+- Next: keep a renderer alive across replacement of an external
+  image with an equal-length file. Compare the reloaded pixels,
+  with and without cooking, through the ring and threaded paths.
+  Tie the read and its recorded source stamp to the same file.
+- Done when: reloading reads the replacement and the source index
+  cannot record one file's content under another file's stamp.
+- Related: std.prism.streaming.001, std.assets.001

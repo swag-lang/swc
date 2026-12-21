@@ -171,7 +171,7 @@ func addImageFile(scene: *Prism.Scene, path: String)
 }
 
 // Writes a one-mesh world pack with an embedded, single-level sampled image.
-func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8)->String
+func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, minimumJsonBytes = 0_u64)->String
 {
     var image = Pixel.Image.create(side, side, .RGBA8)
     image.fill(Pixel.Color.fromRgb(tint, 90, 180))
@@ -206,7 +206,7 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8)->S
         "materials":[{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"material":0}]}]}
         """, binary.count, imageOffset, encoded.count)
-    let jsonBytes = (json.length + 3) & ~3_u64
+    let jsonBytes = (Math.max(json.length, minimumJsonBytes) + 3) & ~3_u64
     var glb: Array!{u8}
     appendLittle(ref glb, 0x4654_6C67, 4)
     appendLittle(ref glb, 2, 4)

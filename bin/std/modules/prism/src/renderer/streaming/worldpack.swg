@@ -50,35 +50,8 @@ impl WorldPack
             fail Errors.InvalidFormatError{"the pack has no Prism world catalog"}
         }
 
-        var files:  Streaming.FileSource = Streaming.FileSource.create()
-        var source: Streaming.Pack.Source
-        source.open(index, path, ref files)
-        var loader    = Streaming.Loader.create({})
-        let streaming = ref loader
-        let pack      = ref source
-        var located   = options
-        located.documentPath     = path
-        located.deferMeshBuffers = true
-        located.deferImageFiles  = true
-        var scene = try Gltf.loadGlbRanges(index.resourceSize(resource), null, located, func|streaming, pack|(offset, destination)->bool fail
-        {
-            if not destination.count
-            {
-                return true
-            }
-
-            let request = streaming.request({source: pack, resource: Resource, offset: offset, size: destination.count})
-            defer streaming.release(request)
-            streaming.waitFor(request)
-            let data = streaming.data(request)
-            if data.count != destination.count
-            {
-                return false
-            }
-
-            Memory.copy(destination.buffer, data.buffer, data.count)
-            return true
-        })
+        var files: Streaming.FileSource = Streaming.FileSource.create()
+        var scene = try readCatalog(ref index, resource, path, ref files, options)
 
         for mesh in scene.meshes
         {
@@ -101,5 +74,122 @@ impl WorldPack
         }
 
         return {String.from(path), #move index, #move scene}
+    }
+
+    internal func readCatalog(index: *const Streaming.Pack.Index, resource: u32, path: string, files: Streaming.ISource, options: ImportOptions)->Scene fail
+    {
+        var source: Streaming.Pack.Source
+        source.open(deref index, path, files)
+        var reader  = WorldCatalogReader{index: index, resource: resource, source: ref source, loader: Streaming.Loader.create({manual: true})}
+        let catalog = ref reader
+        var located = options
+        located.documentPath     = path
+        located.deferMeshBuffers = true
+        located.deferImageFiles  = true
+        return try Gltf.loadGlbRanges(index.resourceSize(resource), null, located, func|catalog|(offset, destination)->bool fail
+        {
+            return catalog.read(offset, destination)
+        })
+    }
+}
+
+private struct CatalogChunk
+{
+    start: u64
+    bytes: Array!{u8}
+}
+
+// Only the opening reads share these bytes. Large uncached spans still go to the
+// existing pack reader as one request.
+private struct WorldCatalogReader
+{
+    index:    *const Streaming.Pack.Index
+    resource: u32
+    source:   Streaming.ISource
+    loader:   Streaming.Loader
+    cached:   [4] CatalogChunk
+    next:     u64
+}
+
+private impl WorldCatalogReader
+{
+    mtd readRange(offset: u64, destination: [..] u8)->bool
+    {
+        let request = .loader.request({source: .source, resource: WorldPack.Resource, offset: offset, size: destination.count})
+        defer .loader.release(request)
+        .loader.waitFor(request)
+        let data = .loader.data(request)
+        if data.count != destination.count
+        {
+            return false
+        }
+
+        Memory.copy(destination.buffer, data.buffer, data.count)
+        return true
+    }
+
+    mtd read(offset: u64, destination: [..] u8)->bool
+    {
+        let entry = .index.resources[.resource]
+        if offset > entry.size or destination.count > entry.size - offset
+        {
+            return destination.count == 0
+        }
+
+        var position = offset
+        var output   = destination
+        while output.count
+        {
+            var end    = position + output.count
+            var copied = 0_u64
+            for ref line in .cached where not line.bytes.isEmpty()
+            {
+                if line.start > position
+                {
+                    end = Math.min(end, line.start)
+                    continue
+                }
+
+                let skip = position - line.start
+                if skip < line.bytes.count
+                {
+                    copied = Math.min(line.bytes.count - skip, output.count)
+                    Memory.copy(output.buffer, line.bytes.toSlice().buffer + skip, copied)
+                    break
+                }
+            }
+
+            if not copied
+            {
+                let size = end - position
+                if size <= Streaming.Pack.ChunkSize
+                {
+                    let chunk = .index.chunk(.index.chunkAt(entry, position))
+                    let slot  = ref .cached[.next]
+                    .next = (.next + 1) % .cached.count
+                    slot.bytes.resize(chunk.outputSize)
+                    if not .readRange(chunk.start, slot.bytes.toSlice())
+                    {
+                        slot.bytes.clear()
+                        return false
+                    }
+
+                    slot.start = chunk.start
+                    continue
+                }
+
+                if not .readRange(position, output[0 until size])
+                {
+                    return false
+                }
+
+                copied = size
+            }
+
+            position += copied
+            output   = output[copied until output.count]
+        }
+
+        return true
     }
 }

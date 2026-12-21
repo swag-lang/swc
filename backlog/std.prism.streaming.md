@@ -1995,22 +1995,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and staging storage exactly once.
 - Related: std.prism.streaming.080, std.prism.streaming.085
 
-### std.prism.streaming.096 — Reuse verified pack chunks while opening a world
-
-- Evidence: `WorldPack.open` requests each GLB range separately.
-  When the GLB header, JSON, and both chunk headers fit in
-  the first pack chunk, four requests read and verify that
-  same stored chunk. With Zstd, each partial range also
-  inflates the complete chunk before copying its slice.
-- Next: instrument stored reads and decoding on a packed
-  world with compact metadata and a large deferred binary
-  payload. Reuse verified chunk bytes for the open call
-  within a bounded cache or coalesce the metadata ranges.
-- Done when: that shared chunk is read and decoded once,
-  metadata can span chunk boundaries and the binary payload
-  is still fetched on demand.
-- Related: std.prism.streaming.027, std.prism.streaming.040
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Evidence: the renderer publishes the software proxy tables

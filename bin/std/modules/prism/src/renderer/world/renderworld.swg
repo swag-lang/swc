@@ -254,13 +254,15 @@ struct RenderWorld
     depthRevision:     u64     // Changes when the instance set or a directly placed transform changes.
     localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
-    // Deformation of each slot, as a range of `deformation` (renderworld.deform.swg).
-    deformFirst:    Array!{u32}         // First element of the slot's range.
-    deformCapacity: Array!{u32}         // Elements the range holds.
-    jointCounts:    Array!{u32}         // Joint matrices of the slot, zero when not skinned.
-    jointSkins:     Array!{u32}         // Skin of the uploaded scene whose inverse bind matrices complete the slot's joint poses, `NoSkin` when the range holds joint matrices.
-    weightCounts:   Array!{u32}         // Morph weights of the slot, zero when not morphed.
-    deformation:    Array!{Vector4}     // Joint matrices and morph weights of every slot.
+    // Range reservations survive dropped tail slots so a returning instance can reuse them.
+    deformFirst:    Array!{u32}     // First element of the slot's range.
+    deformCapacity: Array!{u32}     // Elements the range holds.
+
+    // Deformation of live slots, as ranges of `deformation` (renderworld.deform.swg).
+    jointCounts:  Array!{u32}         // Joint matrices of the slot, zero when not skinned.
+    jointSkins:   Array!{u32}         // Skin of the uploaded scene whose inverse bind matrices complete the slot's joint poses, `NoSkin` when the range holds joint matrices.
+    weightCounts: Array!{u32}         // Morph weights of the slot, zero when not morphed.
+    deformation:  Array!{Vector4}     // Joint matrices and morph weights of every slot.
 
     // Local boxes of the meshes the instances place.
     meshBoxes:      Array!{WorldBox}
@@ -428,11 +430,15 @@ impl RenderWorld
             .moving.add(false)
             .cellFades.add(0)
             .localBoxes.add({})
-            .deformFirst.add(0)
-            .deformCapacity.add(0)
             .jointCounts.add(0)
             .jointSkins.add(NoSkin)
             .weightCounts.add(0)
+
+            if slot == .deformFirst.count
+            {
+                .deformFirst.add(0)
+                .deformCapacity.add(0)
+            }
 
             // A dropped slot keeps its generation, so its old handles never name the new instance.
             if slot == .generations.count
@@ -775,9 +781,8 @@ internal impl RenderWorld
         return result
     }
 
-    // Drops the free slots at the end of the per-slot arrays. Generations stay, so that a later
-    // instance in a dropped slot gets a generation its old handles do not have. The deformation
-    // ranges of dropped slots stay unused until the world is cleared.
+    // Drops the free slots at the end of the per-slot arrays. Generations and palette
+    // reservations stay available when those slots are used again.
     mtd dropFreeTail()
     {
         var count = .meshes.count
@@ -799,8 +804,6 @@ internal impl RenderWorld
         .moving.resize(count)
         .cellFades.resize(count)
         .localBoxes.resize(count)
-        .deformFirst.resize(count)
-        .deformCapacity.resize(count)
         .jointCounts.resize(count)
         .jointSkins.resize(count)
         .weightCounts.resize(count)

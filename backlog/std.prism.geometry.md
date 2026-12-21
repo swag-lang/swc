@@ -1009,23 +1009,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   motion across growth and new ranges use the current pose.
 - Related: std.prism.geometry.024, std.prism.geometry.033
 
-### std.prism.geometry.046 — Reclaim deformation ranges of removed tail instances
-
-- Evidence: removing a tail instance drops its slot and range
-  metadata but leaves the palette array at its previous length.
-  Adding the same skinned placement back into that slot appends
-  a fresh range. Repeating this with one 128-joint skin adds
-  6 KiB per cycle, and the renderer uploads the abandoned
-  ranges with the live palette.
-- Next: repeatedly add and remove the last skinned placement
-  beside a persistent instance. Track palette allocation and
-  upload bytes. Reuse or retire abandoned ranges with their
-  ownership intact across frames in flight.
-- Done when: the palette and its per-frame upload remain
-  bounded under churn, and other placements keep valid poses
-  and motion.
-- Related: std.prism.geometry.024, std.prism.geometry.040
-
 ### std.prism.geometry.047 — Dispatch late cluster tests for the emitted cut
 
 - Evidence: phase two dispatches against the allocated test

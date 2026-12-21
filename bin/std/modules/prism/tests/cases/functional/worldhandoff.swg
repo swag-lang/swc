@@ -94,6 +94,41 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// Removing and replacing the last skinned instance reuses its palette allocation.
+// The mirror keeps the persistent instance and uploads a bounded array.
+#test
+{
+    let scene = rowScene(0)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    let identity   = Matrix4x4.createIdentity()
+    let persistent = source.addDeformed(0, identity, jointCount: 1, weightCount: 1)
+    source.setJointMatrices(persistent, [Matrix4x4.createTranslation({3, 0, 0})])
+    source.setMorphWeights(persistent, [0.25_f32])
+    let stable = source.deformationOf(persistent.slot)
+    var handoff: WorldHandoff
+
+    for cycle in 8
+    {
+        let joints = cycle % 2 ? 32_u32 : 128_u32
+        let tail   = source.addDeformed(0, identity, jointCount: joints, weightCount: 1)
+        let range  = source.deformationOf(tail.slot)
+        Swag.require(range.joints == 4 and source.deformationData().count == 4 + 128 * 3 + 1)
+        Swag.require(source.deformationData()[range.weights].x == 0)
+        source.setMorphWeights(tail, [0.75_f32])
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        Swag.require(mirror.contains(tail) and mirror.deformationData()[range.weights].x == 0.75)
+
+        source.remove(tail)
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        Swag.require(mirror.slotCount() == 1 and not mirror.contains(tail))
+        Swag.require(mirror.deformationData().count == 4 + 128 * 3 + 1)
+        Swag.require(mirror.contains(persistent) and mirror.isMoving(persistent.slot))
+        Swag.require(mirror.deformationData()[stable.joints] == Vector4{1, 0, 0, 3})
+        Swag.require(mirror.deformationData()[stable.weights].x == 0.25)
+    }
+}
+
 // A successor can be seen after a scan missed its predecessor's readiness flag.
 #test
 {

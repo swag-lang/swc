@@ -142,7 +142,7 @@ internal impl WorldChanges
 
 internal impl RenderWorld
 {
-    // Gives every per-slot array `count` entries; generations never shrink.
+    // Sizes the live slot arrays. Generations and palette reservations never shrink.
     mtd resizeSlots(count: u64)
     {
         if count == .meshes.count
@@ -171,8 +171,12 @@ internal impl RenderWorld
         .moving.resize(count)
         .cellFades.resize(count)
         .localBoxes.resize(count)
-        .deformFirst.resize(count)
-        .deformCapacity.resize(count)
+        if .deformFirst.count < count
+        {
+            .deformFirst.resize(count)
+            .deformCapacity.resize(count)
+        }
+
         .jointCounts.resize(count)
         .jointSkins.resize(count)
         .weightCounts.resize(count)

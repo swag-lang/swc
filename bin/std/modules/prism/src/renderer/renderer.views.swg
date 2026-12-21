@@ -147,7 +147,8 @@ impl Renderer
 
             let frame = ref .cameraFrames[index]
             frame.follow(state)
-            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, .cullFilter(ref input.settings, false, worldSlots, seeding))
+            let filter = .cullFilter(ref input.settings, false, worldSlots, seeding)
+            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter)
             if needsDemand
             {
                 .frameJobs.precede(cull, prepare)
@@ -162,7 +163,7 @@ impl Renderer
                 renderer.beginPreparation(input, frame, region)
                 try renderer.beginView(world, frame)
             })
-            let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false)
+            let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false, filter.active)
             let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false)
             let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame|(job) fail
             {

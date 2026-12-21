@@ -497,6 +497,9 @@ impl IDevice for VulkanDevice
             return .addPipeline(#move prepared.pipeline)
         }
 
+        let cookingWork = .beginPipelineWork("Create graphics pipeline")
+        defer cookingWork.finish(asset: desc.shaders.name)
+
         // The shaders as a tier holds them; else the fallback while they cook; else cooked now.
         var vertex   = .shaderCache.find(vertexSource)
         var fragment = .shaderCache.find(fragmentSource)
@@ -562,6 +565,8 @@ impl IDevice for VulkanDevice
             return .addPipeline(#move prepared.pipeline)
         }
 
+        let cookingWork = .beginPipelineWork("Create compute pipeline")
+        defer cookingWork.finish(asset: desc.shaders.name)
         let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
         return .addPipeline(try .buildComputePipeline(words, desc.shaders.name))
     }
@@ -1255,6 +1260,8 @@ internal impl VulkanDevice
             fail Errors.BadParameterError{"a mesh pipeline reads no vertex attribute"}
         }
 
+        let cookingWork = .beginPipelineWork("Create mesh pipeline")
+        defer cookingWork.finish(asset: desc.shaders.name)
         let state = try .pipelineState(desc)
         var task: Array!{u32}
         if desc.shaders.glslTask.count

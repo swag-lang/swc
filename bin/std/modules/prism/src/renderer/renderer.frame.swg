@@ -531,9 +531,11 @@ private impl Renderer
         // requests need an admission step there even if the idle poll never runs.
         let inFlight = .hasFrameInFlight()
         let serviceAfterHandover = inFlight and (.meshStreaming or .imageStreaming)
+        let cullPending = .deferredPipelines and request.settings.gpuCulling and
+                          not .instanceCullReady.isRaised()
         if not prepareScene and
            not inFlight and
-           (.hasStreamingDemand() or .hasTracedStreamingWork())
+           (.hasStreamingDemand() or .hasTracedStreamingWork() or cullPending)
         {
             discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
         }
@@ -616,7 +618,7 @@ private impl Renderer
             if slot.early
             {
                 let waiting = renderer.frameProfiler.beginWait("previous passes")
-                Swag.helpUntil(func|previous|()->bool => previous.declared.isRaised() or previous.jobs.isDone())
+                Swag.waitUntilWork(func|previous|()->bool => previous.declared.isRaised() or previous.jobs.isDone())
                 renderer.frameProfiler.endJob(waiting)
                 swap(ref renderer.drawItems, ref slot.culled)
             }
@@ -658,8 +660,8 @@ private impl Renderer
                 try renderer.preparePickingTarget(frame.outputWidth, frame.outputHeight)
             }
         })
-        let table    = .scheduleDrawTable(graph, world, profiler, slot.table, .cullFilter(ref input.settings, picking, world.slotCount()).active)
-        let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking)
+        let table    = .scheduleDrawTable(graph, world, profiler, slot.table, filter.active)
+        let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking, filter.active)
         let view     = jobs.device(func|renderer, world, frame|(_) fail { try renderer.beginView(world, frame) })
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)
         let draw     = jobs.device(func|renderer, world, input, frame, slot, picking|(job) fail
@@ -740,7 +742,7 @@ private impl Renderer
         graph.start()
         if overlapped
         {
-            graph.waitFor(handover)
+            graph.waitFor(handover, helpPool: false)
             return
         }
 
@@ -821,7 +823,7 @@ private impl Renderer
             .shadows.virtual.invalidateDrawn()
         }
 
-        try slot.jobs.join()
+        try slot.jobs.join(helpPool: not .deviceThread)
     }
 
     // Waits for the frame of `slot` when it is in flight, then tells its owner how it ended.

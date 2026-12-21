@@ -227,24 +227,118 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(after.failedCooks == 0)
 }
 
-// Draws three frames of `scene` into a new target.
-func drawFrames(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)
+// Lets each optional pass publish between frames. The caller still checks
+// that frame rendering itself never waited for those jobs.
+func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 {
+    let gpu: IDevice = device
     var world: RenderWorld
     world.extract(scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    for 3
+    for 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
+        device.waitForShaderCooks()
+        device.swapCooked()
     }
 
     discard expect gpu.readTarget(target)
 }
 
-// A deferred material must cover the center of the very first frame on an empty cache.
+// Hold the compute worker while the same device continues to present.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().compute or not Swag.workerCount()
+    {
+        return
+    }
+
+    let cover = expect createCover(gpu, CoverFragment)
+    defer gpu.destroyPipeline(cover)
+    let desc = ComputePipelineDesc{shaders: {glslCompute: "#version 450\nlayout(local_size_x = 1) in;\nvoid main() {}", name: "test.DeferredCompute"}}
+
+    // Install a prepared job with an explicit barrier before it enters the compiler.
+    device.waitForShaderCooks()
+    Swag.require(device.preparedOnPool == 0)
+    device.preparedOnPool = PreparedOnPool
+    let job = unwrap device.queueComputePipeline(desc)
+    job.started = true
+    device.preparedOnPool = 0
+    var gate = Sync.Event.create()
+    var timedOut: Swag.AtomicFlag
+    job.work.submit(func|job, ref gate, ref timedOut|()
+    {
+        if not (expect gate.waitFor(5_000_ms))
+        {
+            discard timedOut.raise()
+        }
+
+        job.run()
+    }, .Background)
+
+    scope
+    {
+        defer
+        {
+            gate.signal()
+            job.work.wait()
+        }
+
+        let before = device.stats()
+        Swag.require(not device.adoptCompute(desc).isValid())
+        Swag.require((expect drawCover(gpu, cover)).g > 250)
+        let after = device.stats()
+        Swag.require(not timedOut.isRaised())
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
+    let compute = device.adoptCompute(desc)
+    Swag.require(compute.isValid())
+    gpu.destroyPipeline(compute)
+}
+
+// Even a cached mesh shader needs a native pipeline. A camera bucket
+// must stay indexed until its depth and shading variants are both published.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().meshShaders
+    {
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    renderer.settings.samples = 1
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    let primitive = ref renderer.primitives[0]
+    let depth = expect renderer.pipelineFor(primitive, .Depth, false, false)
+    let shading = expect renderer.pipelineFor(primitive, .Opaque, false, false)
+    device.waitForShaderCooks()
+    device.swapCooked()
+    let before = device.stats().blockingCompiles
+    let missing = PipelineCache.Missing
+    let indexed = expect renderer.cameraMeshPipelines(depth, shading, missing, missing)
+    Swag.require(indexed.depth == missing and indexed.shading == missing)
+    device.waitForShaderCooks()
+    device.swapCooked()
+    let meshed = expect renderer.cameraMeshPipelines(depth, shading, missing, missing)
+    Swag.require(meshed.depth != missing and meshed.shading != missing)
+    Swag.require(device.stats().blockingCompiles == before)
+}
+
+// Block the exact material queue before uploading. The neutral worker
+// must make the scene drawable without running any shader cook on the frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -255,7 +349,26 @@ func drawFrames(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)
     let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
     defer closeTestDevice(gpu)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    gpu.waitForShaderCooks()
+    var gate = Sync.Event.create()
+    var timedOut: Swag.AtomicFlag
+    var exactQueue: Swag.Work
+    exactQueue.submit(func|ref gate, ref timedOut|()
+    {
+        if not (expect gate.waitFor(15_000_ms))
+        {
+            discard timedOut.raise()
+        }
+    }, .Background, ref gpu.cookThread)
+    defer
+    {
+        gate.signal()
+        exactQueue.wait()
+    }
+
     var scene = screenCube()
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].doubleSided = true
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -264,15 +377,29 @@ func drawFrames(gpu: IDevice, renderer: *Renderer, scene: *const Prism.Scene)
     let device: IDevice = gpu
     let target = expect device.createTarget({width: 96, height: 64})
     defer device.destroyTarget(target)
-    for 2
-    {
-        expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
-        let image = expect device.readTarget(target)
-        let center = image.pixelColor(48, 32)
-        let corner = image.pixelColor(0, 0)
-        Swag.require(center.r != corner.r or center.g != corner.g or center.b != corner.b)
-        gpu.waitForShaderCooks()
-    }
+    let before = gpu.stats()
+    expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
+    var baseQueue: Swag.Work
+    baseQueue.submit(func||() {}, .Background, ref gpu.baseCookThread)
+    baseQueue.wait()
+    gpu.swapCooked()
+    expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
+    let image  = expect device.readTarget(target)
+    let center = image.pixelColor(48, 32)
+    let corner = image.pixelColor(0, 0)
+    Swag.require(center.r != corner.r or center.g != corner.g or center.b != corner.b)
+    // A streamed alpha texture changes the exact shader key while the
+    // neutral one remains drawable on both sides of that publication.
+    let primitive = ref renderer.primitives[0]
+    let base = expect renderer.pipelineFor(primitive, .Opaque, false, false)
+    primitive.key |= 1_u64 << cast(u32, TextureSlot.BaseColor)
+    let textured = expect renderer.pipelineFor(primitive, .Opaque, false, false)
+    Swag.require(textured == base)
+    Swag.require(expect renderer.materialPipelineReady(textured, ref renderer.pipelines))
+
+    Swag.require(not timedOut.isRaised() and exactQueue.isPending())
+    let after = gpu.stats()
+    Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
 }
 
 // A renderer builds the pipelines of its fixed passes on the shared task pool as soon as it is

@@ -304,7 +304,11 @@ internal impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity, .meshStreaming or .deferredPipelines)
+        if not try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity, .meshStreaming or .deferredPipelines, .deferredPipelines)
+        {
+            try .globalIllumination.writeConstants(.device)
+            return false
+        }
         let screen = .settings.screenSpace
         if screen.enabled and screen.diffuse.enabled and screen.diffuse.finalGather == .Adaptive
         {
@@ -351,6 +355,11 @@ internal impl Renderer
             return false
         }
 
+        if let device = .deferredPipelines where not .tracedReflections.prepared and not .tracedReflections.adoptPipelines(device)
+        {
+            return false
+        }
+
         try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height)
         return true
     }
@@ -382,7 +391,21 @@ internal impl Renderer
 
         if not .emissiveLighting.isCreated()
         {
-            .emissiveLighting = try EmissiveLighting.create(.device)
+            if let device = .deferredPipelines
+            {
+                let source = EmissiveLighting.source()
+                .emissiveLighting.pipeline = device.adoptCompute({shaders: {glslCompute: source, name: "restir.comp"},
+                                                                  pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
+                if not .emissiveLighting.isCreated()
+                {
+                    .emissiveLighting.restart()
+                    return false
+                }
+            }
+            else
+            {
+                .emissiveLighting = try EmissiveLighting.create(.device)
+            }
         }
 
         try .emissiveLighting.prepare(.device, width, height)

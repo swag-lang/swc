@@ -138,6 +138,8 @@ struct Renderer
     seedCullRevision:                    u64                         // Last revision of the culling lists of a [[ClusterSeedSet]].
     seedsBefore:                         ClusterSeedSet              // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
     batchSeeds:                          ClusterSeedSet              // The seeds of the views of [[Prism.Renderer.renderViews]], decided before each batch streams.
+    instanceCullReady:                   Swag.AtomicFlag
+    clusterCutReady:                     Swag.AtomicFlag
     instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
     occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.comp` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
     visibilityInGBuffer:                 bool                        // Capture draw and triangle IDs with the opaque surface.
@@ -594,7 +596,7 @@ impl Renderer
                         discard .pipelines.add(key, try .compile(key))
                     }
 
-                    if pass == .ShadowFilter
+                    if pass == .ShadowFilter or (pass == .Transparent and alpha != .Blend)
                     {
                         key.bits |= cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift
                         if .pipelines.find(key) == PipelineCache.Missing

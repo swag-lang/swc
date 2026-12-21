@@ -419,10 +419,49 @@ impl ClusterCutTables
         .dirty.clear()
     }
 
+    private const Modes: [3] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST", "CLUSTER_CUT_OCCLUSION"]
+
+    private func stage(mode: string)->String
+    {
+        var source = String.from("#version 450\n#define ")
+        source += mode
+        source += "\n"
+        source += cast(string, #include("shaders/lod.glsl"))
+        source += cast(string, Source)
+        return source
+    }
+
+    // The first resident page can arrive mid-frame. Start its three compute
+    // stages with instance culling to avoid compiling on that draw.
+    func queuePipelines(device: *VulkanDevice)
+    {
+        for mode in Modes
+        {
+            let source = stage(mode)
+            device.prepareComputePipeline({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+        }
+    }
+
+    // Keep conventional draws until the whole cut is ready.
+    mtd adoptPipelines(device: *VulkanDevice)
+    {
+        for mode, index in Modes where not .pipelines[index].isValid()
+        {
+            let source = stage(mode)
+            .pipelines[index] = device.adoptCompute({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+            if not .pipelines[index].isValid()
+            {
+                break
+            }
+        }
+    }
+
+    mtd const ready()->bool => .pipelines[2].isValid()
+
     // Creates the pipelines of the pass, once: the reset, the cut, then the occlusion test.
     mtd preparePipelines(device: IDevice) fail
     {
-        if .pipelines[0].isValid()
+        if .ready()
         {
             return
         }
@@ -436,14 +475,9 @@ impl ClusterCutTables
             }
         }
 
-        let modes: [3] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST", "CLUSTER_CUT_OCCLUSION"]
-        for mode, index in modes
+        for mode, index in Modes where not .pipelines[index].isValid()
         {
-            var source = String.from("#version 450\n#define ")
-            source += mode
-            source += "\n"
-            source += cast(string, #include("shaders/lod.glsl"))
-            source += cast(string, Source)
+            let source = stage(mode)
             .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
         }
     }
@@ -2052,6 +2086,45 @@ impl Renderer
         return true
     }
 
+    // A transfer can evict a root after the camera excluded its seeded
+    // instances from the CPU list. The corresponding GPU buckets no longer
+    // exist. Restore only those conventional draws before building either list.
+    mtd restoreEvictedSeedDraws(world: *const RenderWorld, frame: *const CameraFrame)
+    {
+        if not .meshStreaming or not frame.clusterSeeds or not frame.clusterSeeds.count
+        {
+            return
+        }
+
+        let seeds = frame.clusterSeeds.seeds.toSlice()
+        var skip: Array!{bool}
+        for seeded, index in seeds where seeded and index < .primitives.count and
+                                         not .cullPrimitives[index] and .primitives[index].indexCount and
+                                         not .seedsClusterCut(cast(u32, index))
+        {
+            if skip.isEmpty()
+            {
+                skip.resize(.primitives.count)
+                for ref value in skip
+                {
+                    deref value = true
+                }
+            }
+
+            skip[index] = false
+        }
+
+        if skip.isEmpty()
+        {
+            return
+        }
+
+        for slot in world.slotCount() where not world.isDeformed(slot) and world.cellFades[slot] == 0
+        {
+            world.cullSlot(frame.planes, slot, ref .drawItems, skip.toSlice())
+        }
+    }
+
     // Queues the cut of streamed primitive `meshIndex`, drawn by `item`, for the GPU, as
     // [[measureMeshClusters]] draws it, and reports whether the instance draws clusters; false
     // draws its classic level. The undeformed instances of the primitives the instance culling
@@ -2518,9 +2591,6 @@ impl Renderer
             let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, head.mirrored, false, paged: true) : PipelineCache.Missing
             let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, head.mirrored, false, paged: true) : PipelineCache.Missing
 
-            // The resolve shades the clusters of a chunk, whose pages it decodes from its storage
-            // entry. It is asked for with the other passes, so that its permutation cooks with theirs.
-            let candidate = visibility != PipelineCache.Missing ? try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -2528,6 +2598,10 @@ impl Renderer
             {
                 continue
             }
+
+            // The resolve shades the clusters of a chunk, whose pages it decodes from its storage
+            // entry.
+            let candidate = visibility != PipelineCache.Missing ? try .pipelineFor(gpu, .VisibilityResolve, head.mirrored, false) : PipelineCache.Missing
 
             var resolve = PipelineCache.Missing
             if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
@@ -2540,17 +2614,11 @@ impl Renderer
             var meshDepth, meshShading, meshGBuffer, meshVisibility = PipelineCache.Missing
             if .meshFrame
             {
-                meshDepth   = try .meshPipelineFor(depth)
-                meshShading = try .meshPipelineFor(shading)
-                if gbuffer != PipelineCache.Missing
-                {
-                    meshGBuffer = try .meshPipelineFor(gbuffer)
-                }
-
-                if visibility != PipelineCache.Missing
-                {
-                    meshVisibility = try .meshPipelineFor(visibility)
-                }
+                let stages = try .cameraMeshPipelines(depth, shading, gbuffer, visibility)
+                meshDepth      = stages.depth
+                meshShading    = stages.shading
+                meshGBuffer    = stages.gbuffer
+                meshVisibility = stages.visibility
             }
 
             firsts[run] = cast(u32, buckets.count)

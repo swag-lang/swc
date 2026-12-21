@@ -194,39 +194,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   hits and diagnostics, and no measurable model-open or frame-time regression.
 - Related: std.prism.streaming.001
 
-### std.prism.shaders.076 — Prepare mesh-stage variants before they reach a frame
-
-- Evidence: a streamed cluster bucket gets its mesh pipeline
-  from the selected material key. On a miss it loads task,
-  mesh and fragment stages and builds the pipeline on the
-  frame path. This can happen when the neutral material first
-  draws and again when the exact vertex permutation is ready,
-  even though that permutation was prepared asynchronously.
-- Next: open a paged scene with mesh shaders enabled and
-  separate native pipeline creation from geometry publication
-  in a cold-cache trace. Prepare mesh variants asynchronously
-  and retain a consistent drawable pipeline across all passes
-  until their replacements are ready.
-- Done when: geometry arrival and a material swap do not
-  synchronously build new mesh variants on the frame path.
-- Related: std.prism.021, std.prism.geometry.066
-
-### std.prism.shaders.077 — Preserve pane layering while the transparent shader cooks
-
-- Evidence: a transmissive material with opaque alpha mode
-  stays in the camera's pane passes when it uses a neutral
-  shader. The transparent fallback key drops the transmission
-  bit, which clears material transmission and omits the
-  nearest and rear pane depth tests from that shader.
-- Next: hold the exact shader for two clear dielectric panes
-  over a checkerboard. Compare neutral and exact pane coverage,
-  order and background visibility. Preserve the pane path in
-  the fallback key alongside the existing shadow filter path.
-- Done when: clear panes preserve background visibility and
-  each pane contributes only in its assigned layer during
-  shader cooking, with separate opaque and blended controls.
-- Related: std.prism.021, std.prism.materials.001
-
 ### std.prism.shaders.078 — Keep transparent visibility upsampling on the receiving placement
 
 - Evidence: the transparent visibility filter preserves the

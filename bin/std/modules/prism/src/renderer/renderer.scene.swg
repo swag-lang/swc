@@ -227,6 +227,11 @@ impl Renderer
         // Primitives the importer left in their files stream in over the following frames; a
         // traced scene takes their proxy levels as they arrive.
         .streamingProxyBound = proxyBound
+        if let device = .deferredPipelines where device.options.shaderFallbacks
+        {
+            try .queueStreamedBaseMaterials(scene)
+        }
+
         .startMeshStreaming(scene, proxyBound)
         if traced
         {
@@ -279,9 +284,14 @@ impl Renderer
         .emissiveLighting.restart()
         .refreshCullEligibility()
 
-        // Compile what the scene draws ahead of the first frame, for unmirrored nodes; a streamed
-        // primitive compiles when it arrives.
         .multisample = .settings.samples > 1
+        if let device = .deferredPipelines where .settings.emissiveLights and .rayScene.uploaded
+        {
+            let source = EmissiveLighting.source()
+            device.prepareComputePipeline({shaders: {glslCompute: source, name: "restir.comp"}})
+        }
+
+        // Resident geometry already has its final vertex layout.
         for index in .primitives.count where .primitives[index].indexCount
         {
             let gpu      = ref .primitives[index]
@@ -294,6 +304,82 @@ impl Renderer
             {
                 discard try .pipelineFor(gpu, .Depth, false, deformed)
                 discard try .pipelineFor(gpu, .Opaque, false, deformed)
+            }
+        }
+    }
+
+    // Geometry recipes tell us their vertex inputs before I/O starts. Only
+    // prime shared base permutations so exact materials cannot delay them.
+    mtd queueStreamedBaseMaterials(scene: *const Scene) fail
+    {
+        let savedMultisample = .multisample
+        let savedVisibility  = .visibilityInGBuffer
+        defer
+        {
+            .multisample = savedMultisample
+            .visibilityInGBuffer = savedVisibility
+        }
+
+        let screen = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
+        .multisample         = .settings.samples > 1
+        let visibility       = .supportsVisibilityBuffer()
+        .visibilityInGBuffer = screen and visibility and .device.features().maxColorImages >= 4
+        var queued: HashSet!{u64}
+        var index = 0_u32
+        for mesh in scene.meshes
+        {
+            for ref primitive in mesh.primitives
+            {
+                let current = index
+                index += 1
+                if primitive.deferred.isEmpty() or primitive.deferred.hlod or primitive.deferred.recipe.dracoDecoder
+                {
+                    continue
+                }
+
+                let recipe     = ref primitive.deferred.recipe
+                let attributes = ref recipe.primitive.attributes
+                var sets = 0_u32
+                while sets < 3 and attributes.texCoord(sets + 1) != Gltf.Missing and (recipe.texCoordSets & (2_u32 << sets))
+                {
+                    sets += 1
+                }
+
+                let material  = .primitives[current].material
+                let deformed  = .deformation.deforms(current)
+                var key = .materials[material].key | (cast(u64, sets) << ShaderKey.TexCoordShift) | ShaderKey.LevelFadeBit
+                if attributes.normal == Gltf.Missing
+                {
+                    key |= ShaderKey.FlatNormalBit
+                }
+
+                if attributes.color0 != Gltf.Missing
+                {
+                    key |= ShaderKey.VertexColorBit
+                }
+
+                let coverage = key & (ShaderKey.PrimitiveMask | ShaderKey.FlatNormalBit | ShaderKey.DoubleSidedBit |
+                                      (3_u64 << ShaderKey.AlphaShift))
+                let transparent = .materials[material].transparent
+                let id = coverage | (deformed ? ShaderKey.DeformedBit : 0)
+                if transparent or queued.contains(id)
+                {
+                    continue
+                }
+
+                discard queued.add(id)
+                var base = GpuPrimitive{material: material, key: key, pipelines: Unresolved}
+                discard try .pipelineFor(ref base, .Depth, false, deformed, baseOnly: true)
+                discard try .pipelineFor(ref base, .Opaque, false, deformed, baseOnly: true)
+                if screen
+                {
+                    discard try .pipelineFor(ref base, .GBuffer, false, deformed, baseOnly: true)
+                }
+
+                if visibility and not .visibilityInGBuffer
+                {
+                    discard try .pipelineFor(ref base, .Visibility, false, deformed, baseOnly: true)
+                }
             }
         }
     }
@@ -570,6 +656,7 @@ internal impl Renderer
         .meshLevelBytes       = 0
         .uploadedTextureBytes = 0
         .clusterPages.releaseAll(.device)
+        .clusterCutReady.reset()
         .clusterTables.release(.device)
         .clusterResidencyDirty = false
         .poolClusterPages      = false

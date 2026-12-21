@@ -123,6 +123,21 @@ impl VisibilityTiles
         }
     }
 
+    mtd adoptPipelines(device: *VulkanDevice)
+    {
+        for index in 3 where not .pipelines[index].isValid()
+        {
+            let text = source(cast(u32, index))
+            .pipelines[index] = device.adoptCompute(desc(text))
+            if not .pipelines[index].isValid()
+            {
+                return
+            }
+        }
+    }
+
+    mtd const ready()->bool => .pipelines[2].isValid()
+
     // Creates the pipelines, once.
     mtd preparePipelines(device: IDevice) fail
     {

@@ -1106,6 +1106,7 @@ impl Renderer
             return
         }
 
+        ClusterCutTables.queuePipelines(device)
         for mode in InstanceCullModes
         {
             let source = instanceCullSource(mode)
@@ -1132,7 +1133,9 @@ impl Renderer
     {
         let features = .device.features()
         let named    = not .visibilityBufferFor(settings) or slots * .cullInstancePrimitives * 2 <= VisibilityPass.MaxCulledIds
+        let shadersReady = not .deferredPipelines or .instanceCullReady.isRaised()
         let active   = settings.gpuCulling and
+                       shadersReady and
                        not picking and
                        named and
                        supportsInstanceCulling(features) and
@@ -1141,6 +1144,8 @@ impl Renderer
                        not picking and
                        .meshStreaming and
                        .meshStreaming.hasClusters and
+                       shadersReady and
+                       (not .deferredPipelines or .clusterCutReady.isRaised()) and
                        .clusterCutFeatures()
         if seeding and
            active and
@@ -1200,7 +1205,8 @@ impl Renderer
     {
         let features = .device.features()
         let samples  = Math.max(.settings.samples, 1)
-        if not .settings.gpuOcclusion or not features.storageTextures or not features.sampledDepth
+        if not .settings.gpuOcclusion or not features.storageTextures or not features.sampledDepth or
+           (.deferredPipelines and not .occlusionPyramidPipeline.isValid())
         {
             return false
         }
@@ -1274,9 +1280,6 @@ impl Renderer
                     let gbuffer    = screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored == 1, false) : PipelineCache.Missing
                     let visibility = .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored == 1, false) : PipelineCache.Missing
 
-                    // The resolve shades the bucket as it shades a CPU draw of the primitive. It is
-                    // asked for with the other passes, so that its permutation cooks with theirs.
-                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
                     if not try .materialPipelineReady(shading, ref .pipelines) or
                        not try .materialPipelineReady(depth, ref .pipelines) or
                        not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -1284,6 +1287,9 @@ impl Renderer
                     {
                         continue
                     }
+
+                    // The resolve shades the bucket as it shades a CPU draw of the primitive.
+                    let candidate = visibility != PipelineCache.Missing and .visibilityStorage(gpu) ? try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false) : PipelineCache.Missing
 
                     var resolve = PipelineCache.Missing
                     if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
@@ -1527,6 +1533,28 @@ impl Renderer
         }
     }
 
+    // A view whose cull is still cooking keeps the CPU instance list.
+    mtd adoptInstanceCullPipelines(device: *VulkanDevice)
+    {
+        for mode, index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
+        {
+            let source = instanceCullSource(mode)
+            .instanceCullPipelines[index] = device.adoptCompute({shaders: {glslCompute: source, name: "instancecull.comp"},
+                                                                pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+            if not .instanceCullPipelines[index].isValid()
+            {
+                break
+            }
+        }
+
+        if device.caps.storageTextures and device.caps.sampledDepth and not .occlusionPyramidPipeline.isValid()
+        {
+            let source = occlusionPyramidSource()
+            .occlusionPyramidPipeline = device.adoptCompute({shaders: {glslCompute: source, name: "hzb.comp"},
+                                                             pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+    }
+
     // Creates the pipelines of the culling pass, once: the reset, then the culling; and with
     // `occludes`, the pipeline that builds the depth pyramid.
     mtd prepareInstanceCullPipelines(occludes: bool) fail
@@ -1536,7 +1564,7 @@ impl Renderer
             try .prepareOcclusionPyramid()
         }
 
-        if .instanceCullPipelines[0].isValid()
+        if .instanceCullPipelines[1].isValid()
         {
             return
         }
@@ -1550,7 +1578,7 @@ impl Renderer
             }
         }
 
-        for mode, index in InstanceCullModes
+        for mode, index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
         {
             let source = instanceCullSource(mode)
             .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: {glslCompute: source, name: "instancecull.comp"}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})

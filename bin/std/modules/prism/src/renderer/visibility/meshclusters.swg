@@ -248,7 +248,25 @@ impl Renderer
     mtd meshPipelineOfKey(key: ShaderKey)->u32 fail
     {
         let found = .meshPipelines.find(key)
-        return found != PipelineCache.Missing ? found : .meshPipelines.add(key, try .compile(key, mesh: true))
+        let index = found != PipelineCache.Missing ? found : .meshPipelines.add(key, try .compile(key, mesh: true))
+        return try .materialPipelineReady(index, ref .meshPipelines, optional: true) ? index : PipelineCache.Missing
+    }
+
+    // A draw must use the same vertex path for its depth, coverage and
+    // shading. Keep indexed draws until all required mesh stages are ready.
+    mtd cameraMeshPipelines(depth, shading, gbuffer, visibility: u32)->{depth, shading, gbuffer, visibility: u32} fail
+    {
+        let missing = PipelineCache.Missing
+        let d = try .meshPipelineFor(depth)
+        let s = try .meshPipelineFor(shading)
+        let g = gbuffer != missing ? try .meshPipelineFor(gbuffer) : missing
+        let v = visibility != missing ? try .meshPipelineFor(visibility) : missing
+        if d == missing or s == missing or (gbuffer != missing and g == missing) or (visibility != missing and v == missing)
+        {
+            return {missing, missing, missing, missing}
+        }
+
+        return {d, s, g, v}
     }
 
     // Reports whether the casters of the shadow views that the GPU cuts take the mesh stages: on a

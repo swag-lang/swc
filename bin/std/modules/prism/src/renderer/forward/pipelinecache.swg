@@ -232,10 +232,12 @@ impl ShaderKey
     // ([[Prism.Renderer.bakeFallbacks]]).
     mtd const fallback()->ShaderKey
     {
-        // The shadow filter uses the transmission bit to select a clear
-        // dielectric instead of the diffuse transmission factor.
-        let filter = .pass() == .ShadowFilter ? cast(u64, MaterialFeatures.Transmission) << FeatureShift : 0
-        let kept = filter |
+        // Both the shadow filter and the pane depth tests distinguish
+        // clear dielectric panes from diffuse or alpha-blended surfaces.
+        let pass = .pass()
+        let pane = pass == .ShadowFilter or (pass == .Transparent and .alphaMode() != .Blend)
+        let transmission = pane ? cast(u64, MaterialFeatures.Transmission) << FeatureShift : 0
+        let kept = transmission |
                    (3_u64 << AlphaShift) |
                    (7_u64 << PassShift) |
                    AlphaCaptureBit |

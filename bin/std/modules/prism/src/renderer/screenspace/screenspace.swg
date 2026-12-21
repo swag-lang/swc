@@ -734,9 +734,36 @@ impl ScreenSpaceLighting
         .prepared       = true
     }
 
+    // Fog is used only when every stage of the selected column layout is ready.
+    mtd const fogReady(slices: u32)->bool
+    {
+        let sharesReach = slices >= FogSharedReachSlices
+        for pipeline, i in .fogPipelines where i == FogTilePipeline or fogSharesReach(i) == sharesReach
+        {
+            if not pipeline.isValid()
+            {
+                return false
+            }
+        }
+
+        return .fogComposePipeline.isValid()
+    }
+
+    mtd const gatherReady(mode: FinalGatherMode)->bool
+    {
+        if mode == .Confidence or mode == .VisibilityError
+        {
+            return .verifyPipeline.isValid()
+        }
+
+        return .gatherPipeline.isValid() and .gatherPlacementPipeline.isValid() and
+               .gatherFilterPipeline.isValid() and .worldGatherPipeline.isValid() and
+               .gatherRefreshPipeline.isValid() and .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
+    }
+
     // Cache each optional pipeline independently. Hardware reflections share the
     // temporal resolve even when screen-space rays are disabled.
-    mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool) fail
+    mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool, interactive: maybe *VulkanDevice = null) fail
     {
         func ensure(device: IDevice, pipeline: *PipelineHandle, name, body: string, defines: string = "") fail
         {
@@ -758,14 +785,32 @@ impl ScreenSpaceLighting
                     continue
                 }
 
-                try ensure(device, ref .fogPipelines[i], "volumetricfog.comp", cast(string, fogBody(i)), define)
+                if not .fogPipelines[i].isValid()
+                {
+                    if interactive
+                    {
+                        let text = source(cast(string, fogBody(i)), define)
+                        .fogPipelines[i] = interactive.adoptCompute({shaders: {glslCompute: text, name: "volumetricfog.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                    }
+                    else
+                    {
+                        try ensure(device, ref .fogPipelines[i], "volumetricfog.comp", cast(string, fogBody(i)), define)
+                    }
+                }
             }
 
             if not .fogComposePipeline.id
             {
                 let composeText = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
-                .fogComposePipeline = try device.createPipeline(fogComposeDesc(fullScreenVertex, composeText))
+                let desc = fogComposeDesc(fullScreenVertex, composeText)
+                .fogComposePipeline = interactive ? interactive.adoptGraphics(desc) : try device.createPipeline(desc)
             }
+        }
+
+        func gatherStage(device: IDevice, interactive: maybe *VulkanDevice, name, text: string)->PipelineHandle fail
+        {
+            let desc = ComputePipelineDesc{shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+            return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
         }
 
         let mode        = settings.diffuse.finalGather
@@ -777,17 +822,19 @@ impl ScreenSpaceLighting
                 if not .gatherPlacementPipeline.id
                 {
                     let text = gatherSource(false, true)
-                    .gatherPlacementPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "gatherplace.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                    .gatherPlacementPipeline = try gatherStage(device, interactive, "gatherplace.comp", text)
                 }
 
                 if not .gatherFilterPipeline.id
                 {
-                    .gatherFilterPipeline = try compute(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
+                    let text = source(cast(string, gatherFilterBody()))
+                    .gatherFilterPipeline = try gatherStage(device, interactive, "gatherfilter.comp", text)
                 }
 
                 if not .worldGatherPipeline.id
                 {
-                    .worldGatherPipeline = try compute(device, "worldgather.comp", cast(string, worldGatherBody()), WorldGatherUpdate)
+                    let text = source(cast(string, worldGatherBody()), WorldGatherUpdate)
+                    .worldGatherPipeline = try gatherStage(device, interactive, "worldgather.comp", text)
                 }
 
                 if not .worldGatherCache.isValid()
@@ -806,7 +853,7 @@ impl ScreenSpaceLighting
                 if not .gatherRefreshPipeline.id
                 {
                     let text = gatherSource(false, false, true)
-                    .gatherRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "gatherrefresh.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                    .gatherRefreshPipeline = try gatherStage(device, interactive, "gatherrefresh.comp", text)
                 }
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
@@ -824,14 +871,19 @@ impl ScreenSpaceLighting
                     .surfaceEntry = try device.createBufferDescriptor(.surfaceCache, 0, 0)
                 }
 
-                try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)], "temporal.comp", cast(string, TemporalSource), GatherTemporal)
+                let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)]
+                if not temporal.isValid()
+                {
+                    let text = source(cast(string, TemporalSource), GatherTemporal)
+                    deref temporal = try gatherStage(device, interactive, "temporal.comp", text)
+                }
             }
 
             let pipeline = diagnostics ? ref .verifyPipeline : ref .gatherPipeline
             if not pipeline.id
             {
                 let text = gatherSource(diagnostics)
-                deref pipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: diagnostics ? "probeverify.comp" : "finalgather.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                deref pipeline = try gatherStage(device, interactive, diagnostics ? "probeverify.comp" : "finalgather.comp", text)
             }
         }
 

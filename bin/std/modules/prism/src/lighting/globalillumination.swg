@@ -475,7 +475,7 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware: bool) fail
+    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware: bool, interactive: maybe *VulkanDevice)->bool fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
         let diffuse  = diffuseTrace(scene)
@@ -494,6 +494,16 @@ impl GlobalIllumination
 
         .traceVariant = .traceRayQuery ? hardware : (diffuse ? ProbeTraceVariant.DiffuseSoftware : .Software)
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
+        if interactive and not pipeline.isValid()
+        {
+            let source = stageSource(traceDefines(.traceRayQuery, diffuse), cast(string, TraceSource), true)
+            deref pipeline = interactive.adoptCompute({shaders: {glslCompute: source, name: "probetrace.comp"}})
+            if not pipeline.isValid()
+            {
+                return false
+            }
+        }
+
         if not pipeline.isValid()
         {
             let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
@@ -544,6 +554,7 @@ impl GlobalIllumination
         .lightingHash        = hash
         .lightingKnown       = true
         .constants.params[3] = cast(f32, .lightingFrame)
+        return true
     }
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.

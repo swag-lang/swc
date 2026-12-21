@@ -319,7 +319,8 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     defer gpu.destroyDescriptor(priorEntry)
     let priorPlacementsEntry = expect gpu.createTextureDescriptor(priorPlacements)
     defer gpu.destroyDescriptor(priorPlacementsEntry)
-    let pipeline = expect TransparentVisibilityPass.createFilterPipeline(gpu)
+    let shader   = TransparentVisibilityPass.filterSource()
+    let pipeline = expect gpu.createComputePipeline(TransparentVisibilityPass.filterDesc(shader))
     defer gpu.destroyPipeline(pipeline)
 
     var commands: CommandList

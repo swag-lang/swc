@@ -58,8 +58,12 @@ internal impl Renderer
 
         if not .streamDepth.isValid()
         {
-            .streamDepth = try .device.createComputePipeline({shaders: {glslCompute: cast(string, StreamingOcclusion.Source), name: "streamingdepth.comp"},
-                                                              pushConstantBytes: cast(u32, #sizeof(StreamingDepthConstants))})
+            .streamDepth = try .optionalCompute({shaders: {glslCompute: cast(string, StreamingOcclusion.Source), name: "streamingdepth.comp"},
+                                                 pushConstantBytes: cast(u32, #sizeof(StreamingDepthConstants))})
+            if not .streamDepth.isValid()
+            {
+                return null
+            }
         }
 
         return catch .viewState.occlusion.capture(.device, world, frame, camera) as error
@@ -81,7 +85,7 @@ internal impl Renderer
     // The jobs write only the renderer's draw lists, its light grid and its shadow views, which
     // the passes of the frame before no longer read ([[Prism.Renderer.holdDraws]]), and leave
     // their results in `viewPreparation`.
-    mtd scheduleViewPreparation(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, picking: bool)->PreparationJobs
+    mtd scheduleViewPreparation(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, picking, gpuCulling: bool)->PreparationJobs
     {
         let renderer = me
         let profiler = ref .frameProfiler
@@ -98,6 +102,7 @@ internal impl Renderer
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
+            renderer.restoreEvictedSeedDraws(world, frame)
             renderer.expandClusterDraws(world, frame.viewProjection, frame.gpuClusters)
             try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
             renderer.cullOccludedDraws(world, frame, picking)
@@ -136,7 +141,7 @@ internal impl Renderer
 
                 // The GPU culls the casters of the primitives it culls for the camera, and seeds the
                 // cut of the casters of those whose camera views it seeds.
-                let onGpu = .cullFilter(ref request.settings, picking, world.slotCount()).active and request.settings.gpuShadowCulling
+                let onGpu = gpuCulling and request.settings.gpuShadowCulling
                 let seeds = frame.clusterSeeds
                 let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu, seeds|(job)
                 {
@@ -493,6 +498,24 @@ internal impl Renderer
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
+        if let device = .deferredPipelines where supportsInstanceCulling(device.caps)
+        {
+            .adoptInstanceCullPipelines(device)
+            if .instanceCullPipelines[1].isValid()
+            {
+                discard .instanceCullReady.raise()
+            }
+
+            if .meshStreaming and .clusterCutFeatures() and not .clusterTables.ready()
+            {
+                .clusterTables.adoptPipelines(device)
+                if .clusterTables.ready()
+                {
+                    discard .clusterCutReady.raise()
+                }
+            }
+        }
+
         if let vulkan = .deferredPipelines where not vulkan.accelerationWarmupBottoms and
                                                  .meshStreaming and
                                                  .rayStructures.isBuilt() and

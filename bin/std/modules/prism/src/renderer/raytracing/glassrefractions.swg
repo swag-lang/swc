@@ -38,10 +38,9 @@ impl GlassRefractionPass
         return result
     }
 
-    func createPipeline(device: IDevice)->PipelineHandle fail
+    func pipelineDesc(source: string)->ComputePipelineDesc
     {
-        let source = GlassRefractionPass.source()
-        return try device.createComputePipeline({shaders: {glslCompute: source, name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+        return {shaders: {glslCompute: source, name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32)

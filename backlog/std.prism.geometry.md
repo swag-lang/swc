@@ -751,10 +751,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   excludes the instance from CPU draws. The later GPU cut omits
   its no-longer-resident root and does not create its classic
   fallback bucket, so a visible mesh can disappear for the
-  transition frame despite a drawable classic proxy.
-- Next: evict a complete root between two frames at a fixed
-  camera. Check seed validity before excluding CPU draws, or
-  retain a classic fallback for seeds whose roots left.
+  transition frame despite a drawable classic proxy. The camera
+  now restores the classic draw before building its lists. The
+  focused mesh-cut test evicts a root held by the previous seed
+  set and requires the CPU draw to return.
+- Next: verify continuous coverage in the full Vulkan frame and
+  apply the equivalent recovery to seeded shadow casters.
 - Done when: coverage stays continuous through root eviction and
   re-admission, including overlapped frames and shadow casters.
 - Related: std.prism.geometry.006, std.prism.streaming.014

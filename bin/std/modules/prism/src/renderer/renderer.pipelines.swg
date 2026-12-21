@@ -151,7 +151,7 @@ internal impl Renderer
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
     // page of the page pool ([[ClusterPagePool]]).
-    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false)->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false)->u32 fail
     {
         // A joint capture has a single pipeline and readiness state for both consumers.
         let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
@@ -230,66 +230,89 @@ internal impl Renderer
         if pass == .Shadow and .activeView.isValid()
         {
             let cache = ref .viewState.shadowPipelines
-            let index = cache.find(key)
-            let exact = index != PipelineCache.Missing ? index : cache.add(key, try .compile(key))
-            return try .drawableMaterial(cache, key, exact)
+            return try .drawableMaterial(cache, key, cache.find(key), baseOnly)
         }
 
         let previous = gpu.pipelines[slot]
         if previous != PipelineCache.Missing and .pipelines.key(previous).bits == key.bits
         {
-            return try .drawableMaterial(ref .pipelines, key, previous)
+            return try .drawableMaterial(ref .pipelines, key, previous, baseOnly)
         }
 
-        var index = .pipelines.find(key)
-        if index == PipelineCache.Missing
+        let index = try .drawableMaterial(ref .pipelines, key, .pipelines.find(key), baseOnly)
+        if .pipelines.key(index).bits == key.bits
         {
-            index = .pipelines.add(key, try .compile(key))
+            gpu.pipelines[slot] = index
         }
 
-        // Keep the exact handle in the primitive until its cook is published.
-        gpu.pipelines[slot] = index
-        return try .drawableMaterial(ref .pipelines, key, index)
+        return index
     }
 
-    // Share one neutral pipeline across materials with the same vertex inputs,
-    // coverage and raster state. Visibility resolve already has a forward path.
-    mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32)->u32 fail
+    // Build the shared drawable variant before adding exact material permutations
+    // to the worker queue. Otherwise a cold scene can show only its sky while
+    // resident geometry waits behind many expensive cooks.
+    mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32, baseOnly: bool)->u32 fail
     {
+        let missing = PipelineCache.Missing
         if not .deferredPipelines or not .deferredPipelines.options.shaderFallbacks or
-           key.pass() == .VisibilityResolve or try .materialPipelineReady(exact, cache, optional: true)
+           not ShaderKey.samplesOf(key.bits) or key.pass() == .VisibilityResolve
+        {
+            return exact != missing ? exact : cache.add(key, try .compile(key))
+        }
+
+        if exact != missing and try .materialPipelineReady(exact, cache, optional: true)
         {
             return exact
         }
 
-        var neutral = key.fallback()
-        neutral.bits |= ShaderKey.NeutralBit | (key.bits & (ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | ShaderKey.SamplesMask))
-        let ready = cache.find(neutral)
-        if ready != PipelineCache.Missing
+        let shader = key.fallback()
+        let state  = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | ShaderKey.SamplesMask
+        // Use the same entry before and after the image becomes resident.
+        // Its shader reads coverage through the material table, so a new
+        // sampled texture does not invalidate this already drawable pipeline.
+        let neutral = ShaderKey{shader.bits | (key.bits & state)}
+        var fallback = cache.find(neutral)
+        if fallback == missing
         {
-            return ready
+            let pipeline = ShaderKey{neutral.bits | ShaderKey.NeutralBit}
+            fallback = cache.add(neutral, try .compile(pipeline, essential: true))
         }
 
-        let activity = .deferredPipelines.shaderCache.viewActivity
-        let ticket   = beginViewPipeline(activity, MaterialPipelineNames[cast(u64, key.pass())])
-        defer #fail endViewPipeline(activity, ticket, false)
-        defer #nofail endViewPipeline(activity, ticket, true)
-        return cache.add(neutral, try .compile(neutral))
+        if neutral.bits == key.bits
+        {
+            return fallback
+        }
+
+        let neutralPipeline = try .deferredPipelines.pipeline(cache.handle(fallback))
+        if not neutralPipeline.cookError.isEmpty() and neutralPipeline.stageError
+        {
+            return exact != missing ? exact : cache.add(key, try .compile(key))
+        }
+
+        if not baseOnly and exact == missing and try .materialPipelineReady(fallback, cache, optional: true)
+        {
+            discard cache.add(key, try .compile(key))
+        }
+
+        return fallback
     }
 
     // Creates the forward pipeline of `pipelineKey`.
     //
     // Interactive Vulkan views queue the variant for its attachments. Devices using fallbacks
     // can draw from a baked neutral shader pair ([[ShaderKey.fallback]]).
-    mtd compile(pipelineKey: ShaderKey, mesh = false)->PipelineHandle fail
+    mtd compile(pipelineKey: ShaderKey, mesh = false, essential = false)->PipelineHandle fail
     {
         let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
-        let immediate       = key.has(ShaderKey.NeutralBit)
-        let shaders         = .forwardShaders(immediate ? key.fallback() : key, mesh)
+        let neutralLayout = (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
+        let fallbackOnly  = key.has(ShaderKey.NeutralBit) or
+                            (mesh and neutralLayout and (.deferredPipelines?.options.shaderFallbacks orelse false))
+        let queue          = deferredSamples != 0
+        let shaders        = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh)
         var neutral: ShaderTexts
-        if not mesh and not immediate and key.fallback().bits != key.bits
+        if not mesh and not fallbackOnly and key.fallback().bits != key.bits
         {
             neutral = .forwardShaders(key.fallback())
         }
@@ -405,28 +428,45 @@ internal impl Renderer
         }
 
         // The mesh permutation fetches its vertices itself, from the cluster records
-        // (shaders/meshclusters.glsl), and is created at once.
+        // (shaders/meshclusters.glsl). Indexed draws cover its preparation.
         if mesh
         {
             desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]}
             desc.fallback          = {}
             desc.attributes        = []
             desc.pushConstantBytes = #sizeof(MeshForwardConstants)
-            return try .device.createPipeline(desc)
+            return .deferredPipelines ? try .deferredPipelines.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
         }
 
         if key.has(ShaderKey.DeformedBit)
         {
             var storage: DeformedPipelineDesc
             let prepared = .deformation.preparePipeline(desc, ref storage)
-            return deferredSamples and not immediate ? try .deferredPipelines!.queueMaterialPipeline(prepared) : try .device.createPipeline(prepared)
+            return queue ? try .deferredPipelines!.queueMaterialPipeline(prepared, essential) : try .device.createPipeline(prepared)
         }
 
-        return deferredSamples and not immediate ? try .deferredPipelines!.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
+        return queue ? try .deferredPipelines!.queueMaterialPipeline(desc, essential) : try .device.createPipeline(desc)
+    }
+
+    // Keep an optional effect on its existing fallback while its shader cooks.
+    mtd optionalCompute(desc: ComputePipelineDesc)->PipelineHandle fail
+    {
+        if let device = .deferredPipelines
+        {
+            return device.adoptCompute(desc)
+        }
+
+        return try .device.createComputePipeline(desc)
     }
 
     mtd materialPipelineReady(index: u32, cache: *const PipelineCache, optional = false)->bool fail
     {
+        if optional and .deferredPipelines and index != PipelineCache.Missing and
+           cache.key(index).pass() == .VisibilityResolve and not .visibilityTiles.ready()
+        {
+            return false
+        }
+
         return not .deferredPipelines or
                index == PipelineCache.Missing or
                try .deferredPipelines.materialPipelineReady(cache.handle(index), optional)

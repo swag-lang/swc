@@ -38,6 +38,8 @@ struct VulkanCookJob
 {
     device:    maybe *VulkanDevice
     pipeline:  u32        // Handle of the pipeline the result replaces.
+    task:      String
+    mesh:      String
     vertex:    String     // The stages, as the device compiles them.
     fragment:  String
     fallback:  VulkanShaderText     // Baked stages for a program that cannot compile shaders.
@@ -48,6 +50,7 @@ struct VulkanCookJob
     stageError: bool     // Shader source or compilation failed before Vulkan pipeline creation.
     cancelled: bool       // The pipeline was destroyed while its shaders cooked.
     deferred:  bool       // The handle has no live pipeline before this job finishes.
+    essential: bool       // The draw cannot use a material fallback before this cook.
     work:      Swag.Work
 }
 
@@ -153,7 +156,17 @@ impl VulkanCookJob
                 return
             }
 
-            .result = catch device.buildPipeline(ref .state, ref stages.vertex, ref stages.fragment) as failure
+            catch
+            {
+                if .mesh.count
+                {
+                    .result = try device.buildMeshPipeline(ref .state, ref stages.task, ref stages.mesh, ref stages.fragment)
+                }
+                else
+                {
+                    .result = try device.buildPipeline(ref .state, ref stages.vertex, ref stages.fragment)
+                }
+            } as failure
             {
                 .error = Errors.message(failure)
                 return
@@ -178,8 +191,21 @@ impl VulkanCookJob
         }
     }
 
-    private mtd loadStages(device: *VulkanDevice)->{vertex, fragment: Array!{u32}} fail
+    private mtd loadStages(device: *VulkanDevice)->{vertex, fragment, task, mesh: Array!{u32}} fail
     {
+        if .mesh.count
+        {
+            var stages: #returntype
+            if .task.count
+            {
+                stages.task = try device.loadStage(device.stageSource(.task, .Task, "task"), .state.name, blocking: false)
+            }
+
+            stages.mesh = try device.loadStage(device.stageSource(.mesh, .Mesh, "mesh"), .state.name, blocking: false)
+            stages.fragment = try device.loadStage(device.stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false)
+            return stages
+        }
+
         let vertex   = device.stageSource(.vertex, .Vertex, "vertex")
         let fragment = device.stageSource(.fragment, .Fragment, "fragment")
         if .fallback.vertex.count
@@ -188,14 +214,14 @@ impl VulkanCookJob
             var knownFragment = device.shaderCache.find(fragment)
             if knownVertex.origin != .Missing and knownFragment.origin != .Missing
             {
-                return {#move knownVertex.words, #move knownFragment.words}
+                return {#move knownVertex.words, #move knownFragment.words, {}, {}}
             }
 
             return {try device.loadStage(device.stageSource(.fallback.vertex, .Vertex, "fallback-vertex"), .state.name, blocking: false),
-                    try device.loadStage(device.stageSource(.fallback.fragment, .Fragment, "fallback-fragment"), .state.name, blocking: false)}
+                    try device.loadStage(device.stageSource(.fallback.fragment, .Fragment, "fallback-fragment"), .state.name, blocking: false), {}, {}}
         }
 
-        return {try device.loadStage(vertex, .state.name, blocking: false), try device.loadStage(fragment, .state.name, blocking: false)}
+        return {try device.loadStage(vertex, .state.name, blocking: false), try device.loadStage(fragment, .state.name, blocking: false), {}, {}}
     }
 }
 
@@ -312,24 +338,29 @@ public impl VulkanDevice
     // creation reports the error.
     mtd preparePipeline(desc: PipelineDesc)
     {
+        discard .queueGraphicsPipeline(desc)
+    }
+
+    private mtd queueGraphicsPipeline(desc: PipelineDesc)->maybe *VulkanPreparedPipeline
+    {
         if not desc.shaders.name.count or
            not desc.shaders.glslVertex.count or
            not desc.shaders.glslFragment.count
         {
-            return
+            return null
         }
 
         var state = catch .pipelineState(desc)
         {
-            return
+            return null
         }
 
         var vertex   = vulkanSource(desc.shaders.glslVertex, .prelude)
         var fragment = vulkanSource(desc.shaders.glslFragment, .prelude)
         let key      = preparedKey(vertex, fragment, desc.shaders.name)
-        if .findPrepared(false, key, state)
+        if let existing = .findPrepared(false, key, state)
         {
-            return
+            return existing
         }
 
         let job = .newPrepared(false, key)
@@ -338,6 +369,7 @@ public impl VulkanDevice
         job.state    = #move state
         .queuePrepared(job)
         .startPrepared()
+        return job
     }
 
     // Starts building the compute pipeline of `desc` on the shared task pool, for a creation
@@ -370,6 +402,41 @@ impl VulkanDevice
         .queuePrepared(job)
         .startPrepared()
         return job
+    }
+
+    // Take only a completed result. A miss never waits on the worker
+    // and never falls through to synchronous compilation.
+    mtd adoptCompute(desc: ComputePipelineDesc)->PipelineHandle => .adoptPrepared(.queueComputePipeline(desc))
+
+    mtd adoptGraphics(desc: PipelineDesc)->PipelineHandle => .adoptPrepared(.queueGraphicsPipeline(desc))
+
+    private mtd adoptPrepared(job: maybe *VulkanPreparedPipeline)->PipelineHandle
+    {
+        if not job
+        {
+            return {}
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref .preparedLock)
+            if not job.started or job.work.isPending() or not job.built
+            {
+                return {}
+            }
+
+            for index in .preparedJobs.count where .preparedJobs[index] == job
+            {
+                .preparedJobs.removeAt(index)
+                break
+            }
+        }
+
+        let pipeline = .addPipeline(#move job.result)
+        job.built = false
+        Memory.delete(job)
+        .counters.adoptedPipelines += 1
+        return pipeline
     }
 
     // Checks whether a frame can adopt the native compute pipeline without waiting or compiling.
@@ -480,6 +547,16 @@ impl VulkanDevice
         return null
     }
 
+    mtd beginPipelineWork(operation: string)->ProfileWork
+    {
+        if let profile = .pipelineProfile where profile.isRecording()
+        {
+            return profile.beginWork(operation)
+        }
+
+        return {}
+    }
+
     // Takes the pipeline prepared with stages `key` and `state`, waiting for its job when it is
     // still running; nothing when none was prepared, or when it could not be built.
     mtd takePrepared(compute: bool, key: u64, state: maybe *const VulkanPipelineState)->{found: bool, pipeline: VulkanPipeline}
@@ -506,7 +583,9 @@ impl VulkanDevice
         if started and job.work.isPending()
         {
             .counters.awaitedPipelines += 1
+            let waiting = .beginPipelineWork("Wait for pipeline cook")
             job.work.wait()
+            waiting.finish(asset: job.state.name)
         }
 
         if job.built
@@ -661,19 +740,22 @@ impl VulkanDevice
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on the cook
     // thread.
-    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string, deferred = false, fallback: VulkanShaderText = {})
+    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string, deferred = false, fallback: VulkanShaderText = {}, task: string = "", mesh: string = "", essential = false)
     {
         let job = Memory.new!{VulkanCookJob}()
         job.device   = me
         job.pipeline = pipeline
+        job.task     = task
+        job.mesh     = mesh
         job.vertex   = vertex
         job.fragment = fragment
         job.state    = #move state
         job.deferred = deferred
+        job.essential = essential
         job.fallback = fallback
         .cookJobs.add(job)
         reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
-        job.work.submit(func|job|() { job.run() }, .Background, ref .cookThread)
+        job.work.submit(func|job|() { job.run() }, .Background, job.essential ? ref .baseCookThread : ref .cookThread)
     }
 
     // Swaps in the pipelines whose shaders cooked, at the start of a submission: no compilation
@@ -708,7 +790,7 @@ impl VulkanDevice
                 if missing
                 {
                     reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
-                    job.work.submit(func|job|() { job.run() }, .Background, ref .cookThread)
+                    job.work.submit(func|job|() { job.run() }, .Background, job.essential ? ref .baseCookThread : ref .cookThread)
                     index += 1
                     continue
                 }
@@ -739,12 +821,26 @@ impl VulkanDevice
     }
 
     // Reserves a handle whose shaders and stated attachment variant are built by the cook thread.
-    mtd queueMaterialPipeline(desc: PipelineDesc)->PipelineHandle fail
+    mtd queueMaterialPipeline(desc: PipelineDesc, essential = false)->PipelineHandle fail
     {
         try desc.shaders.checkName()
         var state = try .pipelineState(desc)
         Swag.assert(state.variants.count == 1)
-        let vertex   = try .stageText(desc.shaders.glslVertex)
+        var vertex, task, mesh: String
+        if desc.shaders.glslMesh.count
+        {
+            if desc.shaders.glslTask.count
+            {
+                task = try .meshStageText(desc.shaders.glslTask)
+            }
+
+            mesh = try .meshStageText(desc.shaders.glslMesh)
+        }
+        else
+        {
+            vertex = try .stageText(desc.shaders.glslVertex)
+        }
+
         let fragment = try .stageText(desc.shaders.glslFragment)
         var fallback: VulkanShaderText
         if not .shaderCache.canCompile() and
@@ -757,7 +853,7 @@ impl VulkanDevice
 
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
         .pipelines[id - 1].live = true
-        .queueCook(id, #move state, vertex, fragment, deferred: true, fallback: fallback)
+        .queueCook(id, #move state, vertex, fragment, deferred: true, fallback: fallback, task: task, mesh: mesh, essential: essential)
         return {id}
     }
 
@@ -828,6 +924,7 @@ impl VulkanDevice
 
         .cookJobs.clear()
         .cookThread.close()
+        .baseCookThread.close()
     }
 
     // Destroys the objects of `owned` once the GPU no longer uses them.

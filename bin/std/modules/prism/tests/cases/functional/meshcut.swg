@@ -85,3 +85,34 @@ private impl Renderer
         }
     }
 }
+
+// A root can retire after the camera's instance filter has been built.
+#test
+{
+    var scene = texturedSquares(1, {})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    renderer.cullPrimitives[0] = false
+    let streaming = MeshStreaming.create(null, false)
+    renderer.meshStreaming = streaming
+    streaming.meshes.resize(1)
+    streaming.byPrimitive.add(0)
+    let mesh = ref streaming.meshes[0]
+    mesh.pack = Memory.new!{Streaming.Pack.Source}()
+    mesh.levels.add(StreamedMeshLevel{indexCount: 6, bytes: 32})
+    mesh.clusters.groups.add(MeshClusterGroup{childCount: 1, bytes: 16})
+    mesh.clusters.clusters.add(MeshCluster{resident: true, place: {chunk: 0}})
+    var seeds = ClusterSeedSet{count: 1}
+    seeds.seeds.add(true)
+    let frame = CameraFrame{clusterSeeds: ref seeds}
+    Swag.require(renderer.seedsClusterCut(0))
+    renderer.restoreEvictedSeedDraws(ref world, ref frame)
+    Swag.require(renderer.drawItems.isEmpty())
+
+    mesh.clusters.clusters[0].resident = false
+    renderer.restoreEvictedSeedDraws(ref world, ref frame)
+    Swag.require(renderer.drawItems.count == 1 and renderer.drawItems[0].primitive == 0)
+}

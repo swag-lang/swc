@@ -109,6 +109,20 @@ internal impl Renderer
         .pointLightsOnly     = pointLightsOnly
         .visibilityFrame     = .supportsVisibilityBuffer()
         .visibilityInGBuffer = screenSpace and .visibilityFrame and .device.features().maxColorImages >= 4
+        if let device = .deferredPipelines where .visibilityFrame
+        {
+            if device.caps.compute and not .visibilityTiles.ready()
+            {
+                .visibilityTiles.adoptPipelines(device)
+            }
+
+            if not .visibilityInGBuffer and .settings.softwareRaster and device.caps.compute and
+               device.caps.indirect and device.caps.fragmentInt64Atomics and not .visibilityRaster.ready()
+            {
+                .visibilityRaster.adoptPipelines(device)
+            }
+        }
+
         let softwareRaster = .visibilityFrame and not .visibilityInGBuffer and .softwareRasterFor(ref .settings)
         .meshFrame = .meshClustersFor(ref .settings)
 
@@ -142,11 +156,6 @@ internal impl Renderer
             let gbuffer    = not transparent and screenSpace ? try .pipelineFor(gpu, .GBuffer, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
             let visibility = not transparent and .visibilityFrame ? try .pipelineFor(gpu, .Visibility, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
 
-            // The resolve shades the draws whose triangles it can fetch: those of an undeformed
-            // primitive, out of a cell fade, whatever level of detail draws them. It is asked for
-            // with the other passes, so that its permutation cooks with theirs and not only once
-            // they are ready.
-            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false) : PipelineCache.Missing
             if not try .materialPipelineReady(shading, ref .pipelines) or
                not try .materialPipelineReady(depth, ref .pipelines) or
                not try .materialPipelineReady(gbuffer, ref .pipelines) or
@@ -154,6 +163,12 @@ internal impl Renderer
             {
                 continue
             }
+
+            // The resolve shades the draws whose triangles it can fetch: those of an undeformed
+            // primitive, out of a cell fade, whatever level of detail draws them. It is asked for
+            // with the other passes, so that its permutation cooks with theirs and not only once
+            // they are ready.
+            let resolve = visibility != PipelineCache.Missing and not deformed and cellFade == 0 ? try .pipelineFor(gpu, .VisibilityResolve, mirrored, false) : PipelineCache.Missing
 
             if pageLevel != NoLevel
             {
@@ -196,17 +211,11 @@ internal impl Renderer
                .meshLevels[level].indexCount <= MeshClusterTable.MaxIndices
             {
                 let state = .drawPipelines.backPtr()
-                state.meshDepth   = try .meshPipelineFor(depth)
-                state.meshShading = try .meshPipelineFor(shading)
-                if gbuffer != PipelineCache.Missing
-                {
-                    state.meshGBuffer = try .meshPipelineFor(gbuffer)
-                }
-
-                if visibility != PipelineCache.Missing
-                {
-                    state.meshVisibility = try .meshPipelineFor(visibility)
-                }
+                let stages = try .cameraMeshPipelines(depth, shading, gbuffer, visibility)
+                state.meshDepth      = stages.depth
+                state.meshShading    = stages.shading
+                state.meshGBuffer    = stages.gbuffer
+                state.meshVisibility = stages.visibility
             }
 
             // The resolve shades the draws whose triangles it can fetch: the buffers of an

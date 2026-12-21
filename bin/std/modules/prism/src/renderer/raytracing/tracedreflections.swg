@@ -186,6 +186,39 @@ impl TracedReflections
         }
     }
 
+    func adoptGlass(device: *VulkanDevice)->PipelineHandle
+    {
+        let source = glassSource()
+        return device.adoptCompute({shaders: {glslCompute: source, name: "tracedreflections.glass.comp"},
+                                    pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))})
+    }
+
+    mtd adoptPipelines(device: *VulkanDevice)->bool
+    {
+        if not .tracePipeline.isValid()
+        {
+            let source = traceSource()
+            .tracePipeline = device.adoptCompute({shaders: {glslCompute: source, name: "tracedreflections.trace.comp"},
+                                                   pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+        }
+
+        if not .resolvePipeline.isValid()
+        {
+            let source = screenSource(cast(string, ResolveSource))
+            .resolvePipeline = device.adoptCompute({shaders: {glslCompute: source, name: "tracedreflections.resolve.comp"},
+                                                     pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+
+        if not .composePipeline.isValid()
+        {
+            let source = screenSource(cast(string, ComposeSource))
+            .composePipeline = device.adoptCompute({shaders: {glslCompute: source, name: "tracedreflections.compose.comp"},
+                                                     pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+
+        return .tracePipeline.isValid() and .resolvePipeline.isValid() and .composePipeline.isValid()
+    }
+
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
     {
         let source = glassSource()
@@ -203,17 +236,21 @@ impl TracedReflections
 
             // The trace starts with the traced scene, whose push constants it shares, and reads
             // the probe volume; the other passes are screen-space passes.
-            let trace = traceSource()
-            .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace, name: "tracedreflections.trace.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
-
-            func compute(device: IDevice, name, body: string)->PipelineHandle fail
+            if not .tracePipeline.isValid()
             {
-                let source = TracedReflections.screenSource(body)
-                return try device.createComputePipeline({shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                let trace = traceSource()
+                .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace, name: "tracedreflections.trace.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+
+                func compute(device: IDevice, name, body: string)->PipelineHandle fail
+                {
+                    let source = TracedReflections.screenSource(body)
+                    return try device.createComputePipeline({shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+                }
+
+                .resolvePipeline = try compute(device, "tracedreflections.resolve.comp", cast(string, ResolveSource))
+                .composePipeline = try compute(device, "tracedreflections.compose.comp", cast(string, ComposeSource))
             }
 
-            .resolvePipeline = try compute(device, "tracedreflections.resolve.comp", cast(string, ResolveSource))
-            .composePipeline = try compute(device, "tracedreflections.compose.comp", cast(string, ComposeSource))
             .parameters      = try device.createBuffer(BufferDesc{size: #sizeof(TracedReflectionParameters), usage: .Storage}, [])
             .parameterEntry  = try device.createBufferDescriptor(.parameters, 0, #sizeof(TracedReflectionParameters))
             .prepared        = true

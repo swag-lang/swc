@@ -52,18 +52,16 @@ impl TransparentVisibilityPass
         return result
     }
 
-    func createPipeline(device: IDevice)->PipelineHandle fail
+    func pipelineDesc(source: string)->ComputePipelineDesc
     {
-        let source = TransparentVisibilityPass.traceSource()
-        return try device.createComputePipeline({shaders: {glslCompute: source, name: "transparentvisibility.comp"},
-                                                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+        return {shaders: {glslCompute: source, name: "transparentvisibility.comp"},
+                                                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
-    func createFilterPipeline(device: IDevice)->PipelineHandle fail
+    func filterDesc(source: string)->ComputePipelineDesc
     {
-        let source = TransparentVisibilityPass.filterSource()
-        return try device.createComputePipeline({shaders: {glslCompute: source, name: "transparentvisibility.filter.comp"},
-                                                 pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        return {shaders: {glslCompute: source, name: "transparentvisibility.filter.comp"},
+                                                 pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool)

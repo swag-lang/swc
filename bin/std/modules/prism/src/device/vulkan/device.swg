@@ -175,7 +175,9 @@ struct VulkanDevice
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
-    cookThread:        Swag.Executor     // Where the shaders of fallback pipelines cook, one at a time.
+    cookThread:        Swag.Executor     // Cooks exact material permutations off the device thread.
+    baseCookThread:    Swag.Executor     // The first drawable variants bypass the exact cook queue.
+    pipelineProfile:   maybe *ProfileSnapshot
     cookJobs:          Array!{*VulkanCookJob}
     preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
     preparedLock:      Swag.Mutex     // Guards which prepared jobs started, and the jobs on the pool.
@@ -242,6 +244,7 @@ impl VulkanDevice
         Memory.clear(result, #sizeof(VulkanDevice))
         defer #fail VulkanDevice.close(result)
         result.options          = options
+        result.pipelineProfile  = profile
         result.parallelCommands = ParallelEncodeCommands
         result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
         var stageStart = profile ? snapshotNow() : 0
@@ -945,6 +948,7 @@ internal impl VulkanDevice
 
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
         .cookThread.start("Prism Shader", .Background)
+        .baseCookThread.start("Prism Base Shader", .Background)
         .imageExecutor.start("Prism Upload")
     }
 

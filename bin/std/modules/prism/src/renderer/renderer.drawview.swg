@@ -186,7 +186,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, cast(string, FullScreenShader), ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy)
+            try .screenSpace.prepareEffects(.device, cast(string, FullScreenShader), ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -582,14 +582,18 @@ internal impl Renderer
             {
                 if not me.transparentVisibilityPipeline.isValid()
                 {
-                    me.transparentVisibilityPipeline = try TransparentVisibilityPass.createPipeline(me.device)
+                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc(TransparentVisibilityPass.traceSource()))
                 }
 
                 if not me.transparentVisibilityFilterPipeline.isValid()
                 {
-                    me.transparentVisibilityFilterPipeline = try TransparentVisibilityPass.createFilterPipeline(me.device)
+                    me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc(TransparentVisibilityPass.filterSource()))
                 }
+            }
 
+            if not d.blendVisibility.isEmpty() and d.top.isValid() and
+               me.transparentVisibilityPipeline.isValid() and me.transparentVisibilityFilterPipeline.isValid()
+            {
                 let spacing            = me.globalIllumination.volume.spacing[0]
                 let occlusion          = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
                 let temporalVisibility = d.antiAliasing or d.temporalUpscaling
@@ -641,12 +645,14 @@ internal impl Renderer
                 }
             }
 
-            if d.reflects and d.transmits and me.settings.tracedReflections.distance > 0
+            let glass = d.reflects and d.transmits and me.settings.tracedReflections.distance > 0
+            if glass and not me.glassReflectionPipeline.isValid()
             {
-                if not me.glassReflectionPipeline.isValid()
-                {
-                    me.glassReflectionPipeline = try TracedReflections.createGlassPipeline(me.device)
-                }
+                me.glassReflectionPipeline = me.deferredPipelines ? TracedReflections.adoptGlass(me.deferredPipelines) : try TracedReflections.createGlassPipeline(me.device)
+            }
+
+            if glass and me.glassReflectionPipeline.isValid()
+            {
 
                 let volume      = d.probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
                 let localLights = try me.glassReflectionLights.prepare(me.device, me.rayScene.frameLocalLights.toSlice())
@@ -770,6 +776,7 @@ internal impl Renderer
         return d.screenSpace and
                not d.neutral and
                .settings.volumetricFog.enabled and
+               .screenSpace.fogReady(.settings.volumetricFog.slices) and
                .device.features().volumeTextures
     }
 
@@ -1274,7 +1281,8 @@ internal impl Renderer
                 }
 
                 let preview = me.awaitsStreamedAcceleration()
-                if preview and screenSettings.diffuse.finalGather == .Adaptive
+                if (preview and screenSettings.diffuse.finalGather == .Adaptive) or
+                   not me.screenSpace.gatherReady(screenSettings.diffuse.finalGather)
                 {
                     screenSettings.diffuse.finalGather = .Off
                 }
@@ -1757,13 +1765,13 @@ internal impl Renderer
             {
                 let volume = me.glassRefractionRegion(d.world, d.frame.viewProjection, d.width, d.height)
                 let region = volume.region
-                if not region.isEmpty()
+                if not region.isEmpty() and not me.glassRefractionPipeline.isValid()
                 {
-                    if not me.glassRefractionPipeline.isValid()
-                    {
-                        me.glassRefractionPipeline = try GlassRefractionPass.createPipeline(me.device)
-                    }
+                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(GlassRefractionPass.source()))
+                }
 
+                if not region.isEmpty() and me.glassRefractionPipeline.isValid()
+                {
                     let strength    = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
                     deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,

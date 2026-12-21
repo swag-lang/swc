@@ -315,6 +315,8 @@ impl VulkanDevice
         }
 
         .counters.variantMisses += 1
+        let cookingWork = .beginPipelineWork("Create attachment variant")
+        defer cookingWork.finish(asset: pipeline.name)
         return try .createVariant(pipeline, colors, samples, depth)
     }
 

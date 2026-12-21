@@ -1012,19 +1012,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   residency is published.
 - Related: std.prism.streaming.001, std.prism.streaming.003
 
-### std.prism.streaming.016 — Choose a consistent upload format for streamed KTX2 mips
+### std.prism.streaming.016 — Use one planned and decoded format for streamed KTX2 mips
 
-- Evidence: `appendLevel` selects native blocks or RGBA8 separately for
-  each mip. A bottom-up BC1 texture with heights 8, 4, 2 and 1 can
-  turn the first two levels in block form only. The tail decode then
-  sees both formats and rejects the texture even though every level
-  can be decoded.
-- Next: choose the representation for the entire chain before publishing
-  its tail, as the eager importer does. Compare eager and deferred loads
-  of an asymmetric, bottom-up texture at each mip, and retain a
-  top-down native-block control.
-- Done when: the whole streamed chain uploads with one format and
-  renders the same orientation as eager loading at every mip.
+- Evidence: `appendLevel` selects native blocks or RGBA8 separately
+  for each mip. A bottom-up BC1 tail can mix block-compatible and
+  decoded levels and reject the combined result. Before publication,
+  `expectedFormat` can also budget a BC4 image used as color at
+  eight bytes per block even when the decode must deliver RGBA8.
+- Next: choose the representation for the entire chain before
+  requesting levels and use it to estimate residency. Compare eager
+  and deferred loading of bottom-up BC1, native top-down BC1 and a
+  BC4 color binding that requires decoding.
+- Done when: all streamed mips agree with eager orientation and
+  the pre-admission byte costs match the delivered format.
 - Related: std.prism.streaming.001
 
 ### std.prism.streaming.017 — Read back only measured instance demand

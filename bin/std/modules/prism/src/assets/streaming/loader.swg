@@ -262,6 +262,7 @@ struct LoadEntry
     sequence:           u64
     heapIndex:          u64
     cancelled:          AtomicFlag     // Raised once no holder remains.
+    sourceSubmitted:    bool           // Whether this selected read reached its source.
     live:               bool
     failOnRead:         bool               // A dependency failed while the read was with the source.
     staged:             StagingBlock       // Staging memory the read lands in.
@@ -1018,11 +1019,12 @@ private impl Loader
             released()
         }
 
-        entry.releaseDestination = null
-        entry.read.decompressed  = false
-        entry.read.checkInPlace  = false
+        entry.releaseDestination   = null
+        entry.read.decompressed    = false
+        entry.read.checkInPlace    = false
         entry.read.skipChunkHashes = false
-        entry.read.failed        = false
+        entry.read.failed          = false
+        entry.sourceSubmitted      = false
         entry.read.error.clear()
         entry.read.stored.free()
         entry.read.chunks.free()
@@ -1374,22 +1376,34 @@ private impl Loader
         while remaining.count
         {
             let source = unwrap (cast(*LoadEntry, unwrap remaining[0].owner)).source
-            var group:  Array!{*Read}
-            var others: Array!{*Read}
+            var group, others, cancelled: Array!{*Read}
             for read in remaining
             {
-                if (cast(*LoadEntry, unwrap read.owner)).source == source
-                {
-                    group.add(read)
-                }
-                else
+                let entry = cast(*LoadEntry, unwrap read.owner)
+                if entry.source != source
                 {
                     others.add(read)
+                    continue
                 }
+
+                if entry.cancelled.isRaised()
+                {
+                    cancelled.add(read)
+                    continue
+                }
+
+                entry.sourceSubmitted = true
+                group.add(read)
             }
 
-            discard .batchesSent.add(1)
-            source.submit(group.toSlice(), ref .completions)
+            // Harvest skipped reads through the normal completion accounting.
+            .completions.push(cancelled.toSlice())
+            if group.count
+            {
+                discard .batchesSent.add(1)
+                source.submit(group.toSlice(), ref .completions)
+            }
+
             remaining = #move others
         }
     }
@@ -1407,9 +1421,13 @@ private impl Loader
             for read in reads
             {
                 let entry = cast(*LoadEntry, unwrap read.owner)
-                .readsInFlight        -= 1
-                .statistics.reading   -= 1
-                .statistics.bytesRead += read.size
+                .readsInFlight      -= 1
+                .statistics.reading -= 1
+                if entry.sourceSubmitted
+                {
+                    .statistics.bytesRead += read.size
+                }
+
                 if entry.cancelled.isRaised()
                 {
                     .statistics.cancelled += 1

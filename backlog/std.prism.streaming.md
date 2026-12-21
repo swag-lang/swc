@@ -924,20 +924,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   image keeps the same coverage and budget priority as the one-slot control.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.008 — Publish light and fog edits without a placement change
-
-- Evidence: `WorldHandoff.publish` returns success on an empty slot packet
-  and an unchanged placement revision, before it copies lights and fog.
-  Direct edits to a light or fog volume update neither signal. A paused
-  placement stream can leave the mirrored world showing the old light
-  indefinitely, even when publication reports success.
-- Next: include light and fog changes in publication dirtiness. Test add,
-  move, replace and remove with no instance changes, with free packets
-  and with a receiver that temporarily holds every available packet.
-- Done when: successful publication delivers the light and fog state
-  independently of geometry, and a blocked publish keeps the latest edits.
-- Related: std.prism.geometry.001, std.prism.streaming.003
-
 ### std.prism.streaming.009 — Capture mesh residency plans from the active catalog entries
 
 - Evidence: `MeshPlanner.capture` inspects up to 256 catalog positions per

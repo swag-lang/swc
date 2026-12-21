@@ -3,6 +3,7 @@
 using Core, Core.Math, Core.Math.Geometry
 
 private var g_PlacementRevision: Swag.AtomicValue!{u64}
+private var g_LightingRevision:  Swag.AtomicValue!{u64}
 private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
 
 // A node index that names no node.
@@ -280,8 +281,9 @@ struct RenderWorld
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
 
-    lights:     WorldLights         // Lights placed by nodes or added, see `lights.swg`.
-    fogVolumes: WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
+    lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
+    fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
+    lightingRevision: u64                 // Identifies the current light and fog volume state.
 
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
@@ -585,6 +587,7 @@ impl RenderWorld
         .fogVolumes.generations.clear()
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
+        .lightingRevision     = 0
         .changeRing.clear()
         .restartChanges()
     }
@@ -603,6 +606,12 @@ internal impl RenderWorld
     mtd notePlacementChange()
     {
         Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
+    }
+
+    // Updates the hand-off revision. Jobs can place disjoint lights in parallel.
+    mtd noteLightingChange()
+    {
+        Swag.atomicStore(ref .lightingRevision, g_LightingRevision.add(1) + 1)
     }
 
     // Returns where a reader that has read every change so far stands.
@@ -869,7 +878,7 @@ internal impl RenderWorld
             }
 
         case .Light:
-            .lights.records[item.slot].place(placed)
+            .setLightTransform(item.light(), placed)
         }
     }
 
@@ -884,7 +893,7 @@ internal impl RenderWorld
         switch item.kind
         {
         case .Instance: .remove(item.instance())
-        case .Light:    .lights.remove(item.light())
+        case .Light:    .removeLight(item.light())
         }
     }
 

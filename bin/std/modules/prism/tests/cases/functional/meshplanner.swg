@@ -171,3 +171,82 @@ using Core
         streaming.ready.clear()
     }
 }
+
+// The image plan admits a ready base while the mesh header worker waits on its loader.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    var image = Pixel.Image.create(4, 4, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    var png   = expect image.encode("base.png")
+    let bytes = unwrap png.toSlice()
+    let path  = files.write("base.png", bytes)
+
+    var scheduler: StreamingScheduler
+    scheduler.files = Streaming.FileSource.create({backend: .Threads})
+    scheduler.executor.start()
+    let meshes = MeshStreaming.create(null, false, ref scheduler)
+    defer Memory.delete(meshes)
+    let images = ImageStreaming.create({}, null, false, scheduler: ref scheduler)
+    defer Memory.delete(images)
+
+    images.add(0, {path: path, size: bytes.count}, {color: true})
+    images.loader.waitFor(images.images[0].whole)
+    Swag.require(images.loader.state(images.images[0].whole) == .Ready)
+    let imagePlan = unwrap images.planner
+    imagePlan.demandFrame = 1
+    imagePlan.demand[0]   = {frame: 1, scale: 4, coverage: 0.25}
+
+    let headers = ref (unwrap meshes.planner).headers
+    meshes.meshes.resize(2)
+    for ref mesh, index in meshes.meshes
+    {
+        let request = meshes.loader.request({decode: func(context: *Streaming.DecodeContext)
+        {
+            context.output.add("header")
+        }})
+        meshes.loader.waitFor(request)
+        mesh.preparingHead = request
+        headers.waiting.add({mesh: cast(u32, index), request: request})
+    }
+
+    var plannedWhileHeld = false
+    scope
+    {
+        meshes.loader.mutex.lock()
+        defer meshes.loader.mutex.unlock()
+        headers.dispatch(meshes, ref scheduler)
+        images.startPlan(1024, 1024, trim: false, viewDemandOnly: true)
+
+        var timer: Time.Stopwatch
+        timer.start()
+        while imagePlan.work.isPending() and timer.elapsedMilliseconds() < 2000
+        {
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+
+        plannedWhileHeld = imagePlan.work.isDone() and headers.work.isPending()
+    }
+
+    imagePlan.work.wait()
+    for index in 2_u32
+    {
+        meshes.stop(index)
+    }
+
+    headers.work.wait()
+    for header in headers.batch
+    {
+        Swag.check(meshes.loader.state(header.request) == .Released)
+    }
+
+    headers.publish(meshes, {})
+    Swag.check(headers.next == headers.batch.count)
+    Swag.check(plannedWhileHeld, "texture planning waited for unrelated mesh headers")
+    Swag.check(imagePlan.baseReady and imagePlan.uploads.count == 1)
+}

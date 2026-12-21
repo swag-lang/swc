@@ -2711,3 +2711,20 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: lighting remains usable while the grid shrinks
   to what fits, including with another view's banks resident.
 - Related: std.prism.gi.023, std.prism.gi.045
+
+### std.prism.gi.106 — Keep glossy-glass history for stationary emissive targets
+
+- Evidence: glossy glass builds reprojection data only when
+  the reflected instance's combined light and pose word is
+  zero. Its upper bits store the emitter's table index,
+  so a stationary, undeformed emissive target can produce
+  no valid history key and miss the guided spatial filter.
+- Next: compare a stationary emissive panel and a stationary
+  unlit panel of matching radiance through the same rough
+  glass. Use the deformation flag alone when deciding
+  whether target reprojection can use its geometry and retain
+  a deforming-target control.
+- Done when: the static emitter accumulates and filters like
+  other stationary targets and the deformation control still
+  rejects invalid history.
+- Related: std.prism.gi.006, std.prism.gi.024

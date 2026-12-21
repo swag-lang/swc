@@ -7616,7 +7616,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   temporal filter still gathers valid history across a sloped pane.
 - Related: std.prism.028, std.prism.064
 
-### std.prism.172 — Keep distant glass and contact shadow depth guides representable
+### std.prism.172 — Keep distant glass and shadow depth guides representable
 
 - Evidence: `tracedreflections.glass.comp` and `glassrefraction.comp` write view depth
   in an Rgba16Float alpha channel; `contactshadow.comp` similarly writes positive linear
@@ -7624,9 +7624,12 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   At a view depth of 70,000 world units, the guide cannot be stored as a finite half value.
   Both infinity and the largest finite half value fall outside the forward matching
   tolerances, so valid glass rays and contact masks can be discarded.
+- Evidence: `tracedshadow.comp` writes the same unscaled receiver depth to Rgba16Float,
+  and its temporal pass also stores the filtered signal in that format. The opaque
+  forward shader checks that depth before taking visibility from the traced shadow.
 - Next: compare finite, relative depth guides or full-width depth where required across
-  scene scales. Check glossy and mirror reflection, closed-glass sky exits and contact
-  masks at depths on either side of the current format limit.
+  scene scales. Check glossy and mirror reflection, closed-glass sky exits, contact
+  masks and traced directional shadows at depths on either side of the format limit.
 - Done when: a valid guide stays finite and matches its receiver at large view depths,
   and nearby depth layers retain the existing rejection behavior.
 - Related: std.prism.022, std.prism.028, std.prism.069
@@ -7657,3 +7660,79 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the filter preserves its edge and layer rejection and runs faster in the
   dense case without increasing the cost of the sparse case.
 - Related: std.prism.028, std.prism.171
+
+### std.prism.175 — Keep near ray hits under scene translation
+
+- Evidence: `traceOffset` in `raytrace.glsl` pushes the start along the surface normal
+  by 1e-4 times the distance from the world origin, with a minimum scale of one.
+  Translating a receiver and its camera and caster together from world X=0 to X=1,000
+  raises the offset from 0.1 mm to 100 mm in meter units. An upward ray from the
+  translated receiver starts above a parallel blocker 50 mm away that the original
+  ray hits. Both traced occlusion and traced directional shadows use this offset.
+- Next: translate a receiver and a nearby blocker together with the camera. Compare
+  an offset based on the hit-position error and representable world coordinates,
+  keeping the G-buffer reconstruction error and the proxy guard in the test.
+- Done when: both traversal paths retain the blocker under translation within
+  representable scene precision, without reintroducing self-intersections.
+- Related: std.prism.022, std.prism.023, std.prism.074
+
+### std.prism.176 — Preserve cutout coverage in the Vulkan BC7 base level
+
+- Evidence: `texturecook.bc7.comp` chooses a shared parity bit per endpoint by
+  minimizing RGBA error. For a uniform RGBA8 block of (17, 33, 65, 128), the odd
+  endpoint (17, 33, 65, 127) scores 1, and the even endpoint (16, 32, 64, 128) scores
+  3. The block decodes to alpha 127, so a mask with cutoff 0.5 discards the whole
+  block even though the source passes. The host can choose this opt-in encoder for
+  the base level of an alpha-bearing BC7 texture.
+- Next: cook a cutout around its threshold through the real streaming path and read
+  back coverage at the base level and across the first mip transition. Compare an
+  alpha-aware fit with routing affected textures to the established fallback, including
+  textures shared by materials with different cutoffs.
+- Done when: the Vulkan base level retains the authored coverage of the threshold
+  fixture, and opaque color textures can still use the fast path.
+- Related: std.prism.024, std.prism.149
+
+### std.prism.177 — Keep narrow directional shadow disks from collapsing to a ray
+
+- Evidence: `tracedshadow.comp` reconstructs the disk radius from its cosine in
+  32-bit floats. At an angular radius of 0.0001 radians, the cosine rounds to one.
+  Every sampled sine is then zero, even though a disk sample at radial quantile
+  0.75 should have a transverse component near 8.66e-5. A narrow, nonzero light
+  becomes a hard shadow and spends its ray budget repeating the same direction.
+- Next: compare a cap sampler that retains the small transverse component with
+  a double-precision reference and an analytic blocker edge. Specialize the exact
+  zero-radius case to one traversal and check opaque, cutout and blended casters.
+- Done when: nonzero radii retain the expected penumbra, and a point-like directional
+  light traces once per signal texel with matching visibility.
+- Related: std.prism.022, std.prism.035
+
+### std.prism.178 — Accumulate open-ray moments for traced bent normals
+
+- Evidence: `tracedocclusion.comp` normalizes each frame's sum of open directions
+  and substitutes the surface normal when all its rays are blocked. The shared
+  `temporal.comp` occlusion path averages RGB without using the open fraction. With
+  one ray per frame and equal filter weights, three blocked frames and one open ray
+  at 60 degrees yield a bent direction about 14 degrees from the normal. The only
+  open ray points at 60 degrees. The scalar visibility of one quarter is still correct.
+- Next: compare accumulating the unnormalized directional moment through both
+  spatial and temporal filters and normalizing for shading. Use a receiver with a
+  known narrow opening beside a diffuse and a glossy patch, with one and several rays.
+- Done when: the direction converges toward the cosine-weighted opening, including
+  when several visits see no open ray, while scalar visibility and the horizon
+  occlusion path retain their behavior.
+- Related: std.prism.023, std.prism.035, std.prism.064
+
+### std.prism.179 — Mark each virtual shadow page once per guard rectangle
+
+- Evidence: `virtualMarkAround` in `lights.glsl` looks up and marks four corners
+  at offsets of two texels. At 11,664 of the 12,544 texel centers in a 112-by-112
+  page interior, all four corners address the same page. Each corner repeats the
+  page-coordinate and window work and tests the same mark word, even when the guarded
+  atomic write has already been avoided.
+- Next: compare finding the bounds of the guard rectangle in page coordinates and
+  visiting each intersected page once. Compare mark buffers including negative
+  coordinates, clipmap boundaries, level transitions and wide penumbrae, then time
+  the marking pass in the stationary and moving Bistro views.
+- Done when: the mark buffers match and redundant page tests decrease without a
+  frame-time regression at page or window boundaries.
+- Related: std.prism.100, std.prism.131, std.prism.155

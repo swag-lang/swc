@@ -231,13 +231,14 @@ internal impl Renderer
         {
             let cache = ref .viewState.shadowPipelines
             let index = cache.find(key)
-            return index != PipelineCache.Missing ? index : cache.add(key, try .compile(key))
+            let exact = index != PipelineCache.Missing ? index : cache.add(key, try .compile(key))
+            return try .drawableMaterial(cache, key, exact)
         }
 
         let previous = gpu.pipelines[slot]
         if previous != PipelineCache.Missing and .pipelines.key(previous).bits == key.bits
         {
-            return previous
+            return try .drawableMaterial(ref .pipelines, key, previous)
         }
 
         var index = .pipelines.find(key)
@@ -246,8 +247,34 @@ internal impl Renderer
             index = .pipelines.add(key, try .compile(key))
         }
 
+        // Keep the exact handle in the primitive until its cook is published.
         gpu.pipelines[slot] = index
-        return index
+        return try .drawableMaterial(ref .pipelines, key, index)
+    }
+
+    // Share one neutral pipeline across materials with the same vertex inputs,
+    // coverage and raster state. Visibility resolve already has a forward path.
+    mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32)->u32 fail
+    {
+        if not .deferredPipelines or not .deferredPipelines.options.shaderFallbacks or
+           key.pass() == .VisibilityResolve or try .materialPipelineReady(exact, cache)
+        {
+            return exact
+        }
+
+        var neutral = key.fallback()
+        neutral.bits |= ShaderKey.NeutralBit | (key.bits & (ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | ShaderKey.SamplesMask))
+        let ready = cache.find(neutral)
+        if ready != PipelineCache.Missing
+        {
+            return ready
+        }
+
+        let activity = .deferredPipelines.shaderCache.viewActivity
+        let ticket   = beginViewPipeline(activity, MaterialPipelineNames[cast(u64, key.pass())])
+        defer #fail endViewPipeline(activity, ticket, false)
+        defer #nofail endViewPipeline(activity, ticket, true)
+        return cache.add(neutral, try .compile(neutral))
     }
 
     // Creates the forward pipeline of `pipelineKey`.
@@ -259,9 +286,10 @@ internal impl Renderer
         let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
-        let shaders         = .forwardShaders(key, mesh)
+        let immediate       = key.has(ShaderKey.NeutralBit)
+        let shaders         = .forwardShaders(immediate ? key.fallback() : key, mesh)
         var neutral: ShaderTexts
-        if not mesh and key.fallback().bits != key.bits
+        if not mesh and not immediate and key.fallback().bits != key.bits
         {
             neutral = .forwardShaders(key.fallback())
         }
@@ -391,10 +419,10 @@ internal impl Renderer
         {
             var storage: DeformedPipelineDesc
             let prepared = .deformation.preparePipeline(desc, ref storage)
-            return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(prepared) : try .device.createPipeline(prepared)
+            return deferredSamples and not immediate ? try .deferredPipelines!.queueMaterialPipeline(prepared) : try .device.createPipeline(prepared)
         }
 
-        return deferredSamples ? try .deferredPipelines!.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
+        return deferredSamples and not immediate ? try .deferredPipelines!.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
     }
 
     mtd materialPipelineReady(index: u32, cache: *const PipelineCache)->bool fail

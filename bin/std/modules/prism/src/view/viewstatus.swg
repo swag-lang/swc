@@ -237,6 +237,23 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
     }
 }
 
+// A completed decode may still wait for device memory or transfer bandwidth.
+// Report drawable primitives separately from the cumulative cook counters.
+internal func reportViewGeometry(log: *ViewActivityLog, visible, missing: u32)
+{
+    Sync.scopedLock(ref log.mutex)
+    let count = ref log.cooks[cast(u32, ViewCook.Geometry)]
+    let ready = visible - Math.min(visible, missing)
+    if count.queued == missing and (not missing or count.cooked == ready)
+    {
+        return
+    }
+
+    count.queued = missing
+    count.cooked = ready
+    log.showCooks()
+}
+
 // Forgets cooks whose requests were released before decoding once the loaders are idle.
 internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
 {
@@ -247,7 +264,7 @@ internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
 
     Sync.scopedLock(ref log.mutex)
     var changed = false
-    for ref count, index in log.cooks where count.queued and index != cast(u32, ViewCook.Pipelines)
+    for ref count, index in log.cooks where count.queued and (index == cast(u32, ViewCook.Meshes) or index == cast(u32, ViewCook.Textures))
     {
         count.queued = 0
         changed      = true

@@ -133,7 +133,8 @@ struct RendererOptions
 
         // Builds material shaders and graphics pipelines off the render thread on Vulkan.
         //
-        // While a material's pipelines are pending, frames omit its affected draws and continue.
+        // With Vulkan shader fallbacks, a shared neutral pipeline keeps resident geometry
+        // visible while its specialized material cooks. Without them, pending draws wait.
         deferMaterialPipelines: bool
 
         // Builds the pipelines of every fixed pass on the shared task pool of a Vulkan device as

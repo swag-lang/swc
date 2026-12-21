@@ -401,8 +401,10 @@ impl Renderer
                 meshes.loader.pump(ref meshes.delivered)
             }
 
-            let end = Math.min(meshes.delivered.count, planner.nextDelivery + 32)
-            while planner.nextDelivery < end and
+            // One mesh can produce several completion notifications for its
+            // source ranges. Limit work by elapsed time and header capacity,
+            // not by the number of dependencies in the pack.
+            while planner.nextDelivery < meshes.delivered.count and
                   planner.headers.waiting.count < 64 and
                   clock.elapsedMicroseconds() < 1100
             {

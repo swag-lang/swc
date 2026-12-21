@@ -140,7 +140,24 @@ impl MeshHeaderQueue
         {
             .batch.clear()
             .next = 0
-            swap(ref .batch, ref .waiting)
+            for ref header in .waiting
+            {
+                if streaming.meshes[header.mesh].preparingHead == header.request
+                {
+                    .batch.add(#move deref header)
+                }
+                else
+                {
+                    streaming.loader.release(header.request)
+                }
+            }
+
+            .waiting.clear()
+            if .batch.isEmpty()
+            {
+                return
+            }
+
             let queue  = me
             let loader = ref streaming.loader
             let source: Streaming.ISource = streaming.source

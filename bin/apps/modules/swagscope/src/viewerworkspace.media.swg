@@ -276,13 +276,13 @@ impl ViewerWorkspace
 
     mtd updateMediaViewport(document: *ViewerWindow)
     {
-        let scene  = .scene()
-        let player = ScenePlayer.from(document)
-        if not scene
+        let scene = .scene()
+        if not scene or scene.viewIndex(document) == Swag.U64.Max
         {
             return
         }
 
+        let player = ScenePlayer.from(document)
         defer .resumeQueuedPlayback(document)
         let workspace = me
         if player.sound

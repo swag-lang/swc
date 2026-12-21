@@ -41,8 +41,18 @@ impl ExplorerFolderState
             .showTileCaption = explorer.showTileCaption
             .columns         = explorer.columns
             .query           = explorer.filter.text()
-            let scroll = explorer.isThumbnailView() ? explorer.scroll : explorer.list.scrollWnd
-            .scroll = scroll.scrollPosition()
+            let tiles = explorer.isThumbnailView()
+            if explorer.window.isPendingDestroy
+            {
+                // The scroll controls may already have lost their viewport when the session is saved.
+                .scroll = tiles ? explorer.lastGridScroll : explorer.lastListScroll
+            }
+            else
+            {
+                let scroll = tiles ? explorer.scroll : explorer.list.scrollWnd
+                .scroll = scroll.scrollPosition()
+            }
+
             if explorer.selected < explorer.entries.count
             {
                 .selected = explorer.entries[explorer.selected].path

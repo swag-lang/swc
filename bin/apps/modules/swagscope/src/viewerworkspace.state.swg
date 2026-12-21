@@ -10,6 +10,7 @@ struct SavedSceneView
     readState:   bool
     offset:      f64
     playMode:    Viewer.PlayMode
+    explorer:    ExplorerFolderState
 }
 
 struct SavedScene
@@ -28,6 +29,34 @@ struct SavedScene
     links:        SceneLinks
     savedEndMode: bool
     comparison:   SceneComparisonState
+}
+
+impl SavedScene
+{
+    mtd const supportsExplorerPair()->bool
+        => .layout == .SideBySide and .linked and .links.explorer and not .compared and .views.count <= 2
+
+    // Older sessions only recorded paths. The startup scan identifies the Explorer's directory.
+    mtd const explorerPaneIndex(scan: *const ViewerPrivacyScan)->u64
+    {
+        if not .supportsExplorerPair()
+        {
+            return Swag.U64.Max
+        }
+
+        var explorer = Swag.U64.Max
+        for ref view, index in .views where not view.explorer.path.isEmpty() or scan.isDirectory(view.path)
+        {
+            if explorer != Swag.U64.Max
+            {
+                return Swag.U64.Max
+            }
+
+            explorer = index
+        }
+
+        return explorer
+    }
 }
 
 impl ViewerWorkspace
@@ -56,6 +85,17 @@ impl ViewerWorkspace
         for sceneValue, index in .scenes
         {
             let scene = unwrap sceneValue
+            let explorer = scene.explorerPaneIndex()
+            if explorer != Swag.U64.Max
+            {
+                let folder = ref scene.views[explorer]
+                let owner  = folder.document orelse .primary
+                if not owner.privacy.mayRemember(folder.explorerFolder())
+                {
+                    continue
+                }
+            }
+
             var record: SavedScene
             record.layout       = scene.layout
             record.recent       = scene.recent
@@ -74,7 +114,7 @@ impl ViewerWorkspace
             for ref view, viewIndex in scene.views
             {
                 let owner = view.document orelse .primary
-                if not owner.privacy.mayRemember(view.path)
+                if explorer == Swag.U64.Max and not owner.privacy.mayRemember(view.path)
                 {
                     continue
                 }
@@ -94,8 +134,28 @@ impl ViewerWorkspace
                     record.links.solo = record.views.count
                 }
 
-                .captureView(view)
-                record.views.add({path: view.path, reading: view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: scene.cellOf(viewIndex) + 1})
+                let cell = scene.cellOf(viewIndex) + 1
+                if explorer == Swag.U64.Max
+                {
+                    .captureView(view)
+                    record.views.add({path: view.path, reading: view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: cell})
+                }
+                else if viewIndex == explorer
+                {
+                    .captureView(view)
+                    var state = view.explorerState
+                    if not state.selected.isEmpty() and not owner.privacy.mayRemember(state.selected)
+                    {
+                        state.selected.clear()
+                    }
+
+                    record.views.add({path: view.path, explorer: #move state, cellPlusOne: cell})
+                }
+                else
+                {
+                    // The linked reader is empty after a restart. Its cell stays in the layout.
+                    record.views.add({cellPlusOne: cell})
+                }
             }
 
             if record.views.isEmpty() and (not scene.manual or not scene.views.isEmpty())
@@ -131,7 +191,7 @@ impl ViewerWorkspace
             .activation = Math.max(.activation, record.recent)
             for ref view in record.views
             {
-                .restoreScan.addPath(view.path)
+                .restoreScan.addPath(view.path, checkFolder: record.supportsExplorerPair() and view.explorer.path.isEmpty())
             }
         }
 
@@ -151,7 +211,7 @@ impl ViewerWorkspace
             .primary.privacy.track(source.path, source.policy)
         }
 
-        .restoreScan.sources.clear()
+        defer .restoreScan.sources.clear()
         .restoreScenes(resume)
     }
 
@@ -179,14 +239,38 @@ impl ViewerWorkspace
             scene.rowCuts    = record.rowCuts
             scene.columnCuts.validate()
             scene.rowCuts.validate()
-            for ref view in record.views
+            let explorer = record.explorerPaneIndex(ref .restoreScan)
+            if explorer != Swag.U64.Max and not .primary.privacy.mayRemember(record.views[explorer].path)
+            {
+                continue
+            }
+
+            for ref view, index in record.views
             {
                 if scene.views.count >= MaxViews
                 {
                     break
                 }
 
-                if not view.path.isEmpty() and .primary.privacy.mayRemember(view.path)
+                if explorer != Swag.U64.Max
+                {
+                    if index == explorer
+                    {
+                        var state = #move view.explorer
+                        if state.path.isEmpty()
+                        {
+                            let savedFolder = .primary.privacy.folderView(view.path, "")
+                            state = savedFolder ? deref savedFolder : ExplorerFolderState{path: view.path}
+                        }
+
+                        scene.views.add({path: #move view.path, explorerState: #move state, cellPlusOne: view.cellPlusOne})
+                    }
+                    else
+                    {
+                        scene.views.add({cellPlusOne: view.cellPlusOne})
+                    }
+                }
+                else if not view.path.isEmpty() and .primary.privacy.mayRemember(view.path)
                 {
                     scene.views.add({path: #move view.path, reading: #move view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: view.cellPlusOne})
                 }
@@ -204,12 +288,16 @@ impl ViewerWorkspace
                 break
             }
 
-            if not scene.views.isEmpty()
+            if explorer != Swag.U64.Max
+            {
+                scene.active = explorer
+            }
+            else if not scene.views.isEmpty()
             {
                 scene.active = Math.min(record.active, scene.views.count - 1)
             }
 
-            scene.maximized = record.maximized and scene.views.count > 1
+            scene.maximized = explorer == Swag.U64.Max and record.maximized and scene.views.count > 1
             if scene.layout == .Single and scene.views.count > 1
             {
                 scene.layout    = .Auto

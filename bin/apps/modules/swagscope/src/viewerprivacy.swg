@@ -3,9 +3,11 @@ using Core, Gui
 // Retains provenance in memory even when the mount disappears or an archive is extracted.
 struct ViewerPrivacySource
 {
-    path:   String
-    policy: File.MountPrivacy
-    forget: bool
+    path:        String
+    policy:      File.MountPrivacy
+    forget:      bool
+    checkFolder: bool
+    directory:   bool
 }
 
 // Owns the retention policy and cleanup work for one Scope window.

@@ -180,6 +180,11 @@ impl ViewerWindow
             return
         }
 
+        if let scene = .workspace?.sceneForDocument(me) where scene != .workspace!.scene()
+        {
+            return
+        }
+
         if .playMode != .Folder and .playMode != .Shuffle
         {
             return

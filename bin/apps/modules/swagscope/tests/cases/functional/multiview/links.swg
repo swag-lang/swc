@@ -339,6 +339,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     let scene   = unwrap workspace.scene()
     let reader  = workspace.activeDocument()
     let content = unwrap reader.currentView
+    Swag.require(workspace.tabs.label(0) == "Alpha.txt")
 
     host.activateOptionRowWhenShown(appStrings().scene_ExplorerFile)
     host.clickWnd(workspace.mediaTransport)
@@ -347,9 +348,8 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and reader.currentView == content)
     Swag.require(Path.equals(reader.currentFile, first) and reader.pendingFile.isEmpty())
     Swag.require(scene.linked and scene.links.explorer)
-    let folderName  = unwrap Path.fileName(folder)
-    let openedTitle = Format.toString("% ↔ Alpha.txt", folderName)
-    Swag.require(workspace.tabs.label(workspace.active) == openedTitle and host.surfaceWnd.name == openedTitle)
+    let folderName = unwrap Path.fileName(folder)
+    Swag.require(workspace.tabs.label(workspace.active) == folderName and host.surfaceWnd.name == folderName)
 
     let left     = unwrap scene.views[scene.viewInCell(0)].document
     let explorer = unwrap left.explorer
@@ -364,18 +364,138 @@ func scopedAlignmentWave(path: string, delay: u32)
     completeQueuedViewerFile(ref host, reader)
     Swag.require(Path.equals(reader.currentFile, second) and workspace.activeDocument() == left)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and workspace.scenes.count == 1)
-    let linkedTitle = Format.toString("% ↔ Beta.txt", folderName)
-    Swag.require(workspace.tabs.label(workspace.active) == linkedTitle and host.surfaceWnd.name == linkedTitle)
+    Swag.require(workspace.tabs.label(workspace.active) == folderName and host.surfaceWnd.name == folderName)
 
     host.keyPress(.Right, .CtrlAlt)
     Swag.require(scene.views[scene.viewInCell(0)].document == reader and scene.views[scene.viewInCell(1)].document == left)
-    let swappedTitle = Format.toString("Beta.txt ↔ %", folderName)
-    Swag.require(workspace.tabs.label(workspace.active) == swappedTitle and host.surfaceWnd.name == swappedTitle)
+    Swag.require(workspace.tabs.label(workspace.active) == folderName and host.surfaceWnd.name == folderName)
 
     workspace.closeView(scene.viewInCell(0))
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == left)
     let explorerSetup = left.sendComputeCommandStateEvent(action)
     Swag.require(not explorerSetup.hidden and not explorerSetup.disabled)
+}
+
+// Switching away keeps the linked reader alive. A restarted Scope restores only its Explorer.
+#test
+{
+    let folder = Testing.tempFilePath("scope-explorer-resume-", "")
+    let first  = Path.combine(folder, "Alpha.txt")
+    let second = Path.combine(folder, "Beta.txt")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(first, "Alpha")
+    discard expect File.writeAllText(second, "Beta")
+    for index in 52
+    {
+        let name = Format.toString("Other %.txt", index)
+        discard expect File.writeAllText(Path.combine(folder, name), "Other")
+    }
+
+    let settings = Testing.tempFilePath("scope-explorer-resume-", ".scc")
+    defer catch File.delete(settings)
+    var scroll: Math.Point
+    scope
+    {
+        var host: Testing.HeadlessHost
+        let workspace = testWorkspace(ref host)
+        defer host.shutdown()
+        host.app.setStatePath(settings)
+        workspace.openDocument(first)
+        openViews(ref host, workspace)
+        let reader = workspace.activeDocument()
+        let opened = unwrap reader.currentView
+        Swag.require(reader.runCommand(SceneCommands.ExplorerFile))
+        let scene      = unwrap workspace.scene()
+        let folderView = unwrap scene.views[scene.viewInCell(0)].document
+        let explorer   = unwrap folderView.explorer
+        completeExplorer(ref host, explorer)
+        explorer.setMode(.Names)
+        explorer.grid.select(1)
+        explorer.list.scrollWnd.setScrollPos(0, 100)
+        scroll = explorer.list.scrollWnd.scrollPosition()
+        Swag.require(Path.equals(explorer.entries[explorer.selected].path, second))
+        Swag.require(Path.equals(reader.currentFile, first) and scroll.y > 0)
+
+        workspace.newTab()
+        Swag.require(not reader.isVisible() and not folderView.isVisible())
+        Swag.require(not workspace.isRetiring(reader) and reader.currentView == opened)
+        workspace.selectScene(0)
+        Swag.require(reader.isVisible() and reader.currentView == opened and not reader.hasFileRequest())
+        Swag.require(folderView.isVisible() and folderView.explorer == explorer)
+        Swag.require(Path.equals(explorer.entries[explorer.selected].path, second))
+
+        workspace.selectView(scene.viewInCell(1))
+        workspace.toggleMaximized()
+        workspace.newTab()
+        Swag.require(not workspace.isRetiring(reader) and not workspace.isRetiring(folderView))
+        Swag.require(explorer.list.scrollWnd.scrollPosition() == scroll)
+        workspace.destroy()
+        host.pump()
+    }
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    host.app.setStatePath(settings)
+    expect host.app.loadState()
+    Swag.require(workspace.restored.count == 3 and workspace.restoredTab == 2)
+    let restoredFolder = ref workspace.restored[0].views[1].explorer
+    Swag.require(restoredFolder.scroll == scroll, Format.toString("Expected saved scroll %, found %", scroll, restoredFolder.scroll))
+    workspace.scanSavedScenes()
+    workspace.finishSceneRestore()
+    Swag.require(workspace.active != 0)
+    workspace.selectScene(0)
+    let scene      = unwrap workspace.scene()
+    let folderView = unwrap scene.views[scene.viewInCell(0)].document
+    let explorer   = unwrap folderView.explorer
+    let reader     = unwrap scene.views[scene.viewInCell(1)].document
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.selected < explorer.entries.count and Path.equals(explorer.entries[explorer.selected].path, second))
+    let restoredScroll = explorer.list.scrollWnd.scrollPosition()
+    Swag.require(restoredScroll == scroll, Format.toString("Expected restored scroll %, found %", scroll, restoredScroll))
+    Swag.require(workspace.activeDocument() == folderView and reader.isVisible())
+    Swag.require(reader.currentFile.isEmpty() and not reader.hasFileRequest() and not reader.currentView)
+    Swag.require(workspace.tabs.label(0) == Path.fileName(folder))
+
+    explorer.activate(explorer.selected)
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(Path.equals(reader.currentFile, second))
+
+    workspace.selectScene(2)
+    workspace.closeScene(0)
+    Swag.require(workspace.isRetiring(reader) and workspace.isRetiring(folderView))
+}
+
+// A pre-existing Explorer tab can have a reader path and a folder state saved separately.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let first  = expect Path.absolute(scopeTestFixturePath("txt/sample.txt"))
+    let folder = unwrap Path.directoryName(first)
+    with var record: SavedScene
+    {
+        .layout         = .SideBySide
+        .linked         = true
+        .links.explorer = true
+        .views.add({path: first, cellPlusOne: 1})
+        .views.add({path: folder, cellPlusOne: 2})
+    }
+
+    workspace.restored.add(#move record)
+    workspace.primary.folderViews.add({path: folder, selected: first})
+
+    workspace.scanSavedScenes()
+    workspace.finishSceneRestore()
+    let scene      = unwrap workspace.scene()
+    let folderView = unwrap scene.views[scene.viewInCell(1)].document
+    let reader     = unwrap scene.views[scene.viewInCell(0)].document
+    let explorer   = unwrap folderView.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.selected < explorer.entries.count and Path.equals(explorer.entries[explorer.selected].path, first))
+    Swag.require(workspace.activeDocument() == folderView and reader.currentFile.isEmpty() and not reader.hasFileRequest())
 }
 
 // A solo Explorer can become a grid whose content cell follows file activation.

@@ -31,6 +31,38 @@ struct SceneView
     cellPlusOne:     u64     // Zero follows document order. A file placed in a hole keeps its chosen cell.
 }
 
+impl SceneView
+{
+    mtd const sessionExplorer()->maybe *Explorer
+    {
+        let document = .document
+        if not document or not document.explorerActive or document.explorerTransition
+        {
+            return null
+        }
+
+        let explorer = document.explorer
+        // The application saves the session after the window tree begins closing.
+        return explorer and (explorer.isLocallyVisible() or document.isLocationViewer() or
+                             explorer.isPendingDestroy and document.currentFile.isEmpty()) ? explorer : null
+    }
+
+    mtd const explorerFolder()->string
+    {
+        if .document
+        {
+            if let explorer = .sessionExplorer() where not explorer.listing.isArchive
+            {
+                return explorer.requested
+            }
+
+            return ""
+        }
+
+        return .explorerArchive ? "" : .explorerState.path.toString()
+    }
+}
+
 // Fractional cuts for each square grid, with zero entries denoting equal tracks.
 struct SceneTrackCuts
 {
@@ -114,6 +146,38 @@ struct ViewerScene
 impl ViewerScene
 {
     mtd const cellOf(index: u64)->u64 => .views[index].cellPlusOne ? .views[index].cellPlusOne - 1 : index
+
+    mtd const viewIndex(document: *ViewerWindow)->u64
+    {
+        for view, index in .views where view.document == document
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // The Folder / File layout names its one directory, even when the panes are swapped.
+    mtd const explorerPaneIndex()->u64
+    {
+        if .layout != .SideBySide or not .linked or not .links.explorer or .compared or .views.count > 2
+        {
+            return Swag.U64.Max
+        }
+
+        var explorer = Swag.U64.Max
+        for ref view, index in .views where view.explorerFolder().count
+        {
+            if explorer != Swag.U64.Max
+            {
+                return Swag.U64.Max
+            }
+
+            explorer = index
+        }
+
+        return explorer
+    }
 
     mtd const viewInCell(cell: u64)->u64
     {
@@ -405,6 +469,16 @@ impl ViewerWorkspace
         return .scenes[.active]
     }
 
+    mtd sceneForDocument(document: *ViewerWindow)->maybe *ViewerScene
+    {
+        for scene in .scenes where scene!.viewIndex(document) != Swag.U64.Max
+        {
+            return scene
+        }
+
+        return null
+    }
+
     mtd activeDocument()->*ViewerWindow
     {
         if .vacancy
@@ -426,6 +500,13 @@ impl ViewerWorkspace
         if scene.views.isEmpty()
         {
             return scene.layout == .Single ? appStrings().tab_New : sceneLayoutTitle(scene.layout)
+        }
+
+        let explorer = scene.explorerPaneIndex()
+        if explorer != Swag.U64.Max
+        {
+            let folder = scene.views[explorer].path.toString()
+            return Path.fileName(folder) orelse folder
         }
 
         for view in scene.views where view.path.isEmpty()
@@ -488,7 +569,8 @@ impl ViewerWorkspace
 
         if not view.explorerState.path.isEmpty()
         {
-            document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: ref view.explorerHistory)
+            let history = view.explorerHistory.entries.isEmpty() ? null : ref view.explorerHistory
+            document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history)
             if not view.location.key.isEmpty()
             {
                 discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
@@ -501,7 +583,7 @@ impl ViewerWorkspace
         {
             discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
         }
-        else
+        else if not view.path.isEmpty()
         {
             document.queueFile(view.path, remember, preserveReading: view.readState)
         }
@@ -509,6 +591,11 @@ impl ViewerWorkspace
 
     mtd adoptPrimary(path: string)
     {
+        if .sceneForDocument(.primary)
+        {
+            return
+        }
+
         if .scenes.isEmpty()
         {
             let scene = .scenes.addNew()
@@ -721,28 +808,29 @@ impl ViewerWorkspace
 
     mtd updateDocumentPath(document: *ViewerWindow, path: string)
     {
-        let scene = .scene()
+        let scene = .sceneForDocument(document)
         if not scene
         {
             return
         }
 
-        for ref view in scene.views where view.document == document and view.path != path
+        let view = ref scene.views[scene.viewIndex(document)]
+        if view.path == path
         {
-            view.path      = path
-            view.readState = false
-            .tabs.layoutTabs()
-            let active = .activeDocument()
-            if active != document
-            {
-                active.refreshTitle()
-            }
-
             return
+        }
+
+        view.path      = path
+        view.readState = false
+        .tabs.layoutTabs()
+        let active = .activeDocument()
+        if active != document and scene == .scene()
+        {
+            active.refreshTitle()
         }
     }
 
-    mtd suspendScene(capturePreview = true)
+    mtd suspendScene(capturePreview = true, closing = false)
     {
         discard .primary.endPdfPresentation()
 
@@ -770,6 +858,7 @@ impl ViewerWorkspace
         .storeComparisonState()
         .comparisonScene = null
         .closeComparisonSheet()
+        let keepViews = not closing and scene.explorerPaneIndex() != Swag.U64.Max
         for ref view in scene.views
         {
             let document = view.document
@@ -793,8 +882,31 @@ impl ViewerWorkspace
                 document.privacy.shareKnownPolicy(view.exploredFolder, ref .primary.privacy)
             }
 
-            view.document = null
-            .retireDocument(document, rememberExplorer: false)
+            if keepViews
+            {
+                document.lens.close()
+                document.sceneAutoPlay = false
+                ScenePlayer.from(document).setPlaying(false)
+                document.stopSlide()
+                document.hide(keepActivities: true)
+            }
+        }
+
+        if not keepViews
+        {
+            .retireSceneViews(scene)
+        }
+    }
+
+    private mtd retireSceneViews(scene: *ViewerScene)
+    {
+        for ref view in scene.views
+        {
+            if let document = view.document
+            {
+                view.document = null
+                .retireDocument(document, rememberExplorer: false)
+            }
         }
     }
 
@@ -810,10 +922,8 @@ impl ViewerWorkspace
         view.exploredFolder.clear()
         view.location = document.isLocationViewer() ? document.locationRequest : LocationViewRequest{}
 
-        // An Explorer can still be visible while a different file is opening in this pane.
-        if (document.isExploring() or document.isLocationViewer() and document.explorerActive) and not document.explorerTransition
+        if let explorer = view.sessionExplorer()
         {
-            let explorer = unwrap document.explorer
             view.exploredFolder = explorer.recentFolder()
             if explorer.restoringView
             {
@@ -860,9 +970,16 @@ impl ViewerWorkspace
         {
             .activation  += 1
             scene.recent = .activation
-            for ref view in scene.views where not view.document
+            for ref view in scene.views
             {
-                ViewerWorkspace.attachDocument(me, view, remember)
+                if let document = view.document
+                {
+                    document.applyFullScreenPresentation(.primary.fullScreen)
+                }
+                else
+                {
+                    ViewerWorkspace.attachDocument(me, view, remember)
+                }
             }
         }
 
@@ -1127,11 +1244,13 @@ impl ViewerWorkspace
         let selected = index == .active
         if selected
         {
-            .suspendScene(capturePreview: false)
+            .suspendScene(capturePreview: false, closing: true)
         }
 
-        .rememberClosedFolders(unwrap .scenes[index])
-        .app().renderer.removeTexture(ref .scenes[index]!.preview)
+        let scene = unwrap .scenes[index]
+        .rememberClosedFolders(scene)
+        .retireSceneViews(scene)
+        .app().renderer.removeTexture(ref scene.preview)
         .scenes.deleteAt(index)
         if selected
         {
@@ -1159,13 +1278,15 @@ impl ViewerWorkspace
         let keepActive = keepTab and keep == .active
         if not keepActive
         {
-            .suspendScene(capturePreview: false)
+            .suspendScene(capturePreview: false, closing: true)
         }
 
         for index in reversed(.scenes.count) where not keepTab or index != keep
         {
-            .rememberClosedFolders(unwrap .scenes[index])
-            .app().renderer.removeTexture(ref .scenes[index]!.preview)
+            let scene = unwrap .scenes[index]
+            .rememberClosedFolders(scene)
+            .retireSceneViews(scene)
+            .app().renderer.removeTexture(ref scene.preview)
             .scenes.deleteAt(index)
         }
 

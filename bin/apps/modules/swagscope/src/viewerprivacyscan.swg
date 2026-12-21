@@ -10,7 +10,7 @@ struct ViewerPrivacyScan
 
 impl ViewerPrivacyScan
 {
-    mtd addPath(path: string)
+    mtd addPath(path: string, checkFolder = false)
     {
         if not path.count
         {
@@ -19,10 +19,21 @@ impl ViewerPrivacyScan
 
         for ref source in .sources where Path.equals(source.path, path)
         {
+            source.checkFolder = source.checkFolder or checkFolder
             return
         }
 
-        .sources.add({path: path})
+        .sources.add({path: path, checkFolder: checkFolder})
+    }
+
+    mtd const isDirectory(path: string)->bool
+    {
+        for ref source in .sources where Path.equals(source.path, path)
+        {
+            return source.directory
+        }
+
+        return false
     }
 
     mtd start(owner: *Wnd)
@@ -48,6 +59,11 @@ impl ViewerPrivacyScan
                 }
 
                 source.policy = File.MountPrivacy.query(source.path)
+                if source.checkFolder
+                {
+                    let info = catch File.info(source.path) orelse {}
+                    source.directory = info.isDirectory()
+                }
             }
         },
                 owner,

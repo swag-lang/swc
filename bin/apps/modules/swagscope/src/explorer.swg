@@ -284,6 +284,8 @@ struct Explorer
     holdsMedia:            bool     // Whether the page shows films or albums, whose pictures may come from online.
     restoredView:          ExplorerFolderState
     restoringView:         bool
+    lastListScroll:        Math.Point
+    lastGridScroll:        Math.Point
     folderVisitOpen:       bool
     privateView:           bool     // A private visit stays transient until the location is entered again.
 }
@@ -490,7 +492,23 @@ impl Explorer
             .dockStyle = .Center
             .margin    = Math.Vector4{sheetMargin, 0, sheetMargin, 0}
             .updateFlags(.DisableHorizontal)
-            .sigScrollPositionChanged += func|result|(_, _, _) { result.prioritizeVisible() }
+            .sigScrollPositionChanged += func|result|(_, _, position)
+            {
+                if not result.window.isPendingDestroy
+                {
+                    result.lastGridScroll = position
+                }
+
+                result.prioritizeVisible()
+            }
+        }
+
+        result.list.scrollWnd.sigScrollPositionChanged += func|result|(_, _, position)
+        {
+            if not result.window.isPendingDestroy
+            {
+                result.lastListScroll = position
+            }
         }
 
         with result.grid = result.scroll.createView!{ExplorerGrid}()

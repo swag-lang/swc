@@ -928,20 +928,21 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   geometry under the existing mandatory-tail rules.
 - Related: std.prism.geometry.001, std.prism.streaming.001
 
-### std.prism.streaming.011 — Apply residency budget changes through service-only streaming
+### std.prism.streaming.011 — Service pending residency plans without another draw
 
 - Evidence: neither `setMeshMemoryBudget` nor
-  `setImageMemoryBudget` marks its planner pending.
-  The Vulkan service check tests read and delivery work, but a
-  lowered cap on settled geometry or images can leave it idle
-  with fine levels still resident. For meshes it also omits
-  capture, pending plan work and unapplied results.
-- Next: lower each budget separately in a settled Vulkan scene
-  and drive only `serviceStreaming`. Track changed budgets and
-  unfinished plans until their applicable eviction results land.
-- Done when: service-only operation retires fine levels down to
-  the applicable budgets, retains mandatory bases and reaches
-  idle after settling.
+  `setImageMemoryBudget` marks its planner pending. A lowered
+  cap on settled geometry or images can leave service idle with
+  fine levels still resident. The Vulkan idle check also omits
+  pending or unapplied mesh plans. A cluster plan can have new
+  page admissions with no reads queued until it is applied.
+- Next: lower each budget in a settled Vulkan scene and drive
+  only `serviceStreaming`. Hold a cluster plan with measured
+  demand and no budget change, then release it with all loaders
+  idle. Track useful work through plan application.
+- Done when: service-only operation applies budget changes and
+  issues planned page reads, retains mandatory bases and returns
+  to idle when no plan can change residency.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.013 — Retire paged geometry when its last cell deactivates
@@ -2316,3 +2317,61 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   depth, the loader still observes priorities and every
   cancelled load releases its slot and data.
 - Related: std.prism.streaming.085, std.assets.002
+
+### std.prism.streaming.128 — Resolve HLOD readiness when a secondary texture fails
+
+- Evidence: a detailed cell must have resident data for every
+  referenced image before its placements can appear. An
+  occlusion or roughness image that fails before its first mip
+  has no resident bytes, but its loader considers it settled.
+  The switch stays pending with drawable geometry and no work
+  left to make the cell ready.
+- Next: fail a secondary image of a ready child before its
+  first mip and let service settle. Distinguish the terminal
+  result from a pending load and allow the caller to choose
+  detail with material fallbacks where appropriate.
+- Done when: callers can retain strict readiness or display the
+  drawable child with its placeholder without waiting forever.
+- Related: std.prism.streaming.065, std.prism.streaming.100
+
+### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
+
+- Evidence: the Vulkan demand loop checks elapsed time between
+  meshes. One call to `updateLevels` can still enumerate several
+  fine cuts and create a loader dependency for every page before
+  it returns. A dense primitive demanding its exact traced
+  level can exceed the window after its base has started.
+- Next: warm a paged hierarchy, publish its base, then raise its
+  target to the finest cut. Time page enumeration and ticket
+  creation in the regular demand loop. Move or split that work
+  while keeping valid pack references and the coarsest-first order.
+- Done when: one dense primitive's finer cuts do not monopolize
+  frame-boundary preparation and an independent base still advances.
+- Related: std.prism.geometry.013, std.prism.streaming.116
+
+### std.prism.streaming.130 — Keep deferred pack reads independent of working-directory changes
+
+- Evidence: opening a world or disk-backed HLOD pack by relative
+  path reads its catalog from the current directory and retains the
+  relative spelling for later ranges. Changing directories before
+  prefetch can put otherwise valid meshes into a terminal read failure.
+- Next: open a world pack and an HLOD level from relative paths,
+  change to a directory without those files, then prefetch with spare
+  GPU memory. Preserve an absolute backing path from the opening
+  operation, including descriptors returned by a disk cook.
+- Done when: deferred ranges still read from the opened pack after
+  a directory change and an actually missing pack reports its failure.
+- Related: std.prism.streaming.047, std.prism.streaming.100
+
+### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
+
+- Evidence: reserving HLOD table capacity creates a mesh
+  streaming controller before a cell is mounted. Early frame
+  preparation treats controller existence as active streaming,
+  so it gives up overlap even when there are no cell loads.
+- Next: profile an overlapped readback view with an empty HLOD
+  reserve and compare its frame dependencies before and after
+  reservation. Apply the same check after retiring the last cell.
+- Done when: empty reserves keep frame preparation overlapped,
+  and pending changes still publish at a safe frame boundary.
+- Related: std.prism.streaming.003, std.prism.streaming.078

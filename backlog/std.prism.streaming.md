@@ -1008,3 +1008,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the dormant mesh issues no more page reads, sheds its page
   memory after the fence and streams again correctly on reactivation.
 - Related: std.prism.geometry.006, std.prism.streaming.001
+
+### std.prism.streaming.014 — Admit usable cluster roots under a tight page budget
+
+- Evidence: the cluster planners stop at the first page that will not
+  fit the remaining budget. GPU seeding requires every page of the root.
+  With 6 KiB free, a higher-priority root of two 4 KiB pages admits one
+  unusable page and prevents a lower-priority 2 KiB root from loading,
+  leaving both meshes on classic fallback.
+- Next: compare admitting missing root pages as a residency unit with
+  the current prefix rule. Keep transfers incremental and measure
+  root readiness and draw paths across steady and changing budgets.
+- Done when: a root that cannot fit does not strand a usable smaller
+  root, and admitted roots can become drawable without exceeding the
+  residency budget.
+- Related: std.prism.geometry.006, std.prism.streaming.010

@@ -98,7 +98,9 @@ internal impl LevelFades
     mtd advance(key: u64, levels: [..] const GpuMeshLevel, resident: u32, scale, allowed: f32, generation: u32 = 0)->LevelChoice
     {
         let found = .transitions.tryFind(key)
-        if not found or found.value.generation != generation
+        // A replacement pack can publish fewer levels than the previous layout.
+        if not found or found.value.generation != generation or
+           found.value.shown >= levels.count or found.value.target >= levels.count
         {
             let level = chooseLevel(levels, resident, NoLevel, scale, allowed, .hysteresis)
             let fresh = LevelTransition{shown: level, target: level, frame: .frame, generation}

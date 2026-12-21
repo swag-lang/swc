@@ -302,7 +302,7 @@ private impl Renderer
     mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
     {
         .imageStreaming?.resetDemand()
-        .meshStreaming?.resetCameraDemand(ref .clusterTables)
+        .meshStreaming?.resetCameraDemand(ref .clusterTables, .primitives.toSlice())
         var area = 0_f32
         for frame in frames
         {

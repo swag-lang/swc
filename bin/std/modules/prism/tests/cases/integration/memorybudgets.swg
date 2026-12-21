@@ -71,6 +71,90 @@ func budgetedCube()->Prism.Scene
     Swag.require(renderer.memoryReport().imageBudget >= StreamingBudgets.MinImage)
 }
 
+// A Vulkan allocation denial during a pack-layout replacement must leave the previous surface
+// visible. After the budget permits the upload, the same request publishes the new geometry.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Budget = 128 * MiB
+    let device = expect Prism.VulkanDevice.open({validation: true, memoryBudget: Budget})
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 1, 0)
+    let scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.settings.neutralLighting = true
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    let mesh      = ref streaming.meshes[0]
+
+    func replacementSphere(levels: u32)->Prism.Primitive
+    {
+        let sphere = icosphere(levels)
+        return {positions: sphere.positions, normals: sphere.positions, indices: sphere.indices}
+    }
+
+    let fallback  = replacementSphere(0)
+    let streams   = Prism.GeometryStreams.build(ref fallback)
+    let view      = streams.view(fallback.indices.toSlice())
+    let buffers   = expect renderer.createGeometry(view)
+    mesh.levels.resize(2)
+    renderer.publishMeshLevel(mesh, 1, view, Prism.geometryHead(ref fallback, streams), buffers)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let before = expect gpu.readTarget(target)
+    Swag.require(before.pixelColor(32, 32).argb != before.pixelColor(0, 0).argb)
+
+    // The replacement needs a dedicated Vulkan allocation outside the existing buffer blocks.
+    let finer       = replacementSphere(7)
+    let fineStreams = Prism.GeometryStreams.build(ref finer)
+    let fineView    = fineStreams.view(finer.indices.toSlice())
+    Swag.require(fineView.vertices.count * #sizeof(Prism.Vertex) >= Budget / 32)
+    var bytes: Array!{u8}
+    Prism.encodeGeometry(ref bytes, Prism.geometryHead(ref finer, fineStreams), fineView)
+    var source: Prism.Streaming.MemorySource
+    source.add("level", bytes.toSlice())
+    let request = streaming.loader.request({source: ref source, resource: "level", size: bytes.count})
+    mesh.levels.resize(1)
+    mesh.levels[0] = {bytes: bytes.count, indexCount: cast(u32, fineView.indices.count), request: request}
+    mesh.resident  = 1
+    mesh.proxy     = 0
+    mesh.stage     = .Levels
+    streaming.active.add(0)
+    streaming.owners.add(request.id(), 0)
+    streaming.loader.waitFor(request)
+
+    let oldDenials = device.stats().budgetDenials
+    scope
+    {
+        device.memory.renderReserve = Budget
+        defer device.memory.renderReserve = 0
+        for 8
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            if device.stats().budgetDenials > oldDenials
+            {
+                break
+            }
+        }
+
+        Swag.require(device.stats().budgetDenials > oldDenials)
+        let retained = expect gpu.readTarget(target)
+        Swag.require(retained.pixels.toSlice() == before.pixels.toSlice(),
+                     "a denied replacement made the old visible surface disappear")
+    }
+
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.primitives[0].levelCount == 1)
+    Swag.require(renderer.primitives[0].indexCount == fineView.indices.count)
+}
+
 // A view reports the memory of its device through its command, as a tool reads it.
 #[Swag.TestTag("integration.renderer.vulkan.commands")]
 #test

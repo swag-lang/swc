@@ -418,8 +418,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(renderer.primitives[0].levelResident == 0)
 }
 
-// A replacement layout keeps its fallback until the new buffers fit. If the device refuses
-// that allocation, the fallback must be reclaimed to let the same ready request retry.
+// A refused replacement allocation keeps the previous index buffer bound until the new level fits.
 #test
 {
     var files    = documentFiles()
@@ -460,8 +459,13 @@ func checkCookedLevels(subdivisions: u32)
     device.bufferBudgetDenial = true
     device.bufferQuota        = 0
     expect renderer.pumpStreaming(null, streaming, capped: true)
-    Swag.require(renderer.primitives[0].levelCount == 0 and not renderer.primitives[0].indexCount)
+    let held = ref renderer.primitives[0]
+    Swag.require(held.levelCount == 2 and held.levelResident == 1 and held.indexCount == sphere.indices.count,
+                 "the allocation refusal dropped the drawable classic level")
+    Swag.require(renderer.meshLevels[held.levelFirst + held.levelResident].indices == fallback.indices)
     Swag.require(streaming.ready.count == 1 and mesh.levels[0].request == request)
+    streaming.resetCameraDemand(ref renderer.clusterTables, renderer.primitives.toSlice())
+    Swag.require(streaming.visible == 1 and streaming.missing == 0)
 
     device.bufferQuota = Swag.U32.Max
     expect renderer.pumpStreaming(null, streaming, capped: true)
@@ -538,7 +542,7 @@ func checkCookedLevels(subdivisions: u32)
     Swag.check(renderer.primitives[0].indexCount == view.indices.count and mesh.resident == 0)
     Swag.check(renderer.meshStreamingStats().residentBytes == view.byteCount())
 
-    // An actual allocation refusal still lets the next attempt reclaim the fallback's space.
+    // A denied recook leaves the currently drawn mesh in place until the retry can publish.
     let retry = streaming.loader.request({source: ref source, resource: "recooked", size: bytes.count})
     mesh.request = retry
     mesh.stage   = .Whole
@@ -548,7 +552,7 @@ func checkCookedLevels(subdivisions: u32)
     device.bufferBudgetDenial = true
     device.bufferQuota        = 0
     expect renderer.pumpStreaming(null, streaming, capped: true)
-    Swag.check(renderer.primitives[0].levelCount == 0 and renderer.meshStreamingStats().residentBytes == 0)
+    Swag.check(renderer.primitives[0].indexCount == view.indices.count and renderer.meshStreamingStats().residentBytes == view.byteCount())
     Swag.check(mesh.request == retry and not streaming.transfer.request.isValid())
 
     device.bufferQuota = Swag.U32.Max

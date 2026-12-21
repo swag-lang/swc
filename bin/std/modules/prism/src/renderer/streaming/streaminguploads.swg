@@ -227,18 +227,7 @@ internal impl Renderer
                     fail error
                 }
 
-                // Retire the fallback if the device cannot allocate its replacement alongside it.
-                let gpu = ref .primitives[mesh.primitive]
-                let replacingCook = delivery.level == MeshStreaming.Whole and
-                                    mesh.cook.enabled and
-                                    mesh.cookedDelivery != delivery.request
-                let replacingLayout = delivery.level != MeshStreaming.Whole and gpu.levelCount != mesh.levels.count
-                if gpu.levelCount and (replacingCook or replacingLayout)
-                {
-                    .releaseLevels(mesh.primitive)
-                    mesh.resident = cast(u32, mesh.levels.count)
-                }
-
+                // Leave the published level usable until its replacement can be written.
                 blockedBase = blockedBase or upload.urgent
                 continue
             }

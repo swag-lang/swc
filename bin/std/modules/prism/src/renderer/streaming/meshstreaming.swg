@@ -1030,7 +1030,7 @@ internal impl MeshStreaming
                tables.isResident(index, mesh.clusters.root())
     }
 
-    mtd resetCameraDemand(tables: *const ClusterCutTables)
+    mtd resetCameraDemand(tables: *const ClusterCutTables, primitives: [..] const GpuPrimitive = [])
     {
         .visible = 0
         .missing = 0
@@ -1041,7 +1041,9 @@ internal impl MeshStreaming
             if streamed.seen
             {
                 .visible += 1
-                if not .hasDrawableBase(index, tables)
+                // A new header can describe different levels while the previous buffers still draw.
+                let indexed = streamed.primitive < primitives.count and primitives[streamed.primitive].indexCount != 0
+                if not indexed and not .hasDrawableBase(index, tables)
                 {
                     .missing += 1
                 }
@@ -1957,7 +1959,9 @@ internal impl Renderer
         }
         else if let found = .levelFades.transitions.tryFind(key) where found.value.generation == generation and
                                                                        found.value.shown >= gpu.levelResident and
-                                                                       found.value.target >= gpu.levelResident
+                                                                       found.value.target >= gpu.levelResident and
+                                                                       found.value.shown < gpu.levelCount and
+                                                                       found.value.target < gpu.levelCount
         {
             result = LevelFades.choiceOf(ref found.value)
         }

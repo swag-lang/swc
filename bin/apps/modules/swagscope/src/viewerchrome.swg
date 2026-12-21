@@ -3,12 +3,17 @@ using Core, Pixel, Gui
 // The name of the file a view shows, followed by the cross that closes it.
 //
 // A single view sets it in the strip, centred, as a quiet chip holding the name and its cross; a
-// grid cell sets it bare at the start of its reading line. Either way the cross follows the name
-// it closes. The name keeps its colour in the active cell: the frame alone tells which cell it is.
+// grid cell sets it at the start of its foot, the reading line or the Explorer's, in the shape of
+// the same chip without its ground. Either way the cross follows the name it closes.
+//
+// In a grid the chip of the active cell is outlined, as the current tab is in the strip, only
+// lighter: an outline with no raised ground. It is the one mark of the cell the keyboard works in.
 struct ViewerFileCaption
 {
     using wnd:  Wnd
     framed:     bool
+    cell:       bool
+    active:     bool
     icon:       Icon
     late title: *Label
     late close: *IconButton
@@ -25,6 +30,13 @@ impl IWnd for ViewerFileCaption
             let corner = .themeMetrics().corner_Chip
             painter.setAntialiased(true)
             painter.fillRoundRect(area, corner, corner, .themeColors().raised)
+        }
+        else if .cell and .active
+        {
+            let metrics = .themeMetrics()
+            let corner  = metrics.corner_Chip
+            painter.setAntialiased(true)
+            painter.drawRoundRect(area, corner, corner, .activeOutline(), metrics.wnd_BorderSize)
         }
 
         if .icon.isValid()
@@ -74,6 +86,38 @@ impl ViewerFileCaption
 
         .title.toolTip = path
     }
+
+    // The outline of the active cell's chip: the ink of the current tab's outline, which here
+    // stands alone on the foot of the cell.
+    mtd activeOutline()->Color
+    {
+        let colors = .themeColors()
+        return Color.lerp(colors.raised, colors.arc, 0.72)
+    }
+
+    // Sets the chip of a grid cell: the shape of the strip's chip, without its ground.
+    mtd setCell(cell: bool)
+    {
+        if .cell != cell
+        {
+            .cell = cell
+            .invalidate()
+        }
+    }
+
+    // Outlines the chip of the active cell of a grid, or takes the outline away.
+    mtd markActive(active: bool)
+    {
+        if .active != active
+        {
+            .active = active
+            .invalidate()
+        }
+    }
+
+    // How far the chip of a grid cell reaches before its name, so that the name itself stays
+    // aligned with the readings and the lines around it.
+    mtd outset()->f32 => .cell ? FrameLeading : 0
 
     // Sets the name on its chip in label ink, or bare in the faint ink of the line around it.
     mtd setFramed(framed: bool)
@@ -127,8 +171,8 @@ impl ViewerFileCaption
     }
 
     // The chip keeps as much air after the cross as above and under it.
-    private mtd frameTrailing()->f32 => .framed ? (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5 : 0
-    private mtd frameLeading()->f32  => .framed ? FrameLeading : 0
+    private mtd frameTrailing()->f32 => .framed or .cell ? (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5 : 0
+    private mtd frameLeading()->f32  => .framed or .cell ? FrameLeading : 0
     private mtd leadingRoom()->f32   => .frameLeading() + (.icon.isValid() ? .icon.sizeX + .themeMetrics().action_Gap : 0)
     private mtd trailingRoom()->f32  => .frameTrailing() + (.close.isLocallyVisible() ? CloseGap + CloseSize : 0)
 }
@@ -354,9 +398,10 @@ impl ViewerReadingLine
         var left = client.x
         if named
         {
-            let width = .caption!.widthFor(right - left)
-            .caption.place(left, client.vertCenter(), width)
-            left += width + spacing
+            let outset = .caption!.outset()
+            let width  = .caption.widthFor(right - left + outset)
+            .caption.place(left - outset, client.vertCenter(), width)
+            left += width - outset + spacing
         }
 
         if stepping

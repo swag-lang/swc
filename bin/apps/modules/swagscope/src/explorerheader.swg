@@ -622,6 +622,17 @@ impl Explorer
             right -= HeaderGap
         }
 
-        .footLabel.setPosition({left, 0, Math.max(right - left, 0), FootHeight})
+        // A folder cell of a grid names its folder first, on the chip that carries its cross.
+        var start   = left
+        let caption = .window.cellCaption
+        if caption != null and caption.parent == .foot and caption.isLocallyVisible()
+        {
+            let outset = caption.outset()
+            let width  = caption.widthFor(Math.max(right - left, 0) + outset)
+            caption.place(left - outset, FootHeight * 0.5, width)
+            start = Math.min(left + width - outset + ViewerReadingLine.GroupSpacing, right)
+        }
+
+        .footLabel.setPosition({start, 0, Math.max(right - start, 0), FootHeight})
     }
 }

@@ -3221,3 +3221,59 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: prior color is filtered in the projection that wrote
   it and the same footprint rule works for SSR and diffuse resolve.
 - Related: std.prism.gi.130, std.prism.gi.138
+
+### std.prism.gi.141 — Refresh glossy glass reflection history after a lighting edit
+
+- Evidence: glossy glass history is gated by temporal continuity,
+  camera cuts and geometry. It receives no light or environment edit
+  age. After a sky intensity edit, old reflected radiance can remain
+  inside the new neighborhood bounds and continue contributing.
+- Next: reflect a bright-edged sky in a fixed glossy pane, lower the
+  sky intensity and compare the raw and filtered signals with a fresh
+  history. Pass the effective lighting edit to the glass resolve.
+- Done when: glass follows the new illumination promptly while
+  unchanged illumination retains temporal convergence.
+- Related: std.prism.gi.126, std.prism.gi.129
+
+### std.prism.gi.142 — Include the effective headlight in the opaque reflection edit age
+
+- Evidence: with no scene lights, raster shading and world rays use
+  the configured headlight. The opaque reflection edit age tracks
+  world lights, sky and sun but omits the fallback headlight.
+  Its intensity can change without reducing history confidence.
+- Next: settle a broad reflection of a panel lit only by the
+  headlight, then reduce the headlight
+  intensity. Check both traced reflections and SSR after the new
+  lit image arrives. Include a scene light that disables the fallback.
+- Done when: a change to the effective headlight shortens history
+  in both paths and changing an inactive headlight leaves it intact.
+- Related: std.prism.gi.126, std.prism.gi.141
+
+### std.prism.gi.143 — Reduce transparent metal reflection history when the view changes
+
+- Evidence: the short-range reflection of a transparent conductor
+  samples a view-dependent GGX lobe. Its history tests receiver
+  identity, depth and signal type but omits the change in viewing
+  direction. A nearby emissive highlight can linger after the center
+  ray no longer sees it if neighboring samples keep its old peak valid.
+- Next: move a camera along a stationary smooth metallic sheet
+  reflecting a narrow nearby emitter. Measure raw and filtered
+  radiance as the lobe leaves the emitter and compare with a
+  stationary camera and a diffuse transparent receiver.
+- Done when: reflected history shortens as the lobe changes and
+  diffuse visibility keeps valid receiver-space history.
+- Related: std.prism.gi.132, std.prism.gi.138
+
+### std.prism.gi.144 — Refresh opaque traced reflections after changing their ray reach
+
+- Evidence: lowering the reflection trace distance changes the
+  raw hits, but the history remains compatible at the same size
+  and depth. A stationary broad lobe can keep showing an old
+  target outside the new trace reach after its rays see only sky.
+- Next: settle a rough conductor reflecting a distant white card
+  against a dark sky. Reduce the reach so the card cannot be hit and
+  compare the raw signal, filtered result and a fresh trace. Keep an
+  unchanged SSR control.
+- Done when: an edit to trace reach invalidates the affected traced
+  contribution and preserves independent screen-space history.
+- Related: std.prism.gi.133, std.prism.shadows.008

@@ -949,7 +949,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Next (software rasterization): measure it on a GPU and pick `smallPixels` there. The exact
   match rests on lavapipe's 8 subpixel bits and depth interpolation; check other drivers,
   whose subpixel precision and depth plane evaluation may differ by one bit, and read the
-  precision from `VkPhysicalDeviceLimits.subPixelPrecisionBits`. Rasterize deformed draws,
+  precision from `VkPhysicalDeviceLimits.subPixelPrecisionBits`. Include a triangle near a
+  texel center whose left edge snaps onto the sample at four bits but stays outside at
+  eight bits. Use a configured reference raster if no matching device is available.
+  Rasterize deformed draws,
   mesh levels and streamed cluster pages from their deformed or paged buffers, and masked
   draws with a coverage lookup. Cull in compute against the two-phase occlusion pyramid,
   bin triangles per tile instead of one thread per triangle, and drop the merge by having the

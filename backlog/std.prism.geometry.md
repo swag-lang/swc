@@ -1429,3 +1429,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: surviving triangles still draw with finite shading
   across the zero scale and fully collapsed geometry remains safe.
 - Related: std.prism.geometry.026, std.prism.geometry.057
+
+### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
+
+- Evidence: cluster frustum tests compose model and view-projection
+  matrices before transforming local bounds. The raster shaders
+  round the world position first. At a large shared camera and mesh
+  offset, that rounding can put a rasterized triangle inside the
+  frustum even though the composed bounds reject its entire cluster.
+- Next: use an X offset of 2^20, clip W of 1/32 and local X
+  coordinates of 3/64, 5/64 and 3/64. Compare classic and paged
+  coverage of the same triangle without occlusion. Add a classic
+  GPU occlusion case whose rounded center and extent miss a vertex.
+- Done when: both cluster and GPU occlusion bounds enclose the
+  positions the raster draws, with equivalent results near the origin.
+- Related: std.prism.geometry.026, std.prism.geometry.043

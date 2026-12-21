@@ -26,7 +26,7 @@ void loadPane(int index, ivec2 size)
     if (tap.w >= 0.0)
         return;
     vec2 guide = unpackHalf2x16(floatBitsToUint(tap.w));
-    paneIds[index] = placement;
+    paneIds[index] = float(floatBitsToUint(placement) & 0xffffffu);
     paneDepths[index] = decodeGuideDepth(guide.x);
     paneSignals[index] = vec4(tap.rgb, -1.0 - guide.y);
 }

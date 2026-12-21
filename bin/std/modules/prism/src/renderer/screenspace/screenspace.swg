@@ -1416,9 +1416,10 @@ impl ScreenSpaceLighting
     // after every pass that draws the scene color; returns the recorder to add.
     mtd declareLitCopy(graph: *RenderGraph, pipeline: PipelineHandle, sceneColor: GraphResource)->*TransmissionCopyPass
     {
-        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit}
+        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit, gbuffer: .gbuffer}
         let pass = graph.addPass("lit scene copy")
         graph.read(pass, sceneColor)
+        graph.read(pass, .gbuffer)
         graph.write(pass, .lit)
         return ref .litCopy
     }

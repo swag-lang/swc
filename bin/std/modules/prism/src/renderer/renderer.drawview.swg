@@ -1326,15 +1326,14 @@ internal impl Renderer
                         me.glassSpatialPipeline = try GlassReflectionPass.createSpatialPipeline(me.device)
                     }
 
-                    // Camera reprojection alone cannot follow a moved reflected placement.
-                    let hasPrevious = me.temporal.valid and
-                                      me.glassHistoryFrame + 1 == me.temporal.frameIndex and
-                                      d.world.placementRevision == me.temporal.previousRevision
+                    // On placement edits also compare the reflected target, not just the pane.
+                    let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex
                     let history = glassReflections.resolveHistory(graph,
                                                                   me.glassHistoryPipeline,
                                                                   me.screenSpace.cut,
                                                                   me.glassHistoryOrigin,
                                                                   hasPrevious,
+                                                                  d.world.placementRevision != me.temporal.previousRevision,
                                                                   glassHistory)
                     transparentPass.reflections   = history.radiance
                     transparentPass.filteredGlass = glassReflections.resolveSpatial(graph,

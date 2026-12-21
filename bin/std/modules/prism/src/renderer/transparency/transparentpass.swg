@@ -7,6 +7,7 @@ struct CopyConstants
 {
     background: Vector4         // Linear background radiance under the uncovered samples, pre-exposed.
     sceneColor: ColorSource     // Table entries of the resolved scene color.
+    motion:     u32             // G-buffer motion for lit history, zero for transmission.
 }
 
 // Exclusive pixel bounds of the transmission area that one copy or downsample writes.
@@ -93,6 +94,7 @@ struct TransmissionCopyPass
     height:     u32
     sceneColor: GraphResource     // Resolved scene color behind the glass.
     copy:       GraphResource     // Mip-chained texture it fills.
+    gbuffer:    GraphResource     // Supplies view-texture reactivity for lit history.
     constants:  CopyConstants
 }
 
@@ -118,6 +120,11 @@ impl IRenderPass for TransmissionCopyPass
             commands.setPipeline(.pipeline)
             var constants = .constants
             constants.sceneColor = ColorSource.of(graph, .sceneColor, .sampler.index)
+            if .gbuffer.isValid()
+            {
+                constants.motion = graph.colorDescriptor(.gbuffer, 1).index
+            }
+
             commands.setPushConstants(constants)
             commands.draw(3)
             commands.endPass()

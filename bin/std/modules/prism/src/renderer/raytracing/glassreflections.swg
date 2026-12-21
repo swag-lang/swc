@@ -21,6 +21,7 @@ struct GlassHistoryConstants
     placements:         u32
     origin:             u32
     previousOrigin:     u32
+    checkTarget:        u32
     cut:                u32
 }
 
@@ -254,13 +255,13 @@ impl GlassReflectionPass
         }
     }
 
-    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
+    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous, checkTarget: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
     {
         let width      = .extent[0]
         let height     = .extent[1]
-        let history    = graph.createHistory("glass reflection history", {width: width, height: height, format: .Rgba32Float, mipmaps: false, storage: true})
-        let placements = graph.createHistory("glass reflection placements", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        let constants  = GlassHistoryConstants{origin: .grid[0], previousOrigin: previousOrigin}
+        let history    = graph.createReprojectedHistory("glass reflection history", {width: width, height: height, format: .Rgba32Float, mipmaps: false, storage: true})
+        let placements = graph.createReprojectedHistory("glass reflection placements", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let constants  = GlassHistoryConstants{origin: .grid[0], previousOrigin: previousOrigin, checkTarget: cast(u32, checkTarget)}
         deref dispatch = ScreenDispatch.of(pipeline, constants, width, height)
         dispatch.bind(#offsetof(GlassHistoryConstants.samples), .output, .Texture)
         dispatch.bind(#offsetof(GlassHistoryConstants.motion), .motion, .Texture)

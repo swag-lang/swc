@@ -26,16 +26,14 @@ PRISM_BUFFER(WorldGatherEntries) { coherent WorldGatherEntry entries[]; } PRISM_
 #endif
 #define worldGatherEntry(index) prismBuffer(worldGatherBuffers, WORLD_CACHE).entries[index]
 
-uint worldGatherKey(vec3 normal)
-{
-    ivec3 direction = ivec3(round(normal * 4.0)) + 4;
-    return uint(direction.x + 9 * (direction.y + 9 * direction.z)) + 2u;
-}
+// Group by position only. The exact normal and tangent frame decide
+// compatibility inside the bucket, including across rounding boundaries.
+const uint WorldGatherReady = 2u;
 
-uint worldGatherHash(ivec3 coordinate, uint key)
+uint worldGatherHash(ivec3 coordinate)
 {
     uvec3 cell = uvec3(coordinate) * uvec3(73856093u, 19349663u, 83492791u);
-    uint value = cell.x ^ cell.y ^ cell.z ^ (key * 0x9e3779b9u);
+    uint value = cell.x ^ cell.y ^ cell.z;
     value ^= value >> 16u;
     value *= 2246822519u;
     return value ^ (value >> 13u);
@@ -61,16 +59,16 @@ bool worldGatherFresh(uint previous)
 }
 
 #ifndef WORLD_GATHER_UPDATE
-void worldGatherLookup(ivec3 coordinate, uint key, vec3 position, vec3 normal, inout uint best, inout float weight)
+void worldGatherLookup(ivec3 coordinate, vec3 position, vec3 normal, inout uint best, inout float weight)
 {
-    uint base = worldGatherHash(coordinate, key);
+    uint base = worldGatherHash(coordinate);
     for (uint i = 0u; i < WorldGatherTries; ++i)
     {
         uint index = (base + i) & (WorldGatherCapacity - 1u);
         uvec4 address = worldGatherEntry(index).address;
         if (address.w == 0u)
             break;
-        if (address.w != key || any(notEqual(address.xyz, uvec3(coordinate))))
+        if (address.w != WorldGatherReady || any(notEqual(address.xyz, uvec3(coordinate))))
             continue;
 
         vec4 old = worldGatherEntry(index).normalFrame;
@@ -93,8 +91,7 @@ float worldGatherPrior(vec3 position, vec3 normal, out uint index)
     index = 0u;
     float weight = 0.0;
     ivec3 coordinate = ivec3(floor(position / WorldGatherCell));
-    uint key = worldGatherKey(normal);
-    worldGatherLookup(coordinate, key, position, normal, index, weight);
+    worldGatherLookup(coordinate, position, normal, index, weight);
 
     // A compatible point may lie on either side of a cell midpoint.
     // Visit each intersecting cell at most once. Its closest point and
@@ -118,7 +115,7 @@ float worldGatherPrior(vec3 position, vec3 normal, out uint index)
         float bound = (1.0 - smoothstep(0.018, 0.065, plane)) *
                       (1.0 - smoothstep(0.09, 0.27, length(nearest)));
         if (bound > weight)
-            worldGatherLookup(coordinate + offset, key, position, normal, index, weight);
+            worldGatherLookup(coordinate + offset, position, normal, index, weight);
     }
 
     return weight;
@@ -127,8 +124,7 @@ float worldGatherPrior(vec3 position, vec3 normal, out uint index)
 void worldGatherStore(ivec2 probe, vec3 position, vec3 normal)
 {
     ivec3 coordinate = ivec3(floor(position / WorldGatherCell));
-    uint key = worldGatherKey(normal);
-    uint base = worldGatherHash(coordinate, key);
+    uint base = worldGatherHash(coordinate);
     for (uint i = 0u; i < WorldGatherTries; ++i)
     {
         uint index = (base + i) & (WorldGatherCapacity - 1u);
@@ -142,7 +138,7 @@ void worldGatherStore(ivec2 probe, vec3 position, vec3 normal)
         vec4 receiver = worldGatherEntry(index).receiver;
         vec4 old = worldGatherEntry(index).normalFrame;
         bool fresh = state != 0u && worldGatherFresh(floatBitsToUint(old.w));
-        bool same = state == key && all(equal(worldGatherEntry(index).address.xyz, uvec3(coordinate))) &&
+        bool same = state == WorldGatherReady && all(equal(worldGatherEntry(index).address.xyz, uvec3(coordinate))) &&
                     worldGatherSupport(position, normal, receiver, old.xyz) > 0.3;
         if (fresh && !same)
         {
@@ -170,7 +166,7 @@ void worldGatherStore(ivec2 probe, vec3 position, vec3 normal)
         worldGatherEntry(index).receiver = vec4(receiver.xyz, count + 1.0);
         worldGatherEntry(index).normalFrame = vec4(old.xyz, uintBitsToFloat(pc.worldFrame));
         memoryBarrierBuffer();
-        atomicExchange(worldGatherEntry(index).address.w, key);
+        atomicExchange(worldGatherEntry(index).address.w, WorldGatherReady);
         return;
     }
 }

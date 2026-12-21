@@ -601,6 +601,10 @@ impl RenderWorld
 
 internal impl RenderWorld
 {
+    // Camera dithering draws both levels during a fade. Transport follows
+    // the majority representation, preferring detail at an exact tie.
+    func tracesCell(fade: f32)->bool => fade == 0 or fade >= 0.5 or (fade < 0 and fade > -0.5)
+
     // Publishes a new revision after adding, removing or moving instances. Disjoint writers
     // can publish together. The renderer reads the revision once the writers are done.
     mtd notePlacementChange()

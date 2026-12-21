@@ -686,6 +686,11 @@ impl WorldStreaming
             let slot = instance.slot
             if world.cellFades[slot] != coverage
             {
+                if RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
+                {
+                    world.notePlacementChange()
+                }
+
                 world.cellFades[slot] = coverage
                 world.logChange(slot)
             }

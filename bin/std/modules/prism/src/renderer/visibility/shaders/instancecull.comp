@@ -290,7 +290,7 @@ void measure(uint primitive, mat4 model, vec3 center, vec3 extent)
     float radius   = length(extent);
     float distance = length(center - eye);
     vec3 forward   = vec3(frustumFloat(27u), frustumFloat(31u), frustumFloat(35u));
-    float nearest  = max(lodDistance(center - eye, extent, forward), 0.0001);
+    float nearest  = max(lodDistance(center - eye, extent, vec4(forward, 0.0)), 0.0001);
     float span     = pixels * radius / max(distance, radius);
     float largest  = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
     float scale    = pixels * largest / nearest;
@@ -415,7 +415,10 @@ void appendSeed(uint slot, uint primitive, uint mirrored, uint view)
     WORD(push.seeds, at)      = slot;
     WORD(push.seeds, at + 1u) = primitive * 2u + mirrored;
     WORD(push.seeds, at + 2u) = view;
-    atomicMax(WORD(push.seeds, push.seedBase + 1u), (push.cutViews + seed + 64u) / 64u);
+    uint groups = (push.cutViews + seed + 64u) / 64u;
+    atomicMax(WORD(push.seeds, push.seedBase + 1u), min(groups, 65535u));
+    if (groups > 65535u)
+        atomicMax(WORD(push.seeds, push.seedBase + 2u), (groups + 65534u) / 65535u);
 }
 
 // Appends the primitives of the instance in slot `slot` that `containment` and their own boxes

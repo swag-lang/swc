@@ -160,7 +160,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     defer catch Directory.delete(directory, true)
     let path   = writeWavesDocument(ref files, 288, 0.025)
     let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
-    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    // Keep both sheets on the clustered path under the perspective
+    // error bound. A whole-mesh fallback has no hidden clusters to test.
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.15, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
 
     let variants: [5] Variant = [{false, false, false, false}, {true, false, false, false}, {false, true, false, false}, {false, false, true, false}, {false, false, true, true}]
     let features = gpu.features()
@@ -190,6 +192,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(occluding.viewState.gpuCulling.clusters and occluding.viewState.gpuCulling.occludes, label)
         Swag.require(occluding.visibilityFrame == variant.visibility, label)
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: occlusion changes the pixels of the hidden sheet's scene", label))
+        Swag.require(all.classic == 0, "the hidden sheet must exercise cluster occlusion")
         Swag.require(kept.drawn < all.drawn, Format.toString("%: occlusion rejects no cluster of the hidden sheet", label))
         Swag.require(kept.tested >= all.drawn, Format.toString("%: the second phase tests fewer clusters than are in view", label))
         Swag.require(kept.second == 0, Format.toString("%: a settled view draws clusters in the second phase", label))
@@ -344,7 +347,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     }
 }
 
-// Gated views hide their groups exactly (std.prism.135): under the wide sheet, four waves of
+// Gated views hide their groups exactly (std.prism.135): under the wide sheet, six waves of
 // different scales and depths, cut with four errors, choose between their clusters and their
 // classic level as the cut without occlusion does. Each hidden root adds bounds of the indices
 // its descent would draw, which settle most gates; a gate they leave undecided descends its hidden
@@ -372,10 +375,14 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
     let away   = Matrix4x4.createTranslation({100, 0, 0})
     let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
-    let places: [4] Matrix4x4 = [Matrix4x4.createIdentity(),
+    // Include relief at two additional scales. The perspective bounds
+    // should settle some gates even when the shallow waves are ambiguous.
+    let places: [6] Matrix4x4 = [Matrix4x4.createIdentity(),
                                  Matrix4x4.createTRS({0.2, -0.4, 0.1}, Quaternion.Identity, {0.5, 1, 0.5}),
                                  Matrix4x4.createTRS({-0.2, -0.8, -0.1}, Quaternion.Identity, {0.25, 1, 0.25}),
-                                 Matrix4x4.createTRS({0, -1.2, 0}, Quaternion.Identity, {2, 1, 2})]
+                                 Matrix4x4.createTRS({0, -1.2, 0}, Quaternion.Identity, {2, 1, 2}),
+                                 Matrix4x4.createTRS({0, -0.5, 0}, Quaternion.Identity, {0.4, 4, 0.4}),
+                                 Matrix4x4.createTRS({0, -0.9, 0}, Quaternion.Identity, {0.4, 16, 0.4})]
 
     var decided, undecided, classic = 0_u64
     let errors: [4] f32 = [0.25, 1, 4, 16]

@@ -327,7 +327,12 @@ impl ClusterCutTables
             words[1] = cast(u32, Math.min(indicesAt(dag, belowSlice, group, 0, true), Swag.U32.Max))
             for point in points
             {
-                let index = points == 1 ? 0 : point * (distinct - 1) / (points - 1)
+                // Fine groups greatly outnumber coarse ones. Reserve more
+                // breakpoints near the root so a distant hidden view can
+                // settle its gate without descending the entire hierarchy.
+                let tail  = points - 1 - point
+                let rank  = distinct <= points ? tail : Math.max(tail, tail * tail * (distinct - 1) / ((points - 1) * (points - 1)))
+                let index = distinct - 1 - rank
                 let error = errors[index]
                 words[2 + point * 2] = cast #bit (u32, error)
                 words[3 + point * 2] = cast(u32, Math.min(indicesAt(dag, belowSlice, group, error, false), Swag.U32.Max))
@@ -870,6 +875,14 @@ impl GpuClusterCut
 
     const GroupSize = 64_u32
 
+    // Both dimensions fit the Vulkan minimum. The shader checks the tail.
+    private func dispatchEntries(commands: *CommandList, entries: u32)
+    {
+        const Row = 65535_u32
+        let groups = (entries + GroupSize - 1) / GroupSize
+        commands.dispatch(Math.min(groups, Row), (groups + Row - 1) / Row)
+    }
+
     // Words of a view per group of its hierarchy: the value, whether the resident cut refines it,
     // the stamp of the frame that visited it, and its place in the visited list.
     const ViewGroupWords = 4_u64
@@ -937,7 +950,7 @@ impl GpuClusterCut
     // its shadow view, its classic level, its texels and its choice, then the bounds of the
     // indices below the groups a gated camera view left hidden, their number, and whether it
     // descends them.
-    const ResolvedWords = 72_u64
+    const ResolvedWords = 76_u64
 
     // Words of the record of a seeded shadow view ([[ClusterSeedShadow]]).
     const ShadowWords = 28_u64
@@ -950,7 +963,8 @@ impl GpuClusterCut
     // the queue in the cut buffer, with the entries the queue holds, then the value pool of the
     // seeded casters, the runs of the camera's gated primitives, and the seeding of each primitive
     // and the bucket table, which the instance culling reads.
-    const FrameWords       = 44_u64
+    const FrameWords       = 45_u64
+    const FrameCosine      = 44_u64
     const FrameRows        = 8_u64
     const FrameLodEye      = 24_u64
     const FramePool        = 29_u64
@@ -1178,6 +1192,7 @@ impl GpuClusterCut
             block[FrameLodEye + index] = cast #bit (u32, value)
         }
 
+        block[FrameCosine]      = cast #bit (u32, clusterLodDepth(camera.viewProjection).w)
         block[FramePool]        = cast(u32, pool)
         block[FramePoolWords]   = cast(u32, seeding.poolWords)
         block[FrameSeedBits]    = cast(u32, seedBits)
@@ -1412,7 +1427,7 @@ impl GpuClusterCut
         .barrierSteps(commands)
         commands.setPipeline(.pipelines[2])
         commands.setPushConstants(constants)
-        commands.dispatch((constants.testCapacity + GroupSize - 1) / GroupSize)
+        dispatchEntries(commands, constants.testCapacity)
     }
 
     // Records the part of the second phase that tests the groups the traversal could leave hidden
@@ -1505,7 +1520,7 @@ impl GpuClusterCut
         let words = Math.max(.constants.resetWords, .constants.seedBase + cast(u32, SeedHeader))
         commands.setPipeline(.pipelines[0])
         commands.setPushConstants(.constants)
-        commands.dispatch((words + GroupSize - 1) / GroupSize)
+        dispatchEntries(commands, words)
     }
 
     // Records the cut of the current frame once its counters are reset and its seeds appended: the
@@ -2059,7 +2074,7 @@ impl Renderer
         let transform = world.transforms[item.instance]
         let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
                                         transform: transform,
-                                        depth: cameraLodDepth(viewProjection),
+                                        depth: clusterLodDepth(viewProjection),
                                         eye: .lodEye,
                                         pixels: .lodPixels,
                                         scale: largestScale(transform),

@@ -1500,17 +1500,16 @@ private impl VirtualShadowMaps
     {
         .changes.clear()
         let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
-        .cursor      = world.changeCursor()
-        .movingCount = 0
-        for moving in world.moving where moving
-        {
-            .movingCount += 1
-        }
-
-        .layered = .movingCount != 0
-
+        .cursor = world.changeCursor()
         if not known
         {
+            .movingCount = 0
+            for moving in world.moving where moving
+            {
+                .movingCount += 1
+            }
+
+            .layered  = .movingCount != 0
             .staleAll = true
             .boxes.clear()
             .boxes.add(world.boxes.toSlice())
@@ -1544,13 +1543,15 @@ private impl VirtualShadowMaps
         //
         // A moving instance invalidates the pages along its oriented box, cut in pieces along its
         // longest axis, as a swinging string of lights crosses its world box on a diagonal.
-        for slot in .changes
+        // The log can name a tail slot added and removed between both snapshots.
+        for slot in .changes where slot < .boxes.count
         {
-            let moving = world.isMoving(slot)
-            let alone  = moving and .moving[slot]
-            let live   = slot < world.boxes.count
-            let box    = live ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
-            let placed = live ? VirtualPlacement{world.localBoxes[slot], world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
+            let moving    = world.isMoving(slot)
+            let wasMoving = .moving[slot]
+            let alone     = moving and wasMoving
+            let live      = slot < world.boxes.count
+            let box       = live ? world.boxes[slot] : WorldBox{{}, {-1, -1, -1}}
+            let placed    = live ? VirtualPlacement{world.localBoxes[slot], world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
             if alone
             {
                 .invalidatePieces(.placed[slot])
@@ -1562,10 +1563,18 @@ private impl VirtualShadowMaps
                 .invalidateBox(box)
             }
 
+            if moving != wasMoving
+            {
+                .movingCount = moving ? .movingCount + 1 : .movingCount - 1
+            }
+
             .boxes[slot]  = box
             .moving[slot] = moving
             .placed[slot] = placed
         }
+
+        // A moving-only invalidation requires a caster moving in both snapshots.
+        .layered = .movingCount != 0
     }
 
     // Invalidates the pages along the box `placed` places: the box is

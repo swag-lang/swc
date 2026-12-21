@@ -581,17 +581,3 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: native memory drops after stable low use,
   page draws stay correct and ordinary load changes do not
   cause repeated reallocations.
-
-### std.prism.shadows.011 — Maintain the moving caster count from world changes
-
-- Evidence: `invalidateChanges` reads the world's change
-  cursor and caches the previous moving bits, but recomputes
-  `movingCount` by scanning every slot each frame, even when
-  the world is unchanged.
-- Next: profile a large stable world with a moving camera and
-  one slot already marked as moving. Update the count from
-  old and new flags in the existing delta pass and rebuild
-  only when the cursor can no longer supply a delta.
-- Done when: the empty-delta case does no slot scan and the
-  count and layer state stay correct across additions,
-  removals, slot reuse and transitions to or from zero.

@@ -27,6 +27,53 @@ func twoTriangles(world: *RenderWorld)
     world.extract(ref scene)
 }
 
+// Counts each moving instance once, even when the log repeats or recycles a slot.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    maps.resetPool(32)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 0 and not maps.layered)
+
+    let first  = world.instanceOf(0)
+    let second = world.instanceOf(1)
+    let offset = Matrix4x4.createTranslation({1, 0, 0})
+    world.setTransform(first, offset)
+    world.setTransform(first, Matrix4x4.createTranslation({2, 0, 0}))
+    world.setTransform(second, offset)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 2 and maps.layered)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.changes.isEmpty() and maps.movingCount == 2 and maps.layered)
+
+    world.remove(first)
+    let reused = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(reused.slot == first.slot)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 1 and maps.layered)
+
+    // This tail slot never existed in either snapshot, though the log names it.
+    let transient = world.add(0, offset)
+    world.setTransform(transient, Matrix4x4.createIdentity())
+    world.remove(transient)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 1 and maps.layered)
+
+    world.remove(second)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 0 and not maps.layered)
+    twoTriangles(ref world)
+    let replaced = world.instanceOf(0)
+    world.setTransform(replaced, offset)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 1 and maps.layered)
+    world.remove(replaced)
+    placeSun(ref maps, ref world)
+    Swag.require(maps.movingCount == 0 and not maps.layered)
+}
+
 // The virtual shadow maps of a test, whose passes the CPU device runs as a frame records them,
 // with the marks the test sets in place of those of a depth, and a light data of one sun.
 struct PageBench

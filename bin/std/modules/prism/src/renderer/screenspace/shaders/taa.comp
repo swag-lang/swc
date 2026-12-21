@@ -1,8 +1,7 @@
 // Temporal anti-aliasing (Karis 2014, with the variance clipping of Salvi 2016): resolves the
 // sub-pixel jitter of the projection over frames, after lighting and before post-processing.
 //
-// Each texel uses its own surface motion, or the nearest surface of its neighborhood at a
-// stationary silhouette, and reads the history there with a Catmull-Rom
+// Each texel uses its own surface motion and reads the history there with a Catmull-Rom
 // filter of five bilinear taps, which keeps it sharp under resampling. The history is clipped
 // toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
@@ -88,8 +87,7 @@ void main()
     if (any(greaterThanEqual(p, ivec2(size))))
         return;
 
-    // The current neighborhood: its moments in YCoCg and coverage, its bounds, and its nearest
-    // surface.
+    // The current neighborhood: its moments in YCoCg and coverage, and its bounds.
     ivec2 last    = ivec2(size) - 1;
     vec2  uv      = texelCenter(p, size);
     // Gather the current color at the unjittered output position. Without this shift,
@@ -111,9 +109,7 @@ void main()
     vec4  m2      = vec4(0.0);
     vec4  low     = vec4(1e30);
     vec4  high    = vec4(-1e30);
-    ivec2 closest = p;
     float centerDepth = fetchTexel(pc.depth, p, 0).x;
-    float nearest = centerDepth;
     vec4  colorSum = vec4(0.0);
     vec4  opaqueSum = vec4(0.0);
     float lumas[9];
@@ -158,23 +154,15 @@ void main()
     bool  thin = (lumaLow > alikeLow && all(greaterThanEqual(highs, vec4(alikeHigh)))) ||
                  (lumaHigh < alikeHigh && all(lessThanEqual(lows, vec4(alikeLow))));
 
-    // Only clear pixels borrow motion. A covered center owns its surface even
-    // when a closer neighbor overlaps the filter footprint.
-    if (centerDepth >= 1.0)
-        nearestForeground(view, pc.depth, p, nearest, closest);
-
     vec2 motion;
     float expectedDepth;
     float surfaceReactive = 0.0;
-    bool uncovered = false;
-    if (nearest < 1.0)
+    if (centerDepth < 1.0)
     {
-        vec4 motionDepth = fetchTexel(pc.motion, closest, 0);
+        vec4 motionDepth = fetchTexel(pc.motion, p, 0);
         motion = motionDepth.xy;
         expectedDepth = exp2(motionDepth.z);
         surfaceReactive = motionDepth.w;
-        // A moving foreground neighbor would reproject into the uncovered sky.
-        uncovered = centerDepth >= 1.0 && length(motion * size) > 0.25;
     }
     else
     {
@@ -202,7 +190,7 @@ void main()
     // A thin feature locks its texel for about one jitter sequence after it was last seen there:
     // the texel keeps its history unclipped meanwhile, so that a detail the samples of most frames
     // miss stays whole instead of following the jitter.
-    bool  locks    = thin && !uncovered;
+    bool  locks    = thin;
     float lifetime = locks ? 1.0 : 0.0;
     float lockedAt = lumas[4];
 
@@ -216,14 +204,18 @@ void main()
     // The resolved color history stays on the unjittered grid. Depth, written by the
     // G-buffer, still lives on the previous frame's jittered raster grid.
     vec2 previous = uv - motion;
-    vec2 surfaceUV = texelCenter(closest, size);
-    vec2 previousDepthUV = previousRasterUV(view, surfaceUV, motion);
+    vec2 previousDepthUV = previousRasterUV(view, uv, motion);
     // At a stationary silhouette, jitter intentionally samples both surfaces. A full
     // depth rejection there would replace the accumulated edge with a new raw sample.
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
-    if (valid && !uncovered && expectedDepth > 0.0 &&
+    float visible = 0.0;
+    if (valid && expectedDepth > 0.0 &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
-        (!reprojected || historyVisible(view, pc.previousDepth, previousDepthUV, expectedDepth, pc.depthTolerance)))
+        all(greaterThanEqual(previousDepthUV, vec2(0.0))) && all(lessThan(previousDepthUV, vec2(1.0))))
+    {
+        visible = reprojected ? visibleSupport(view, pc.previousDepth, previousDepthUV, motion, expectedDepth, pc.depthTolerance) : 1.0;
+    }
+    if (visible > 0.1)
     {
         vec4 mean      = m1 / 9.0;
         vec4 deviation = sqrt(max(m2 / 9.0 - mean * mean, vec4(0.0)));
@@ -244,6 +236,7 @@ void main()
         float wasShown = (pc.flags & PreviousReactive) != 0u ? sampleTexture(pc.reactive, view.samplers.y, previous, 0.0).x : 0.0;
         float moved    = max(settling, smoothstep(0.15, 0.4, abs(reactive - wasShown)) * smoothstep(0.25, 0.6, abs(reactive - wasShown) / max(max(reactive, wasShown), 1e-3)));
         float shown    = max(surfaceReactive, max(reactive, wasShown) * moved);
+        shown = max(shown, 1.0 - smoothstep(0.1, 0.65, visible));
 
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
         // whose neighborhood does not hold that luminance shortens it twice as fast, so that a
@@ -278,6 +271,8 @@ void main()
         // At rest the jitter samples different fractions of the same visible surfaces.
         // Keep their full color range there. Tighten the box as the footprint moves
         // into a new pixel and the previous mixture of colors can leave a trail.
+        deviation *= mix(1.0, 1.5, visible);
+        deviation.yz = max(deviation.yz, vec2(0.08 * deviation.x));
         vec4  boxLow   = mix(low, max(low, mean - deviation * pc.clipGamma), moving);
         vec4  boxHigh  = mix(high, min(high, mean + deviation * pc.clipGamma), moving);
         vec4  center   = (boxLow + boxHigh) * 0.5;

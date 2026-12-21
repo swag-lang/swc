@@ -1471,20 +1471,35 @@ impl ScreenSpaceLighting
     }
 }
 
-private impl ScreenSpaceLighting
-{
-    // Returns the texels of a signal at `resolution` for a frame of `width` by `height`, and the
-    // frame texels per signal texel.
-    func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
-    {
-        if resolution == .Half
-        {
-            return {Math.max((width + 1) / 2, 1), Math.max((height + 1) / 2, 1), 2}
-        }
+// Minimum samples across the shorter axis of a reduced lighting signal.
+private const MinSignalEdge = 480_u32
 
-        return {width, height, 1}
+// Half-rate signals alternate the four pixels of a block. Keep all pixels
+// when that pattern would leave fewer samples than the minimum.
+func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+{
+    if resolution == .Half and (Math.min(width, height) + 1) / 2 >= MinSignalEdge
+    {
+        return {(width + 1) / 2, (height + 1) / 2, 2}
     }
 
+    return {width, height, 1}
+}
+
+// Glass and transparent visibility sample normalized coordinates. Their grid
+// can stop between quarter and full rate without changing the sampling pattern.
+func transparentSignalSize(resolution: ScreenSpaceResolution, width, height: u32)->{columns: u32, rows: u32}
+{
+    let step    = resolution == .Full ? 2_u32 : 4_u32
+    let edge    = Math.min(width, height)
+    let scale   = Math.max(1.0_f32 / step, Math.min(1.0_f32, cast(f32, MinSignalEdge) / Math.max(edge, 1)))
+    let columns = Math.min(width, cast(u32, Math.round(width * scale)))
+    let rows    = Math.min(height, cast(u32, Math.round(height * scale)))
+    return {Math.min(columns, 960), Math.min(rows, 540)}
+}
+
+private impl ScreenSpaceLighting
+{
     // Declares a pass that reads the G-buffer's color images and depth.
     mtd readGBuffer(graph: *RenderGraph, pass: GraphPass)
     {

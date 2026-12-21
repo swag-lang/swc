@@ -648,6 +648,13 @@ impl RayTracingScene
             instance.transform       = placement.transform
             instance.customIndexMask = cast(u32, index) | (mask << 24)
             instance.structure       = device.accelerationStructureAddress(bottom.isValid() ? bottom : anyBottom)
+            // Only a simplified mesh needs its opaque hits exposed to the
+            // ray guard. Exact opaque triangles stay on the hardware path.
+            if scene.ordered[index].offset > 0
+            {
+                instance.offsetFlags = cast(u32, AccelerationInstanceFlags.ForceNoOpaque) << 24
+            }
+
             placed.add(instance)
         }
 

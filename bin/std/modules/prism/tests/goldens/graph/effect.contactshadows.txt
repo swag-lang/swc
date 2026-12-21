@@ -1,6 +1,6 @@
 # graph/effect.contactshadows
 graph: 23 resources, 15 passes (15 live, 0 dropped)
-  transient: 10 resources, 10 placed, 199680 bytes alone, peak 176384, taken 176384
+  transient: 10 resources, 10 placed, 371712 bytes alone, peak 311552, taken 311552
 resources
   scene color target 64x64 Rgba16Float s1 sampled, transient
   display target 64x64 Rgba8 s1, imported
@@ -11,20 +11,20 @@ resources
   lit scene#2 texture 64x64 Rgba16Float mips renderable, history previous
   hierarchical depth texture 32x32 Rg32Float levels 6 storage, transient
   camera cut texture 1x1 R32Float storage, transient
-  ambient occlusion texture 32x32 Rgba16Float storage, transient
-  half-resolution signal guide texture 32x32 Rgba32Float storage, transient
+  ambient occlusion texture 64x64 Rgba16Float storage, transient
+  signal guide texture 64x64 Rgba32Float storage, transient
   ambient occlusion history texture 64x64 Rgba16Float storage, history
   ambient occlusion history#2 texture 64x64 Rgba16Float storage, history previous
   ambient occlusion history length texture 64x64 Rg32Float storage, history
   ambient occlusion history length#2 texture 64x64 Rg32Float storage, history previous
-  reflection rays texture 32x32 Rgba32Float storage, transient
-  reflection resolve texture 32x32 Rgba16Float storage, transient
-  reflection hit distance texture 32x32 R32Float storage, transient
+  reflection rays texture 64x64 Rgba32Float storage, transient
+  reflection resolve texture 64x64 Rgba16Float storage, transient
+  reflection hit distance texture 64x64 R32Float storage, transient
   reflections texture 64x64 Rgba16Float storage, history
   reflections#2 texture 64x64 Rgba16Float storage, history previous
   reflection history length texture 64x64 Rg32Float storage, history
   reflection history length#2 texture 64x64 Rg32Float storage, history previous
-  contact shadows texture 32x32 Rg16Float storage, transient
+  contact shadows texture 64x64 Rg16Float storage, transient
 passes
   pass 0 "g-buffer" Graphics, queue Graphics, split 10
     uses g-buffer:ColorTarget
@@ -44,8 +44,8 @@ passes
     P3: 1 draws, 1 triangles
     barriers 3
       g-buffer depth DepthWrite->DepthRead
-      scene color ShaderRead->ColorTarget stages Vertex | Fragment->All discard
-      scene color depth DepthWrite->DepthWrite discard
+      scene color Undefined->ColorTarget discard aliased
+      scene color depth Undefined->DepthWrite discard aliased
   pass 2 "hierarchical depth" Compute, queue Graphics
     uses g-buffer:DepthRead, linear depth:StorageWrite, hierarchical depth:StorageWrite
     dispatches 1 (groups 16), indirect dispatches 0
@@ -72,26 +72,26 @@ passes
       camera cut Undefined->ShaderWrite stages All->Compute discard
   pass 5 "ambient occlusion" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, ambient occlusion:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+    dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P6: 1 dispatches
     barriers 1
-      ambient occlusion ShaderRead->ShaderWrite stages Compute->Compute discard
-  pass 6 "half-resolution signal guide" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, half-resolution signal guide:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+      ambient occlusion Undefined->ShaderWrite stages All->Compute discard aliased
+  pass 6 "signal guide" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, signal guide:StorageWrite
+    dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P7: 1 dispatches
     barriers 1
-      half-resolution signal guide ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+      signal guide ShaderRead->ShaderWrite stages Compute->Compute discard aliased
   pass 7 "ambient occlusion history" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, ambient occlusion:Sampled, half-resolution signal guide:Sampled, ambient occlusion history#2:Sampled, linear depth#2:Sampled, ambient occlusion history length#2:Sampled, camera cut:Sampled, ambient occlusion history:StorageWrite, ambient occlusion history length:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, ambient occlusion:Sampled, signal guide:Sampled, ambient occlusion history#2:Sampled, linear depth#2:Sampled, ambient occlusion history length#2:Sampled, camera cut:Sampled, ambient occlusion history:StorageWrite, ambient occlusion history length:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P8: 1 dispatches
     barriers 7
       ambient occlusion ShaderWrite->ShaderRead stages Compute->Compute
-      half-resolution signal guide ShaderWrite->ShaderRead stages Compute->Compute
+      signal guide ShaderWrite->ShaderRead stages Compute->Compute
       ambient occlusion history#2 ShaderRead->ShaderRead stages Vertex | Fragment->Compute
       ambient occlusion history length#2 ShaderWrite->ShaderRead stages Compute->Compute
       camera cut ShaderWrite->ShaderRead stages Compute->Compute
@@ -99,24 +99,24 @@ passes
       ambient occlusion history length ShaderRead->ShaderWrite stages All->Compute discard
   pass 8 "reflection trace" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, hierarchical depth:Sampled, reflection rays:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+    dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P9: 1 dispatches
     barriers 2
       hierarchical depth ShaderWrite->ShaderRead stages Compute->Compute
       reflection rays Undefined->ShaderWrite stages All->Compute discard aliased
   pass 9 "reflection resolve" Compute, queue Graphics
-    uses g-buffer:Sampled, half-resolution signal guide:Sampled, reflection rays:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, reflection resolve:StorageWrite, reflection hit distance:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+    uses g-buffer:Sampled, signal guide:Sampled, reflection rays:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, reflection resolve:StorageWrite, reflection hit distance:StorageWrite
+    dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P10: 1 dispatches
     barriers 4
       reflection rays ShaderWrite->ShaderRead stages Compute->Compute
       lit scene#2 ColorTarget->ShaderRead stages All->Compute
       reflection resolve Undefined->ShaderWrite stages All->Compute discard aliased
-      reflection hit distance Undefined->ShaderWrite stages All->Compute discard aliased
+      reflection hit distance Undefined->ShaderWrite stages All->Compute discard
   pass 10 "reflections" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, reflection resolve:Sampled, half-resolution signal guide:Sampled, reflection hit distance:Sampled, reflections:StorageWrite, reflection history length:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, reflection resolve:Sampled, signal guide:Sampled, reflection hit distance:Sampled, reflections:StorageWrite, reflection history length:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P11: 1 dispatches
@@ -127,7 +127,7 @@ passes
       reflection history length ShaderRead->ShaderWrite stages All->Compute discard
   pass 11 "contact shadows" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, contact shadows:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+    dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P12: 1 dispatches
     barriers 1

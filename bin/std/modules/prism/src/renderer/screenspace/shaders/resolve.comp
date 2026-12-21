@@ -150,6 +150,9 @@ void main()
         float density     = max(visibleNormalDensity(sourceNv, sourceNh, sourceAlpha), 1e-4);
         float nh          = max(dot(n, normalize(v + l)), 0.0);
         float value       = ggxDistribution(nh, alpha) * smithVisibility(nl, nv, alpha) * nl;
+        // A ray borrowed from a differently tilted lobe can have arbitrarily
+        // small source density. Limit its weight to two local GGX samples.
+        density = max(density, 0.5 * value);
 #endif
         float weight = similarity * value / density;
         total += weight;

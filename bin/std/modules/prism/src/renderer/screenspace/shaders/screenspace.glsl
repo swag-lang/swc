@@ -108,29 +108,39 @@ void nearestForeground(ScreenView view, uint depthTexture, ivec2 center, inout f
     closest = clamp(closest, ivec2(0), ivec2(view.viewport.xy) - 1);
 }
 
-// Samples the history at `uv` with a Catmull-Rom filter, as five bilinear taps (Jimenez 2016):
+// A slope of 0.5 gives Catmull-Rom. Sample the history at `uv` with five bilinear taps (Jimenez 2016):
 // the corners of the four by four footprint, whose weights are smallest, are left out.
-vec4 sampleCatmullRom(uint historyIndex, uint linear, vec2 uv, vec2 size)
+vec4 sampleCubicHistory(uint historyIndex, uint linear, vec2 uv, vec2 size, float slope)
 {
     vec2 position = uv * size;
     vec2 center   = floor(position - 0.5) + 0.5;
     vec2 f        = position - center;
-    vec2 w0       = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1       = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2       = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3       = f * f * (-0.5 + 0.5 * f);
-    vec2 w12      = w1 + w2;
+    vec2 outer    = slope * f * (f - 1.0);
+    vec2 w0       = outer * (1.0 - f);
+    vec2 w2       = f * (slope + f * (3.0 - 2.0 * slope + (slope - 2.0) * f));
+    vec2 w3       = outer * f;
+    vec2 w12      = 1.0 - outer;
     vec2 t0       = (center - 1.0) / size;
     vec2 t3       = (center + 2.0) / size;
     vec2 t12      = (center + w2 / w12) / size;
 
     vec4  result = sampleTexture(historyIndex, linear, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y);
     result      += sampleTexture(historyIndex, linear, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y);
-    result      += sampleTexture(historyIndex, linear, t12, 0.0) * (w12.x * w12.y);
+    vec4 core    = sampleTexture(historyIndex, linear, t12, 0.0);
+    result      += core * (w12.x * w12.y);
     result      += sampleTexture(historyIndex, linear, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y);
     result      += sampleTexture(historyIndex, linear, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
-    float total  = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return result / total;
+    // Only the four omitted corners are missing from the unit sum.
+    result /= 1.0 - outer.x * outer.y;
+    // Negative lobes beside a bright gap in a canopy can drive the
+    // next leaf to black. Limit that undershoot using the central tap.
+    result.rgb = max(result.rgb, 0.65 * core.rgb);
+    return result;
+}
+
+vec4 sampleCatmullRom(uint historyIndex, uint linear, vec2 uv, vec2 size)
+{
+    return sampleCubicHistory(historyIndex, linear, uv, size, 0.5);
 }
 
 // Returns the size of level `level` of a 2D texture of the table.
@@ -222,19 +232,32 @@ bool historyDepthMatches(ScreenView view, uint depthTexture, vec2 uv, float expe
     return expected > 0.0 && abs(stored - expected) <= tolerance * expected;
 }
 
-// Rejects the history of a resolved image from outside the viewport, or where the previous frame
-// held a surface in front of the point, which then hid it. A point the previous depth places
-// behind the surface it stored was not hidden: a pixel on a silhouette covers both its surface and
-// what lies behind it, and at a sub-pixel offset the nearest texel of the previous depth often
-// holds the farther one. A test of equal depths would drop the history of every edge pixel in
-// motion, leaving the edges unresolved and flickering; the clipping of the history to the
-// current neighborhood removes what such a history no longer shows.
-bool historyVisible(ScreenView view, uint depthTexture, vec2 uv, float expected, float tolerance)
+// A single previous depth tap alternates between foreground and background
+// along a moving silhouette. Measure how much of the bilinear footprint
+// could see the receiver, on the previous render grid even after a resize.
+float visibleSupport(ScreenView view, uint depthTexture, vec2 uv, vec2 motion, float expected, float tolerance)
 {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
-        return false;
-    float stored = sampleTexture(depthTexture, view.samplers.x, uv, 0.0).x;
-    return expected > 0.0 && stored >= expected * (1.0 - tolerance);
+    vec4 depths = textureGather(prismTexture2D(previous, depthTexture, view.samplers.x), uv);
+    vec4 visible = step(vec4(expected * (1.0 - tolerance)), depths.wzxy);
+    if (all(equal(visible, vec4(1.0))))
+        return 1.0;
+
+    // A jitter step can expose a gap between leaves or railings even in
+    // a pure rotation. Depth alone would restart those pixels with every
+    // change of coverage. Compare the projected motion of the layers.
+    vec2 previous = uv - 0.5 * view.jitter.zw;
+    vec2 current = previous + motion + 0.5 * view.jitter.xy;
+    vec2 infinity = previousBackgroundCoordinates(view, current);
+    vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
+    vec2 baseline = 0.5 * eye.xy - (infinity - 0.5) * eye.w;
+    vec2 residual = (infinity + baseline / expected - previous) * view.viewport.xy;
+    float stationary = 1.0 - smoothstep(0.0625, 0.5625, dot(residual, residual));
+    vec4 separation = length(baseline * view.viewport.xy) *
+                      abs(1.0 / max(depths.wzxy, vec4(1e-5)) - 1.0 / expected);
+    visible = max(visible, stationary * (1.0 - smoothstep(0.15, 0.8, separation)));
+    vec2 f = fract(uv * vec2(textureExtent(depthTexture, 0)) - 0.5);
+    vec2 rows = mix(visible.xz, visible.yw, f.x);
+    return mix(rows.x, rows.y, f.y);
 }
 
 // Returns the unit vector a G-buffer stores in two octahedral coordinates of the range 0 to 1.
@@ -358,6 +381,17 @@ vec2 sampleNoise(ivec2 p, uint frame, uint index)
     uint  hash = (q.x ^ q.y) * 1597334677u;
     vec2  base = vec2(hash >> 16, hash & 0xffffu) / 65536.0;
     return fract(base + float((index + frame) & 4095u) * vec2(0.7548776662, 0.5698402910));
+}
+
+// Stratify GGX directions over each 4x4 neighborhood. Each 2x2 quad also
+// covers all four quadrants. Rotate the strata together along the R2 sequence
+// so a moving footprint gets a range of directions even without history.
+vec2 reflectionNoise(ivec2 cell, uint frame, uint index)
+{
+    ivec2 local = cell & 3;
+    ivec2 stratum = (local & 1) * 2 + (local.yx >> 1);
+    vec2 shift = sampleNoise(cell >> 2, frame, index);
+    return fract(shift + vec2(stratum) * 0.25);
 }
 
 // Returns a frame of unit vectors whose third axis is `n`.

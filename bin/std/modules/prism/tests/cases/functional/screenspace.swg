@@ -321,11 +321,26 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(wide > narrow and narrow >= 0 and wide <= 1)
 }
 
+// The half-rate pattern rounds odd dimensions up and never reduces a small frame.
+#test
+{
+    let small = signalSize(.Half, 729, 390)
+    Swag.require(small.scale == 1 and small.width == 729 and small.height == 390)
+    Swag.require(signalSize(.Half, 958, 1920).scale == 1)
+    let half = signalSize(.Half, 1919, 959)
+    Swag.require(half.scale == 2 and half.width == 960 and half.height == 480)
+    Swag.require(signalSize(.Full, 1920, 1080).scale == 1)
+    let glass = transparentSignalSize(.Half, 729, 390)
+    Swag.require(glass.columns == 729 and glass.rows == 390)
+    let large = transparentSignalSize(.Half, 1920, 1080)
+    Swag.require(large.columns >= 853 and large.rows == 480)
+}
+
 // The first frame with screen-space lighting draws the G-buffer, the linear depth,
-// the guide of the half-resolution signals, the ambient
-// occlusion and its history, whose upsample blurs it, and copies the lit scene; reflections,
+// the shared guide at the frame size, the ambient
+// occlusion and its history, which blurs it, and copies the lit scene; reflections,
 // every level of the hierarchical depth and the test of a camera cut start on the second frame,
-// which finds that copy, and diffuse light when asked. Only the histories work at full resolution.
+// which finds that copy, and diffuse light when asked.
 // The recording device checks the state of every resource each pass reads or writes.
 #test
 {
@@ -339,7 +354,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(livePasses(ref renderer, "linear depth") == 1)
     Swag.require(livePasses(ref renderer, "hierarchical depth") == 0)
     Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
-    Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
+    Swag.require(livePasses(ref renderer, "signal guide") == 1)
     Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 0)
     Swag.require(livePasses(ref renderer, "ambient occlusion history") == 1)
     Swag.require(livePasses(ref renderer, "camera cut") == 0)
@@ -374,7 +389,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(livePasses(ref renderer, "camera cut") == 1)
     Swag.require(accessOf(ref renderer, "reflection resolve", "camera cut", .Sampled) != null)
     Swag.require(accessOf(ref renderer, "diffuse resolve", "camera cut", .Sampled) != null)
-    Swag.require(livePasses(ref renderer, "half-resolution signal guide") == 1)
+    Swag.require(livePasses(ref renderer, "signal guide") == 1)
     Swag.require(renderer.graph.historyCount() == 8)
 
     // Every pass before the histories works at the resolution of its signal, apart from the
@@ -390,7 +405,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
                entry.name != "linear depth" and
                entry.name != "camera cut"
             {
-                Swag.require(entry.textureDesc.width == 16 and entry.textureDesc.height == 12, entry.name)
+                Swag.require(entry.textureDesc.width == 32 and entry.textureDesc.height == 24, entry.name)
             }
         }
     }

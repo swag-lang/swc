@@ -67,6 +67,14 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 #define materialTexture(map, uv) texture(map, uv, viewport.w)
 #endif
 
+// Filter the normal distribution over the actual shading footprint. A negative
+// upscaling bias here aliases the BRDF before temporal reconstruction sees it.
+#ifdef PASS_VISIBILITY_RESOLVE
+#define lobeTexture(map, uv) textureGrad(map, uv, resolveUvDx, resolveUvDy)
+#else
+#define lobeTexture(map, uv) texture(map, uv)
+#endif
+
 #define baseColorMap                materialMap(SlotBaseColor)
 #define metallicRoughnessMap        materialMap(SlotMetallicRoughness)
 #define normalMap                   materialMap(SlotNormal)
@@ -255,7 +263,7 @@ vec3 decodeNormalMap(vec3 mapped, vec2 uv, int slot)
     uint normalZ = uint(matTextures[slot * 2 + 1].w);
     if (normalZ != 0u && (uint(matEmissive.w) & (1u << uint(slot))) == 0u)
     {
-        mapped.b = materialTexture(prismTexture2D(none, normalZ, MATERIAL_RECORD.maps[slot].y), uv).r;
+        mapped.b = lobeTexture(prismTexture2D(none, normalZ, MATERIAL_RECORD.maps[slot].y), uv).r;
     }
 
     // A two-channel normal map has zero blue, including in cooked packs whose source
@@ -291,7 +299,7 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slo
 // Returns the normal the map `map` tilts the frame of `m` to one pixel step `offset` away from
 // `uv`, where the quad derivatives of the forward pass would have read it.
 #define resolveMapNormal(map, uv, offset, slot, scale, m) \
-    resolveTiltedNormal(decodeNormalMap(materialTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, m.t, m.b, m.ng)
+    resolveTiltedNormal(decodeNormalMap(lobeTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, m.t, m.b, m.ng)
 vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
 {
     float unused;
@@ -354,7 +362,7 @@ MaterialInfo evaluateMaterial(Surface s)
     if (hasFrame)
     {
         vec2 uv = materialTexCoord(s, SlotNormal);
-        vec3 mapped = decodeNormalMap(materialTexture(normalMap, uv).rgb, uv, SlotNormal);
+        vec3 mapped = decodeNormalMap(lobeTexture(normalMap, uv).rgb, uv, SlotNormal);
         m.n = tiltNormal(mapped, matSurface.z, m.t, m.b, m.ng, normalVariance);
 #ifdef PASS_VISIBILITY_RESOLVE
         resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(normalMap, uv, resolveQuadStep.x * resolveUvDx, SlotNormal, matSurface.z, m) - m.n);
@@ -371,7 +379,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.perceptualRoughness = matSurface.y;
 #ifdef HAS_METALLIC_ROUGHNESS_MAP
-    vec4 metallicRoughness = materialTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness));
+    vec4 metallicRoughness = lobeTexture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness));
     m.perceptualRoughness *= metallicRoughness.g;
     m.metallic            *= metallicRoughness.b;
 #endif
@@ -431,7 +439,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.clearcoatFactor *= materialTexture(clearcoatMap, materialTexCoord(s, SlotClearcoat)).r;
 #endif
 #ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
-    m.clearcoatRoughness *= materialTexture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
+    m.clearcoatRoughness *= lobeTexture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
 #endif
 #ifdef PASS_VISIBILITY_RESOLVE
     resolveMapNormalDx = vec3(0.0);
@@ -441,7 +449,7 @@ MaterialInfo evaluateMaterial(Surface s)
     if (hasFrame)
     {
         vec2 uv = materialTexCoord(s, SlotClearcoatNormal);
-        vec3 mapped = decodeNormalMap(materialTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
+        vec3 mapped = decodeNormalMap(lobeTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
         m.clearcoatNormal = tiltNormal(mapped, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
 #ifdef PASS_VISIBILITY_RESOLVE
         resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.x * resolveUvDx, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
@@ -462,7 +470,7 @@ MaterialInfo evaluateMaterial(Surface s)
     m.sheenColor *= materialTexture(sheenColorMap, materialTexCoord(s, SlotSheenColor)).rgb;
 #endif
 #ifdef HAS_SHEEN_ROUGHNESS_MAP
-    m.sheenRoughness *= materialTexture(sheenRoughnessMap, materialTexCoord(s, SlotSheenRoughness)).a;
+    m.sheenRoughness *= lobeTexture(sheenRoughnessMap, materialTexCoord(s, SlotSheenRoughness)).a;
 #endif
     m.sheenRoughness = clamp(m.sheenRoughness, 0.0, 1.0);
 #endif

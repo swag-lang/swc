@@ -270,7 +270,6 @@ struct TraceFrameData
 impl TraceFrameData
 {
     // Flags of `counts`, with the values of `raytrace.glsl`.
-    const ProxiesFlag     = 1_u32     // An instance stands for a finer mesh, at an offset.
     const EmittersLitFlag = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
 
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
@@ -586,7 +585,6 @@ struct RayScene
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
-    hasProxies:         bool     // Whether a placed instance stands for a finer mesh, at an offset.
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
     tlasNodes:          Array!{BvhNode}
@@ -902,8 +900,7 @@ impl RayScene
             directionals = 1
         }
 
-        let flags = frame.counts[3] | (.hasProxies ? TraceFrameData.ProxiesFlag : 0)
-        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, flags]
+        .frame.counts = [cast(u32, .lightWeights.count), cast(u32, .punctual.count), directionals, frame.counts[3]]
         if .punctual.isEmpty()
         {
             .punctual.add(TracedLight{})
@@ -992,7 +989,6 @@ internal impl RayScene
         // Compare both inputs exactly: a rotation can preserve the box but change the hit.
         var changed = .tlasNodes.isEmpty()
         var count   = 0_u64
-        .hasProxies = false
         .lights.clear()
         .lightWeights.clear()
         var coverageSeeds: Array!{u32}
@@ -1030,7 +1026,6 @@ internal impl RayScene
                 if .offsets and .errors[primitive] > 0
                 {
                     instance.offset = .errors[primitive] * largestScale(transform)
-                    .hasProxies     = true
                 }
 
                 instance.lightAndPose = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)

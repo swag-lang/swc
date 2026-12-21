@@ -170,7 +170,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
 
         // A polished metal mirrors the ray in proportion to the light it mirrors. The ray then also
         // brings the emission it meets, which no direct light holds.
-        s = traceSurface(hit, direction);
+        s = traceSurface(hit, direction, false, 0.02 * hit.t);
         float polish   = gatherPolish(s);
         bool  mirrored = polish > 0.0 && traceNext(random) < polish;
         if (mirrored)
@@ -188,7 +188,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
                 break;
             }
 
-            s = traceSurface(hit, direction);
+            s = traceSurface(hit, direction, false, 0.02 * hit.t);
         }
 
         if (s.unlit)
@@ -292,7 +292,7 @@ vec3 gatherMirror(TraceSurface s, vec3 l, uint frame, uint index)
     if (hit.instance == TraceNone)
         return weight * traceEnvironmentRadiance(direction) * probeParams().z;
 
-    TraceSurface mirrored = traceSurface(hit, direction);
+    TraceSurface mirrored = traceSurface(hit, direction, false, 0.02 * hit.t);
     if (mirrored.unlit)
         return weight * mirrored.baseColor;
     vec3 light = gatherDiffuse(mirrored, frame, index, 1u);
@@ -353,7 +353,7 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, 
             vec3 sky = pane * traceEnvironmentRadiance(l) * probeParams().z;
             return GatherRay(l, 0.0, sky, inverseDensity);
         }
-        s = traceSurface(hit, l);
+        s = traceSurface(hit, l, false, max(point.footprint, 0.02 * hit.t));
         distance = hit.t;
     }
     vec3 light = s.baseColor;

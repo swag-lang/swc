@@ -70,10 +70,9 @@ impl TransparentVisibilityPass
     {
         // Full screen-space AO uses half resolution here; the reduced presets use quarter
         // resolution. The cap keeps the ray budget independent of transparent overdraw.
-        let requested = resolution == .Full ? 2_u32 : 4_u32
-        let scale     = Math.max(requested, Math.max((width + 319) / 320, (height + 179) / 180))
-        let columns   = (width + scale - 1) / scale
-        let rows      = (height + scale - 1) / scale
+        let grid    = transparentSignalSize(resolution, width, height)
+        let columns = grid.columns
+        let rows    = grid.rows
         .output = graph.createTexture("transparent visibility samples",
                                       {width: 2 * columns, height: rows, format: .Rgba32Float, storage: true})
 

@@ -4508,6 +4508,23 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   clipping and its response to motion. In the 960x540 High Vulkan regression, the fraction of
   floor pixels changing by over 12/255 between adjacent frames fell from 17.87% to 0.19%
   across eight jitter phases. The mirror reflection and camera-cut checks also pass.
+- On Bistro exterior, a turn in place was clipping rough reflection history solely because
+  the receiver moved across the screen. Subtract camera rotation before measuring lobe
+  motion, keep screen motion for coverage, stratify directions and bound borrowed ray weights.
+  Reduced lighting signals keep at least 480 texels on their shorter axis when the frame
+  allows it. High and UltraHigh budget 33.3 ms of GPU work per frame.
+- Filter the normal and roughness maps at shading resolution, share the two probe lookups
+  at each ray hit and transition to directional probes earlier on rough dielectrics.
+- Swag Capture, RTX 4050, High, 1457x779 output, camera 2 from the scooter. Over frames
+  180-207 at 30 Hz, mean absolute luma change after optical-flow alignment in the shaded
+  pavement crop (x 50-209, y 570-614 in the 1460x900 window) fell from 16.1/255 to 9.2
+  with full-rate reflections alone and 2.65 with the combined changes. Repeated frames are
+  excluded. This measures a moving region, including registration error and real light changes.
+- Swag Scope can keep a second request in flight during CPU readback while playing a clip.
+  Collect its serial with the image so the displayed camera follows the correct request.
+  Without recording, the first nine seconds rose from 21.2 to 28.6 rendered fps between
+  the initial temporal fix and the final build at the same median 801x428 internal size.
+  Median GPU time changed from 29.2 to 28.8 ms. The turn at 16.5-19.5 s reached 31.6 fps.
 - On the Khronos emissive strength fixture, the temporal resolve repeatedly clipped valid
   samples of the grouted panels and emissive silhouettes while the camera stood still.
   At 640x360 High after 160 frames, consecutive-frame luminance RMS over 32 frames fell from

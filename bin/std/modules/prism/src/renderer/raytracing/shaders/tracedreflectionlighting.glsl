@@ -42,10 +42,11 @@ vec3 reflectedIndirectLight(TraceSurface s, vec3 wo)
     vec3  radiance   = traceEnvironmentRadiance(mirror);
     if (passParams.z != 0u)
     {
-        vec4 probes    = sampleProbeIrradiance(s.position, s.normal);
-        vec4 reflected = sampleProbeRadiance(s.position, s.normal, mirror);
+        // Both directions use the same receiver, visibility and cascade weights.
+        vec3 reflected;
+        vec4 probes = sampleProbeLobes(s.position, s.normal, s.normal, mirror, true, true, reflected);
         irradiance = mix(irradiance, probes.rgb, probes.a);
-        radiance   = mix(radiance, reflected.rgb, reflected.a);
+        radiance   = mix(radiance, reflected / ProbePi, probes.a);
     }
 
     return s.emission + albedo * irradiance / TracePi + mix(dielectric, metal, s.metallic) * radiance;

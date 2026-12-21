@@ -120,7 +120,7 @@ vec3 probeMeshSample(vec3 origin, vec3 geometric, uvec2 draws, inout TraceRandom
 {
     direction = vec3(0.0);
     vec3 weights;
-    uint light = traceChooseEmissive(random, weights);
+    uint light = traceChooseEmissive(random, weights, 0u, 1u);
     if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialUnlit) != 0u)
         return vec3(0.0);
     vec3 point = traceEmissiveVertex(light, 0u) * weights.x + traceEmissiveVertex(light, 1u) * weights.y
@@ -183,7 +183,7 @@ vec3 probeSecondaryLight(TraceSurface s, vec3 direction, vec3 weight, inout Trac
             if ((traceMaterialFlags(material) & TraceShadowFilter) != 0u && any(greaterThan(sky, vec3(0.0))))
                 return weight * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
         }
-        TraceSurface light = traceSurface(hit, direction);
+        TraceSurface light = traceSurface(hit, direction, false, 0.02 * hit.t);
         if (light.backface)
             return vec3(0.0);
         // Save the pane tint before the punctual shadow rays reuse the glass hits.
@@ -282,7 +282,7 @@ void main()
     }
     else
     {
-        TraceSurface s = traceSurface(hit, direction, placing);
+        TraceSurface s = traceSurface(hit, direction, placing, 0.02 * hit.t);
         hit.t -= contactRange;
         if (placing && hit.t <= contactRange)
         {

@@ -383,8 +383,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     addBoxes(ref scene, floor, 0)
     addBoxes(ref scene, cube, 1)
 
-    // A one-pixel matte strip in front of the reflected cube is absent from
-    // every other half-resolution guide. It must not borrow the mirror's light.
+    // A one-pixel matte strip in front of the reflected cube must not borrow the mirror's light.
     scene.materials.add(Prism.Material{roughness: 1})
     let strip: [1] ScreenTestBox = [{{-0.006, 1, 2.49}, {0.006, 1.5, 2.5}}]
     addBoxes(ref scene, strip, 2)
@@ -618,13 +617,13 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
         Swag.require(livePasses(ref renderer, "contact shadows") == 1)
         let mask = accessOf(ref renderer, "forward", "contact shadows", .Sampled)
         Swag.require(mask != null and mask.textureDesc.format == .Rg16Float)
-        Swag.require(mask.textureDesc.width == (resolution == .Half ? 33 : 65))
-        Swag.require(mask.textureDesc.height == (resolution == .Half ? 25 : 49))
+        Swag.require(mask.textureDesc.width == 65)
+        Swag.require(mask.textureDesc.height == 49)
     }
 }
 
 // Every screen-space pass of a frame is timed on the GPU, and the test prints what each costs,
-// with ambient occlusion, reflections, diffuse light and contact shadows at half resolution,
+// with ambient occlusion, reflections, diffuse light and contact shadows on a small frame,
 // against the same frames without them. Each pass keeps its shortest time after a warm-up, and
 // the frame its shortest GPU time, which other work on a shared machine only lengthens.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -655,7 +654,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     camera.pitch       = Angle.fromDegrees(25)
     camera.sceneRadius = 5
 
-    const Names: [15] string = ["g-buffer", "hierarchical depth", "half-resolution signal guide", "camera cut", "ambient occlusion", "ambient occlusion history",
+    const Names: [15] string = ["g-buffer", "hierarchical depth", "signal guide", "camera cut", "ambient occlusion", "ambient occlusion history",
                                 "reflection trace", "reflection resolve", "reflections", "diffuse trace", "diffuse resolve",
                                 "indirect diffuse", "contact shadows", "lit scene copy", "forward"]
     const WarmUp = 8

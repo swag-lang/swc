@@ -87,12 +87,13 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(second == first + 1)
 
     // The first request may already be drawn: wait for the frame of the second.
+    var serial:    u64
     var frame:     Pixel.Image
     var frameWait: Time.Stopwatch
     frameWait.start()
     while frameWait.elapsedMilliseconds() < 60_000
     {
-        frame = view.takeFrame()
+        frame = view.takeFrame(ref serial)
         if frame.width == 24
         {
             break
@@ -101,7 +102,9 @@ func frameEqualitySettings()->Prism.RenderSettings
         Threading.Thread.sleep(5_ms)
     }
 
+    Swag.require(serial == second)
     Swag.require(frame.width == 24 and frame.height == 12)
+    Swag.require(view.takeFrame(ref serial).width == 0 and serial == 0)
     Swag.require(frame.pixelColor(12, 6).argb == Pixel.Argb.Blue)
 
     let tiny = expect view.render(camera, 0, 0, {0, 0, 0, 1})

@@ -15,8 +15,8 @@ func tracedPasses(renderer: *const Renderer, name: string)->u32
 }
 
 // Uploads a scene of one unit cube to `renderer` and renders `frames` frames of it on the
-// recording device into a 32 by 24 target.
-func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false)
+// recording device at a 4:3 aspect ratio.
+func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24)
 {
     let gpu:       IDevice = device
     var scene:     Scene
@@ -41,7 +41,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let target = expect gpu.createTarget({width: 32, height: 24})
+    let target = expect gpu.createTarget({width: height * 4 / 3, height: height})
     defer gpu.destroyTarget(target)
     for frame in frames
     {
@@ -217,7 +217,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         renderer.settings.screenSpace.enabled          = true
         renderer.settings.tracedReflections.enabled    = true
         renderer.settings.tracedReflections.resolution = variant == 1 ? .Full : .Half
-        renderTracedCube(ref device, ref renderer, 2)
+        renderTracedCube(ref device, ref renderer, 2, height: 960)
         Swag.require(tracedPasses(ref renderer, "signal guide") == variant)
         Swag.require(tracedPasses(ref renderer, "traced reflection resolve") == 1)
         if variant == 1

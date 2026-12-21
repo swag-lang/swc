@@ -178,7 +178,7 @@ impl GlassReflectionPass
     func createHistoryPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, "glassreflections.temporal.comp", HistorySource)
     func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, "glassreflections.spatial.comp", SpatialSource)
 
-    // Projects a conservative box of the glass into a grid of at most 320 by 180 cells.
+    // Projects a conservative box of the glass into a grid of at most 960 by 540 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.
     private func coveredCells(bounds: Bounds, projection: Matrix4x4, columns, rows: u32)->[2] u32
     {
@@ -215,10 +215,9 @@ impl GlassReflectionPass
 
     mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32, width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)
     {
-        let requested = settings.resolution == .Full ? 2_u32 : 4_u32
-        let scale     = Math.max(requested, Math.max((width + 319) / 320, (height + 179) / 180))
-        let columns   = (width + scale - 1) / scale
-        let rows      = (height + scale - 1) / scale
+        let grid    = transparentSignalSize(settings.resolution, width, height)
+        let columns = grid.columns
+        let rows    = grid.rows
         let region    = coveredCells(bounds, projection, columns, rows)
 
         // Align the storage to workgroups so the pool can reuse it as the glass moves.

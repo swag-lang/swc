@@ -132,6 +132,8 @@
             let screen  = settings.screenSpace
             let samples = 1_u32 << cast(u32, index)
             Swag.require(settings.resolution.dynamic, "every level turns dynamic resolution on, whatever the level before")
+            let budget = index >= 2 ? 1000.0_f32 / 30 : 16.6_f32
+            Swag.require(Core.Math.isEqualEpsilon(settings.resolution.targetMs, budget, 1e-4))
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
             Swag.require(settings.samples == msaa[index] and screen.diffuse.samples == samples)
             let gi = settings.globalIllumination

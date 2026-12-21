@@ -1283,7 +1283,14 @@ internal impl Renderer
             if d.screenSpace
             {
                 var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                let preview        = me.awaitsStreamedAcceleration()
+                // The traced composition discards screen hits outside this range.
+                // Keep the wider screen fallback if world rays stop before it.
+                if d.reflects and me.settings.tracedReflections.maxRoughness >= screenSettings.reflections.maxRoughness
+                {
+                    screenSettings.reflections.maxRoughness = Math.min(screenSettings.reflections.maxRoughness, me.settings.tracedReflections.screenRoughness)
+                }
+
+                let preview = me.awaitsStreamedAcceleration()
                 if preview and screenSettings.diffuse.finalGather == .Adaptive
                 {
                     screenSettings.diffuse.finalGather = .Off

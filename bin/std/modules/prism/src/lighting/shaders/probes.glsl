@@ -510,6 +510,15 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         if (state != ProbeStateActive || update.w == 0u)
             continue;
 
+        float covered = influence * probeWarmup(cascade, update.w);
+        coverage += covered;
+        vec3 toCenter = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - position;
+        float alongNormal = dot(toCenter, normal);
+        // The plane fade and the clear weight are both zero behind the
+        // receiver. Keep coverage but skip the visibility and light taps.
+        if (!verify && alongNormal <= -0.15 * spacing)
+            continue;
+
         // Octahedral coordinates are homogeneous:
         // visibility needs the direction ratios, not a second unit-length vector.
         vec3 toProbe = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - biased;
@@ -519,8 +528,6 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         vec2 visibilityDirection = (probeOctEncode(visibilityRay) * 0.5 + 0.5) * float(ProbeVisibilityTexels);
         vec2 moments = probeSampleAtlas(atlases.y, atlases.z, (visibilityOrigin + visibilityDirection) * scale.zw).rg;
 
-        vec3 toCenter = vec3(grid) * spacing + uintBitsToFloat(placement.xyz) - position;
-        float alongNormal = dot(toCenter, normal);
         float facing = alongNormal * inversesqrt(max(dot(toCenter, toCenter), 1e-12));
         float wrap = 0.5 * (facing + 1.0);
         float weight = wrap * wrap + minimumWrapWeight;
@@ -545,8 +552,6 @@ vec3 probeCascadeIrradiance(uint cascade, vec3 position, vec3 normal, vec2 diffu
         float crush = min(weight * 5.0, 1.0);
         weight *= crush * crush;
 
-        float covered = influence * probeWarmup(cascade, update.w);
-        coverage += covered;
         // A probe that sees the front of the receiver can reconstruct its light
         // even when most of this cell's other probes are behind a nearby wall.
         // Count its interpolation support so a probe entering at zero weight
@@ -626,27 +631,36 @@ float sampleProbeCoverage(vec3 position, vec3 normal)
 {
     uint  cascades  = probeCounts().w;
     ivec3 counts    = ivec3(probeCounts().xyz);
+    ivec3 storageCounts = ivec3(probeStorage().xyz);
+    uint columns = uint(storageCounts.x * storageCounts.y);
     float remaining = 1.0;
-    for (uint cascade = 0u; cascade < cascades && remaining > 0.0; cascade++)
+    for (uint cascade = 0u; cascade < cascades && remaining > 1e-5; cascade++)
     {
         float inside = probeCascadeCoverage(cascade, position);
         if (inside <= 0.0)
             continue;
 
         ProbeCell cell     = probeCell(cascade, position, normal);
+        ivec3 origin = probeCascadeOrigin(cascade);
+        ivec3 firstTile = probeWrap(cell.base, storageCounts);
         float     eligible = 0.0;
         float     coverage = 0.0;
         for (uint corner = 0u; corner < 8u; corner++)
         {
-            ivec3 grid  = cell.base + probeCorner(corner);
-            ivec3 local = grid - probeCascadeOrigin(cascade);
+            ivec3 offset = probeCorner(corner);
+            ivec3 grid   = cell.base + offset;
+            ivec3 local  = grid - origin;
             if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, counts)))
                 continue;
 
             float influence = probeInfluence(cell, corner);
-            uint  index     = probeIndexAt(cascade, grid);
-            uint  state     = probeIsCurrent(index, grid) ? probeState(index) : ProbeStateFresh;
-            uint  updates   = probeUpdates(index);
+            ivec3 storage = firstTile + offset;
+            storage = mix(storage, ivec3(0), equal(storage, storageCounts));
+            uvec2 tile = uvec2(storage.x + storageCounts.x * storage.y, storage.z + int(cascade) * storageCounts.z);
+            uint index = tile.y * columns + tile.x;
+            uvec4 update = probeDataTexel(index * ProbeDataTexels + 1u);
+            uint state = all(equal(ivec3(update.xyz), probeGridKey(cascade, grid))) ? probeState(index) : ProbeStateFresh;
+            uint updates = update.w;
             if (state == ProbeStateInactive)
                 continue;
             eligible += influence;
@@ -665,7 +679,9 @@ float sampleProbeCoverage(vec3 position, vec3 normal)
 // a higher range for conductors, whose lighting depends on the reflected lobe alone.
 float probeReflectionShare(float roughness, float metallic)
 {
-    return smoothstep(0.5, 0.75, roughness - 0.15 * metallic);
+    // The directional probe lobe already spans rough dielectric reflections.
+    // Keep dedicated rays longer for conductors, especially polished metal.
+    return smoothstep(0.28, 0.46, roughness - 0.22 * metallic);
 }
 
 // Visibility belongs to the receiving surface. Changing a lobe direction reads a different
@@ -682,7 +698,7 @@ vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
     vec2 specularUv = sampleSpecular ? (probeOctEncode(specularDirection) * 0.5 + 0.5) * float(ProbeIrradianceTexels) : vec2(0.0);
     specular = vec3(0.0);
     float remaining = 1.0;
-    for (uint cascade = 0u; cascade < cascades && remaining > 0.0; cascade++)
+    for (uint cascade = 0u; cascade < cascades && remaining > 1e-5; cascade++)
     {
         float coverage = probeCascadeCoverage(cascade, position);
         if (coverage <= 0.0)

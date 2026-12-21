@@ -18,9 +18,10 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Largest light the half floats of the radiance image hold.
 const float HalfMax = 60000.0;
 
-// Points drawn on the emitters at a hit. The image shows a glossy reflection of the hit without
-// averaging it with others.
-const uint HitEmitterDraws = 16u;
+// Mirror hits stand alone. Broad lobes pool emitter proposals from
+// neighboring rays in the spatial resolve and the temporal filter.
+const uint MirrorEmitterDraws = 16u;
+const uint BroadEmitterDraws = 8u;
 
 void main()
 {
@@ -61,7 +62,7 @@ void main()
     vec3  v        = normalize(view.camera.xyz - position);
     mat3  frameT   = tangentFrame(n);
     float alpha    = max(surface.roughness * surface.roughness, TracedMinAlpha);
-    vec3  local    = sampleVisibleNormal(transpose(frameT) * v, alpha, sampleNoise(cell, frame, 7u));
+    vec3  local    = sampleVisibleNormal(transpose(frameT) * v, alpha, reflectionNoise(cell, frame, 7u));
     vec3  l        = reflect(-v, frameT * local);
     if (dot(l, n) <= 0.0)
     {
@@ -90,7 +91,11 @@ void main()
         return;
     }
 
-    TraceSurface s = traceSurface(hit, l);
+    // The pixel cone grows with the optical path. For rough lobes filter
+    // only a fraction of their width since neighboring rays integrate it.
+    float pixelAngle = 2.0 / (abs(view.projection.y) * size.y);
+    float footprint = (depth + hit.t) * pixelAngle + hit.t * min(0.1 * alpha, 0.02);
+    TraceSurface s = traceSurface(hit, l, false, footprint);
     vec3 radiance  = vec3(0.0);
     if (s.unlit)
         radiance = s.baseColor;
@@ -101,7 +106,9 @@ void main()
         if (traceEmittersLit() && s.metallic < 1.0)
         {
             TraceRandom random = traceRandom(uvec2(cell), frame, 8u);
-            radiance += s.baseColor * ((1.0 - s.metallic) / TracePi) * traceMeshIrradiance(s.position, s.geometric, s.normal, HitEmitterDraws, random);
+            float lobePixels = alpha / pixelAngle;
+            uint draws = lobePixels >= 4.0 * float(parameters.scale) ? BroadEmitterDraws : MirrorEmitterDraws;
+            radiance += s.baseColor * ((1.0 - s.metallic) / TracePi) * traceMeshIrradiance(s.position, s.geometric, s.normal, draws, random);
         }
     }
 

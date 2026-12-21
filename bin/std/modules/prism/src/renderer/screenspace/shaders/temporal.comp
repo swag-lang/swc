@@ -1,7 +1,7 @@
 // Accumulates a noisy screen-space signal over frames, at full resolution.
 //
-// The current signal, of full or half resolution, is upsampled to each texel from the three by
-// three signal texels around it, each weighted by a spatial kernel times its closeness in depth,
+// The current signal uses a 3x3 neighborhood, expanded to 5x5 for broad
+// reflections. Each texel is weighted by a spatial kernel times its closeness in depth,
 // normal and, for traced signals, hit distance to the texel. The guide of the signal's resolution
 // holds its depth and normal: the kernel is the bilinear tent for a plain upsample, so that a texel
 // reads its four nearest signal texels, with a small floor that lets a matching texel further away
@@ -84,8 +84,13 @@ vec4 fromSpace(vec4 value)
     return TEMPORAL_COLORS ? fromYCoCg(value) : value;
 }
 
-// Full-resolution tile with a one-texel halo on all sides.
-const int TileCells = int((gl_WorkGroupSize.x + 2u) * (gl_WorkGroupSize.y + 2u));
+// Reserve a second ring for broad reflection lobes at either sampling rate.
+#ifdef REFLECTIONS
+const int Radius = 2;
+#else
+const int Radius = 1;
+#endif
+const int TileCells = (int(gl_WorkGroupSize.x) + 2 * Radius) * (int(gl_WorkGroupSize.y) + 2 * Radius);
 shared vec4 tileValues[TileCells];
 shared vec4 tileGuides[TileCells];
 #ifndef SURFACE_GATHER
@@ -118,7 +123,7 @@ vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, ou
     if (all(equal(accepted, vec4(1.0))))
     {
         support = 1.0;
-        sampleCount = sampleTexture(pc.previousLength, view.samplers.x, uv, 0.0);
+        sampleCount = sampleTexture(pc.previousLength, view.samplers.y, uv, 0.0);
         return sampleTexture(pc.history, view.samplers.y, uv, 0.0);
     }
 
@@ -255,15 +260,14 @@ void main()
     vec2 size  = view.viewport.xy;
     uint scale = pc.scale;
 
-    // Load the tile of the workgroup, whose first texel is one before the nearest signal texel of
-    // its first full-resolution texel.
+    // Load the workgroup's signal tile and its halo.
     ivec2 offset     = signalOffset(view, scale);
     ivec2 signalLast = ivec2(pc.signalSize) - 1;
     ivec2 groupFirst = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
-    ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(scale)) - 1;
+    ivec2 tileFirst  = nearestCell(vec2(groupFirst - offset) / float(scale)) - Radius;
     // Half resolution may round the last pixel into the next signal cell.
     ivec2 extent = ivec2(gl_WorkGroupSize.xy);
-    ivec2 tileSize = scale == 1u ? extent + 2 : extent / 2 + 3;
+    ivec2 tileSize = (scale == 1u ? extent : extent / 2 + 1) + 2 * Radius;
     int tileWidth = tileSize.x;
 #ifdef REFLECTIONS
     if (gl_LocalInvocationIndex == 0u)
@@ -340,8 +344,7 @@ void main()
     clipWeight = 1.0 - broadLobe;
 #endif
 
-    // Upsample from the three by three signal texels around the texel, and measure the moments
-    // of the same neighborhood.
+    // Reconstruct the signal and measure the moments of the same neighborhood.
     vec2  position = vec2(p - offset) / float(scale);
     ivec2 nearest  = nearestCell(position);
     float total = 0.0;
@@ -365,9 +368,14 @@ void main()
             centerHitDistance = 0.0;
     }
 #endif
-    for (int y = -1; y <= 1; ++y)
+    int radius = Radius;
+#ifdef REFLECTIONS
+    if (broadLobe == 0.0)
+        radius = 1;
+#endif
+    for (int y = -radius; y <= radius; ++y)
     {
-        for (int x = -1; x <= 1; ++x)
+        for (int x = -radius; x <= radius; ++x)
         {
             ivec2 cell  = nearest + ivec2(x, y);
             ivec2 local = cell - tileFirst;
@@ -390,7 +398,9 @@ void main()
 #ifdef REFLECTIONS
             // Reconstruct the lobe on a newly visible surface before it has history.
             // A rough reflection can legitimately include both nearby and distant hits.
-            spatial = mix(spatial, exp(-0.5 * dot(delta, delta)), broadLobe);
+            if (max(abs(x), abs(y)) > 1)
+                spatial = 0.0;
+            spatial = mix(spatial, exp(-0.5 * dot(delta, delta) / float(radius)), broadLobe);
             distanceWeight = mix(distanceWeight, 1.0, broadLobe);
             // Coplanar parts of a patterned surface can reflect very different lobes.
             float roughnessRatio = (min(surface.roughness, tileRoughness[index]) + 0.02) /
@@ -437,9 +447,13 @@ void main()
     vec3  motion   = fetchTexel(pc.motion, p, 0).xyz;
     float speed = length(motion.xy * size);
 #ifdef REFLECTIONS
-    // When the view moves, a reflected surface can leave the screen although its
-    // receiver reprojects perfectly. Reject stale radiance against the new hits.
-    clipWeight = max(clipWeight, smoothstep(0.5, 3.0, speed));
+    // A turn in place moves the receiver across the raster without changing
+    // its view direction. Only parallax moves the reflected lobe. Keep raster
+    // motion for coverage changes as hits enter or leave the screen.
+    vec2 rotation = uv - 0.5 * view.jitter.xy - previousBackgroundCoordinates(view, uv);
+    float parallax = length((motion.xy - rotation) * size);
+    float reflectionWidth = 2.0 * lobePixels;
+    clipWeight = max(clipWeight, smoothstep(0.5, 3.0 + reflectionWidth, parallax));
 #endif
     vec2  previous = previousRasterUV(view, uv, motion.xy);
     float alpha    = 1.0;
@@ -519,11 +533,16 @@ void main()
 
             // Screen radiance can change as a hit enters or leaves the view. Follow it
             // during motion and accumulate longer once the view settles.
-            float motionBlend = speed * (colors ? 0.08 : 0.02);
+            // Occlusion belongs to the receiver. A camera pan alone does
+            // not expose a new surface after a successful depth test.
+            float motionBlend = colors ? speed * 0.08 :
+                smoothstep(0.0, 2.0, speed) * max(low.a - history.a, history.a - high.a);
 #ifdef REFLECTIONS
             // A change of viewing direction smaller than the specular lobe leaves much
             // of the same reflected light on this surface. Keep those accepted samples.
-            motionBlend = speed / (12.5 + lobePixels);
+            float travel = parallax / (12.5 + reflectionWidth);
+            float travel2 = travel * travel;
+            motionBlend = mix(travel, travel2 / (1.0 + travel2), broadLobe);
             // Follow a change in the fraction of the lobe the screen can supply.
             motionBlend = max(motionBlend, smoothstep(0.5, 5.0, speed) * abs(current.a - history.a));
 #endif

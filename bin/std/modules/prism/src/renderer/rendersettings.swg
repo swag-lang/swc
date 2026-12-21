@@ -201,7 +201,7 @@ struct ResolutionSettings
         maxScale:  f32       = 1               // Largest share of the target's width and height the scene renders at, from 0.25 to 1.
         minScale:  f32       = 0.5             // Share of the largest render size's width and height dynamic resolution may lower it to, from 0 to 1.
         dynamic:   bool                        // Whether the render scale follows the frame time; every level but `Reference` turns it on, and `Reference` turns it off so that frames do not depend on timing.
-        targetMs:  f32       = 16.6            // Frame time, in milliseconds, that dynamic resolution aims for.
+        targetMs:  f32       = 16.6            // Target frame time in milliseconds. High and UltraHigh aim for 30 frames per second.
         upscaling: Upscaling = .Temporal       // How a frame rendered below the target's size is brought up to it.
         sharpness: f32                         // Strength of the contrast-adaptive sharpening of the upscaled or anti-aliased frame, from 0 (off) to 1.
     }
@@ -387,6 +387,7 @@ impl RenderSettings
 
         .resolution.maxScale  = 1
         .resolution.minScale  = 0.5
+        .resolution.targetMs  = advanced ? 1000.0 / 30.0 : 16.6
         .resolution.dynamic   = true
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
@@ -516,6 +517,7 @@ impl RenderSettings
         .resolution.maxScale  = base.resolution.maxScale
         .resolution.minScale  = base.resolution.minScale
         .resolution.sharpness = 0
+        .resolution.targetMs  = base.resolution.targetMs
         .resolution.dynamic   = false
         .bloom.intensity      = 0
         .autoExposure.enabled = false

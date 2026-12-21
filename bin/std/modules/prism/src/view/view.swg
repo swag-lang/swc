@@ -346,9 +346,15 @@ impl View
     }
 
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
-    mtd takeFrame()->Pixel.Image
+    // When supplied, `serial` receives the request number of that image, or zero for an empty image.
+    mtd takeFrame(serial: maybe *u64 = null)->Pixel.Image
     {
         Sync.scopedLock(ref .mutex)
+        if serial
+        {
+            deref serial = .framePending ? .frameSerial : 0
+        }
+
         if not .framePending
         {
             return {}

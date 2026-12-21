@@ -1,8 +1,8 @@
 // Direct light of the emissive triangles at the surface each pixel sees, by spatiotemporal
 // reservoir resampling (ReSTIR DI, Bitterli et al. 2020).
 //
-// The first dispatch (passTables.w == 0) casts the camera ray through the pixel center, stores
-// the surface it hits, streams `Candidates` light samples chosen by power through a reservoir
+// The first dispatch (passTables.w == 0) reads the rasterized receiver or traces
+// a camera ray for missing material data, stores the surface and streams `Candidates` light samples chosen by power through a reservoir
 // with the unshadowed contribution as target, keeps the chosen sample only if it is visible,
 // then merges the reservoir the previous frame left at the reprojected pixel, its count clamped
 // to twelve times the candidates: longer reuse repeats the same samples, which the filter cannot
@@ -234,21 +234,25 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
 
 bool visible(TraceSurface s, vec3 direction, float distance)
 {
-    return traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
+    // Match the guard of the indirect lighting rays. The rasterized
+    // receiver can lie just behind its simplified tracing geometry.
+    traceGuard = vec4(s.geometric, 1.0);
+    bool clear = traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
+    traceGuard = vec4(0.0);
+    return clear;
 }
 
-// The surface the frame drew at `pixel`, from the three texels of its G-buffer, on the camera ray
-// from `origin` along `direction`. They tell all the lighting reads of a dielectric that is neither
-// unlit nor emissive, in a scene traced where it is drawn; returns false for the others, which
-// take a camera ray. `sky` tells a pixel that shows no surface.
-bool drawnSurface(ivec2 pixel, vec3 origin, vec3 direction, out TraceSurface s, out bool sky)
+// Use the visible receiver even when tracing uses simplified geometry.
+// Otherwise a proxy elsewhere in the scene forces a second camera ray
+// at every pixel and the two surfaces disagree as detail levels change.
+bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
 {
     sky = false;
     if (passExtra.w == 0u)
         return false;
     float depth = texelFetch(prismTextures2D[nonuniformEXT(passExtra.x)], pixel, 0).x;
     sky = depth >= 1.0;
-    if (sky || (traceFrame.counts.w & TraceFrameProxies) != 0u)
+    if (sky)
         return false;
 
     // Octahedral normal, roughness and metallic on two bits, then the diffuse albedo: zero in
@@ -297,6 +301,17 @@ vec3 lightReflectance(TraceSurface s)
     return max(s.baseColor * (1.0 - s.metallic) + traceF0(s), vec3(0.01));
 }
 
+// The previous matrix already projects into the jittered raster that
+// stored the receivers. Snap only stationary points back to the same
+// sample so a still view does not blur with each jitter step.
+vec2 previousReceiver(vec4 clip, uvec2 pixel)
+{
+    vec2 previous = (clip.xy / clip.w * 0.5 + 0.5) * vec2(previousSize);
+    vec2 current = (vec2(pixel) + 0.5) * vec2(previousSize) / vec2(passParams.xy);
+    vec2 motion = previous - traceFrame.jitterStep - current;
+    return all(lessThan(abs(motion), vec2(0.01))) ? current : previous;
+}
+
 // Third dispatch: averages the light of a pixel over the past frames, and over the pixels of the same
 // plane around it while these frames are few. The luminance around the pixel in this frame bounds
 // what the past may hold, so that a light that moves or goes out leaves no trail.
@@ -313,14 +328,14 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
     float depth = length(s.position - eye);
     float limit = 0.01 * depth;
 
-    // The past light, from the four pixels around the reprojected point that lie on the same plane.
+    // Collect the four samples of the previous footprint on this plane.
     vec3  past   = vec3(0.0);
     float frames = 0.0;
     float found  = 0.0;
     vec4  clip   = traceFrame.previousViewProjection * vec4(s.position, 1.0);
     if (passParams.z > 0u && clip.w > 0.0)
     {
-        vec2  previous = (clip.xy / clip.w * 0.5 + 0.5) * vec2(previousSize) - traceFrame.jitterStep - 0.5;
+        vec2  previous = previousReceiver(clip, pixel) - 0.5;
         ivec2 corner   = ivec2(floor(previous));
         vec2  part     = previous - vec2(corner);
         for (int i = 0; i < 4; i++)
@@ -455,7 +470,7 @@ void main()
         traceCameraRay(vec2(pixel) + 0.5, origin, direction);
         TraceSurface s;
         bool sky;
-        bool covered = drawnSurface(ivec2(pixel), origin, direction, s, sky);
+        bool covered = drawnSurface(ivec2(pixel), s, sky);
         if (!covered && !sky)
         {
             TraceHit hit = traceClosest(origin, direction, 1e30);
@@ -481,7 +496,7 @@ void main()
             for (uint i = 0u; i < (sampled ? Candidates : 0u); i++)
             {
                 vec3 weights;
-                uint light = traceChooseEmissive(random, weights);
+                uint light = traceChooseEmissive(random, weights, i, Candidates);
                 float target = evaluateSample(s, wo, light, weights.yz, contribution, toLight, distance);
                 float area = traceEmissive(light * 5u).w;
                 float sourcePdf = target > 0.0 && area > 0.0 ? traceAliasProbability(lightTables.y, light) / area : 0.0;
@@ -498,12 +513,11 @@ void main()
             if (r.W > 0.0 && !visible(s, selectedDirection, selectedDistance))
                 r.W = 0.0;
 
-            // Temporal reuse from the reprojected pixel.
+            // Match the footprint of the light filter.
             vec4 clip = traceFrame.previousViewProjection * vec4(s.position, 1.0);
             if (passParams.z > 0u && clip.w > 0.0)
             {
-                vec2 previous = (clip.xy / clip.w * 0.5 + 0.5) * vec2(previousSize) - traceFrame.jitterStep;
-                ivec2 at = ivec2(floor(previous));
+                ivec2 at = ivec2(floor(previousReceiver(clip, pixel)));
                 if (all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, ivec2(previousSize))))
                 {
                     uint prior = uint(at.y) * previousSize.x + uint(at.x);

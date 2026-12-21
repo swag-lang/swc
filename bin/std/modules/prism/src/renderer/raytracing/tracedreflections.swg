@@ -217,10 +217,10 @@ impl TracedReflections
             .prepared        = true
         }
 
-        let half = settings.resolution == .Half
+        let size = signalSize(settings.resolution, width, height)
         var record: TracedReflectionParameters
-        record.scale           = half ? 2 : 1
-        record.raySize         = half ? [Math.max((width + 1) / 2, 1), Math.max((height + 1) / 2, 1)] : [width, height]
+        record.scale           = size.scale
+        record.raySize         = [size.width, size.height]
         record.samples         = Math.clamp(settings.samples, 1, 8)
         record.maxRoughness    = settings.maxRoughness
         record.screenRoughness = screen.reflections.enabled ? Math.min(settings.screenRoughness, screen.reflections.maxRoughness) : -1

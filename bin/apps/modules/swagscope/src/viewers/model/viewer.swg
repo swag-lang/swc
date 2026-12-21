@@ -635,6 +635,8 @@ struct ModelView
     initialCamera:   Prism.OrbitCamera
     cameraPose:      Prism.AnimationInstance
     selectedCamera:  u32     // One-based authored camera, or zero for free navigation.
+    cpuFrames:       bool
+    queuedFrame:     bool
     requestedFrame:  u64
     collectedFrame:  u64
     displayedFrame:  u64
@@ -658,6 +660,7 @@ struct ModelView
     frameHeight:     u32
     hudDensity:      f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
     cameraRevision:  u64
+    priorCamera:     u64
     requestedCamera: u64
     collectedCamera: u64
     displayedCamera: u64
@@ -931,13 +934,13 @@ impl ModelView
     }
 
     // Asks the render thread for a frame once the import has been collected.
-    mtd requestFrame()
+    mtd requestFrame(ahead: bool = false)
     {
         let rect    = .clientRect()
         let density = .surface ? .surface.dpiScale : 1
         let width   = cast(u32, Math.round(rect.width * density))
         let height  = cast(u32, Math.round(rect.height * density))
-        if not .view or .inFlight or .load.isPending() or width < 1 or height < 1
+        if not .view or (.inFlight and not ahead) or .load.isPending() or width < 1 or height < 1
         {
             return
         }
@@ -958,24 +961,26 @@ impl ModelView
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
+        .queuedFrame     = ahead
         .requestedFrame  = .view.request(camera, width, height, background)
+        .priorCamera     = .requestedCamera
         .requestedCamera = .cameraRevision
         .stale           = false
         .inFlight        = true
     }
 
-    // Shows the frame that came back, if any, then asks for the next one once none is on its way,
-    // with the clip moved by the time elapsed.
+    // During navigation or playback record one more frame while the GPU copies the previous
+    // image. Match the collected serial to its camera even if the worker skipped a request.
     mtd tickFrame()
     {
         if .collectFrame()
         {
             let first = .preparing
             .preparing       = false
-            .inFlight        = false
+            .inFlight        = .collectedFrame != .requestedFrame
+            .queuedFrame     = false
             .framesShown     += 1
-            .collectedCamera = .requestedCamera
-            .collectedFrame  = .requestedFrame
+            .collectedCamera = .inFlight ? .priorCamera : .requestedCamera
             .invalidate()
 
             if first
@@ -996,17 +1001,19 @@ impl ModelView
             }
         }
 
-        if .inFlight
+        let playing = .isAnimationPlaying()
+        let moving  = playing or .cameraRevision != .requestedCamera
+        if .inFlight and (not moving or not .cpuFrames or .queuedFrame or .preparing)
         {
             return
         }
 
-        if .isAnimationPlaying()
+        if playing
         {
             .advanceAnimation()
         }
 
-        .requestFrame()
+        .requestFrame(.inFlight)
     }
 
     // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
@@ -1018,6 +1025,8 @@ impl ModelView
             catch
             {
                 try .showSharedFrame(shared)
+                .cpuFrames      = false
+                .collectedFrame = .requestedFrame
                 return true
             }
             {
@@ -1027,7 +1036,8 @@ impl ModelView
             }
         }
 
-        let frame = .view.takeFrame()
+        var serial: u64
+        let frame = .view.takeFrame(ref serial)
         if frame.width == 0
         {
             return false
@@ -1043,8 +1053,10 @@ impl ModelView
             .texture = renderer.addImage(frame)
         }
 
-        .frameWidth  = cast(u32, frame.width)
-        .frameHeight = cast(u32, frame.height)
+        .cpuFrames      = true
+        .collectedFrame = serial
+        .frameWidth     = cast(u32, frame.width)
+        .frameHeight    = cast(u32, frame.height)
         return true
     }
 

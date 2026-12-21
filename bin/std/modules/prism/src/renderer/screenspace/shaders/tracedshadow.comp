@@ -56,13 +56,17 @@ void main()
     // Uniform over the cap of the disk: the cosine to its center runs evenly from one to the
     // cosine of its radius. Each frame draws new points of the sequence.
     float cosRadius  = sqrt(max(1.0 - sinRadius * sinRadius, 0.0));
+    float height = sinRadius * sinRadius / (1.0 + cosRadius);
+    if (sinRadius == 0.0)
+        rays = 1u;
     mat3  disk       = tangentFrame(toward);
     float visibility = 0.0;
     for (uint k = 0u; k < rays; ++k)
     {
         vec2  u      = sampleNoise(cell, frame * rays, 29u + k);
-        float cosine = 1.0 - u.x * (1.0 - cosRadius);
-        float sine   = sqrt(max(1.0 - cosine * cosine, 0.0));
+        float h      = u.x * height;
+        float cosine = 1.0 - h;
+        float sine   = sqrt(h * (2.0 - h));
         float phi    = 2.0 * Pi * u.y;
         vec3  l      = disk * vec3(sine * cos(phi), sine * sin(phi), cosine);
         vec3  origin = traceOffset(start, n, l);
@@ -78,5 +82,5 @@ void main()
         }
     }
 
-    imageStore(IMAGE_RGBA16F(passTables.w), cell, vec4(depth, 0.0, 0.0, visibility / float(rays)));
+    imageStore(IMAGE_RGBA16F(passTables.w), cell, vec4(encodeGuideDepth(depth), 0.0, 0.0, visibility / float(rays)));
 }

@@ -72,7 +72,7 @@ vec4 traceGlassExit(uvec2 pixel, float paneDepth)
             float throughput = exitTransmission(clamp(-dot(inside, exitSurface.normal), 0.0, 1.0), ior);
             vec3 radiance = traceEnvironmentRadiance(outside) * attenuation * throughput;
             float depth = (traceFrame.viewProjection * vec4(surface.position, 1.0)).w;
-            return vec4(min(radiance, vec3(60000.0)), depth);
+            return vec4(min(radiance, vec3(60000.0)), encodeGuideDepth(depth));
         }
 
         // Total internal reflection. Stay in the same medium for one more boundary.

@@ -60,10 +60,17 @@ vec4 probeSampleAtlas(uint textureIndex, uint samplerIndex, vec2 uv)
 
 const float ProbeMissDistance = 1e27;
 
+#define PROBE_DIRECTION_TABLE
 const uint ProbeScheduleHeader = 6u;
 
 uint  probeScheduleBuffer()            { return probeVolumeTexel(16u).x; }
 uvec4 probeScheduleTexel(uint index)   { return prismBuffer(probeBuffers, probeScheduleBuffer()).texels[index]; }
+
+uint probeDirectionBase()
+{
+    uvec4 counts = probeVolumeTexel(0u);
+    return ProbeScheduleHeader + (counts.x * counts.y * counts.z * counts.w + 3u) / 4u;
+}
 
 // Returns the probes of this frame that trace every ray, then those that trace their fixed rays only.
 uvec2 probeListed() { return probeScheduleTexel(5u).xy; }

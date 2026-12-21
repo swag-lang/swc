@@ -305,7 +305,7 @@ impl GlobalIllumination
                                                zeros[0 until visibility.width * visibility.height * 4])
         .sampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
 
-        // The schedule's header of six texels, then four probes a texel.
+        // Six header texels, four probes per texel and a base direction per ray.
         let probes = cast(u64, .volume.probeCount())
 
         // The data and the schedule start at zero: device memory is uninitialized and could hold
@@ -318,7 +318,8 @@ impl GlobalIllumination
         }
 
         .data           = try device.createBuffer(BufferDesc{size: dataSize, usage: .Storage | .CopySource}, zeros[0 until dataSize])
-        .schedule       = try device.createBuffer(BufferDesc{size: (6 + (probes + 3) / 4) * 16, usage: .Storage | .Indirect | .CopySource}, zeros[0 until (6 + (probes + 3) / 4) * 16])
+        let scheduleSize = (6 + (probes + 3) / 4 + .volume.raysPerProbe) * 16
+        .schedule       = try device.createBuffer(BufferDesc{size: scheduleSize, usage: .Storage | .Indirect | .CopySource}, zeros[0 until scheduleSize])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
         if settings.useRadianceCache

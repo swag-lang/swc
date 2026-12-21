@@ -88,5 +88,5 @@ void main()
             break;
     }
 
-    imageStore(prismImage(contactMask, pc.destination), cell, vec4(visibility, receiverDepth, 0.0, 1.0));
+    imageStore(prismImage(contactMask, pc.destination), cell, vec4(visibility, encodeGuideDepth(receiverDepth), 0.0, 1.0));
 }

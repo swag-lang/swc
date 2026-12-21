@@ -23,7 +23,7 @@ vec4 glossySignal(vec4 sampleValue)
     return sampleValue.r < 0.0 ? vec4(0.0) : vec4(sampleValue.rgb, 1.0);
 }
 
-vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current)
+vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current, float depth)
 {
     if (pc.previous == 0u || motion.w <= 0.0 || dot(motion.xy, motion.xy) > 64.0)
         return current;
@@ -46,7 +46,7 @@ vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current)
 
         vec4 old = fetchTexel(pc.previous, tap, 0);
         vec2 guide = unpackHalf2x16(floatBitsToUint(old.w));
-        if (old.w >= 0.0 || abs(guide.x - motion.z) > 0.03 * motion.z)
+        if (old.w >= 0.0 || abs(decodeGuideDepth(guide.x) - decodeGuideDepth(motion.z)) > 0.03 * decodeGuideDepth(motion.z))
             continue;
         vec2 bilinear = mix(1.0 - fraction, fraction, vec2(offset));
         float weight = bilinear.x * bilinear.y;
@@ -68,7 +68,23 @@ vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current)
             ivec2 tap = clamp(cell + ivec2(x, y), ivec2(0), size - 1);
             if (fetchTexel(pc.motion, tap, 0).w != motion.w)
                 continue;
-            vec4 value = glossySignal(fetchTexel(pc.samples, tap, 0));
+            vec4 neighbor = fetchTexel(pc.samples, tap, 0);
+            if (neighbor.w >= 0.0)
+                continue;
+            float other = decodeGuideDepth(-neighbor.w);
+            if (abs(other - depth) > 0.02 * depth)
+            {
+                // Inverse depth is affine on a plane. Accept a steep slope only if the
+                // opposite sample confirms it, never across a fold of the same pane.
+                ivec2 opposite = 2 * cell - tap;
+                if (any(lessThan(opposite, ivec2(0))) || any(greaterThanEqual(opposite, size)) ||
+                    fetchTexel(pc.motion, opposite, 0).w != motion.w)
+                    continue;
+                float back = -fetchTexel(pc.samples, opposite, 0).w;
+                if (back <= 0.0 || abs(depth / other + depth / decodeGuideDepth(back) - 2.0) > 0.004)
+                    continue;
+            }
+            vec4 value = glossySignal(neighbor);
             lo = min(lo, value);
             hi = max(hi, value);
         }
@@ -87,7 +103,7 @@ void main()
     vec4 motion = fetchTexel(pc.motion, cell, 0);
     if (sampleValue.w < 0.0)
     {
-        vec4 signal = glassHistory(cell, size, motion, glossySignal(sampleValue));
+        vec4 signal = glassHistory(cell, size, motion, glossySignal(sampleValue), decodeGuideDepth(-sampleValue.w));
         // The negative upper half tags glossy samples and keeps even zero coverage in a
         // normal float. RGB stays premultiplied so the missing share can take the fallback.
         uint guide = packHalf2x16(vec2(-sampleValue.w, -1.0 - signal.w));

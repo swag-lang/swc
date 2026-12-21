@@ -55,77 +55,27 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.011 — Reuse triangle classification across cluster raster routing
 
-- Evidence: `visibilityraster.comp` classifies every chunk to choose compute or hardware
-  rasterization. After the routing barrier, it keeps the first chunk's results but classifies
-  the other chunks again unless the entire cluster went to the mesh tail. A full 192-triangle
-  streamed cluster rasterized by compute runs 320 classifications, repeating the transformed
-  vertex fetches, clip tests and setup for 128 triangles.
-- Next: compare retaining just the classification and setup needed for the chosen path
-  with recomputation. Measure register or shared memory use and time the compute and vertex
-  tail paths on scenes with full streamed clusters.
+- Next: time cached triangle setup on full streamed clusters for the compute,
+  vertex tail and mesh tail paths. Check the occupancy cost of the masked variant.
 - Done when: the visibility texels and the tail contents agree, and time for streamed
   clusters drops without a measured regression on the mesh tail path.
 - Related: std.prism.materials.003, std.prism.geometry.006, std.prism.geometry.008
 
 ### std.prism.shaders.012 — Combine visibility permutation bits within each tile
 
-- Evidence: every covered pixel with a nonzero resolve group in `visibilityclassify.comp`
-  atomically ORs its group bit into the mask word owned by its 8-by-8 workgroup. A full
-  tile with a single permutation issues 64 atomic operations to set the same bit.
-- Next: compare reducing permutation bits within the workgroup or subgroup before publishing
-  each mask word. Include uniform and mixed tiles, group indices across word boundaries,
-  empty pixels, invalid records and partial edge tiles.
+- Next: time shared tile masks on uniform, mixed and partial tiles against direct
+  atomics, including sets larger than the 64 shared words.
 - Done when: the tile masks, decoded pixels and optional counters match the current pass
   and classification is faster on representative scenes.
 - Related: std.prism.materials.003, std.prism.geometry.008
 
 ### std.prism.shaders.013 — Reuse the base probe ray directions
 
-- Evidence: `probeRayDirection` computes the spherical Fibonacci direction before applying
-  the probe's signs and the frame rotation. At 128 rays per probe, each of the 96 blended
-  directions is evaluated in the trace and again in both variants of `probeupdate.comp`
-  for a probe that stays active. Valid radiance-cache hits evaluate it again in
-  `probecache.comp`. Placement rays likewise reevaluate the fixed sequence in relocation.
-- Next: compare a small shared table of base directions for the configured ray count with
-  the current sine and cosine path. Measure trace, relocation and both atlas updates at
-  the supported ray counts. Verify that every consumer reconstructs the direction used
-  for the original hit and that cache points stay in the same cells.
+- Next: measure the shared schedule direction table across ray counts for the trace,
+  relocation, cache and atlas updates.
 - Done when: direction reuse lowers GPU time while retaining placement, distance and
   irradiance within the established precision of the current trace.
 - Related: std.prism.gi.001, std.prism.gi.032, std.prism.gi.040
-
-### std.prism.shaders.015 — Clip glossy glass history against the current receiver surface
-
-- Evidence: `glassreflections.temporal.comp` checks both identity and depth for the
-  previous bilinear taps, but the current 3-by-3 clipping window checks identity alone.
-  Two folds of the same pane can have the same placement and side and different depths.
-  If a reflection disappears at the nearer fold and a farther fold still has the old color,
-  that unrelated tap can keep the clip bound open. At full reprojection support, a stale
-  sample within the enlarged bound retains 72% of its old signal on that frame.
-- Next: remove a reflected target from one fold while a neighboring fold still sees it.
-  Compare bounds formed from taps whose depths match the current pane, allowing for its
-  depth slope.
-- Done when: a different depth layer cannot keep a vanished reflection alive, and the
-  temporal filter still gathers valid history across a sloped pane.
-- Related: std.prism.materials.003, std.prism.gi.008
-
-### std.prism.shaders.016 — Keep distant glass and shadow depth guides representable
-
-- Evidence: `tracedreflections.glass.comp` and `glassrefraction.comp` write view depth
-  in an Rgba16Float alpha channel; `contactshadow.comp` similarly writes positive linear
-  depth in Rg16Float. The orbit camera's far plane grows with scene radius and distance.
-  At a view depth of 70,000 world units, the guide cannot be stored as a finite half value.
-  Both infinity and the largest finite half value fall outside the forward matching
-  tolerances, so valid glass rays and contact masks can be discarded.
-- Evidence: `tracedshadow.comp` writes the same unscaled receiver depth to Rgba16Float,
-  and its temporal pass also stores the filtered signal in that format. The opaque
-  forward shader checks that depth before taking visibility from the traced shadow.
-- Next: compare finite, relative depth guides or full-width depth where required across
-  scene scales. Check glossy and mirror reflection, closed-glass sky exits, contact
-  masks and traced directional shadows at depths on either side of the format limit.
-- Done when: a valid guide stays finite and matches its receiver at large view depths,
-  and nearby depth layers retain the existing rejection behavior.
-- Related: std.prism.shadows.001, std.prism.materials.003, std.prism.materials.012
 
 ### std.prism.shaders.017 — Share cube texel work across the irradiance coefficients
 
@@ -143,30 +93,11 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.018 — Reuse overlapping taps in the glossy glass spatial filter
 
-- Evidence: `glassreflections.spatial.comp` reads a placement and a packed depth and
-  radiance sample for each tap of its 3-by-3 filter. A full interior 8-by-8 workgroup
-  on a single pane visits 576 tap addresses across its invocations, with only 100
-  distinct addresses. It also decodes the same packed guides in several invocations.
-- Next: compare staging a tile and its one-cell halo once per workgroup against the
-  direct reads. Profile dense planar panes and sparse or folded panes, where the direct
-  path can stop early, and compare the filtered radiance, coverage and inverse depth.
+- Next: compare the shared halo filter with direct reads for dense, sparse and
+  folded glass. Check the filtered signal against the direct path.
 - Done when: the filter preserves its edge and layer rejection and runs faster in the
   dense case without increasing the cost of the sparse case.
 - Related: std.prism.materials.003, std.prism.shaders.015
-
-### std.prism.shaders.021 — Keep narrow directional shadow disks from collapsing to a ray
-
-- Evidence: `tracedshadow.comp` reconstructs the disk radius from its cosine in
-  32-bit floats. At an angular radius of 0.0001 radians, the cosine rounds to one.
-  Every sampled sine is then zero, even though a disk sample at radial quantile
-  0.75 should have a transverse component near 8.66e-5. A narrow, nonzero light
-  becomes a hard shadow and spends its ray budget repeating the same direction.
-- Next: compare a cap sampler that retains the small transverse component with
-  a double-precision reference and an analytic blocker edge. Specialize the exact
-  zero-radius case to one traversal and check opaque, cutout and blended casters.
-- Done when: nonzero radii retain the expected penumbra, and a point-like directional
-  light traces once per signal texel with matching visibility.
-- Related: std.prism.shadows.001, std.prism.gi.003
 
 ### std.prism.shaders.023 — Mark each virtual shadow page once per guard rectangle
 
@@ -176,75 +107,10 @@ Correctness and performance work centered on GLSL, including material sampling, 
   frame-time regression at page or window boundaries.
 - Related: std.prism.shadows.005, std.prism.shadows.006
 
-### std.prism.shaders.024 — Keep normals finite when skinning flattens a surface
-
-- Evidence: `deformVertexWith` in `forward.deformed.vert` evaluates
-  `transpose(inverse(linear))` on the blended joint transform without a singularity
-  check. A joint scaled by (1, 1, 0) keeps a triangle in the XY plane nondegenerate
-  and leaves its geometric normal along +Z, while the shader takes the inverse of
-  a singular matrix. The forward and G-buffer passes can receive an undefined normal
-  for a triangle that still covers pixels.
-- Next: pose a skinned card through a scale of zero on its normal axis. Compare its
-  forward and G-buffer normals with the geometric reference and check nearby
-  nonsingular poses and triangles collapsed by the same joint.
-- Done when: visible triangles keep finite, correctly oriented normals through the
-  singular pose and lighting and coverage agree across the passes.
-- Related: std.prism.025, std.prism.shaders.025
-
-### std.prism.shaders.025 — Preserve tangent handedness through mirrored joints
-
-- Evidence: `forward.deformed.vert` transforms the tangent by the blended joint
-  matrix and the normal by its inverse transpose. `forward.vert` carries the
-  authored sign through that deformation and changes it only for a mirrored model
-  transform. With a joint reflected along X and an unmirrored model, a +Z normal
-  and +X tangent become +Z and -X. The reconstructed bitangent is then -Y, although
-  the joint leaves the authored +Y bitangent unchanged.
-- Next: compare otherwise identical normal-mapped cards mirrored through a joint
-  and through the model matrix. Isolate tangent orientation with double-sided
-  shading, and check both authored signs and the case where both transforms reflect.
-- Done when: the skin and instance transforms both contribute their orientation
-  and the normal map tilts the two reference cards in the same direction.
-- Related: std.prism.materials.002, std.prism.025, std.prism.shaders.024
-
-### std.prism.shaders.026 — Keep occlusion mip selection consistent when maps are shared
-
-- Evidence: `material.glsl` samples separate occlusion with `materialTexture`,
-  which includes the temporal upscaling mip bias. With
-  `SHARED_OCCLUSION_ROUGHNESS`, it takes the red channel from the unbiased
-  `lobeTexture` lookup instead. At half linear render resolution the bias is -1,
-  so an unbiased footprint at mip 1 can read occlusion from mip 1 when packed
-  with roughness, or from mip 0 with identical standalone sampling inputs.
-- Next: render identical occlusion data as a shared ORM texture and as a separate
-  texture at native and upscaled resolutions. Choose one occlusion sampling policy
-  for both, preserving the wider footprint that stabilizes roughness.
-- Done when: packing alone does not change occlusion at any render scale, and
-  roughness sampling still avoids the upscaling bias.
-- Related: std.prism.materials.002, std.prism.postprocess.002
-
-### std.prism.shaders.027 — Match the viewport-edge blend to the refracted mip footprint
-
-- Evidence: `transmissionSample` computes the share supplied by the view in base
-  pixels, then reads the clamped transmission source at its roughness-dependent
-  LOD. At mip 4 of a 1,024-wide source, a lookup two base pixels inside a vertical
-  edge is only one eighth of a mip texel inside. The bilinear footprint has 62.5%
-  in-view weight on that axis, while the shader gives the clamped scene 100%.
-- Next: compare viewport-edge coverage based on the sampled mip dimensions, including
-  fractional LODs, with a larger reference view around a rough pane. Exercise
-  compact and wide viewports, a projected exit just outside, and the smooth limit.
-- Done when: the environment fills the off-screen share of the refracted footprint
-  at every LOD and the existing sharp refraction and foreground rejection still agree.
-- Related: std.prism.materials.002, std.prism.materials.003
-
 ### std.prism.shaders.028 — Fuse aligned transmission mip reductions
 
-- Evidence: `TransmissionCopyPass.record` dispatches `downsample.comp` and inserts
-  a write barrier for every level. At 1,024 by 1,024 that is ten dispatches per full
-  transmission source update. Every exactly halved level reduces disjoint 2-by-2
-  boxes. Aligned workgroups could hold an intermediate tile through more than one
-  such reduction, like the hierarchical depth pass.
-- Next: compare reducing successive aligned levels in shared memory while storing
-  each sampled mip. Check odd extents, cropped refreshes and half-float rounding
-  against the current pass before timing the full copy and refresh on GPU.
+- Next: time full and cropped transmission refreshes. Compare aligned three-level
+  reductions with separate dispatches at half-float precision.
 - Done when: the complete mip chain and cropped refresh match within the existing
   format's precision, and the combined transmission copy takes less GPU time.
 - Related: std.prism.materials.002, std.prism.materials.003, std.prism.shaders.002

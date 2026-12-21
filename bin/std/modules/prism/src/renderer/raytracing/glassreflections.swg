@@ -154,6 +154,7 @@ impl GlassReflectionPass
     private func filterSource(sourceCode: string)->String
     {
         var result = String.from("#version 450\n")
+        result += cast(string, #include("../shaders/depthguide.glsl"))
         result += cast(string, ScreenSource)
         result += sourceCode
         return result

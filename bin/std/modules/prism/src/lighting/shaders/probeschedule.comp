@@ -60,6 +60,13 @@ void main()
     uvec4 counts = probeCounts();
     uint  probes = counts.x * counts.y * counts.z * counts.w;
     uint  local  = gl_LocalInvocationIndex;
+    // All trace, cache, relocation and atlas dispatches consume the same directions.
+    for (uint ray = local; ray < rays.x; ray += ProbeScheduleGroup)
+    {
+        vec3 base = ray < rays.y ? probeSphericalFibonacci(ray, rays.y)
+                                 : probeSphericalFibonacci(ray - rays.y, rays.x - rays.y);
+        writeSchedule(probeDirectionBase() + ray, floatBitsToUint(vec4(base, 0.0)));
+    }
     uint  slots  = probesPerCascade() * counts.w;
     uint  edit   = max(probeVolumeTexel(16u).y, uint(probeParams().w));
     if (slots != probes && rays.w == edit)

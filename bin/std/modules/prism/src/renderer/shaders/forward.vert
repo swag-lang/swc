@@ -116,6 +116,7 @@ void main()
     vec3 position = inPosition;
     vec3 normal   = inNormal;
     vec3 tangent  = inTangent.xyz;
+    float handedness = inTangent.w;
 #ifdef PASS_GBUFFER
     vec3 previousPosition = inPosition;
 #ifdef DEFORMED
@@ -125,7 +126,7 @@ void main()
 #endif
 #endif
 #ifdef DEFORMED
-    deformVertex(range, position, normal, tangent);
+    handedness *= deformVertex(range, position, normal, tangent);
 #endif
     vec4 world    = draw.model * vec4(position, 1.0);
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
@@ -149,7 +150,7 @@ void main()
 #ifndef PRISM_DEPTH_ONLY
     worldPosition = world.xyz;
     worldNormal   = mat3(draw.normalMatrix) * normal;
-    worldTangent  = vec4(mat3(draw.model) * tangent, inTangent.w);
+    worldTangent  = vec4(mat3(draw.model) * tangent, handedness);
 #ifdef MIRRORED_INSTANCE
     // A reflection flips the handedness of the transformed tangent frame.
     worldTangent.w = -worldTangent.w;

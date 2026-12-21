@@ -64,7 +64,7 @@ vec4 glassReflection(float roughness)
                 vec2 weight = max(vec2(1.0) - 0.5 * abs(delta), vec2(0.0));
                 float inverseDepth = gl_FragCoord.w + dot(inverseDepthSlope, delta);
                 vec2 guide = temporal ? unpackHalf2x16(floatBitsToUint(tap.w)) : vec2(-tap.w, -2.0);
-                float compatible = clamp(1.0 - abs(guide.x * inverseDepth - 1.0) / 0.02, 0.0, 1.0);
+                float compatible = clamp(1.0 - abs(decodeGuideDepth(guide.x) * inverseDepth - 1.0) / 0.02, 0.0, 1.0);
                 result += vec4(tap.rgb, -1.0 - guide.y) * (0.25 * weight.x * weight.y * compatible);
             }
         }
@@ -83,7 +83,7 @@ vec4 glassReflection(float roughness)
             continue;
 
         vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
-        float compatible = clamp(1.0 - abs(tap.w - depth) / tolerance, 0.0, 1.0);
+        float compatible = clamp(1.0 - abs(decodeGuideDepth(tap.w) - depth) / tolerance, 0.0, 1.0);
         result += vec4(tap.rgb, 1.0) * (weight.x * weight.y * compatible);
     }
 

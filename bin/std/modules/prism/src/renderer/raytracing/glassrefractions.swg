@@ -32,6 +32,7 @@ impl GlassRefractionPass
     {
         var result = String.from("#version 450\n#define TRACE_GLASS_REFRACTION\n")
         result.appendFormat("#define GLASS_REFRACTION_ROUGHNESS %\n", cast #bit (u32, MaxRoughness))
+        result += cast(string, #include("../shaders/depthguide.glsl"))
         result += cast(string, RayScene.ShaderSource)
         result += cast(string, #include("shaders/glassrefraction.comp"))
         return result

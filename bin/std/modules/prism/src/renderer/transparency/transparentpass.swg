@@ -55,8 +55,8 @@ struct DownsampleConstants
 {
     source:      u32
     destination: u32
-    unused0:     u32
-    unused1:     u32
+    second:      u32
+    third:       u32
     region:      TransmissionRegion
 }
 
@@ -138,18 +138,41 @@ impl IRenderPass for TransmissionCopyPass
         let levels = 32 - Math.leadingZeros(Math.max(.width, .height))
         var width  = .width
         var height = .height
-        for level in 1_u32 until levels
+        var level = 1_u32
+        while level < levels
         {
             let nextWidth  = Math.max(width >> 1, 1)
             let nextHeight = Math.max(height >> 1, 1)
             region = region.downsampled(width, height, nextWidth, nextHeight)
             let source      = graph.storageDescriptor(.copy, level - 1)
             let destination = graph.storageDescriptor(.copy, level)
-            commands.setPushConstants(DownsampleConstants{source.index, destination.index, 0, 0, region})
+            // A whole, aligned tile can produce two further levels locally. Keep
+            // cropped updates on the single-level path to preserve their padded borders.
+            var constants = DownsampleConstants{source.index, destination.index, 0, 0, region}
+            var count = 1_u32
+            if region.left == 0 and region.top == 0 and region.right == nextWidth and region.bottom == nextHeight and
+               width % 4 == 0 and height % 4 == 0
+            {
+                constants.second = graph.storageDescriptor(.copy, level + 1).index
+                count = 2
+                if width % 8 == 0 and height % 8 == 0
+                {
+                    constants.third = graph.storageDescriptor(.copy, level + 2).index
+                    count = 3
+                }
+            }
+
+            commands.setPushConstants(constants)
             commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
-            commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, level: level, levelCount: 1})
-            width  = nextWidth
-            height = nextHeight
+            commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, level: level, levelCount: count})
+            width  = Math.max(width >> count, 1)
+            height = Math.max(height >> count, 1)
+            if count > 1
+            {
+                region = TransmissionRegion.full(width, height)
+            }
+
+            level += count
         }
 
         if not .refresh.isValid()

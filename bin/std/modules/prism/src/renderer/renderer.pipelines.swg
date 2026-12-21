@@ -667,6 +667,7 @@ internal impl Renderer
             }
         }
 
+        result.fragment += cast(string, #include("shaders/depthguide.glsl"))
         if pass == .Transparent and (key.features() & .Transmission)
         {
             result.fragment += cast(string, ForwardGlass)

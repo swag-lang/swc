@@ -552,6 +552,7 @@ impl ScreenSpaceLighting
         var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_THIN_GLASS\n")
         result += cast(string, RayScene.ShaderSource)
         result += cast(string, CommonSource)
+        result += cast(string, #include("../shaders/depthguide.glsl"))
         result += cast(string, ShadowTraceSource)
         return result
     }

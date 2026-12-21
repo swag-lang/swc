@@ -37,6 +37,7 @@ impl ScreenContactShadows
     func source()->String
     {
         var result = String.from("#version 450\n")
+        result += cast(string, #include("../shaders/depthguide.glsl"))
         result += cast(string, CommonSource)
         result += cast(string, ShadowSource)
         return result

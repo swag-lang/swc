@@ -151,6 +151,7 @@ impl TracedReflections
     private func glassSource()->String
     {
         var result = rayShaderSource(thinGlass: true, glassReflection: true)
+        result += cast(string, #include("../shaders/depthguide.glsl"))
         result += cast(string, GlassSource)
         return result
     }

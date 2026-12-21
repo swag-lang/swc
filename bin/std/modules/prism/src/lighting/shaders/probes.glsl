@@ -352,7 +352,11 @@ vec3 probeSphericalFibonacci(uint index, uint count)
 // Fixed rays keep their directions for classification and relocation.
 vec3 probeFixedRayDirection(uint ray)
 {
+#ifdef PROBE_DIRECTION_TABLE
+    return uintBitsToFloat(probeScheduleTexel(probeDirectionBase() + ray).xyz);
+#else
     return probeSphericalFibonacci(ray, probeRays().y);
+#endif
 }
 
 // Rotate a different ray pattern in nearby probes. Otherwise they can all miss the same
@@ -363,7 +367,11 @@ vec3 probeRayDirection(uint probe, uint ray)
     uint  fixedRays = rays.y;
     if (ray < fixedRays)
         return probeFixedRayDirection(ray);
+#ifdef PROBE_DIRECTION_TABLE
+    vec3 d = uintBitsToFloat(probeScheduleTexel(probeDirectionBase() + ray).xyz);
+#else
     vec3 d = probeSphericalFibonacci(ray - fixedRays, rays.x - fixedRays);
+#endif
     uint pattern = ((probe ^ (probe >> 3u)) * 0x9e3779b9u) >> 30u;
     vec2 flip = vec2(1.0) - 2.0 * vec2(pattern & 1u, pattern >> 1u);
     d *= vec3(flip, flip.x * flip.y);

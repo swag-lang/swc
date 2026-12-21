@@ -95,7 +95,11 @@ uint culledDraw(uint entry, out uint instance, out uint firstIndex)
     return push.cpuDraws + bucket;
 }
 
-void main()
+// One workgroup owns a whole tile. Combine common permutations in shared memory;
+// unusually large material sets retain the direct path beyond the first 2048 groups.
+shared uint tileMask[64];
+
+void classifyPixel()
 {
     uvec2 pixel = gl_GlobalInvocationID.xy;
     if (pixel.x >= push.width || pixel.y >= push.height)
@@ -185,11 +189,30 @@ void main()
                 triangle = ((triangle & ClusterPageCornerMask) - (firstIndex & ClusterPageCornerMask)) / 3u;
             result = uvec4(record, instance, firstIndex + triangle * 3u, (group << 1) | (front ? 1u : 0u));
             uint tile = gl_WorkGroupID.y * push.tilesPerRow + gl_WorkGroupID.x;
-            atomicOr(WORDS(push.masks)[tile * push.maskWords + (group - 1u) / 32u], 1u << ((group - 1u) % 32u));
+            uint word = (group - 1u) / 32u;
+            uint bit = 1u << ((group - 1u) % 32u);
+            if (word < 64u)
+                atomicOr(tileMask[word], bit);
+            else
+                atomicOr(WORDS(push.masks)[tile * push.maskWords + word], bit);
         }
     }
 
     prismBuffer(prismVisibilityDecoded, push.decoded).pixels[index] = result;
+}
+
+void main()
+{
+    uint word = gl_LocalInvocationIndex;
+    tileMask[word] = 0u;
+    barrier();
+    classifyPixel();
+    barrier();
+    if (word < push.maskWords)
+    {
+        uint tile = gl_WorkGroupID.y * push.tilesPerRow + gl_WorkGroupID.x;
+        WORDS(push.masks)[tile * push.maskWords + word] = tileMask[word];
+    }
 }
 #else
 layout(local_size_x = 64) in;

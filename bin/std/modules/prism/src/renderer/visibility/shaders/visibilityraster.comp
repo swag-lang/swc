@@ -315,6 +315,59 @@ struct RasterTriangle
     uint  pixels;     // Pixel centers of its box, for the choice of the raster of its cluster.
 };
 
+// Keep the first chunk in registers. Two more chunks cover a full streamed cluster.
+// Bounds are cheaper to recover than to store, and the opaque path never needs clip positions.
+shared uint savedFlags[128];
+shared ivec2 savedCorners[384];
+shared float savedDepths[384];
+shared int savedAreas[128];
+#ifdef VISIBILITY_RASTER_MASKED
+shared vec4 savedClips[384];
+#endif
+
+void saveTriangle(uint index, RasterTriangle t)
+{
+    savedFlags[index] = t.kind | (t.front ? 4u : 0u) | (t.wide ? 8u : 0u);
+    if (t.kind != TriangleInside || t.wide)
+        return;
+    savedAreas[index] = t.area;
+    for (uint i = 0u; i < 3u; ++i)
+    {
+        uint at = index + i * 128u;
+        savedCorners[at] = t.snapped[i];
+        savedDepths[at] = t.depths[i];
+#ifdef VISIBILITY_RASTER_MASKED
+        savedClips[at] = t.clips[i];
+#endif
+    }
+}
+
+RasterTriangle loadTriangle(uint index, bool hardware)
+{
+    RasterTriangle t;
+    uint flags = savedFlags[index];
+    t.kind = flags & 3u;
+    t.front = (flags & 4u) != 0u;
+    t.wide = (flags & 8u) != 0u;
+    if (hardware || t.kind != TriangleInside || t.wide)
+        return t;
+    t.area = savedAreas[index];
+    for (uint i = 0u; i < 3u; ++i)
+    {
+        uint at = index + i * 128u;
+        t.snapped[i] = savedCorners[at];
+        t.depths[i] = savedDepths[at];
+#ifdef VISIBILITY_RASTER_MASKED
+        t.clips[i] = savedClips[at];
+#endif
+    }
+    ivec2 low = min(t.snapped[0], min(t.snapped[1], t.snapped[2]));
+    ivec2 high = max(t.snapped[0], max(t.snapped[1], t.snapped[2]));
+    t.first = max((low + (SubpixelOne - 1)) >> SubpixelBits, ivec2(0));
+    t.last = min(high >> SubpixelBits, ivec2(push.width, push.height) - 1);
+    return t;
+}
+
 // Classifies triangle `triangle` of `draw`, past its first index `firstIndex`, of the instance
 // `instance`, of `triangles` triangles: dropped, clipped by the hardware, or inside the view, its
 // corners snapped to window coordinates with the pixel centers at whole subpixel steps.
@@ -569,6 +622,8 @@ void main()
     for (uint part = 0u; part < chunkCount; ++part)
     {
         RasterTriangle t = part == 0u ? head : classify(draw, instance, firstIndex, triangle + part * VisibilityChunkTriangles + local, triangles);
+        if (part > 0u && part <= 2u)
+            saveTriangle((part - 1u) * 64u + local, t);
         if (t.kind == TriangleInside)
         {
             atomicAdd(clusterTriangles, 1u);
@@ -600,7 +655,8 @@ void main()
     for (uint part = 0u; part < chunkCount; ++part)
     {
         uint           at = triangle + part * VisibilityChunkTriangles + local;
-        RasterTriangle t  = part == 0u ? head : classify(draw, instance, firstIndex, at, triangles);
+        RasterTriangle t  = part == 0u ? head : part <= 2u ? loadTriangle((part - 1u) * 64u + local, hardware)
+                                                          : classify(draw, instance, firstIndex, at, triangles);
         if (t.kind == TriangleClipped)
         {
             appendTail(chunk + part, local);

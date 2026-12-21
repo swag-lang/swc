@@ -416,7 +416,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #ifdef SHARED_OCCLUSION_ROUGHNESS
     float ao = metallicRoughness.r;
 #else
-    float ao = materialTexture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
+    float ao = lobeTexture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
 #endif
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
@@ -704,6 +704,14 @@ float transmissionFootprint(float roughness)
     return 1.0 + viewport.z * (exp2(TransmissionLobeLevels * roughness) - 1.0) / exp2(TransmissionLobeLevels);
 }
 
+// Bilinear mass inside the viewport at an individual transmission level.
+float transmissionCoverage(vec2 uv, int level)
+{
+    vec2 edge = min(uv, 1.0 - uv) * vec2(textureSize(transmissionImage, level));
+    vec2 inside = clamp(edge + 0.5, 0.0, 1.0);
+    return inside.x * inside.y;
+}
+
 // Reads the scene at the projected exit point, undoing its exposure before material shading.
 // At the viewport edge the environment supplies the uncovered part of the bilinear footprint.
 vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float ior)
@@ -716,9 +724,12 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
     if (clip.w > 0.0)
     {
         uv = clip.xy / clip.w * 0.5 + 0.5;
-        vec2 edge = min(uv, 1.0 - uv) * viewport.xy;
-        vec2 inside = clamp(edge + 0.5, 0.0, 1.0);
-        coverage = inside.x * inside.y;
+        int last = textureQueryLevels(transmissionImage) - 1;
+        int lower = min(int(lod), last);
+        int upper = min(lower + 1, last);
+        float fine = transmissionCoverage(uv, lower);
+        float coarse = transmissionCoverage(uv, upper);
+        coverage = mix(fine, coarse, fract(lod));
 
         // A projected exit can overlap a camera-visible foreground object. Check every
         // contributing depth in the bilinear footprint before using the shifted lookup.
@@ -733,13 +744,20 @@ vec3 transmissionSample(vec3 position, vec3 ray, vec3 v, float roughness, float 
             if (dot(weights, foreground) > 0.0)
             {
                 uv = gl_FragCoord.xy / viewport.xy;
-                coverage = 1.0;
+                fine = coarse = coverage = 1.0;
             }
         }
 
         if (coverage > 0.0)
         {
-            vec4 source = textureLod(transmissionImage, uv, lod);
+            // The two levels can contain different colors. Weight each by its own
+            // footprint at the border, leaving the interior on hardware trilinear filtering.
+            vec4 source;
+            if (fine == coarse)
+                source = textureLod(transmissionImage, uv, lod);
+            else
+                source = mix(textureLod(transmissionImage, uv, float(lower)) * fine,
+                             textureLod(transmissionImage, uv, float(upper)) * coarse, fract(lod)) / coverage;
             vec3 scene = source.rgb * exposure.z;
             // A bent ray through a volume can leave the scene even inside the viewport.
             // Keep the display backdrop for straight views and the scene for covered exits.
@@ -780,7 +798,7 @@ vec4 tracedGlassExit(MaterialInfo m)
 
     vec4 exitLight = texelFetch(prismTexture2D(none, glassExit.x, glassExit.y), texel, 0);
     float depth = 1.0 / gl_FragCoord.w;
-    if (exitLight.a <= 0.0 || abs(exitLight.a - depth) >= depth * 0.002)
+    if (exitLight.a <= 0.0 || abs(decodeGuideDepth(exitLight.a) - depth) >= depth * 0.002)
         return vec4(0.0);
 
     return vec4(exitLight.rgb, uintBitsToFloat(glassExit.w));
@@ -937,7 +955,7 @@ float contactShadowVisibility(SceneLight light, float receiverDepth)
         if (all(equal(size, ivec2(viewport.xy))))
         {
             vec2 value = texelFetch(prismTextures2D[nonuniformEXT(map)], pixel, 0).rg;
-            return abs(value.y - receiverDepth) < tolerance ? value.x : 1.0;
+            return abs(decodeGuideDepth(value.y) - receiverDepth) < tolerance ? value.x : 1.0;
         }
 
         // Half resolution samples even pixels. Odd coordinates lie halfway
@@ -951,7 +969,7 @@ float contactShadowVisibility(SceneLight light, float receiverDepth)
             for (int x = first.x; x <= last.x; ++x)
             {
                 vec2 value = texelFetch(prismTextures2D[nonuniformEXT(map)], ivec2(x, y), 0).rg;
-                float weight = max(1.0 - abs(value.y - receiverDepth) / tolerance, 0.0);
+                float weight = max(1.0 - abs(decodeGuideDepth(value.y) - receiverDepth) / tolerance, 0.0);
                 visibility += value.x * weight;
                 total += weight;
             }
@@ -976,7 +994,7 @@ vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat
         uint  map    = contactShadows.x;
         ivec2 pixel  = ivec2(gl_FragCoord.xy);
         vec4  traced = texelFetch(prismTextures2D[nonuniformEXT(map)], pixel, 0);
-        float error  = abs(traced.r - viewDepth);
+        float error  = abs(decodeGuideDepth(traced.r) - viewDepth);
 
         // A multisampled edge shades a surface the single-sampled pixel may not hold; a pixel
         // beside it does. Its shadow map, if the frame draws one, leaks more.
@@ -988,7 +1006,7 @@ vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat
                 for (int x = -1; x <= 1; x++)
                 {
                     vec4  neighbor = texelFetch(prismTextures2D[nonuniformEXT(map)], clamp(pixel + ivec2(x, y), ivec2(0), last), 0);
-                    float distance = abs(neighbor.r - viewDepth);
+                    float distance = abs(decodeGuideDepth(neighbor.r) - viewDepth);
                     if (distance < error)
                     {
                         traced = neighbor;

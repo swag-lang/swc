@@ -72,7 +72,7 @@ void addInfluences(uint frameBuffer, int firstJoint, vec4 joints, vec4 weights, 
 }
 
 // Moves a vertex by the joint matrices and morph weights of the frame array `frameBuffer`.
-void deformVertexWith(uint frameBuffer, ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
+float deformVertexWith(uint frameBuffer, ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
     // Morph targets: the offsets of each target, scaled by its weight.
     int  stride      = morphLayout.y;
@@ -120,14 +120,24 @@ void deformVertexWith(uint frameBuffer, ivec4 range, inout vec3 position, inout 
                            column0.y, column1.y, column2.y,
                            column0.z, column1.z, column2.z);
         position = vec3(dot(column0, vec4(position, 1.0)), dot(column1, vec4(position, 1.0)), dot(column2, vec4(position, 1.0)));
-        normal   = transpose(inverse(linear)) * normal;
-        tangent  = linear * tangent;
+        // The cofactor matrix transforms oriented areas even when one axis collapses.
+        mat3 cofactor = mat3(cross(linear[1], linear[2]), cross(linear[2], linear[0]), cross(linear[0], linear[1]));
+        float orientation = dot(linear[0], cofactor[0]) < 0.0 ? -1.0 : 1.0;
+        vec3 area = (cofactor * normal) * orientation;
+        float squared = dot(area, area);
+        if (squared > 1e-30)
+            normal = area * inversesqrt(squared);
+        else if (dot(normal, normal) == 0.0)
+            normal = vec3(0.0, 0.0, 1.0);
+        tangent = linear * tangent;
+        return orientation;
     }
+    return 1.0;
 }
 
-void deformVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
+float deformVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
-    deformVertexWith(deformBuffers.x, range, position, normal, tangent);
+    return deformVertexWith(deformBuffers.x, range, position, normal, tangent);
 }
 
 void deformPreviousVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)

@@ -673,9 +673,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   adapter saves 9,948,553 bytes of section contents by selecting duplicate `ANY`
   COMDATs and following their associative sections. Measure the complete MSVC Scope
   link and Vulkan viewer before extending reachability to other selection modes or to
-  unused functions in already selected members. The Linux archive prelink with
-  GNU section GC saved less than 1 MiB in Scope, so measure finer-grained roots
-  before changing how that archive is built.
+  unused functions in already selected members. Scope uses the GLSL frontend of
+  Shaderc, so include a GLSL-only MSVC archive in the comparison.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
   its effects permit; recover granularity where unrelated writable globals share an object.
   Evaluate semantic merging of specialized/generic bodies beyond byte equality while preserving

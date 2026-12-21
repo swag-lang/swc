@@ -14,7 +14,7 @@ namespace ELF
         }
     }
 
-    bool File::string(std::string& out, Utf8& error, const Section& strings, const uint64_t offset) const
+    bool File::string(std::string_view& out, Utf8& error, const Section& strings, const uint64_t offset) const
     {
         if (offset >= strings.size || !bytes.containsRange(strings.offset, strings.size))
             return inputError(error, name, "ELF string lies outside its string table");
@@ -22,7 +22,7 @@ namespace ELF
         const auto* end   = static_cast<const char*>(std::memchr(begin, 0, strings.size - offset));
         if (!end)
             return inputError(error, name, "ELF string has no null terminator");
-        out.assign(begin, end);
+        out = std::string_view(begin, end);
         return true;
     }
 
@@ -133,17 +133,17 @@ namespace ELF
                     const uint64_t tag = bytes.readLe64(section.offset + offset);
                     if (tag != 1 && tag != 14)
                         continue;
-                    std::string text;
+                    std::string_view text;
                     if (!string(text, error, sections[section.link], bytes.readLe64(section.offset + offset + 8)))
                         return false;
                     if (tag == 1)
-                        needed.push_back(std::move(text));
+                        needed.emplace_back(text);
                     else
-                        soname = std::move(text);
+                        soname = text;
                 }
             }
         }
-        std::map<uint16_t, std::string> versions;
+        std::map<uint16_t, std::string_view> versions;
         for (const Section& section : sections)
         {
             if (!shared || section.type != 0x6ffffffd)
@@ -159,10 +159,10 @@ namespace ELF
                 const uint32_t auxiliary = bytes.readLe32(entry + 12);
                 if (auxiliary > section.size - offset || section.size - offset - auxiliary < 8)
                     return inputError(error, name, "ELF version name extends beyond its section");
-                std::string version;
+                std::string_view version;
                 if (!string(version, error, sections[section.link], bytes.readLe32(entry + auxiliary)))
                     return false;
-                versions.emplace(bytes.readLe16(entry + 4), std::move(version));
+                versions.emplace(bytes.readLe16(entry + 4), version);
                 const uint32_t next = bytes.readLe32(entry + 16);
                 if (!next)
                     break;

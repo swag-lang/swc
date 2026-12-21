@@ -292,6 +292,40 @@ namespace
         std::atomic<uint32_t>* count_ = nullptr;
     };
 
+    // Counts the per-thread scratch objects alive, as a pass keeping its buffers in TLS does.
+    std::atomic<int32_t> g_LiveThreadScratch{0};
+
+    struct ThreadScratch
+    {
+        ThreadScratch() { g_LiveThreadScratch.fetch_add(1, std::memory_order_relaxed); }
+        ~ThreadScratch() { g_LiveThreadScratch.fetch_sub(1, std::memory_order_relaxed); }
+        ThreadScratch(const ThreadScratch&)            = delete;
+        ThreadScratch& operator=(const ThreadScratch&) = delete;
+
+        uint32_t uses = 0;
+    };
+
+    class ThreadScratchJob final : public Job
+    {
+    public:
+        ThreadScratchJob(const TaskContext& ctx, std::atomic<uint32_t>& count) :
+            Job(ctx, JobKind::Parser),
+            count_(&count)
+        {
+        }
+
+        JobResult exec() override
+        {
+            thread_local ThreadScratch scratch;
+            scratch.uses++;
+            count_->fetch_add(1, std::memory_order_relaxed);
+            return JobResult::Done;
+        }
+
+    private:
+        std::atomic<uint32_t>* count_ = nullptr;
+    };
+
     class OwnedForkJob final : public Job
     {
     public:
@@ -410,6 +444,41 @@ SWC_TEST_BEGIN(JobManager_ProgressiveWorkersDrainQueuedJobs)
     jobMgr.waitAll(clientId);
     if (count.load(std::memory_order_relaxed) != jobs.size())
         return Result::Error;
+}
+SWC_TEST_END()
+
+// Retiring the workers ends their threads, which destroys the scratch each kept in TLS, and
+// the next enqueue starts new workers that run the queue as before.
+SWC_TEST_BEGIN(JobManager_RetiredWorkersReleaseThreadScratch)
+{
+    CommandLine cmdLine;
+    cmdLine.numCores = std::max<uint32_t>(2, Unittest::compilerWorkerCount(ctx));
+
+    JobManager jobMgr;
+    jobMgr.setup(cmdLine);
+
+    const Global      global;
+    const TaskContext jobCtx(global, cmdLine);
+    const auto        clientId = jobMgr.newClientId();
+
+    std::atomic<uint32_t>             count{0};
+    std::vector<std::unique_ptr<Job>> jobs;
+    for (uint32_t round = 0; round < 2; ++round)
+    {
+        for (uint32_t index = 0; index < 64; ++index)
+        {
+            jobs.push_back(std::make_unique<ThreadScratchJob>(jobCtx, count));
+            jobMgr.enqueue(*jobs.back(), JobPriority::Normal, clientId);
+        }
+
+        jobMgr.waitAll(clientId);
+        if (count.load(std::memory_order_relaxed) != jobs.size() || g_LiveThreadScratch.load(std::memory_order_relaxed) <= 0)
+            return Result::Error;
+
+        jobMgr.retireWorkers();
+        if (g_LiveThreadScratch.load(std::memory_order_relaxed) != 0)
+            return Result::Error;
+    }
 }
 SWC_TEST_END()
 

@@ -2437,23 +2437,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   produce an early milestone.
 - Related: std.prism.streaming.003, std.prism.streaming.104
 
-### std.prism.streaming.142 — Recover a failed mesh level without deleting cache files on the frame thread
-
-- Evidence: a failed packed level reaches
-  `MeshStreaming.levelsFailed` while the planner holds the loader
-  batch. It calls `Cache.remove` before restarting the load. That
-  performs synchronous filesystem deletions in the writable local
-  tiers and takes the cache mutex. The preparation clock is only
-  checked between deliveries.
-- Next: inject a level read failure and delay cache deletion while
-  another visible mesh is ready to publish. Move invalidation and
-  any conditional file removal off the frame thread and out of
-  the loader batch, preserving a replacement published meanwhile.
-- Done when: slow cache cleanup no longer delays presentation or
-  unrelated delivery, and the recovered level replaces the
-  failed result without removing a newer pack.
-- Related: std.assets.008, std.prism.streaming.034
-
 ### std.prism.streaming.143 — Skip traced material uploads for geometry-only HLOD mounts
 
 - Evidence: `appendHlodBatch` reuses existing material indices,

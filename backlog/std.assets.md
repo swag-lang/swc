@@ -269,22 +269,6 @@ acting on an entry that proposes a boundary change.
   growth past the budget.
 - Related: std.assets.001, std.assets.006
 
-### std.assets.008 — Keep a repaired cook pack when a stale read fails
-
-- Evidence: mesh level failure removes the cook cache entry
-  by key from every writable local tier. It does not identify
-  the file instance that produced the failed delivery. An
-  older read can therefore delete a good pack that another
-  consumer has already published under that key.
-- Next: retain a failed delivery from an old pack until a
-  second consumer publishes a valid replacement. Limit
-  failure invalidation to the failed file instance and keep
-  replacement and invalidation ordered.
-- Done when: the current pack survives a late failure, a
-  genuinely damaged current pack is still recovered and the
-  next cold lookup reuses the repaired result.
-- Related: std.assets.003, std.assets.007, std.prism.streaming.034
-
 ### std.assets.009 — Publish completed file-lane reads before unrelated slow reads
 
 - Evidence: the threaded file lane completes its reads

@@ -875,8 +875,9 @@ internal impl MeshStreaming
         }
     }
 
-    // Handles the failed read of levels of a primitive: its pack is deleted and the primitive
-    // cooked again; the levels it holds stay drawn until the new ones arrive.
+    // Retries a failed level from the primitive's source ranges. A successful cook publishes
+    // the replacement pack atomically. Keep any pack another reader has repaired in the meantime,
+    // and keep drawing the resident levels.
     mtd levelsFailed(index: u32)
     {
         let streamed = ref .meshes[index]
@@ -896,7 +897,6 @@ internal impl MeshStreaming
         }
 
         streamed.clustersFailed = true
-        (unwrap .cache).remove(MeshCook.cooker(), streamed.cook.key)
         .loadWhole(index, true)
     }
 

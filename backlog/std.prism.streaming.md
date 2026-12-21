@@ -2522,3 +2522,22 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: driver allocations scale with concurrent batches
   instead of total deliveries, and resets never touch commands
   still in use.
+
+### std.prism.streaming.147 — Deliver visible base geometry during the first cold camera turn
+
+- Evidence: a Windows High capture of the Bistro from the
+  scooter still loses the left hedge during the cold turn.
+  The warm run retains it with GPU occlusion both enabled and
+  disabled. The cold memory report sampled 648 of 1068 visible
+  meshes without drawable geometry while the cooks were still in
+  progress. Isolating decode workers removed the seconds-long
+  stalls but did not make those first deliveries arrive in time.
+- Next: trace the first drawable base of the left hedge and
+  neighboring pavement from view demand through file reads,
+  decode, upload and draw selection. Prioritize visible bases
+  and keep the last drawable representation during replacements.
+  Compare identical camera poses across cold and warm runs.
+- Done when: the cold turn preserves the hedge and pavement
+  coverage without waiting on I/O or cooks on the frame path.
+- Related: std.prism.geometry.021, std.prism.streaming.019,
+  std.prism.streaming.124

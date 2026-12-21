@@ -96,9 +96,13 @@ func sameBytes(a, b: [..] const u8)->bool => a.count == b.count and (a.count == 
 // as the clusters marked resident allow.
 func cutOf(dag: *const MeshClusterDag, eye: Vector3, error: f32, resident: bool = false)->Array!{u32}
 {
+    // Keep every cluster inside the test frustum. The LOD projection
+    // itself is perspective and looks from each eye toward the mesh.
+    let forward = (Vector3{} - eye).normalized()
     let view = MeshClusterView{frustum: Frustum3.fromMatrix(Matrix4x4.createOrthographic(-10, 10, -10, 10, -10, 10)),
                                transform: Matrix4x4.createIdentity(),
                                eye: eye,
+                               depth: {forward.x, forward.y, forward.z, 0},
                                pixels: 1000,
                                scale: 1,
                                error: error,
@@ -509,6 +513,7 @@ func clusterViewOf(camera: OrbitCamera, size: f32, error: f32)->MeshClusterView
     return {frustum: Frustum3.fromMatrix(viewProjection),
             transform: Matrix4x4.createIdentity(),
             eye: camera.position(),
+            depth: clusterLodDepth(viewProjection),
             pixels: size * 0.5 / Math.tan(camera.verticalFov.radians * 0.5),
             scale: 1,
             error: error}

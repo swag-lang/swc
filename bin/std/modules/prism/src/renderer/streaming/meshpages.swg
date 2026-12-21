@@ -40,9 +40,31 @@ struct MeshClusterGroup
     bytes:       u64     // Bytes of the resources of its children.
 }
 
+// Classic fallback can span the whole primitive. Only the cluster
+// traversal clips its distance bound to the visible portion of a group.
 internal func cameraLodDepth(projection: Matrix4x4)->Vector4
 {
-    return {projection.m[0, 3], projection.m[1, 3], projection.m[2, 3], projection.m[3, 3]}
+    return {projection.m[0, 3], projection.m[1, 3], projection.m[2, 3], 0}
+}
+
+internal func clusterLodDepth(projection: Matrix4x4)->Vector4
+{
+    let m = projection.m
+    let forward = Vector3{m[0, 3], m[1, 3], m[2, 3]}
+    if forward.dot(forward) == 0
+    {
+        return {}
+    }
+
+    // Only the visible part of a wide box contributes. Bound its angle
+    // by the most oblique frustum corner, including an off-center lens.
+    let x = Vector3{m[0, 0], m[1, 0], m[2, 0]}
+    let y = Vector3{m[0, 1], m[1, 1], m[2, 1]}
+    let dx = x.dot(forward)
+    let dy = y.dot(forward)
+    let u = (1 + Math.abs(dx)) / Math.max((x - forward * dx).length(), 0.000001)
+    let v = (1 + Math.abs(dy)) / Math.max((y - forward * dy).length(), 0.000001)
+    return {forward.x, forward.y, forward.z, 1 / Math.sqrt(1 + u * u + v * v)}
 }
 
 // Matches the perspective bound in visibility/shaders/lod.glsl.
@@ -56,8 +78,10 @@ internal func lodDistance(offset, extent: Vector3, depth: Vector4)->f32
 
     let along = Vector3{Math.abs(depth.x), Math.abs(depth.y), Math.abs(depth.z)}
     let delta = Vector3{Math.abs(offset.x), Math.abs(offset.y), Math.abs(offset.z)}
-    let z     = Math.max(forward.dot(offset) - along.dot(extent), 0)
-    return z * (z / Math.max((delta + extent).length(), 0.0001))
+    let gap   = delta - extent
+    let near  = Vector3{Math.max(gap.x, 0), Math.max(gap.y, 0), Math.max(gap.z, 0)}
+    let z     = Math.max(forward.dot(offset) - along.dot(extent), near.length() * depth.w)
+    return z * Math.max(depth.w, z / Math.max((delta + extent).length(), 0.0001))
 }
 
 // How one view measures the hierarchy of one instance.
@@ -66,7 +90,7 @@ struct MeshClusterView
     frustum:   Frustum3     // In the primitive's local space.
     transform: Matrix4x4
     eye:       Vector3     // Point a camera measures distances from.
-    depth:     Vector4     // For a shadow view, the distance of a point `p` is its clip w, `dot(p, depth.xyz) + depth.w`.
+    depth:     Vector4     // Camera forward and minimum view cosine, or the shadow clip-W column.
     shadow:    bool        // Whether distances are measured along `depth` rather than from `eye`.
     pixels:    f32         // Pixels or texels a unit at a distance of one covers.
     scale:     f32         // Largest scale of `transform`.
@@ -171,6 +195,13 @@ impl MeshClusterDag
         if not view.frustum.intersects({min: group.bounds.min, max: group.bounds.max})
         {
             return 0
+        }
+
+        // Zero tolerance requests all visible source detail, including
+        // changes to attributes on coplanar faces with no position error.
+        if view.error == 0
+        {
+            return 1
         }
 
         let nearest = view.nearest(group.bounds.transformed(view.transform))
@@ -606,7 +637,7 @@ private impl Renderer
         let transform = world.transforms[item.instance]
         let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
                                         transform: transform,
-                                        depth: cameraLodDepth(viewProjection),
+                                        depth: clusterLodDepth(viewProjection),
                                         eye: eye,
                                         pixels: pixels,
                                         scale: largestScale(transform),

@@ -144,9 +144,8 @@ void main()
     vec4  sum       = vec4(0.0);
     float weight    = 0.0;
     float weightOdd = 0.0;
-    float skyWeight = 0.0;
-    vec3 skyEnergy = vec3(0.0);
-    float reflectedSky = 0.0;
+    vec3 localDirect = vec3(0.0);
+    vec4 reflectedSky = vec4(0.0);
     float reflectedWeight = 0.0;
     for (uint index = 0u; index < blended; index++)
     {
@@ -165,9 +164,8 @@ void main()
         float c8 = c4 * c4;
         float lobe = c8 * c8 * c8;
         float open = sharedSettled[index].a;
-        skyWeight += open * cosine;
-        skyEnergy += open * cosine * sharedSettled[index].rgb;
-        reflectedSky += open * lobe;
+        localDirect += (1.0 - open) * cosine * sharedSettled[index].rgb;
+        reflectedSky += vec4(sharedSettled[index].rgb, 1.0) * (open * lobe);
         reflectedWeight += lobe;
     }
 
@@ -308,19 +306,31 @@ void main()
     vec3 indirect = mix(max(value.rgb - settled, vec3(0.0)), max(previous.rgb - history.rgb, vec3(0.0)), hysteresis);
     settled = mix(settled, history.rgb, settledHistory);
 
-    // Average the signed difference before clamping so noisy visibility does not
-    // progressively darken the reflection. Only sky misses contribute to the deficit.
-    uvec2 deficitOrigin = origin + uvec2(0u, probeDeficitOffset());
-    vec3 prior = updates > 1u ? LOAD(deficitOrigin + texel).rgb : vec3(0.0);
-    vec3 deficit = prior;
-    if (weight > 1e-6 && reflectedWeight > 1e-6)
+    // Separate local transport before converting to half. Subtracting a
+    // saturated sky from a saturated total would also erase local light.
+    uvec2 localOrigin = origin + uvec2(0u, probeLocalOffset());
+    uvec2 skyOrigin = origin + uvec2(0u, probeSkyOffset());
+    vec3 priorLocal = updates > 1u ? LOAD(localOrigin + texel).rgb : vec3(0.0);
+    vec4 priorSky = updates > 1u ? LOAD(skyOrigin + texel) : vec4(0.0);
+    vec3 localLight = priorLocal;
+    if (weight > 1e-6)
     {
-        vec3 sky = skyWeight > 1e-6 ? skyEnergy / skyWeight : vec3(0.0);
-        deficit = ProbePi * sky * (skyWeight / weight - reflectedSky / reflectedWeight);
+        localDirect = localDirect * (ProbePi / weight) + direct;
+        vec3 oldIndirect = max(previous.rgb - history.rgb, vec3(0.0));
+        localLight = indirect + mix(localDirect, max(priorLocal - oldIndirect, vec3(0.0)), settledHistory);
     }
-    deficit = clamp(mix(deficit, prior, settledHistory), -65504.0, 65504.0);
+
+    // Integrate the actual color through the opening, including black
+    // misses in visibility. A narrow lobe may receive no rays this batch.
+    vec4 sky = priorSky;
+    if (reflectedWeight > 1e-6)
+    {
+        vec4 observed = reflectedSky * vec4(vec3(ProbePi), 1.0) / reflectedWeight;
+        sky = mix(observed, priorSky, settledHistory);
+    }
     STORE(historyPixel, vec4(min(settled, vec3(65504.0)), 0.0));
-    storeProbeTexel(deficitOrigin, texel, vec4(deficit, 0.0));
+    storeProbeTexel(localOrigin, texel, vec4(min(localLight, vec3(65504.0)), 0.0));
+    storeProbeTexel(skyOrigin, texel, min(sky, vec4(65504.0)));
     value = vec4(min(indirect + settled, vec3(65504.0)), 1.0);
     storeProbeTexel(origin, texel, value);
 #else

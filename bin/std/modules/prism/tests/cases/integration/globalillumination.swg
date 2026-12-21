@@ -293,18 +293,19 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
         texels.add([value, value, value, 0x3C00])
     }
 
-    texels.resize(irradiance.width * (irradiance.height - mapRows) * 4)
+    texels.resize(irradiance.width * (irradiance.height - 2 * mapRows) * 4)
     for pixel in irradiance.width * mapRows
     {
-        let blocked = texels[pixel * 4]
+        let local = texels[pixel * 4]
         for channel in 3
         {
-            texels.add((blockedChannels & (1 << channel)) != 0 ? blocked : 0)
+            texels.add((blockedChannels & (1 << channel)) != 0 ? 0 : local)
         }
 
         texels.add(0)
     }
 
+    texels.resize(irradiance.width * irradiance.height * 4)
     assume gpu.writeTexture({texture: gi.irradiance}, Swag.makeSlice(cast([*] const u8, texels.toSlice().buffer), texels.count * 2))
 
     let visibility = volume.atlasSize(ProbeVolume.VisibilityTexels)

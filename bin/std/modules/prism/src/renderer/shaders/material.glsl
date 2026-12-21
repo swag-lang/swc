@@ -915,11 +915,21 @@ vec3 probeFilteredLight(vec3 environment, vec3 direction, float roughBlend, vec3
     return mix(fallback, occluded, coverage);
 }
 
-vec3 probeSpecularLight(vec3 direction, float roughness, vec3 reflectedIrradiance, float coverage,
+vec3 probeSpecularLight(vec3 direction, float roughness, vec3 localIrradiance, vec4 sky, float coverage,
                         float environmentVisibility, float nearVisibility, float nearEmissiveCoverage)
 {
-    return probeFilteredLight(iblSpecularDirection(direction, roughness), direction, smoothstep(0.5, 1.0, roughness),
-                              reflectedIrradiance, coverage, environmentVisibility, nearVisibility, nearEmissiveCoverage);
+    vec3 environment = iblSpecularDirection(direction, roughness);
+    vec3 fallback = environment * environmentVisibility;
+    if (coverage == 0.0)
+        return fallback;
+
+    // Only the sky rays determine visibility. Reflected local light cannot
+    // reopen a blocked environment channel, even on a polished conductor.
+    float visible = clamp(sky.a, 0.0, 1.0);
+    vec3 local = localIrradiance / Pi * (1.0 - nearEmissiveCoverage);
+    vec3 filtered = mix(environment * visible, sky.rgb / Pi, smoothstep(0.5, 1.0, roughness));
+    fallback *= mix(1.0, visible, probeSkyConfidence(coverage));
+    return mix(fallback, local + filtered * nearVisibility, coverage);
 }
 
 // What the screen-space passes found at the shaded pixel (std.prism.023), read in the opaque pass
@@ -1176,6 +1186,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec3 reflection = iblReflectionDirection(specularNormal, v, m.perceptualRoughness, m.metallic);
     vec4 probes = vec4(0.0);
     vec3 reflected = vec3(0.0);
+    vec4 reflectedSky = vec4(0.0);
     bool needsSpecular = screen.reflection.a < 1.0;
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
@@ -1184,7 +1195,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         float probeShare = probeReflectionShare(m.perceptualRoughness, m.metallic);
         needsSpecular = needsSpecular || probeShare > 0.0;
 #endif
-        probes = sampleProbeLobes(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected);
+        probes = sampleProbeTransport(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected, reflectedSky);
 #ifdef PASS_OPAQUE
         // Let traced radiance fill the fraction the cache cannot yet supply.
         screen.reflection *= 1.0 - probeShare * probes.a;
@@ -1250,7 +1261,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
 
-    vec3 specular = needsSpecular ? probeSpecularLight(reflection, m.perceptualRoughness, reflected,
+    vec3 specular = needsSpecular ? probeSpecularLight(reflection, m.perceptualRoughness, reflected, reflectedSky,
                                                       probes.a, m.specularOcclusion * nearSpecular,
                                                       min(nearSpecular, m.nearSpecularVisibility), nearEmissiveCoverage) : vec3(0.0);
     specular = screen.reflection.rgb + (specular + nearEmission) * (1.0 - screen.reflection.a);
@@ -1279,15 +1290,16 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
 #ifdef MATERIAL_CLEARCOAT
     vec4 coatProbes = vec4(0.0);
+    vec4 coatSky = vec4(0.0);
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
     {
         vec3 coatReflection;
-        coatProbes = sampleProbeLobes(position, m.ng, n, reflect(-v, m.clearcoatNormal), true, true, coatReflection);
+        coatProbes = sampleProbeTransport(position, m.ng, n, reflect(-v, m.clearcoatNormal), true, true, coatReflection, coatSky);
         coatProbes.rgb = coatReflection;
     }
 #endif
-    vec3 coat = probeSpecularLight(reflect(-v, m.clearcoatNormal), m.clearcoatRoughness, coatProbes.rgb, coatProbes.a,
+    vec3 coat = probeSpecularLight(reflect(-v, m.clearcoatNormal), m.clearcoatRoughness, coatProbes.rgb, coatSky, coatProbes.a,
                                    m.specularOcclusion, m.nearSpecularVisibility, 0.0);
     color = mix(color, coat, m.clearcoatFactor);
 #endif

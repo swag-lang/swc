@@ -2618,3 +2618,96 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   compatible receivers still reuse samples and the result
   stays stable as the divider crosses a cell boundary.
 - Related: std.prism.gi.004, std.prism.gi.030
+
+### std.prism.gi.100 — Keep reduced ReSTIR upsampling within material boundaries
+
+- Evidence: the reduced emissive grid stores light after applying
+  the coarse receiver's material response. Its forward upsample
+  blends four taps after checking only distance. Coplanar red and
+  green materials can borrow each other's color despite receiving
+  the same light.
+- Next: light adjacent red and green matte panels with one white
+  emitter. Compare full resolution with a cap that halves the
+  grid. Reapply the fine receiver's response or retain enough
+  surface information to reject incompatible taps.
+- Done when: the reduced grid preserves color and normal seams
+  while uniform receivers still interpolate smoothly.
+- Related: std.prism.gi.006, std.prism.gi.023
+
+### std.prism.gi.101 — Preserve stationary ReSTIR reuse on a reduced grid
+
+- Evidence: reduced ReSTIR reconstructs the receiver at the
+  nearest full-resolution G-buffer sample. The history snap
+  compares that sample's projection with the ideal reduced cell
+  center. The sample offset can exceed the stationarity threshold
+  at a fixed camera, and jitter can send a reservoir lookup into
+  a neighboring cell.
+- Next: hold the camera on a lit plane with a sharp shadow edge
+  and force a 2:1 raster-to-grid ratio. Track selected history
+  cells and filter weights across the jitter sequence. Account
+  for the exact raster sample used for reconstruction.
+- Done when: a still receiver retains stable history across
+  jitter phases and moving receivers still reproject correctly.
+- Related: std.prism.gi.023, std.prism.gi.100
+
+### std.prism.gi.102 — Release sparse ReSTIR history when the light becomes black
+
+- Evidence: the sparse color-change check skips signals at zero
+  luminance. The luminance clamp still needs four taps, so a
+  corner with one sample every other frame can keep a bright
+  history after all of its current samples go black. At the
+  mature 32-sample limit it retains about half its original
+  light after 44 displayed frames.
+- Next: let the camera settle on a rough receiver, then move an
+  off-camera opaque blocker between it and the emitter. Compare
+  corner and interior pixels and keep a control with intermittently
+  dark stochastic samples.
+- Done when: a persistent loss of light releases sparse history
+  promptly without reacting to isolated dark samples.
+- Related: std.prism.gi.023, std.prism.gi.044
+
+### std.prism.gi.103 — Include decoded pixel format in the renderer's environment identity
+
+- Evidence: the renderer's in-memory environment key uses raw
+  bytes, dimensions and bake options. RGBA8 and BGRA8 images
+  with the same bytes and dimensions can decode to different
+  skies but reach the same cached environment and probe content
+  identity. The baker's disk key already includes pixel format.
+- Next: set two constant panoramas with identical bytes and
+  distinct channel order on the same renderer. Derive reuse
+  and probe invalidation from the same decoded-input identity
+  the baker uses, including a consecutive identical-input control.
+- Done when: the second panorama switches the sky color and
+  restarts probe lighting while the control reuses its bake.
+- Related: std.prism.gi.030, std.prism.gi.037
+
+### std.prism.gi.104 — Sample thin receivers across reduced ReSTIR grid phases
+
+- Evidence: a grid at half width and height selects the same
+  odd raster coordinates in every frame of a fixed view without
+  jitter. A one-pixel bar on an even column can be absent from
+  every ReSTIR sample. The forward pass then rejects the deeper
+  background taps and adds no emissive light to the bar.
+- Next: compare identical bars moved by one raster column at
+  a 2:1 ratio, with a farther background and no camera jitter.
+  Vary which native samples the grid covers or handle receivers
+  that have no matching coarse sample.
+- Done when: both alignments receive comparable emissive
+  lighting without importing light from the background plane.
+- Related: std.prism.gi.100, std.prism.gi.101
+
+### std.prism.gi.105 — Size ReSTIR for the memory of both history banks and scratch
+
+- Evidence: the reduced grid uses the available descriptor
+  range of one plane. At a 128 MiB range it permits 8,388,608
+  texels, which can require 928 MiB across two history banks
+  and scratch for one view. Growing a bank can require new
+  buffers alongside the old ones, and an allocation refusal
+  currently fails the view.
+- Next: hold the free device budget below the combined
+  allocation size and resize a view with an existing valid
+  bank. Bound the total reservation and retry with a smaller
+  grid on a recoverable budget refusal.
+- Done when: lighting remains usable while the grid shrinks
+  to what fits, including with another view's banks resident.
+- Related: std.prism.gi.023, std.prism.gi.045

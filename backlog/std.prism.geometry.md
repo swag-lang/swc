@@ -1153,3 +1153,49 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reductions available on the single-copy grid and genuine
   seams remain intact.
 - Related: std.prism.geometry.003, std.prism.geometry.050
+
+### std.prism.geometry.053 — Preserve pixel coverage when reversing a classic LOD fade
+
+- Evidence: reversing a transition swaps the two levels and
+  complements its progress. The dither shader also switches
+  which level receives the low ranks. At half progress all 64
+  pixels in an 8 × 8 tile can change their source level with
+  effectively no change in coverage.
+- Next: use two levels with distinct colors on the same
+  surface and reverse the transition at half progress. Keep
+  a stable rank direction for the level pair and advance
+  only the threshold in either direction.
+- Done when: changing direction preserves the pixels at the
+  reversal and later frames change only the ranks crossed by
+  progress.
+- Related: std.prism.geometry.035, std.prism.geometry.037
+
+### std.prism.geometry.054 — Refresh caster LODs in every virtual shadow atlas
+
+- Evidence: changing the global mesh shadow tolerance marks
+  the default view's virtual shadow pages for redraw. Named
+  views hold separate atlases, and unchanged geometry residency
+  leaves those pages using their previous caster level.
+- Next: warm two named views on a static caster with two
+  resident levels of distinct silhouette. Change the tolerance
+  to zero and compare the cached views with freshly drawn
+  atlases. Carry the tolerance change to each active atlas.
+- Done when: all views redraw affected pages once, and
+  assigning the same tolerance again leaves the pages reusable.
+- Related: std.prism.geometry.027, std.prism.geometry.041
+
+### std.prism.geometry.055 — Keep hybrid visibility buffers within the device storage range
+
+- Evidence: the hybrid raster path enables compute rasterization
+  without checking its buffer descriptor ranges. Its hit
+  buffer alone requires eight bytes per pixel, or 253.125 MiB
+  at 7680 × 4320, and a 128 MiB Vulkan device cannot bind
+  that buffer as one storage descriptor.
+- Next: inject a 128 MiB range and exercise 8K with geometry
+  eligible for hybrid raster. Check the hit and tail buffers
+  before choosing the path and use hardware visibility or
+  bounded buffer ranges when they exceed the limit.
+- Done when: the eligible scene draws at the requested size
+  with valid bindings, and smaller supported views keep the
+  compute raster path.
+- Related: std.prism.geometry.008, std.prism.geometry.048

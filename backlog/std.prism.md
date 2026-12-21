@@ -7468,11 +7468,15 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   materials. `traceVisibilityReceivers` traces the camera leg without a facing test and can
   spend its receiver budget on a back-facing blended card that the camera never draws.
   `measureVisibility` finds which side the hit faces after the receiver has already been chosen.
+- Evidence: `tracedreflections.glass.comp` also chooses its receiver with a two-sided
+  `traceClosest` on the camera leg, then discards a single-sided back face. A hidden back
+  face of a near pane can prevent the farther pane from receiving a reflection sample.
 - Next: put a one-sided blended card facing away from the camera in front of two visible
-  receivers, and compare the selected placements with the raster result. Apply the same
-  sidedness rule on the camera leg, including for mirrored transforms.
+  receivers, and compare the selected placements with the raster result. Repeat with a
+  back-facing pane in front of a visible reflecting pane. Apply the raster sidedness rule
+  during receiver selection on software traversal and ray queries, including mirrored draws.
 - Done when: single-sided back faces neither take a receiver slot nor hide a visible receiver,
-  while double-sided cards retain their expected visibility.
+  while double-sided cards retain their expected visibility and panes retain their reflections.
 - Related: std.prism.028, std.prism.150
 
 ### std.prism.162 — Count each reused reflection ray once
@@ -7580,3 +7584,76 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: direction reuse lowers GPU time while retaining placement, distance and
   irradiance within the established precision of the current trace.
 - Related: std.prism.023, std.prism.117, std.prism.125
+
+### std.prism.170 — Keep per-sample coverage in the tone-mapped MSAA resolve
+
+- Evidence: `sceneresolve.frag` accumulates premultiplied samples with weight
+  `1 / (alpha + luma)`. Its accumulated alpha is therefore `1 / (1 + straightLuma)`
+  per nonzero sample, independent of how much that sample covers. The sorted transparent
+  pass can leave fractional alpha in the multisampled scene target. In a pixel split
+  evenly between samples with straight luminance 1 at full alpha and 4 at alpha 1/16,
+  the shader resolves premultiplied luminance 0.987. Weighting each premultiplied sample
+  by the intended `alpha / (alpha + luma)` gives 0.570 at the same resolved alpha of 0.53125.
+- Next: extend the MSAA resolve fixture to exercise unequal, nonzero sample coverage.
+  Compare against the coverage-weighted reference, including transparent edges over clear
+  and opaque backgrounds.
+- Done when: fractional samples contribute in proportion to coverage and tone-mapped
+  weight, while fully covered and empty samples retain the existing resolve.
+- Related: std.prism.019, std.prism.028
+
+### std.prism.171 — Clip glossy glass history against the current receiver surface
+
+- Evidence: `glassreflections.temporal.comp` checks both identity and depth for the
+  previous bilinear taps, but the current 3-by-3 clipping window checks identity alone.
+  Two folds of the same pane can have the same placement and side and different depths.
+  If a reflection disappears at the nearer fold and a farther fold still has the old color,
+  that unrelated tap can keep the clip bound open. At full reprojection support, a stale
+  sample within the enlarged bound retains 72% of its old signal on that frame.
+- Next: remove a reflected target from one fold while a neighboring fold still sees it.
+  Compare bounds formed from taps whose depths match the current pane, allowing for its
+  depth slope.
+- Done when: a different depth layer cannot keep a vanished reflection alive, and the
+  temporal filter still gathers valid history across a sloped pane.
+- Related: std.prism.028, std.prism.064
+
+### std.prism.172 — Keep distant glass and contact shadow depth guides representable
+
+- Evidence: `tracedreflections.glass.comp` and `glassrefraction.comp` write view depth
+  in an Rgba16Float alpha channel; `contactshadow.comp` similarly writes positive linear
+  depth in Rg16Float. The orbit camera's far plane grows with scene radius and distance.
+  At a view depth of 70,000 world units, the guide cannot be stored as a finite half value.
+  Both infinity and the largest finite half value fall outside the forward matching
+  tolerances, so valid glass rays and contact masks can be discarded.
+- Next: compare finite, relative depth guides or full-width depth where required across
+  scene scales. Check glossy and mirror reflection, closed-glass sky exits and contact
+  masks at depths on either side of the current format limit.
+- Done when: a valid guide stays finite and matches its receiver at large view depths,
+  and nearby depth layers retain the existing rejection behavior.
+- Related: std.prism.022, std.prism.028, std.prism.069
+
+### std.prism.173 — Share cube texel work across the irradiance coefficients
+
+- Evidence: `irradiance.frag` projects one spherical harmonic coefficient per fragment
+  in a nine-pixel row. Each fragment independently walks the cube, fetches radiance,
+  reconstructs the direction and computes the exact texel solid angle. At face size 32,
+  the nine fragments issue 55,296 source sample calls for 6,144 distinct texels.
+- Next: compare a tiled projection that shares radiance, direction and solid angle
+  across all nine coefficients, then reduces the partial sums. Keep the existing draw
+  available for devices without the required compute support. Measure cold environment
+  bakes and compare coefficients against the existing projection.
+- Done when: the cold irradiance bake is faster and preserves the response to a uniform
+  environment and a small bright emitter.
+- Related: std.prism.019, std.prism.091
+
+### std.prism.174 — Reuse overlapping taps in the glossy glass spatial filter
+
+- Evidence: `glassreflections.spatial.comp` reads a placement and a packed depth and
+  radiance sample for each tap of its 3-by-3 filter. A full interior 8-by-8 workgroup
+  on a single pane visits 576 tap addresses across its invocations, with only 100
+  distinct addresses. It also decodes the same packed guides in several invocations.
+- Next: compare staging a tile and its one-cell halo once per workgroup against the
+  direct reads. Profile dense planar panes and sparse or folded panes, where the direct
+  path can stop early, and compare the filtered radiance, coverage and inverse depth.
+- Done when: the filter preserves its edge and layer rejection and runs faster in the
+  dense case without increasing the cost of the sparse case.
+- Related: std.prism.028, std.prism.171

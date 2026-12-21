@@ -2437,13 +2437,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: trace the first submitted draw and each subsequent
   change of representation by primitive for the left hedge
   and nearby pavement. Compare identical camera poses and
-  record classic draw, page draw, pipeline readiness, eviction
-  and culling decisions when coverage disappears.
+  record classic draw, page draw, pipeline readiness, repair
+  state, eviction and culling decisions when coverage disappears.
 - Done when: under the same cold camera route, each already
   drawn, still-visible primitive keeps coverage while its
   replacement streams or cooks, without a frame-path wait.
 - Related: std.prism.geometry.021, std.prism.geometry.083,
-  std.prism.geometry.084
+  std.prism.geometry.084, std.prism.streaming.151
 
 ### std.prism.streaming.148 — Deliver cooked assets before slow cache persistence completes
 

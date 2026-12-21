@@ -1041,7 +1041,8 @@ internal impl VulkanDevice
             .maxMeshWorkGroupInvocations       = me.meshLimits.maxMeshWorkGroupInvocations
             .maxTaskWorkGroupInvocations       = me.meshLimits.maxTaskWorkGroupInvocations
             .maxTaskPayloadBytes               = me.meshLimits.maxTaskPayloadSize
-            .maxMeshTaskGroups                 = Math.min(me.meshLimits.maxTaskWorkGroupCount[0], me.meshLimits.maxMeshWorkGroupCount[0])
+            .maxMeshTaskGroups                 = Math.min(Math.min(me.meshLimits.maxTaskWorkGroupCount[0], me.meshLimits.maxTaskWorkGroupTotalCount),
+                                                          Math.min(me.meshLimits.maxMeshWorkGroupCount[0], me.meshLimits.maxMeshWorkGroupTotalCount))
         }
     }
 

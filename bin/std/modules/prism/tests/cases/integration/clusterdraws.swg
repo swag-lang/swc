@@ -1102,6 +1102,13 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         if meshShaders
         {
             Swag.require(bin.meshClusters == bin.hardwareClusters and not bin.clusterTriangles, "a cluster sent to the hardware joins the tail of the vertex stage")
+
+            device.caps.maxMeshTaskGroups = 1
+            let bounded = rasterizeClusters(gpu, ref scene, directory.toString(), ref world, camera, target, true, true)
+            device.caps.maxMeshTaskGroups = features.maxMeshTaskGroups
+            Swag.require(not bounded.counters.opaque.meshClusters and bounded.counters.opaque.clusterTriangles > 0,
+                         "oversized clusters did not use the indexed visibility path")
+            Swag.require(pixelDifference(hardware.image, bounded.image).pixels == 0, "bounding the visibility tail changes coverage")
         }
         else
         {

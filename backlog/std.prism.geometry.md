@@ -1406,19 +1406,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   a descriptor beyond the device's supported range.
 - Related: std.prism.geometry.001, std.prism.geometry.055
 
-### std.prism.geometry.079 — Bound mesh task draws to the device workgroup limits
-
-- Evidence: direct cluster runs and indirect cluster or visibility
-  buckets submit one mesh task command for the entire draw count.
-  At 32 clusters per group, a bucket with 2,097,121 clusters needs
-  65,536 groups along X, exceeding a device limit of 65,535.
-- Next: exercise a lowered task group limit with a direct run, a
-  seeded cut and a software visibility tail. Split large commands
-  or use indexed draws, preserving coverage and draw addressing.
-- Done when: all paths respect the device workgroup limits and
-  every accepted cluster still contributes exactly once.
-- Related: std.prism.geometry.006, std.prism.geometry.078
-
 ### std.prism.geometry.080 — Render legal planar meshes under an axis-collapsing transform
 
 - Evidence: a transform with scale (1, 1, 0) on an XY mesh keeps

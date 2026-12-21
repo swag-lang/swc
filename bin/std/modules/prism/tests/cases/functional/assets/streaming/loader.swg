@@ -80,8 +80,10 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
 // Submissions to a synchronous source may run arbitrary backend code before giving bytes back.
 struct ObservedReadSource
 {
-    source: Streaming.MemorySource
-    thread: AtomicValue!{u64}
+    source:  Streaming.MemorySource
+    thread:  AtomicValue!{u64}
+    entered: maybe *Core.Sync.Event
+    resume:  maybe *Core.Sync.Event
 }
 
 impl Streaming.ISource for ObservedReadSource
@@ -91,6 +93,13 @@ impl Streaming.ISource for ObservedReadSource
     mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
     {
         .thread.store(Core.Env.Process.currentThreadId())
+        if let resume = .resume
+        {
+            .entered?.signal()
+            let released = expect resume.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+            Swag.require(released)
+        }
+
         let source: Streaming.ISource = ref .source
         source.submit(reads, completions)
     }
@@ -119,6 +128,55 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(loader.state(read) == .Ready and cast(string, loader.data(read)) == "mips")
     Swag.require(source.thread.load() != 0 and (Swag.jit() or source.thread.load() != caller))
     loader.release(read)
+}
+
+// Cancelling selected reads while the dispatcher is busy returns their reservations and never
+// calls their source. A borrowed destination goes back to its caller exactly once.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var entered = Core.Sync.Event.create()
+    var resume  = Core.Sync.Event.create()
+    var slow, skipped, useful: ObservedReadSource
+    slow.source.add("first", "a")
+    slow.entered = ref entered
+    slow.resume  = ref resume
+    skipped.source.add("data", "skip")
+    useful.source.add("next", "yes")
+    var releases:    AtomicValue!{u32}
+    var destination: [4] u8 = [19, 19, 19, 19]
+    var loader = Streaming.Loader.create({submitOnWorker: true, maxReadsInFlight: 3})
+    defer resume.signal()
+    let first   = loader.request({source: ref slow, resource: "first", size: 1})
+    let blocked = expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+    Swag.require(blocked)
+
+    let counter  = ref releases
+    let desc     = Streaming.RequestDesc{source: ref skipped, resource: "data", size: 4}
+    let borrowed = loader.requestInto(desc, destination, func|counter|() { discard counter.add(1) })
+    let owned    = loader.request(desc)
+    let next     = loader.request({source: ref useful, resource: "next", size: 3})
+    Swag.require(loader.state(borrowed) == .Reading and loader.state(owned) == .Reading)
+    Swag.require(loader.state(next) == .Queued)
+    loader.release(borrowed)
+    loader.release(owned)
+    resume.signal()
+
+    loader.waitFor(first)
+    loader.waitFor(next)
+    Swag.require(loader.state(first) == .Ready and loader.state(next) == .Ready)
+    Swag.require(cast(string, loader.data(next)) == "yes")
+    Swag.require(skipped.thread.load() == 0 and releases.load() == 1)
+    Swag.require(destination == [19_u8, 19, 19, 19])
+    loader.release(first)
+    loader.release(next)
+    let stats = loader.stats()
+    Swag.require(stats.bytesRead == 4 and stats.batches == 2 and stats.cancelled == 2)
+    Swag.require(stats.stagingBytes == 0 and stats.reading == 0 and loader.isIdle())
 }
 
 // A busy worker leaves the caller free to render. A later batch sends its reads on the worker.

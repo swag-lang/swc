@@ -1474,21 +1474,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   detail finishes, and the renderer publishes only complete levels.
 - Related: std.prism.streaming.003, std.prism.streaming.050
 
-### std.prism.streaming.053 — Skip cancelled reads before native submission
-
-- Evidence: the loader reserves staging and a read slot when
-  selecting a request. Its dispatcher can submit that read even
-  after the caller has released its last ticket. Harvest then
-  discards the result once the source has completed unnecessary I/O.
-- Next: hold the dispatcher on one source submission, cancel a
-  second batch before it reaches its source and queue another
-  useful request. Skip cancelled entries before submission and
-  release their reservations through completion accounting.
-- Done when: cancelled selected reads issue no native I/O, and
-  slots and staging are returned exactly once, including borrowed
-  destinations and the separate case of already submitted reads.
-- Related: std.prism.streaming.001, std.prism.streaming.039
-
 ### std.prism.streaming.054 — Stop cancelled texture cooks between mip levels
 
 - Evidence: a texture cook can finish filtering and encoding

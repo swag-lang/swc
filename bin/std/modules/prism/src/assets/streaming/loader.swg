@@ -675,7 +675,7 @@ impl Loader
                 // Sample before admission so a concurrent release cannot be missed.
                 let revision = .manualRevision.load()
                 .harvest()
-                .runDecodes()
+                .runDecodes(request)
                 var batch: Array!{*Read}
                 scope
                 {
@@ -1519,8 +1519,8 @@ private impl Loader
         return entry
     }
 
-    // Runs every pending decode on the calling thread, for the manual mode.
-    mtd runDecodes()
+    // Runs manual decodes on the calling thread, stopping once the supplied request is settled.
+    mtd runDecodes(untilRequest: Request = {})
     {
         for
         {
@@ -1532,6 +1532,15 @@ private impl Loader
                 if not .decodeQueue.count or .decodesInFlight >= .options.maxDecodesInFlight
                 {
                     return
+                }
+
+                if untilRequest.isValid()
+                {
+                    let target = .entryOf(untilRequest)
+                    if not target or target.state == .Ready or target.state == .Failed
+                    {
+                        return
+                    }
                 }
 
                 entry = .takeDecode()

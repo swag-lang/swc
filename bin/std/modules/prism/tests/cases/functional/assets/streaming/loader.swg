@@ -711,6 +711,45 @@ impl Streaming.ISource for ManualWaitSource
     }
 }
 
+// Finishing the requested decode returns the wait even if a different callback
+// is queued behind it. The next pump can still run and deliver that callback.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var loader = Streaming.Loader.create({manual: true})
+    var resume = Core.Sync.Event.create()
+    let gate   = ref resume
+    let first  = loader.request({priority: 2, decode: func(context: *Streaming.DecodeContext) { context.output.add("first") }})
+    let second = loader.request({priority: 1, decode: func|gate|(context: *Streaming.DecodeContext)
+    {
+        let released = expect gate.waitFor(Core.Time.Duration.fromMilliseconds(15000))
+        Swag.require(released)
+        context.output.add("second")
+    }})
+
+    let loads = ref loader
+    var waiter: Core.Threading.Thread
+    expect waiter.init(func|loads, first|(_: *const Core.Threading.Thread) { loads.waitFor(first) })
+    expect waiter.start()
+    let finished = expect waiter.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+    let pending  = loader.state(second)
+    resume.signal()
+    if not finished
+    {
+        waiter.wait()
+    }
+
+    Swag.require(finished and pending == .Waiting and cast(string, loader.data(first)) == "first")
+    let delivered = pumped(ref loader)
+    Swag.require(delivered.toSlice() == [first, second] and cast(string, loader.data(second)) == "second")
+    loader.release(first)
+    loader.release(second)
+}
+
 // A request linked by a dependency starts beyond the budget when only the data held for its chain
 // fills it, and waits like any read while its owners hold the rest.
 #test

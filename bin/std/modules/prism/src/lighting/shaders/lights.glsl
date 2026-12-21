@@ -543,19 +543,19 @@ vec4 lightShadowTapWeights(vec2 f)
     return vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
 }
 
-// A resolve shades unrelated triangles in adjacent lanes. Fetch the single-level
-// depth atlas at explicit texel coordinates in the same order as textureGather.
-vec4 lightShadowGather(uint atlas, vec2 uv)
+// The visibility resolve reads the base level explicitly in textureGather order.
+// The filter supplies the texel base and the size of its square depth atlas.
+vec4 lightShadowGather(uint atlas, vec2 uv, vec2 base, float atlasSize)
 {
 #ifdef PASS_VISIBILITY_RESOLVE
-    ivec2 size = textureSize(lightShadowDepth(atlas), 0);
-    ivec2 base = ivec2(floor(uv * vec2(size) - 0.5));
-    ivec2 lo = clamp(base, ivec2(0), size - 1);
-    ivec2 hi = clamp(base + 1, ivec2(0), size - 1);
-    return vec4(texelFetch(lightShadowDepth(atlas), ivec2(lo.x, hi.y), 0).r,
-                texelFetch(lightShadowDepth(atlas), hi, 0).r,
-                texelFetch(lightShadowDepth(atlas), ivec2(hi.x, lo.y), 0).r,
-                texelFetch(lightShadowDepth(atlas), lo, 0).r);
+    ivec2 limit = ivec2(int(atlasSize) - 1);
+    ivec2 first = ivec2(base);
+    ivec2 lo = clamp(first, ivec2(0), limit);
+    ivec2 hi = clamp(first + 1, ivec2(0), limit);
+    return vec4(texelFetch(prismTextures2D[nonuniformEXT(atlas)], ivec2(lo.x, hi.y), 0).r,
+                texelFetch(prismTextures2D[nonuniformEXT(atlas)], hi, 0).r,
+                texelFetch(prismTextures2D[nonuniformEXT(atlas)], ivec2(hi.x, lo.y), 0).r,
+                texelFetch(prismTextures2D[nonuniformEXT(atlas)], lo, 0).r);
 #else
     return textureGather(lightShadowDepth(atlas), uv);
 #endif
@@ -567,16 +567,18 @@ float lightShadowCompare(uint atlas, vec2 uv, vec3 receiver, vec2 slope, float a
     if (all(equal(slope, vec2(0.0))))
         return textureLod(lightShadowAtlas(atlas), vec3(uv, receiver.z), 0.0);
 
-    vec2 f = fract(uv * atlasSize - 0.5);
-    vec4 depth = lightShadowGather(atlas, uv);
+    vec2 position = uv * atlasSize - 0.5;
+    vec2 base = floor(position);
+    vec2 f = position - base;
+    vec4 depth = lightShadowGather(atlas, uv, base, atlasSize);
     float first = receiver.z + dot(slope, (uv - receiver.xy) * atlasSize - f);
     return dot(step(lightReceiverDepths(first, slope), depth), lightShadowTapWeights(f));
 }
 
 // Compares a block of four gathered depths and applies their separable weights.
-float lightShadowQuad(uint atlas, vec2 uv, float depth, vec2 slope, vec2 weightX, vec2 weightY)
+float lightShadowQuad(uint atlas, vec2 uv, vec2 base, float atlasSize, float depth, vec2 slope, vec2 weightX, vec2 weightY)
 {
-    vec4 depths = lightShadowGather(atlas, uv);
+    vec4 depths = lightShadowGather(atlas, uv, base, atlasSize);
     vec4 weights = vec4(weightX.x * weightY.y, weightX.y * weightY.y,
                        weightX.y * weightY.x, weightX.x * weightY.x);
     return dot(step(lightReceiverDepths(depth, slope), depths), weights);
@@ -590,8 +592,10 @@ float lightShadowUnitPcf(uint atlas, vec3 receiver, vec2 slope, vec2 size, float
         return lightShadowCompare(atlas, receiver.xy, receiver, slope, size.y);
 
     vec2 position = receiver.xy * size.y - 0.5;
-    vec2 f = fract(position);
-    vec2 uv = floor(position) * size.x;
+    vec2 cell = floor(position);
+    vec2 f = position - cell;
+    vec2 uv = cell * size.x;
+    vec2 base = cell - 1.0;
     float stepUv = 2.0 * size.x;
     float firstDepth = receiver.z - dot(slope, 1.0 + f);
     vec2 dxdy = 2.0 * slope;
@@ -605,10 +609,10 @@ float lightShadowUnitPcf(uint atlas, vec3 receiver, vec2 slope, vec2 size, float
     right = mix(right, vec2(3.0 * f.x, 0.0), magnification);
     lower = mix(lower, vec2(0.0, 3.0 * (1.0 - f.y)), magnification);
     upper = mix(upper, vec2(3.0 * f.y, 0.0), magnification);
-    float sum = lightShadowQuad(atlas, uv, firstDepth, slope, left, lower);
-    sum += lightShadowQuad(atlas, uv + vec2(stepUv, 0.0), firstDepth + dxdy.x, slope, right, lower);
-    sum += lightShadowQuad(atlas, uv + vec2(0.0, stepUv), firstDepth + dxdy.y, slope, left, upper);
-    sum += lightShadowQuad(atlas, uv + stepUv, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
+    float sum = lightShadowQuad(atlas, uv, base, size.y, firstDepth, slope, left, lower);
+    sum += lightShadowQuad(atlas, uv + vec2(stepUv, 0.0), base + vec2(2.0, 0.0), size.y, firstDepth + dxdy.x, slope, right, lower);
+    sum += lightShadowQuad(atlas, uv + vec2(0.0, stepUv), base + vec2(0.0, 2.0), size.y, firstDepth + dxdy.y, slope, left, upper);
+    sum += lightShadowQuad(atlas, uv + stepUv, base + 2.0, size.y, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
     return sum / 9.0;
 }
 
@@ -647,10 +651,8 @@ vec3 lightFilter(uvec2 entries, vec3 point, vec4 rect)
 // unit, from one texel to the next across the receiver's triangle: the triangle's footprint
 // `footprint`, or the plane of `normal` without one. The inverse is limited at grazing incidence,
 // where the plane is edge-on.
-vec2 lightOrthographicSlope(mat4 toView, vec3 normal, mat2x3 footprint, float texelSize, float atlasSize, float depthScale)
+vec2 lightOrthographicSlope(mat3 toLightSpace, vec3 normal, mat2x3 projected, float texelSize, float atlasSize, float depthScale)
 {
-    mat3 toLightSpace = mat3(toView);
-    mat2x3 projected = toLightSpace * footprint;
     vec3 meters = vec3(vec2(texelSize * atlasSize), depthScale);
     vec3 plane = cross(projected[0] * meters, projected[1] * meters);
     if (dot(plane, plane) <= 0.0)
@@ -692,8 +694,9 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
     {
         // Fit the receiver to its triangle, using the same projected derivatives as the
         // filter. A sloped receiver needs a different comparison depth under each texel.
-        mat2x3 projected = mat3(toView) * footprint;
-        depthSlope = lightOrthographicSlope(toView, normal, footprint, params.x, shadow.y, toDepth.x);
+        mat3 toLightSpace = mat3(toView);
+        mat2x3 projected = toLightSpace * footprint;
+        depthSlope = lightOrthographicSlope(toLightSpace, normal, projected, params.x, shadow.y, toDepth.x);
 
         // A screen pixel can cover many shadow texels on a receding surface. Filter the
         // projected pixel footprint instead of point-sampling its fine occlusion pattern.
@@ -723,8 +726,10 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
         for (int i = 0; i < LightShadowDisk.length(); i++)
         {
             vec2 uv = clamp(p.xy + LightShadowDisk[i] * searchStep, low, high);
-            vec4 depth = lightShadowGather(atlas, uv);
-            vec2 f = fract(uv * shadow.y - 0.5);
+            vec2 position = uv * shadow.y - 0.5;
+            vec2 base = floor(position);
+            vec4 depth = lightShadowGather(atlas, uv, base, shadow.y);
+            vec2 f = position - base;
             // Compare each depth before weighting it. Interpolating the actual depths would
             // create an imaginary blocker between a caster edge and the clear value.
             float firstDepth = p.z + dot(depthSlope, (uv - p.xy) * shadow.y - f);
@@ -951,12 +956,17 @@ float lightVirtualTexel(uint record, int level)
 
 // Returns whether the window of level `level` of record `record` holds the light-space point
 // `meters`, and its page there.
+bool lightVirtualPage(ivec2 origin, float texel, vec2 meters, out ivec2 page)
+{
+    page = ivec2(floor(meters / (texel * VirtualPageInterior)));
+    ivec2 local = page - origin;
+    return all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VirtualPagesAcross)));
+}
+
 bool lightVirtualPage(uint record, int level, vec2 meters, out ivec2 page)
 {
     uvec4 window = lightTexel(record + VirtualRecordTexels + uint(level));
-    page = ivec2(floor(meters / (lightVirtualTexel(record, level) * VirtualPageInterior)));
-    ivec2 local = page - ivec2(window.xy);
-    return all(greaterThanEqual(local, ivec2(0))) && all(lessThan(local, ivec2(VirtualPagesAcross)));
+    return lightVirtualPage(ivec2(window.xy), lightVirtualTexel(record, level), meters, page);
 }
 
 // Returns the light-space X and Y of the world point `position`, in meters.
@@ -965,11 +975,9 @@ vec2 lightVirtualMeters(uint record, vec4 position)
     return vec2(dot(position, uintBitsToFloat(lightTexel(record))), dot(position, uintBitsToFloat(lightTexel(record + 1u))));
 }
 
-// Returns the entry of page `page` in the table of level `level` of record `record`: zero for a
-// page not drawn, one plus its physical page otherwise.
-uint lightVirtualEntry(uint record, int level, ivec2 page)
+// Reads the physical page plus one from the supplied level table. A zero entry is undrawn.
+uint lightVirtualEntry(uint record, uint table, ivec2 page)
 {
-    uint table = lightTexel(record + VirtualRecordTexels + uint(level)).z;
     if (table == LightVirtualNone)
         return 0u;
 
@@ -995,21 +1003,25 @@ struct VirtualPlacement
 bool lightVirtualPlace(uint record, int level, vec3 worldPosition, vec3 normal, out VirtualPlacement placed)
 {
     uvec4 info   = lightTexel(record + 4u);
-    vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
+    uvec4 window = lightTexel(record + VirtualRecordTexels + uint(level));
+    if (window.z == LightVirtualNone)
+        return false;
+
     vec4  axisX  = uintBitsToFloat(lightTexel(record));
     vec4  axisY  = uintBitsToFloat(lightTexel(record + 1u));
-    vec4  axisZ  = uintBitsToFloat(lightTexel(record + 2u));
-    float texel  = lightVirtualTexel(record, level);
+    float texel  = exp2(float(int(info.x) + level));
     vec4  receiver = vec4(worldPosition + normal * texel * uintBitsToFloat(lightTexel(record + 6u).z), 1.0);
     vec2  meters   = vec2(dot(receiver, axisX), dot(receiver, axisY));
     ivec2 page;
-    if (!lightVirtualPage(record, level, meters, page))
+    if (!lightVirtualPage(ivec2(window.xy), texel, meters, page))
         return false;
 
-    uint entry = lightVirtualEntry(record, level, page);
+    uint entry = lightVirtualEntry(record, window.z, page);
     if (entry == 0u)
         return false;
 
+    vec4 pool = uintBitsToFloat(lightTexel(record + 5u));
+    vec4 axisZ = uintBitsToFloat(lightTexel(record + 2u));
     uint  physical = entry - 1u;
     vec2  tile     = vec2(float(physical % info.z), float(physical / info.z)) * VirtualPageTexels;
     vec2  inside   = (meters - vec2(page) * texel * VirtualPageInterior) / texel + VirtualPageBorder;
@@ -1143,7 +1155,8 @@ float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 
     uint  atlas  = lightTexel(record + 4u).w;
     vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
     vec4  depths = uintBitsToFloat(lightTexel(record + 6u));
-    vec2  slope  = lightOrthographicSlope(placed.toView, normal, footprint, placed.texel, pool.y, depths.x);
+    mat3 toLightSpace = mat3(placed.toView);
+    vec2  slope  = lightOrthographicSlope(toLightSpace, normal, toLightSpace * footprint, placed.texel, pool.y, depths.x);
     vec2  texel  = vec2(pool.x);
     vec2  low    = placed.rect.xy + texel * 0.5;
     vec2  high   = placed.rect.zw - texel * 0.5;
@@ -1152,8 +1165,10 @@ float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 
     for (int i = 0; i < LightShadowDisk.length(); i++)
     {
         vec2  uv      = clamp(placed.p.xy + LightShadowDisk[i] * texel * search, low, high);
-        vec4  depth   = lightShadowGather(atlas, uv);
-        vec2  f       = fract(uv * pool.y - 0.5);
+        vec2  position = uv * pool.y - 0.5;
+        vec2  base     = floor(position);
+        vec4  depth    = lightShadowGather(atlas, uv, base, pool.y);
+        vec2  f        = position - base;
         float first   = placed.p.z + dot(slope, (uv - placed.p.xy) * pool.y - f);
         vec4  weights = lightShadowTapWeights(f) * (1.0 - step(lightReceiverDepths(first, slope), depth));
         casters += dot(depths.x * depth + depths.y, weights);

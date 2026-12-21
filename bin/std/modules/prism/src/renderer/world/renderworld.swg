@@ -68,12 +68,19 @@ internal impl WorldBox
             return me
         }
 
-        // Each world axis gathers the local half extents weighted by the absolute linear part.
-        let m = transform.m
-        let e = .extent
-        return {transform.transformPoint(.center), {Math.abs(m[0, 0]) * e.x + Math.abs(m[1, 0]) * e.y + Math.abs(m[2, 0]) * e.z,
-                                                    Math.abs(m[0, 1]) * e.x + Math.abs(m[1, 1]) * e.y + Math.abs(m[2, 1]) * e.z,
-                                                    Math.abs(m[0, 2]) * e.x + Math.abs(m[1, 2]) * e.y + Math.abs(m[2, 2]) * e.z}}
+        // Match the rounded products of forward.vert. Transforming the
+        // center separately loses the low bits of thin, translated boxes.
+        let m  = transform.m
+        let lo = .center - .extent
+        let hi = .center + .extent
+        let x  = Vector3{m[0, 0], m[0, 1], m[0, 2]}
+        let y  = Vector3{m[1, 0], m[1, 1], m[1, 2]}
+        let z  = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+        let t  = Vector3{m[3, 0], m[3, 1], m[3, 2]}
+        let low  = Vector3.min(x * lo.x, x * hi.x) + Vector3.min(y * lo.y, y * hi.y) + Vector3.min(z * lo.z, z * hi.z) + t
+        let high = Vector3.max(x * lo.x, x * hi.x) + Vector3.max(y * lo.y, y * hi.y) + Vector3.max(z * lo.z, z * hi.z) + t
+        let middle = low * 0.5 + high * 0.5
+        return {middle, Vector3.max(middle - low, high - middle)}
     }
 
     // Returns the corners' box as [[Prism.Bounds]].

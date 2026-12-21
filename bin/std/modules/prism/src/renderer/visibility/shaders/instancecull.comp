@@ -457,10 +457,7 @@ void append(uint slot, uint mesh, uint flags, uint containment, bool late, bool 
             vec3 reach  = size;
             if (size.x >= 0.0)
             {
-                precise vec3 moved = center.x * model[0].xyz + center.y * model[1].xyz + center.z * model[2].xyz + model[3].xyz;
-                precise vec3 grown = abs(model[0].xyz) * size.x + abs(model[1].xyz) * size.y + abs(model[2].xyz) * size.z;
-                placed = moved;
-                reach  = grown;
+                lodBox(center, size, model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, placed, reach);
             }
 
             if (testParts && classify(placed, reach) == Outside)

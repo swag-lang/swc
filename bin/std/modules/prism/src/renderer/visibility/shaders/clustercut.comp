@@ -726,12 +726,8 @@ void measureGate(uint gate, uint shadow, vec4 model[4])
     precise float texels = 0.0;
     if (extent.x >= 0.0)
     {
-        precise vec3 placedCenter = vec3(center.x * model[0].x + center.y * model[1].x + center.z * model[2].x + model[3].x,
-                                         center.x * model[0].y + center.y * model[1].y + center.z * model[2].y + model[3].y,
-                                         center.x * model[0].z + center.y * model[1].z + center.z * model[2].z + model[3].z);
-        precise vec3 placedExtent = vec3(abs(model[0].x) * extent.x + abs(model[1].x) * extent.y + abs(model[2].x) * extent.z,
-                                         abs(model[0].y) * extent.x + abs(model[1].y) * extent.y + abs(model[2].y) * extent.z,
-                                         abs(model[0].z) * extent.x + abs(model[1].z) * extent.y + abs(model[2].z) * extent.z);
+        vec3 placedCenter, placedExtent;
+        lodBox(center, extent, model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, placedCenter, placedExtent);
         float worldScale = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
         precise float w = max(dot(viewDepth.xyz, placedCenter) + viewDepth.w - length(placedExtent) * length(viewDepth.xyz), 0.0001);
         texels = viewPixels / w * worldScale;
@@ -775,12 +771,8 @@ void measureCameraGate(uint gate, vec4 model[4])
     float scale  = 0.0;
     if (extent.x >= 0.0)
     {
-        precise vec3 placedCenter = vec3(center.x * model[0].x + center.y * model[1].x + center.z * model[2].x + model[3].x,
-                                         center.x * model[0].y + center.y * model[1].y + center.z * model[2].y + model[3].y,
-                                         center.x * model[0].z + center.y * model[1].z + center.z * model[2].z + model[3].z);
-        precise vec3 placedExtent = vec3(abs(model[0].x) * extent.x + abs(model[1].x) * extent.y + abs(model[2].x) * extent.z,
-                                         abs(model[0].y) * extent.x + abs(model[1].y) * extent.y + abs(model[2].y) * extent.z,
-                                         abs(model[0].z) * extent.x + abs(model[1].z) * extent.y + abs(model[2].z) * extent.z);
+        vec3 placedCenter, placedExtent;
+        lodBox(center, extent, model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, placedCenter, placedExtent);
         float worldScale = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
         float nearest    = max(lodDistance(placedCenter - viewEye, placedExtent, viewDepth.xyz), 0.0001);
         precise float measured = viewPixels * worldScale / nearest;
@@ -1047,7 +1039,7 @@ bool meetsFrustum(vec3 low, vec3 high)
         return false;
 
     precise vec3 center  = low * 0.5 + high * 0.5;
-    precise vec3 extents = high * 0.5 - low * 0.5;
+    precise vec3 extents = max(center - low, high - center);
     for (uint i = 0u; i < 6u; ++i)
     {
         vec4 plane = viewPlanes[i];
@@ -1196,7 +1188,7 @@ void boundHidden(uint view, uint group)
     // Whether the reach lies inside every plane of the view.
     bool inside = true;
     precise vec3 center  = low * 0.5 + high * 0.5;
-    precise vec3 extents = high * 0.5 - low * 0.5;
+    precise vec3 extents = max(center - low, high - center);
     for (uint i = 0u; i < 6u; ++i)
     {
         vec4 plane = viewPlanes[i];

@@ -614,6 +614,49 @@ impl Streaming.ISource for ObservedReadSource
     loader.release(b)
 }
 
+// Retaining one result leaves room for small reads even with a larger request at the head.
+#test
+{
+    var source: FakeSource
+    source.add("held", "hhhhhh")
+    source.add("large", "llllll")
+    source.add("base", "bbbb")
+    source.add("detail", "d")
+    var loader = Streaming.Loader.create({manual: true, stagingBudget: 10, maxReadsInFlight: 2})
+    let held = loader.request({source: ref source, resource: "held", size: 6})
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.require(loader.state(held) == .Ready)
+
+    let large  = loader.request({source: ref source, resource: "large", size: 6, priority: 3})
+    let detail = loader.request({source: ref source, resource: "detail", size: 1, priority: 1})
+    let base   = loader.request({source: ref source, resource: "base", size: 4, priority: 2})
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.check(loader.state(large) == .Queued and loader.state(detail) == .Queued)
+    Swag.check(loader.state(base) == .Ready and cast(string, loader.data(base)) == "bbbb")
+
+    // Freeing the retained result lets the highest priority read win again.
+    loader.release(held)
+    discard pumped(ref loader)
+    Swag.check(loader.state(large) == .Reading and loader.state(detail) == .Queued)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.check(cast(string, loader.data(large)) == "llllll")
+    Swag.check(loader.stats().peakStagingBytes <= 10)
+
+    loader.release(base)
+    loader.release(large)
+    discard pumped(ref loader)
+    source.flush()
+    discard pumped(ref loader)
+    Swag.check(cast(string, loader.data(detail)) == "d")
+    loader.release(detail)
+    Swag.check(loader.stats().stagingBytes == 0)
+}
+
 // Lets the test release a handle after admission, with no I/O completion.
 struct ManualWaitSource
 {

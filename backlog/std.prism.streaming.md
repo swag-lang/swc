@@ -1304,20 +1304,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   counter increases again for compatible mips.
 - Related: std.prism.streaming.003, std.prism.streaming.015
 
-### std.prism.streaming.038 — Admit smaller independent reads when the staging head cannot fit
-
-- Evidence: `Loader.startReads` stops at the first priority-queue
-  entry that exceeds the remaining staging budget. Its fallback
-  only considers dependency chains. With 60 MiB retained out
-  of 64, a queued 8 MiB read can leave an independent 1 MiB
-  texture tail waiting despite free read slots and staging room.
-- Next: test a retained ready result with a blocked large read
-  and smaller queued requests. Admit fitting work within a
-  bounded search and preserve progress for the blocked head.
-- Done when: the texture tail can finish during the hold and
-  the highest-priority read still starts once its staging fits.
-- Related: std.prism.streaming.001
-
 ### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
 
 - Evidence: the image and mesh pack collectors require the whole
@@ -1334,19 +1320,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
 
-- Evidence: `Loader.startReads` admits both ordinary and dependency
-  reads by stored byte count. A source that decompresses charges
-  its larger destination in `startRead`. For CPU decompression,
-  `decodeEntry` acquires an inflation block before accounting
+- Evidence: for CPU decompression, `decodeEntry` acquires an
+  inflation block before accounting
   for it. World-pack reads can also allocate an extra stored span
   in `Pack.Source.submit` and charge it to the loader only in `harvest`.
-- Next: use the known destination and temporary storage costs
-  at read and decode admission. Exercise an inflating custom
-  source, CPU Zstd, and a mounted pack with a held ready result.
+- Next: account for temporary storage at read and decode admission.
+  Exercise CPU Zstd and a mounted pack with a held ready result.
 - Done when: measured peak staging includes concurrent compressed
   inputs and destinations, with the budget exceeded only for
   documented progress cases.
-- Related: std.prism.streaming.001, std.prism.streaming.027, std.prism.streaming.038
+- Related: std.prism.streaming.001, std.prism.streaming.027
 
 ### std.prism.streaming.041 — Let cluster admissions skip pages with nothing to retire
 
@@ -1846,7 +1829,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   scanning separately, preserving another turn for larger tails.
 - Done when: the small tail starts using the available space
   and higher-priority tails resume when their leases fit.
-- Related: std.prism.streaming.038, std.prism.streaming.070
+- Related: std.prism.streaming.070
 
 ### std.prism.streaming.083 — Avoid ordering uploads to disjoint cluster page ranges
 
@@ -2213,7 +2196,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the fitting mesh publishes without losing the
   oversized mesh's recoverability, and retained CPU data is
   reclaimed or remains within its budget.
-- Related: std.prism.streaming.038, std.prism.streaming.099
+- Related: std.prism.streaming.099
 
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 

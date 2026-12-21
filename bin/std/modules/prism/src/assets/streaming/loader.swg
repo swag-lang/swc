@@ -1371,10 +1371,20 @@ private impl Loader
 
         while .readQueue.count and .readsInFlight < .options.maxReadsInFlight
         {
-            let entry = .readQueue[0]
-            if .statistics.stagingBytes and .statistics.stagingBytes + entry.read.size > .options.stagingBudget
+            var entry = .readQueue[0]
+            let used  = .statistics.stagingBytes
+            let room  = .options.stagingBudget - Math.min(used, .options.stagingBudget)
+            if used and readStagingBytes(entry) > room
             {
-                break
+                // Check the head again after each admission. Limit the search under the loader
+                // lock to nearby heap entries when the head cannot fit.
+                let fitting = .fittingRead(room)
+                if not fitting
+                {
+                    break
+                }
+
+                entry = fitting
             }
 
             .startRead(entry, batch)
@@ -1407,7 +1417,8 @@ private impl Loader
                 }
 
                 let others = .statistics.stagingBytes - forDependents
-                if not others or others + chosen.read.size <= .options.stagingBudget
+                let room   = .options.stagingBudget - Math.min(others, .options.stagingBudget)
+                if not others or readStagingBytes(chosen) <= room
                 {
                     .startRead(chosen, batch)
                 }
@@ -1415,12 +1426,40 @@ private impl Loader
         }
     }
 
+    // Finds the most urgent read that fits in a fixed prefix behind the blocked heap head.
+    mtd const fittingRead(room: u64)->maybe *LoadEntry
+    {
+        if not room
+        {
+            return null
+        }
+
+        const SearchLimit = 32_u64
+        var chosen: maybe *LoadEntry
+        for index in 1 until Math.min(.readQueue.count, SearchLimit)
+        {
+            let entry = .readQueue[index]
+            if (not chosen or isBefore(entry, chosen)) and readStagingBytes(entry) <= room
+            {
+                chosen = entry
+            }
+        }
+
+        return chosen
+    }
+
+    // A source that decompresses the read writes directly to the larger destination.
+    func readStagingBytes(entry: *const LoadEntry)->u64
+    {
+        let read = ref entry.read
+        return read.codec != .None and (unwrap entry.source).decompresses(read.codec) ? read.outputSize : read.size
+    }
+
     // Moves a queued entry to the reading state and adds its read to a batch.
     mtd startRead(entry: *LoadEntry, batch: *Array!{*Read})
     {
         .removeHeap(ref .readQueue, entry)
-        let source   = unwrap entry.source
-        let received = entry.read.codec != .None and source.decompresses(entry.read.codec) ? entry.read.outputSize : entry.read.size
+        let received = readStagingBytes(entry)
         if not entry.releaseDestination
         {
             entry.staged = .staging.take(Math.max(received, 1))

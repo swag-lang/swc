@@ -2249,3 +2249,86 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   window under dense cuts, ready bases keep progressing and
   applying the resulting plan preserves priority and residency.
 - Related: std.prism.streaming.003, std.prism.streaming.041
+
+### std.prism.streaming.117 — Admit ready bases from the latest measured view
+
+- Evidence: the expired-window admission gate reads the mesh
+  missing count computed from the preceding visibility sample.
+  The image gate reads the last accepted plan's statistics,
+  even when a completed plan already reports new missing tails.
+  Either gate can skip every service tick after the first view
+  finds the asset and its data becomes ready.
+- Next: measure one cold view, finish the CPU delivery and keep
+  the frame window expired while servicing without draws. Test
+  a newly visible mesh and a completed image plan separately.
+  Use current missing demand or ready base work at the gate.
+- Done when: both assets publish without another visibility
+  sample, and an expired window still bounds optional uploads.
+- Related: std.prism.streaming.055, std.prism.streaming.108
+
+### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
+
+- Evidence: the expired-window reserve counts a base attempt
+  before checking if it wrote anything. A permanently refused
+  high-coverage mesh stays first in a small ready set and uses
+  every reserve. A smaller drawable base behind it never gets
+  an attempt even though the rejected mesh holds no GPU slot.
+- Next: keep the window expired with two ready meshes. Refuse
+  the larger mesh before destination allocation and allow the
+  smaller one. Bound failed attempts or rotate the next base
+  after a refusal or a zero-progress result.
+- Done when: the smaller base draws within a bounded number
+  of service ticks and successful reserved work stays bounded.
+- Related: std.prism.streaming.052, std.prism.streaming.099
+
+### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
+
+- Evidence: prefetched cells have no draw instances until the
+  HLOD transition confirms their residency. The expired-window
+  reserve requires a visible base, so it cannot make a hidden
+  prefetched child drawable while each window stays expired.
+  The visible proxy then remains active despite a ready CPU
+  delivery for the child.
+- Next: keep a proxy visible, prefetch a hidden child and hold
+  the publication window expired after the child's decode.
+  Reserve bounded progress for bases needed by a prefetched
+  cell without placing the child early.
+- Done when: the child reaches readiness and the transition
+  starts while the proxy continues covering pending geometry.
+- Related: std.prism.streaming.050, std.prism.streaming.065
+
+### std.prism.streaming.120 — Keep new mesh reads moving behind a destination that cannot fit
+
+- Evidence: decoded geometry stays charged to the mesh loader
+  until GPU publication. An oversized decoded mesh can fill
+  the staging budget by itself. If its base destination is
+  repeatedly refused before any copy can start, its ready
+  delivery is kept and even a small independent read can stay
+  queued with zero reads and decodes in flight.
+- Next: reduce the loader budget in a fixture and let a large
+  pending base finish decoding above that budget. Refuse only
+  that GPU allocation, then request a small fitting base.
+  Bound the bytes held by a blocked delivery and preserve a
+  way to retry it after the GPU budget changes.
+- Done when: the fitting mesh publishes without losing the
+  oversized mesh's recoverability, and retained CPU data is
+  reclaimed or remains within its budget.
+- Related: std.prism.streaming.038, std.prism.streaming.099
+
+### std.prism.streaming.121 — Publish ready assets during continuous overlapped frames
+
+- Evidence: the CPU readback path can keep a pending frame slot
+  on entry to every `renderFrame` call. Streaming is skipped
+  with any pending slot, and the handover finishes the prior
+  frame without servicing it. A continuously fed view also
+  bypasses the idle poll. A mesh can stay absent with a ready
+  CPU delivery until the caller leaves a gap in its requests.
+- Next: force CPU readback and queue every next non-picking
+  frame before the previous handover. Let a cold visible mesh
+  finish decoding and compare publication with a run that
+  leaves one frame gap. Service pending work at a safe bounded
+  frame boundary while requests continue.
+- Done when: ready geometry and image tails publish during
+  continuous requests, and in-flight frames keep the resources
+  with which they were recorded.
+- Related: std.prism.streaming.003, std.prism.streaming.108

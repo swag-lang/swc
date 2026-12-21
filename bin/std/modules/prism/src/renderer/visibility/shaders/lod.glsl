@@ -17,13 +17,15 @@ float lodStretch(vec3 x, vec3 y, vec3 z)
 
 // Perspective magnification is bounded by focal length * range / depth^2.
 // Bound both terms over the placed box, including depth displacements.
-float lodDistance(vec3 offset, vec3 extent, vec3 forward)
+float lodDistance(vec3 offset, vec3 extent, vec4 depth)
 {
+    vec3 forward = depth.xyz;
     if (dot(forward, forward) == 0.0)
         return 1.0;
-    float z = max(dot(forward, offset) - dot(abs(forward), extent), 0.0);
+    float closest = length(max(abs(offset) - extent, vec3(0.0)));
+    float z = max(dot(forward, offset) - dot(abs(forward), extent), closest * depth.w);
     float range = length(abs(offset) + extent);
-    return z * (z / max(range, 0.0001));
+    return z * max(depth.w, z / max(range, 0.0001));
 }
 
 // Each row is monotone in each coordinate. Sum the extremal products

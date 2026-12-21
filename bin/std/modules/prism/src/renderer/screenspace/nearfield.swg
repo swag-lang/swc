@@ -30,6 +30,7 @@ struct ScreenProbes
     data:      u32
     resources: ProbeResources
     age:       u32     // Frames since the probe layout was initialized.
+    gather:    u32     // Observation clock spanning successive layouts.
     edited:    u32     // Frames since the last edit of the lighting, `Swag.U32.Max` while it is animated.
 }
 

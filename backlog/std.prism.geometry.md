@@ -822,13 +822,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
-- Evidence: `facesAway` inverts the same model matrix and
-  transforms the same eye or orthographic direction for each
-  eligible cluster. The emit dispatch visits multiple cluster
-  groups with the same resolved instance and view.
-- Next: compute the local cone input once per resolved view when
-  cone tests are active. Profile the emit dispatch on dense,
-  opaque single-sided geometry.
+- Evidence: setup now transforms the local view once per eligible
+  view. On Windows the cone fixture omits seven of fourteen
+  visible clusters with identical CPU and GPU pixels.
+- Next: time setup and emit together on dense single-sided geometry.
+  Include reflected, sheared and orthographic controls.
 - Done when: culling and draw output match for perspective,
   orthographic, reflected and sheared instances, with a measured
   reduction in the cone test work.
@@ -863,38 +861,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the finest cut preserves that triangle at close
   range and shared cluster boundaries still decode consistently.
 - Related: std.prism.geometry.010, std.prism.geometry.012
-
-### std.prism.geometry.029 — Select the finest resident geometry when the LOD tolerance is zero
-
-- Evidence: the zero tolerance promises the finest level.
-  The CPU and GPU cluster cuts require positive projected
-  error to refine. The classic CPU chooser also accepts coarser
-  resident levels whose projected error is zero, and classic
-  streaming can stop requesting refinement at the same coarser
-  level. A coplanar simplification can therefore remove distinct
-  vertex colors or UVs at zero measured position error.
-- Next: use a coplanar fan with non-affine vertex color and two
-  resident zero-error levels. Give zero tolerance an explicit
-  finest-resident rule for both classic draws and visible cluster
-  cuts, with positive request priority for missing refinement.
-- Done when: classic and cluster paths request the original at
-  zero tolerance when only a coarser cut is resident, and draw
-  the original once it arrives, including with HZB occlusion.
-- Related: std.prism.geometry.006, std.prism.geometry.028
-
-### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
-
-- Evidence: `recordOcclusion` dispatches over test capacity on
-  X alone. At 9,000 placements of a 480-cluster mesh, capacity
-  alone requests 67,500 groups, past Vulkan's guaranteed 65,535.
-  The reset and GPU-generated traversal and convergence dispatches
-  also use one axis.
-- Next: split long dispatches across dimensions and linearize
-  shader indices. Cover direct and indirect passes at and above
-  the device limit, including a large post-occlusion convergence.
-- Done when: dispatches respect the device limits and visit each
-  entry once with the same cut and visibility results.
-- Related: std.prism.geometry.006, std.prism.gi.048
 
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 

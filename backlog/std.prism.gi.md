@@ -2546,34 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.067 — Keep directional gather entries tied to their probe lifetime
-
-- Evidence: the world directional gather stamps entries with
-  probe age. A GI layout reset restarts that age while keeping the
-  backing cache. An untouched observation saved at age 50 can
-  become fresh again when a new layout reaches age 51.
-- Next: reset or tag entries across probe lifetimes. Warm a
-  receiver, change the layout and lighting, wait elsewhere past
-  its old age, then revisit the receiver before it is refreshed.
-- Done when: a previous layout's directional guide cannot regain
-  validity as the new probe counter catches up.
-- Related: std.prism.gi.030, std.prism.gi.034
-
-### std.prism.gi.068 — Include emissive samples in the probe change noise estimate
-
-- Evidence: when direct emissive lighting is disabled,
-  `probeupdate.comp` puts stochastic emitter power samples into
-  the new irradiance but leaves them out of the half-batches used
-  to estimate noise. A rare visible sample in a dark room can
-  exceed the change threshold even under fixed lighting and
-  promote that probe ahead of ordinary updates.
-- Next: split both sampling strategies into two independently
-  weighted estimates. Exercise a fixed aperture with intermittent
-  emitter samples and compare with a deliberate light switch.
-- Done when: emitter sampling noise alone does not repeatedly raise
-  probe priority and sustained changes still receive earlier updates.
-- Related: std.prism.gi.021, std.prism.gi.033
-
 ### std.prism.gi.069 — Center final-gather variance control within each sampled sector
 
 - Evidence: `finalgather.comp` samples conditional directional
@@ -2673,20 +2645,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: equivalent screen-visible and off-screen panels
   retain the same transmitted contribution on the software path.
 - Related: std.prism.gi.019, std.prism.gi.027
-
-### std.prism.gi.077 — Keep probe lighting revisions independent of environment descriptor slots
-
-- Evidence: traced views share an environment descriptor slot.
-  Switching between per-view sky cubes can allocate a new slot
-  when returning to the same cube. Probe lighting hashes the
-  slot index as part of the environment, so a fixed view can
-  repeatedly shorten its irradiance history.
-- Next: identify the environment by its radiance resource or
-  content revision along with rotation and intensity. Alternate
-  views with distinct fixed cubes and deliberately vary slot reuse.
-- Done when: slot reassignment leaves each view's lighting age
-  stable and a real cube, rotation or intensity edit still relights.
-- Related: std.prism.gi.030, std.prism.gi.033
 
 ### std.prism.gi.078 — Carry view-texture reactivity through screen-space reflections
 

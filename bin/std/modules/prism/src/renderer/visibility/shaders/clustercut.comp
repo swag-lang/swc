@@ -131,6 +131,12 @@
 
 layout(local_size_x = 64) in;
 
+// Fixed row width keeps both setup dimensions monotone as seeds arrive.
+const uint CutRow = 65535u;
+uint cutGroup() { return gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x; }
+uint cutIndex() { return cutGroup() * 64u + gl_LocalInvocationID.x; }
+uint cutRows(uint groups) { return max(1u, (groups + CutRow - 1u) / CutRow); }
+
 PRISM_PUSH_CONSTANTS
 {
     uint tables;       // Buffer table entry of the hierarchies: meshes, groups, parents, clusters.
@@ -289,7 +295,8 @@ const uint ShadowRuns    = 24u;
 // of the upper bounds of the indices below its hidden groups, the largest of their lower bounds,
 // the number of its hidden groups with `Unbounded` when one has no upper bound, and whether it
 // descends them (std.prism.135).
-const uint ResolvedWords   = 72u;
+const uint ResolvedCone    = 72u;
+const uint ResolvedWords   = 76u;
 const uint ResolvedVisited = 56u;
 const uint ResolvedBits    = 57u;
 const uint ResolvedValid   = 58u;
@@ -480,14 +487,17 @@ bool occluded(vec3 low, vec3 high, vec4 model[4])
 void main()
 {
     // The setup dispatch covers the views the CPU wrote until seeds raise it.
-    uint word = gl_GlobalInvocationID.x;
+    uint word = cutIndex();
     if (word >= push.seedBase && word < push.seedBase + SeedHeader)
     {
         uint field = word - push.seedBase;
         uint value = 0u;
+        uint groups = (push.viewCount + 63u) / 64u;
         if (field == SetupArgs)
-            value = (push.viewCount + 63u) / 64u;
-        else if (field == SetupArgs + 1u || field == SetupArgs + 2u)
+            value = min(groups, CutRow);
+        else if (field == SetupArgs + 1u)
+            value = cutRows(groups);
+        else if (field == SetupArgs + 2u)
             value = 1u;
         WORD(push.outputs, word) = value;
     }
@@ -499,7 +509,7 @@ void main()
 #elif defined(CLUSTER_CUT_OCCLUSION)
 void main()
 {
-    uint entry = gl_GlobalInvocationID.x;
+    uint entry = cutIndex();
     if (entry >= min(WORD(push.outputs, 1u), push.testCapacity))
         return;
 
@@ -774,7 +784,7 @@ void measureCameraGate(uint gate, vec4 model[4])
         vec3 placedCenter, placedExtent;
         lodBox(center, extent, model[0].xyz, model[1].xyz, model[2].xyz, model[3].xyz, placedCenter, placedExtent);
         float worldScale = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
-        float nearest    = max(lodDistance(placedCenter - viewEye, placedExtent, viewDepth.xyz), 0.0001);
+        float nearest    = max(lodDistance(placedCenter - viewEye, placedExtent, vec4(viewDepth.xyz, 0.0)), 0.0001);
         precise float measured = viewPixels * worldScale / nearest;
         scale = measured;
     }
@@ -909,7 +919,7 @@ void loadSeededView(uint seed)
     }
     else
     {
-        viewDepth  = vec4(camera[0].w, camera[1].w, camera[2].w, camera[3].w);
+        viewDepth  = vec4(camera[0].w, camera[1].w, camera[2].w, FLOAT(push.views, push.frameTable + 44u));
         viewEye    = vec3(FLOAT(push.views, push.frameTable + FrameLodEye), FLOAT(push.views, push.frameTable + FrameLodEye + 1u),
                           FLOAT(push.views, push.frameTable + FrameLodEye + 2u));
         viewPixels = FLOAT(push.views, push.frameTable + FramePixels);
@@ -924,6 +934,20 @@ void loadSeededView(uint seed)
 }
 
 // Writes the view into the resolved record at `record`.
+// One inverse per resolved view, shared by all groups and both emit phases.
+vec4 localConeView()
+{
+    mat4 local = inverse(mat4(viewRows[0], viewRows[1], viewRows[2], viewRows[3]));
+    uint frame = push.frameTable;
+    if (WORD(push.views, frame + 3u) != 0u)
+    {
+        vec4 eye = local * vec4(FLOAT(push.views, frame), FLOAT(push.views, frame + 1u), FLOAT(push.views, frame + 2u), 1.0);
+        return vec4(eye.xyz / eye.w, 1.0);
+    }
+    vec3 direction = vec3(FLOAT(push.views, frame + 4u), FLOAT(push.views, frame + 5u), FLOAT(push.views, frame + 6u));
+    return vec4((local * vec4(direction, 0.0)).xyz, 0.0);
+}
+
 void storeView(uint record)
 {
     WORD(push.outputs, record + ResolvedValid) = viewValid ? 1u : 0u;
@@ -949,6 +973,12 @@ void storeView(uint record)
     WORD(push.outputs, record + 53u) = viewBucket;
     WORD(push.outputs, record + 54u) = viewSlot;
     WORD(push.outputs, record + 55u) = viewDemand;
+    if ((viewFlags & ConeFlag) != 0u)
+    {
+        vec4 coneView = localConeView();
+        for (uint c = 0u; c < 4u; ++c)
+            WORD(push.outputs, record + ResolvedCone + c) = floatBitsToUint(coneView[c]);
+    }
     WORD(push.outputs, record + ResolvedBits)   = viewBits;
     WORD(push.outputs, record + ResolvedGate)   = viewGate;
     WORD(push.outputs, record + ResolvedLimit)  = viewLimit;
@@ -1095,7 +1125,7 @@ float nearestDistance(vec3 low, vec3 high)
         return result;
     }
 
-    return lodDistance((boxLow + boxHigh) * 0.5 - viewEye, (boxHigh - boxLow) * 0.5, viewDepth.xyz);
+    return lodDistance((boxLow + boxHigh) * 0.5 - viewEye, (boxHigh - boxLow) * 0.5, viewDepth);
 }
 
 // The three floats at word `at` of the record at word `record` of the tables.
@@ -1113,6 +1143,9 @@ float projectedError(uint group)
     vec3 high = vectorAt(record, 3u);
     if (!meetsFrustum(low, high))
         return 0.0;
+
+    if (viewError == 0.0)
+        return 1.0;
 
     float nearest = nearestDistance(low, high);
     precise float result = FLOAT(push.tables, record + 6u) * viewPixels * viewScale / max(nearest, 0.0001);
@@ -1140,6 +1173,9 @@ bool reachesView(uint group)
     widenedReach(group, low, high);
     if (!meetsFrustum(low, high))
         return false;
+
+    if (viewError == 0.0)
+        return true;
 
     float nearest = nearestDistance(low, high) * (1.0 - ReachMargin);
     float bound   = FLOAT(push.tables, meshGroups + group * GroupWords + 6u) * viewPixels * viewScale / max(nearest, 0.0001) * (1.0 + ReachMargin);
@@ -1170,7 +1206,7 @@ void boundHidden(uint view, uint group)
 {
     uint record = resolvedOf(view);
     float pixels = viewPixels * viewScale;
-    if (!(pixels > 0.0))
+    if (viewError == 0.0 || !(pixels > 0.0))
     {
         atomicOr(WORD(push.outputs, record + ResolvedHidden), Unbounded);
         return;
@@ -1179,9 +1215,12 @@ void boundHidden(uint view, uint group)
     vec3 low, high, boxLow, boxHigh;
     widenedReach(group, low, high);
     placedBox(low, high, boxLow, boxHigh);
-    vec3  farPoint  = max(abs(viewEye - boxLow), abs(viewEye - boxHigh));
-    float nearest   = lodDistance((boxLow + boxHigh) * 0.5 - viewEye, (boxHigh - boxLow) * 0.5, viewDepth.xyz);
-    float farthest  = scaledLength(farPoint);
+    float nearest   = lodDistance((boxLow + boxHigh) * 0.5 - viewEye, (boxHigh - boxLow) * 0.5, viewDepth);
+    // The projected distance cannot exceed view depth. A wide reach
+    // can extend far outside the viewport while remaining shallow.
+    vec3 centerDelta = (boxLow + boxHigh) * 0.5 - viewEye;
+    float farthest = dot(viewDepth.xyz, viewDepth.xyz) == 0.0 ? 1.0 :
+        dot(centerDelta, viewDepth.xyz) + dot((boxHigh - boxLow) * 0.5, abs(viewDepth.xyz));
     float upper     = viewError * max(nearest * (1.0 - ReachMargin), 0.0001) / pixels * (1.0 - ReachMargin);
     float lower     = viewError * max(farthest * (1.0 + ReachMargin), 0.0001) / pixels * (1.0 + ReachMargin);
 
@@ -1377,30 +1416,21 @@ bool keepsRefined(uint group)
 // Reports whether every triangle of the cluster of record `record` faces away from the camera, by
 // its normal cone, as the task stage of the forward cluster path tests it (forward.task): in the
 // primitive's space, toward the sphere around the cluster's box.
-bool facesAway(uint record)
+bool facesAway(uint record, vec4 coneView)
 {
     vec4 cone = vec4(FLOAT(push.tables, record + 12u), FLOAT(push.tables, record + 13u),
                      FLOAT(push.tables, record + 14u), FLOAT(push.tables, record + 15u));
     if (dot(cone.xyz, cone.xyz) < 0.5)
         return false;
 
-    vec3 low    = vectorAt(record, 0u);
-    vec3 high   = vectorAt(record, 3u);
-    vec3 center = (low + high) * 0.5;
-    vec3 extent = (high - low) * 0.5;
-    mat4 local  = inverse(mat4(viewRows[0], viewRows[1], viewRows[2], viewRows[3]));
-    uint frame  = push.frameTable;
-    vec3 toCluster;
+    vec3 toCluster = coneView.xyz;
     float radius = 0.0;
-    if (WORD(push.views, frame + 3u) != 0u)
+    if (coneView.w != 0.0)
     {
-        vec4 eye  = local * vec4(FLOAT(push.views, frame), FLOAT(push.views, frame + 1u), FLOAT(push.views, frame + 2u), 1.0);
-        toCluster = center - eye.xyz / eye.w;
-        radius    = length(extent);
-    }
-    else
-    {
-        toCluster = (local * vec4(FLOAT(push.views, frame + 4u), FLOAT(push.views, frame + 5u), FLOAT(push.views, frame + 6u), 0.0)).xyz;
+        vec3 low = vectorAt(record, 0u);
+        vec3 high = vectorAt(record, 3u);
+        toCluster = (low + high) * 0.5 - coneView.xyz;
+        radius = length((high - low) * 0.5);
     }
 
     // A margin for the rounding of the transforms.
@@ -1413,8 +1443,8 @@ bool facesAway(uint record)
 void writeArguments(uint field, uint count)
 {
     uint groups = (count + 63u) / 64u;
-    WORD(push.outputs, blockWord(field))      = groups;
-    WORD(push.outputs, blockWord(field + 1u)) = 1u;
+    WORD(push.outputs, blockWord(field))      = min(groups, CutRow);
+    WORD(push.outputs, blockWord(field + 1u)) = cutRows(groups);
     WORD(push.outputs, blockWord(field + 2u)) = 1u;
     atomicMax(WORD(push.outputs, 4u), groups);
 }
@@ -1446,11 +1476,11 @@ uint loadEntry(uint at, uint end)
     return WORD(push.outputs, queue + at * 2u + 1u);
 }
 
-// Resolves view `gl_GlobalInvocationID.x` into its record and queues its root, which every cut
+// Resolves view `cutIndex()` into its record and queues its root, which every cut
 // refines; a caster that draws its classic level for lack of room in the pool queues nothing.
 void setupView()
 {
-    uint view  = gl_GlobalInvocationID.x;
+    uint view  = cutIndex();
     uint total = push.viewCount + min(WORD(push.outputs, blockWord(0u)), push.seedCapacity);
     if (view >= total)
         return;
@@ -1490,7 +1520,7 @@ void setupView()
 // draws its classic level descends none.
 void testGroups()
 {
-    uint at    = gl_GlobalInvocationID.x;
+    uint at    = cutIndex();
     uint entry = loadEntry(at, WORD(push.outputs, blockWord(PhaseBegin)));
     if (entry == NoGroup || !viewValid || !viewHides || (entry & CandidateBit) == 0u)
         return;
@@ -1522,7 +1552,7 @@ void testGroups()
 // keeps its clusters.
 void requeueHidden()
 {
-    uint at    = gl_GlobalInvocationID.x;
+    uint at    = cutIndex();
     uint entry = loadEntry(at, WORD(push.outputs, blockWord(DescendBegin)));
     if (entry == NoGroup || !viewValid || !viewDescends || (entry & HiddenBit) == 0u)
         return;
@@ -1536,7 +1566,7 @@ void requeueHidden()
 // produced its children.
 void expandWave()
 {
-    uint at    = WORD(push.outputs, blockWord(WaveBegin)) + gl_GlobalInvocationID.x;
+    uint at    = WORD(push.outputs, blockWord(WaveBegin)) + cutIndex();
     uint entry = loadEntry(at, WORD(push.outputs, blockWord(WaveEnd)));
     if (entry == NoGroup || (entry & ExpandBit) == 0u || !viewValid)
         return;
@@ -1558,7 +1588,7 @@ void expandWave()
 // lies below each of them, so each of them was visited.
 void raiseLevel(uint level)
 {
-    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
+    uint entry = loadEntry(queueBegin() + cutIndex(), queueLength());
     if (entry == NoGroup || !viewValid)
         return;
 
@@ -1578,7 +1608,7 @@ void raiseLevel(uint level)
 // phase descends again keeps what the first phase decided, which it drew with.
 void startResident()
 {
-    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
+    uint entry = loadEntry(queueBegin() + cutIndex(), queueLength());
     if (entry == NoGroup || !viewValid || (entry & RevivedBit) != 0u)
         return;
 
@@ -1594,7 +1624,7 @@ void startResident()
 // A pass of the resident cut: the refined groups that fail leave it.
 void removeFailing()
 {
-    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
+    uint entry = loadEntry(queueBegin() + cutIndex(), queueLength());
     if (entry == NoGroup || !viewValid || (viewFlags & ResidentFlag) == 0u || (entry & RevivedBit) != 0u)
         return;
 
@@ -1611,12 +1641,14 @@ void removeFailing()
 // removes none.
 void convergeView()
 {
-    loadView(gl_WorkGroupID.x);
+    if (cutGroup() >= WORD(push.outputs, blockWord(ViewTotal)))
+        return;
+    loadView(cutGroup());
     if (!viewValid || (viewFlags & ResidentFlag) == 0u)
         return;
 
     uint thread  = gl_LocalInvocationID.x;
-    uint visited = WORD(push.outputs, resolvedOf(gl_WorkGroupID.x) + ResolvedVisited);
+    uint visited = WORD(push.outputs, resolvedOf(cutGroup()) + ResolvedVisited);
     for (;;)
     {
         if (thread == 0u)
@@ -1707,7 +1739,7 @@ bool reserveRoom(uint view)
 // list.
 void emitClusters(bool gated)
 {
-    uint at     = queueBegin() + gl_GlobalInvocationID.x;
+    uint at     = queueBegin() + cutIndex();
     uint queued = loadEntry(at, queueLength());
     if (queued == NoGroup || !viewValid)
         return;
@@ -1766,6 +1798,10 @@ void emitClusters(bool gated)
     bool resident   = (viewFlags & ResidentFlag) != 0u;
     bool demands    = lists && resident && viewDemand != NoDemand;
     uint wanted     = 0u;
+    vec4 coneView = vec4(0.0);
+    if ((viewFlags & ConeFlag) != 0u)
+        for (uint c = 0u; c < 4u; ++c)
+            coneView[c] = FLOAT(push.outputs, resolvedOf(view) + ResolvedCone + c);
     uint drawnCount = 0u;
     uint away       = 0u;
     uint record     = meshGroups + group * GroupWords;
@@ -1814,7 +1850,7 @@ void emitClusters(bool gated)
             }
 
             // A cluster facing away draws no pixel where back faces are culled.
-            if ((viewFlags & ConeFlag) != 0u && facesAway(entry))
+            if ((viewFlags & ConeFlag) != 0u && facesAway(entry, coneView))
             {
                 away += 1u;
                 continue;
@@ -1885,7 +1921,7 @@ void emitClusters(bool gated)
 // bit left from an earlier frame only lets a cluster draw in the first phase.
 void clearBits()
 {
-    uint entry = loadEntry(queueBegin() + gl_GlobalInvocationID.x, queueLength());
+    uint entry = loadEntry(queueBegin() + cutIndex(), queueLength());
     if (entry == NoGroup || !viewValid)
         return;
 
@@ -1912,7 +1948,7 @@ void clearBits()
     }
 }
 
-// Decides for gated seeded view `gl_GlobalInvocationID.x`, a caster or a camera view, between its
+// Decides for gated seeded view `cutIndex()`, a caster or a camera view, between its
 // clusters and its classic level: its clusters when its wanted cut draws no more indices than its
 // limit and the run of buckets of its primitive in its view has room for every cluster its
 // resident cut draws, its classic level otherwise, appended here to the bucket of that level: in
@@ -1929,7 +1965,7 @@ void clearBits()
 // take none, so whenever every cut of a frame without hidden groups has room, this one has too.
 void gateView(bool final)
 {
-    uint view  = gl_GlobalInvocationID.x;
+    uint view  = cutIndex();
     uint total = push.viewCount + min(WORD(push.outputs, blockWord(0u)), push.seedCapacity);
     if (view < push.viewCount || view >= total)
         return;
@@ -2005,7 +2041,7 @@ void main()
 {
     uint step     = push.step & 0x3Fu;
     uint argument = push.step >> 8u;
-    bool first    = gl_GlobalInvocationID.x == 0u;
+    bool first    = cutIndex() == 0u;
     lateStep      = (push.step & LateStep) != 0u;
     descendStep   = (push.step & DescendStep) != 0u;
     switch (step)
@@ -2062,8 +2098,9 @@ void main()
         if (first)
         {
             bool runs = WORD(push.outputs, blockWord(Removed)) != 0u;
-            WORD(push.outputs, blockWord(ConvergeArgs))      = runs ? WORD(push.outputs, blockWord(ViewTotal)) : 0u;
-            WORD(push.outputs, blockWord(ConvergeArgs + 1u)) = 1u;
+            uint groups = runs ? WORD(push.outputs, blockWord(ViewTotal)) : 0u;
+            WORD(push.outputs, blockWord(ConvergeArgs))      = min(groups, CutRow);
+            WORD(push.outputs, blockWord(ConvergeArgs + 1u)) = cutRows(groups);
             WORD(push.outputs, blockWord(ConvergeArgs + 2u)) = 1u;
             if (runs)
                 WORD(push.outputs, 5u) += 1u;

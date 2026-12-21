@@ -1276,6 +1276,11 @@ internal impl Renderer
                     screenSettings.diffuse.finalGather = .Off
                 }
 
+                if d.reflects or screenSettings.reflections.enabled
+                {
+                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, me.frameSun())
+                }
+
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.lightingAge()} : ScreenProbes{}
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.

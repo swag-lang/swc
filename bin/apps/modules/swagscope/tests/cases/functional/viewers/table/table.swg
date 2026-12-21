@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Viewers
 {
     let source   = expect File.readAllText(scopeTestFixturePath("csv/trailing-quote.csv"))
     let document = expect Table.parseDocument(source, ','_u8)
-    Swag.require(document.rows.count == 1 and document.cell(document.rows[0], 1) == "22")
+    Swag.require(document.rowCount() == 1 and document.cell(document.row(0), 1) == "22")
 
     var truncated: Swag.Error
     discard catch Table.parseDocument("city,value\nParis,\"22", ','_u8) into truncated
@@ -21,13 +21,13 @@ using Core, Pixel, Gui, Viewers
     let document       = expect Table.parseDocument(source, ',')
     Memory.set(source.storage(), 'x'_u8, source.length)
 
-    Swag.require(document.columns[1] == "note" and document.rows.count == 3)
-    let first = document.rows[0]
+    Swag.require(document.columns[1] == "note" and document.rowCount() == 3)
+    let first = document.row(0)
     Swag.require(first.count == 3 and document.cell(first, 1) == "café\n\"quoted\"\nthird")
     Swag.require(document.cell(first, 2) == "7")
-    let short = document.rows[1]
+    let short = document.row(1)
     Swag.require(short.count == 1 and document.cell(short, 0) == "short" and document.cell(short, 1) == "")
-    let last = document.rows[2]
+    let last = document.row(2)
     Swag.require(last.count == 3 and document.cell(last, 1) == "" and document.cell(last, 2) == "")
 }
 
@@ -37,10 +37,10 @@ using Core, Pixel, Gui, Viewers
     let source    = expect File.readAllText(scopeTestFixturePath("csv/field-observations.csv"))
     let delimiter = Table.detectDelimiter("csv/field-observations.csv", source)
     let document  = expect Table.parseDocument(source, delimiter)
-    Swag.require(document.columns.count == 6 and document.rows.count == 12)
+    Swag.require(document.columns.count == 6 and document.rowCount() == 12)
     Swag.require(document.columns[0] == "site_id" and document.columns[4] == "conductivity_us_cm")
-    Swag.require(document.cell(document.rows[2], 0) == "north-marsh" and document.cell(document.rows[2], 3) == "38")
-    Swag.require(document.cell(document.rows[6], 1) == "2026-05-18T09:10:00Z")
+    Swag.require(document.cell(document.row(2), 0) == "north-marsh" and document.cell(document.row(2), 3) == "38")
+    Swag.require(document.cell(document.row(6), 1) == "2026-05-18T09:10:00Z")
 }
 
 // Explorer shows the parsed table surface, using only the bounded source prefix.
@@ -151,11 +151,11 @@ using Core, Pixel, Gui, Viewers
     Swag.require(delimiter == ';')
 
     let document = expect Table.parseDocument(Source, delimiter)
-    Swag.require(document.columns.count == 3 and document.rows.count == 3)
+    Swag.require(document.columns.count == 3 and document.rowCount() == 3)
     Swag.require(document.columns[0] == "name" and document.columns[2] == "value")
-    Swag.require(document.cell(document.rows[0], 1) == "two; parts")
-    Swag.require(document.cell(document.rows[1], 1) == "two\" quotes")
-    Swag.require(document.cell(document.rows[2], 1) == "two\nlines")
+    Swag.require(document.cell(document.row(0), 1) == "two; parts")
+    Swag.require(document.cell(document.row(1), 1) == "two\" quotes")
+    Swag.require(document.cell(document.row(2), 1) == "two\nlines")
     Swag.require(Table.detectDelimiter("sample.tsv", "a,b\tc\n1,2\t3") == '\t')
 
     // The summary names the delimiter the file actually uses, not a comma for every other one.
@@ -168,7 +168,7 @@ using Core, Pixel, Gui, Viewers
     Table.registerTexts(ref g_App)
 
     let document = expect Table.parseDocument(";second\n1;2;3\n", ';')
-    Swag.require(document.columns.count == 3 and document.rows.count == 1)
+    Swag.require(document.columns.count == 3 and document.rowCount() == 1)
     Swag.require(document.columns[0] == "Column 1" and
                  document.columns[1] == "second" and
                  document.columns[2] == "Column 3")
@@ -394,7 +394,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(Utf8.contains(details, Table.texts().ui_SemicolonKind) and Utf8.contains(details, "UTF-8"))
     Swag.require(view.list == list and
                  view.list.isLineSelected(0) and
-                 view.document.cell(view.document.rows[0], 1) == "second")
+                 view.document.cell(view.document.row(0), 1) == "second")
     expect host.app.setLanguage(ReferenceLanguage)
     host.notify(.LanguageChanged)
     Swag.require(view.list.header.items[0]!.name.text == oldHeading and view.list.isLineSelected(0))
@@ -599,17 +599,17 @@ using Core, Pixel, Gui, Viewers
 #test
 {
     var document = expect Table.parseDocument("\"first,row\",9\r\nother,20,extra", ',')
-    Swag.require(document.firstRecordIsHeader and document.rows.count == 1 and document.columns.count == 3)
+    Swag.require(document.firstRecordIsHeader and document.rowCount() == 1 and document.columns.count == 3)
     Swag.require(document.columns[0] == "first,row" and document.generatedColumns.count == 1)
 
     Swag.require(document.setFirstRecordAsHeader(false))
-    Swag.require(document.rows.count == 2 and document.generatedColumns.count == 3)
-    Swag.require(document.cell(document.rows[0], 0) == "first,row" and document.cell(document.rows[0], 2) == "")
-    Swag.require(document.cell(document.rows[1], 2) == "extra")
+    Swag.require(document.rowCount() == 2 and document.generatedColumns.count == 3)
+    Swag.require(document.cell(document.row(0), 0) == "first,row" and document.cell(document.row(0), 2) == "")
+    Swag.require(document.cell(document.row(1), 2) == "extra")
     Swag.require(not document.setFirstRecordAsHeader(false))
 
     Swag.require(document.setFirstRecordAsHeader(true))
-    Swag.require(document.rows.count == 1 and document.columns[0] == "first,row" and document.columns[1] == "9")
+    Swag.require(document.rowCount() == 1 and document.columns[0] == "first,row" and document.columns[1] == "9")
     Swag.require(document.generatedColumns.count == 1 and document.generatedColumns[0] == 2)
 }
 
@@ -638,7 +638,7 @@ using Core, Pixel, Gui, Viewers
         invoked = true
     }
 
-    Swag.require(invoked and not view.document.firstRecordIsHeader and view.document.rows.count == 3)
+    Swag.require(invoked and not view.document.firstRecordIsHeader and view.document.rowCount() == 3)
     Swag.require(view.document.columns[0] == "Column 1" and view.kinds[1] == .Text and view.profiles.isEmpty())
     Swag.require(view.descending and view.columnText(0) == "20\n10\n5")
     Swag.require(view.selectionText() == "20\t4\n")
@@ -648,7 +648,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(matches.count == 1)
     view.setFirstRecordAsHeader(true)
     Swag.require(view.document.firstRecordIsHeader and
-                 view.document.rows.count == 2 and
+                 view.document.rowCount() == 2 and
                  view.kinds[1] == .Integer)
     Swag.require(view.descending and view.columnText(0) == "20\n5" and view.selectionText() == "20\t4\n")
     matches.clear()

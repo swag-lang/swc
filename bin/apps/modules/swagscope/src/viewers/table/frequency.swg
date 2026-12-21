@@ -11,10 +11,10 @@ struct FrequencyLimits
     values: u64 = 2_048
 }
 
-// A value and its first source row. The value borrows the current document's decoded bytes.
+// A value and its first source row. The report can outlive the page that supplied it.
 struct FrequencyValue
 {
-    text:     string
+    text:     String
     count:    u64
     firstRow: u64
 }
@@ -39,11 +39,11 @@ impl Document
             return result
         }
 
-        var lookup: HashTable!{string, u64}
+        var lookup: HashTable!{String, u64}
         var remaining = limits.bytes
-        for index in Math.min(.rows.count, limits.rows)
+        for index in Math.min(.rowCount(), limits.rows)
         {
-            let text = .cell(.rows[index], column)
+            let text = .cell(.row(index), column)
             if text.count > remaining
             {
                 break
@@ -51,7 +51,8 @@ impl Document
 
             remaining -= text.count
             result.analyzedRows += 1
-            if let entry = lookup.tryFind(text)
+            let value = String.from(text)
+            if let entry = lookup.tryFind(value)
             {
                 result.values[entry.value].count += 1
                 continue
@@ -64,8 +65,8 @@ impl Document
                 return result
             }
 
-            lookup.add(text, result.values.count)
-            result.values.add({text, 1, index})
+            lookup.add(value, result.values.count)
+            result.values.add({value, 1, index})
         }
 
         result.values.sort(func(a, b)->s32
@@ -81,7 +82,7 @@ impl Panel
 {
     mtd showFrequencySheet()
     {
-        if .load.isPending() or not .document.rows.count
+        if .load.isPending() or not .document.rowCount()
         {
             return
         }
@@ -109,7 +110,7 @@ impl Panel
         let limits: FrequencyLimits
         let counts  = .document.columnFrequencies(column, limits)
         let scanned = groupThousands(cast(f64, counts.analyzedRows), false)
-        let total   = groupThousands(cast(f64, .document.rows.count), false)
+        let total   = groupThousands(cast(f64, .document.rowCount()), false)
         page.addHeading(Format.toString(strings.ui_FrequencyScope, scanned, total))
         if counts.tooManyValues
         {
@@ -138,7 +139,7 @@ impl Panel
                            .list.focusIndex == line,
                            func|view = me, row = value.firstRow|()
                            {
-                               if row < view.document.rows.count
+                               if row < view.document.rowCount()
                                {
                                    let position = view.lineOfRow(row) + 1
                                    view.sendCommandEvent("scope.table.goToRow", [Format.toString("--position=%", position).toString()])

@@ -404,6 +404,8 @@ struct ScreenSpaceLighting
     using pipelines:         ScreenSpacePipelines
     prepared:                bool
     fogDispatches:           [5] ScreenDispatch
+    reflectionHash:          u64
+    reflectionAge:           u32
     clearDepth:              f32                // Linear depth of the last clear sample.
     fogBounds:               Vector2            // Depth bounds of the last injected grid.
     fogFrame:                FogFrame           // The fog of the frame declared before its injection.
@@ -1009,6 +1011,19 @@ impl ScreenSpaceLighting
         return result
     }
 
+    // Reflections can run without GI. Track the lights and environment
+    // independently of the probe schedule and of camera motion.
+    mtd updateReflectionAge(world: *const RenderWorld, environment: *const EnvironmentRecord, sun: RenderLight)
+    {
+        let records = world.lights.records.toSlice()
+        let lights  = Swag.makeSlice(cast([*] const u8, records.buffer), records.count * #sizeof(RenderLight))
+        let sky     = Swag.makeSlice(cast([*] const u8, environment), #sizeof(EnvironmentRecord))
+        let direct  = Swag.makeSlice(cast([*] const u8, ref sun), #sizeof(RenderLight))
+        let hash    = Hash.xxHash64(lights, Hash.xxHash64(sky, Hash.xxHash64(direct)))
+        .reflectionAge  = hash == .reflectionHash ? Math.min(.reflectionAge + 1, 65535) : 0
+        .reflectionHash = hash
+    }
+
     // Writes the view record of the frame: `viewProjection` is the jittered transform it draws
     // with, `view` and `projection` the camera's, unjittered.
     mtd writeView(device: IDevice, temporal: *const TemporalState, viewProjection, view, projection: Matrix4x4, eye: Vector3) fail
@@ -1085,7 +1100,7 @@ impl ScreenSpaceLighting
                                                 depthTolerance: settings.temporal.depthTolerance,
                                                 clipGamma: settings.temporal.clipGamma,
                                                 probeAge: .probes.age,
-                                                editAge: .probes.volume != 0 ? .probes.edited : Swag.U32.Max}
+                                                editAge: kind == .Reflections ? .reflectionAge : (.probes.volume != 0 ? .probes.edited : Swag.U32.Max)}
         var dispatch = ScreenDispatch.of(.temporalPipelines[cast(u32, kind)], constants, width, height)
         if kind == .Gather
         {

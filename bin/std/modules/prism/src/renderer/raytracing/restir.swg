@@ -60,7 +60,7 @@ struct EmissiveLighting
 {
     pipeline:               PipelineHandle
     history:                [2] EmissiveHistory
-    light:                  EmissiveBuffer     // Light before the filter, with its normal and distance.
+    light:                  EmissiveBuffer     // Packed light before the filter. Receiver geometry stays in the surface table.
     radiance:               EmissiveBuffer     // Light and distance read by the forward pass.
     scratchSize:            [2] u32
     lightRevision:          u64     // Identity of the triangle indices in the reservoirs.
@@ -82,7 +82,7 @@ impl EmissiveLighting
     // Bytes a pixel takes in each buffer.
     const SurfaceBytes   = 32_u64
     const ReservoirBytes = 16_u64
-    const LightBytes     = 16_u64
+    const LightBytes     = 4_u64
     const PastBytes      = 8_u64
 
     // Reports whether `create` made the pass.

@@ -16,7 +16,7 @@ using Core, Gui, Pixel, Viewers
     journey.waitForFile(file)
     Swag.require(window.choices[window.activeChoiceIndex].key == "table")
     let table = assume cast(*Table.Panel, window.currentView)
-    Swag.require(table.document.rows.count == 4 and table.numeric[1])
+    Swag.require(table.document.rowCount() == 4 and table.numeric[1])
 
     table.sortBy(1)
     journey.waitFor("ascending sizes", func|table|()->bool => table.sortColumn == 1 and

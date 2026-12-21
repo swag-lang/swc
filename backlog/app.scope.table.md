@@ -6,19 +6,18 @@ fixed-width records. Spreadsheet document viewers have separate
 
 Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.table.001 — Read large tables through a bounded row window
+### app.scope.table.001 — Keep navigation and analysis responsive while large tables index
 
-- Evidence: the reader can publish complete rows from its first chunk and continues parsing in
-  the worker. It still retains every decoded cell and row, with a 512 MiB input limit and a 1 GiB
-  row and cell index limit. Sorting, search and summaries selected after opening can still walk
-  the full resident table on the UI thread.
-- Next: build a sparse index of complete record offsets and decode visible row windows from the
-  same file revision. Extend the visible row count as indexing progresses. Move summaries,
-  whole-file search and sort to cancellable, bounded jobs with explicit partial-result behavior.
-- Done when: large quoted multiline CSV and TSV fixtures have a usable first viewport before EOF,
-  distant rows stay addressable and retained decoded memory stays within a fixed window.
-  Search, sorting, copying and counts retain exact row identity across chunk boundaries.
-  Closing or replacing a file retires indexing and pending jobs without blocking the interface.
+- Evidence: large CSV and TSV files can publish complete rows from the opening chunk. The
+  worker builds a sparse index of complete record ranges, and the viewer decodes one window
+  from the same file revision. An individual record can exceed the normal window size.
+  The source limit is 512 MiB. The initial numeric summary is collected during indexing.
+- Next: publish the growing row count during the scan and prepare distant windows on a worker.
+  Move whole-file search, sort and requested summaries to cancellable jobs, with bounded sort
+  key storage and explicit partial results. Bound the reading cost of unusually large records.
+- Done when: distant rows become addressable as soon as they are indexed, navigation stays
+  responsive during analysis, and search, sorting, copying and counts keep their exact row
+  identity across window boundaries. Closing or replacing a file retires pending work promptly.
 - Related: app.scope.table.003, app.scope.table.006, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.table.002 — Most table import decisions cannot be corrected

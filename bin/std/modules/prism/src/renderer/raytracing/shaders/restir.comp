@@ -30,6 +30,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 PRISM_BUFFER(RestirRecords) { uvec4 data[]; } PRISM_BUFFER_INSTANCE(restirRecords);
 PRISM_BUFFER(RestirRadiance) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(restirRadiance);
+PRISM_BUFFER(RestirLight) { uint packedLight[]; } PRISM_BUFFER_INSTANCE(restirLights);
 PRISM_BUFFER(RestirHistory) { uvec2 texels[]; } PRISM_BUFFER_INSTANCE(restirHistory);
 
 #define restirRecord(table, index) prismBuffer(restirRecords, table).data[index]
@@ -371,7 +372,7 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
     float total  = 0.0;
     if (sampledPixel(ivec2(pixel)))
     {
-        sum    = traceUnpackLight(restirRecord(passExtra.z, index).x);
+        sum    = traceUnpackLight(prismBuffer(restirLights, passExtra.z).packedLight[index]);
         levels = vec2(traceLuminance(sum), 0.0);
         levels.y = levels.x * levels.x;
         total  = 1.0;
@@ -414,7 +415,7 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
             continue;
         if (abs(dot(position - s.position, s.normal)) > limit)
             continue;
-        vec3 light = traceUnpackLight(restirRecord(passExtra.z, neighbor).x);
+        vec3 light = traceUnpackLight(prismBuffer(restirLights, passExtra.z).packedLight[neighbor]);
         float level = traceLuminance(light);
         sum    += light;
         levels += vec2(level, level * level);
@@ -586,6 +587,6 @@ void main()
     if (any(isnan(shaded.rgb)) || any(isinf(shaded.rgb)))
         shaded.rgb = vec3(0.0);
     bool covered = shaded.w >= 0.0;
-    restirRecord(passTables.y, index) = uvec4(covered ? tracePackLight(shaded.rgb / lightReflectance(s), 0.5) : 0u,
-                                              0u, 0u, 0u);
+    prismBuffer(restirLights, passTables.y).packedLight[index] =
+        covered ? tracePackLight(shaded.rgb / lightReflectance(s), 0.5) : 0u;
 }

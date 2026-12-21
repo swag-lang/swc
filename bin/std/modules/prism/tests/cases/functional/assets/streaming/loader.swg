@@ -26,6 +26,30 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     Swag.require(not loader.needsService() and pumped(ref loader).isEmpty())
 }
 
+// A caller waiting for a decode with the pool can never execute a decode
+// submitted to the interactive loader's dedicated workers.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Streaming.MemorySource
+    source.add("header", "ready")
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Test Loader", decodeWorkers: 2)
+    var decoded: AtomicValue!{u64}
+    let request = loader.request({source: ref source, resource: "header", size: 5, decode: func|ref decoded|(context: *Streaming.DecodeContext) fail
+    {
+        decoded.store(cast(u64, Core.Env.Process.currentThreadId()))
+        context.output.add(context.input)
+    }})
+    loader.waitFor(request)
+    Swag.require(cast(string, loader.data(request)) == "ready")
+    Swag.require(decoded.load() != 0 and decoded.load() != Core.Env.Process.currentThreadId())
+    loader.release(request)
+}
+
 // A caller-owned destination is also the ready view. Releasing the handle while reading
 // gives its memory back only after I/O can no longer touch it.
 #test

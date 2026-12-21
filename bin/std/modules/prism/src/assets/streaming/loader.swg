@@ -119,6 +119,9 @@ private struct ScheduledLoads
 private struct ReadDispatcher
 {
     executor: Executor
+    decoders: [8] Executor
+    nextDecoder: AtomicValue!{u32}
+    decoderCount: u32
     work:     Work
     mutex:    Mutex
     ready:    Condition
@@ -313,7 +316,7 @@ impl Loader
     func create(options: LoaderOptions = {})->Loader
         => create(options, "Prism Load")
 
-    internal func create(options: LoaderOptions, dispatcherName: string)->Loader
+    internal func create(options: LoaderOptions, dispatcherName: string, decodeWorkers: u32 = 0)->Loader
     {
         var result: #returntype
         result.options = options
@@ -327,6 +330,16 @@ impl Loader
         {
             let dispatcher = Memory.new!{ReadDispatcher}()
             dispatcher.executor.start(dispatcherName)
+            if decodeWorkers
+            {
+                dispatcher.decoderCount = Math.min(decodeWorkers, Math.min(cast(u32, dispatcher.decoders.count), result.options.maxDecodesInFlight))
+                result.options.maxDecodesInFlight = dispatcher.decoderCount
+                for index in dispatcher.decoderCount
+                {
+                    dispatcher.decoders[index].start(Format.toString("% Decode %", dispatcherName, index + 1), .Background)
+                }
+            }
+
             result.dispatcher = dispatcher
         }
 
@@ -373,6 +386,11 @@ impl Loader
 
             dispatcher.ready.wake()
             dispatcher.executor.close()
+            for index in dispatcher.decoderCount
+            {
+                dispatcher.decoders[index].close()
+            }
+
             Memory.delete(dispatcher)
         }
 
@@ -1634,7 +1652,14 @@ private impl Loader
         let loader = me
         for entry in entries
         {
-            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority)
+            var executor: maybe *Executor
+            if let dispatcher = .dispatcher where dispatcher.decoderCount
+            {
+                let index = dispatcher.nextDecoder.add(1) % dispatcher.decoderCount
+                executor = ref dispatcher.decoders[index]
+            }
+
+            entry.work.submit(func|loader, entry|() { loader.decodeEntry(entry) }, .options.decodePriority, executor)
         }
     }
 

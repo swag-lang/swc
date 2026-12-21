@@ -284,7 +284,9 @@ impl TaskGraph
     // The waiting thread runs ready work of the pool meanwhile ([[Swag.helpUntil]]), so it must not
     // hold a lock a job needs. A job may wait for another graph this way.
     // With caller jobs the waiting thread must be the one that started the graph.
-    mtd wait()
+    // Set helpPool to false on an external thread to run only the graph's
+    // caller jobs and let its other jobs finish on their workers.
+    mtd wait(helpPool = true)
     {
         if not .started
         {
@@ -297,7 +299,7 @@ impl TaskGraph
             Swag.assert(.callerId == Env.Process.currentThreadId(), "caller jobs run on the thread that starts the graph")
             while .remaining.load()
             {
-                Swag.helpUntil(func|graph|()->bool => graph.callerReady.isRaised() or graph.remaining.load() == 0)
+                waitReady(helpPool, func|graph|()->bool => graph.callerReady.isRaised() or graph.remaining.load() == 0)
                 if let node = .takeCaller()
                 {
                     .runNode(node)
@@ -306,7 +308,7 @@ impl TaskGraph
         }
         else
         {
-            Swag.helpUntil(func|graph|()->bool => graph.remaining.load() == 0)
+            waitReady(helpPool, func|graph|()->bool => graph.remaining.load() == 0)
         }
 
         // A job publishes its completion just before its unit reads as done.
@@ -324,7 +326,9 @@ impl TaskGraph
     // [[Core.Threading.TaskGraph.join]] later: a frame whose recording goes on while the thread
     // prepares the next one. With caller jobs the waiting thread must be the one that started the
     // graph.
-    mtd waitFor(node: TaskNode)
+    // With helpPool false the caller only runs its graph jobs. The other
+    // jobs must be able to finish on threads independent of the caller.
+    mtd waitFor(node: TaskNode, helpPool = true)
     {
         let target = unwrap node.node
         Swag.assert(.started, "a graph is started before a thread waits for one of its jobs")
@@ -334,7 +338,7 @@ impl TaskGraph
             Swag.assert(.callerId == Env.Process.currentThreadId(), "caller jobs run on the thread that starts the graph")
             while not isCompleted(target)
             {
-                Swag.helpUntil(func|graph, target|()->bool => graph.callerReady.isRaised() or isCompleted(target))
+                waitReady(helpPool, func|graph, target|()->bool => graph.callerReady.isRaised() or isCompleted(target))
                 if let ready = .takeCaller()
                 {
                     .runNode(ready)
@@ -343,14 +347,27 @@ impl TaskGraph
         }
         else
         {
-            Swag.helpUntil(func|target|()->bool => isCompleted(target))
+            waitReady(helpPool, func|target|()->bool => isCompleted(target))
         }
     }
 
-    // Waits for the graph, then raises the first error a job raised, if any.
-    mtd join() fail
+    private func waitReady(helpPool: bool, done: func||()->bool)
     {
-        .wait()
+        if helpPool
+        {
+            Swag.helpUntil(done)
+        }
+        else
+        {
+            Swag.waitUntilWork(done)
+        }
+    }
+
+    // Waits for the graph using the same options as [[Core.Threading.TaskGraph.wait]],
+    // then raises the first error a job raised, if any.
+    mtd join(helpPool = true) fail
+    {
+        .wait(helpPool)
         try .failure.raise()
     }
 

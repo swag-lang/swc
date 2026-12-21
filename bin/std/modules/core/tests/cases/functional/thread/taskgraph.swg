@@ -312,3 +312,63 @@ struct JobFailure
     expect graph.run()
     Swag.require(called)
 }
+
+// A latency-sensitive caller can wait for its own graph without taking an
+// unrelated job, even while every shared worker is occupied.
+#test
+{
+    if Swag.jit() or not Swag.workerCount()
+    {
+        return
+    }
+
+    var workers: Array!{*Work}
+    var occupied: AtomicValue!{u32}
+    var release = Core.Sync.Event.create()
+    var allBusy = Core.Sync.Event.create()
+    let count   = Swag.workerCount()
+    defer
+    {
+        release.signal()
+        for work in workers
+        {
+            work.wait()
+            Memory.delete(work)
+        }
+    }
+
+    for count
+    {
+        let work = Memory.new!{Work}()
+        workers.add(work)
+        work.submit(func|ref occupied, ref allBusy, ref release, count|()
+        {
+            if occupied.add(1) + 1 == count
+            {
+                allBusy.signal()
+            }
+
+            discard expect release.waitFor(Core.Time.Duration.fromMilliseconds(10_000))
+        })
+    }
+
+    Swag.require(expect allBusy.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+    let unrelated = Memory.new!{Work}()
+    var ranUnrelated: AtomicFlag
+    workers.add(unrelated)
+    unrelated.submit(func|ref ranUnrelated|() { discard ranUnrelated.raise() })
+
+    var device: Executor
+    device.start()
+    defer device.close()
+    var graph: Threading.TaskGraph
+    let step = graph.add(func||(_) { Core.Threading.Thread.sleep(Core.Time.Duration.fromMilliseconds(25)) })
+    graph.pin(step, ref device)
+    var shown = false
+    let show = graph.addCaller(func|ref shown|(_) { shown = true })
+    graph.precede(step, show)
+    graph.start()
+    graph.waitFor(show, helpPool: false)
+    expect graph.join(helpPool: false)
+    Swag.require(shown and not ranUnrelated.isRaised())
+}

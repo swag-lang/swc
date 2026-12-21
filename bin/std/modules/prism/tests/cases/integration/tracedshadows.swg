@@ -154,3 +154,123 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         Swag.require(Math.abs(measured - expected) < 0.05, "the traced shadow differs from the share of the sun's disk the ground sees")
     }
 }
+
+// Keep the mapped shadow while the only pass supplying the traced scene is pending.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not RayScene.isSupported(gpu) or not Swag.workerCount()
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 0, roughness: 1})
+    addBoxNode(ref scene, {-6, -0.2, -6}, {6, 0, 6})
+    addBoxNode(ref scene, {-2, 0, -2}, {0, 1, 2})
+    scene.lights.add(Prism.Light{kind: .Directional, intensity: 2})
+    scene.nodes.add(Prism.Node{light: 0, hasMatrix: true, matrix: Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0}, {0, 1, 0}).inverted()})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    renderer.settings.environmentIntensity            = 0
+    renderer.settings.solarSky.enabled                = false
+    renderer.settings.contactShadows.enabled          = false
+    renderer.settings.screenSpace.enabled             = true
+    renderer.settings.screenSpace.occlusion.enabled   = false
+    renderer.settings.screenSpace.reflections.enabled = false
+    renderer.settings.screenSpace.diffuse.enabled     = false
+    renderer.settings.emissiveLights                  = false
+    renderer.settings.tracedReflections.enabled       = false
+    renderer.settings.volumetricFog.enabled           = false
+    renderer.settings.shadows.enabled                 = true
+    renderer.settings.shadows.virtual.enabled         = false
+    renderer.settings.shadows.traced.enabled          = false
+    renderer.settings.shadows.atlasSize               = 128
+    renderer.settings.shadows.cascadeSize             = 64
+    renderer.settings.shadows.cascadeCount            = 1
+    renderer.settings.globalIllumination.enabled      = true
+    renderer.probeRayQueries                          = false
+    expect renderer.upload(scene)
+
+    var world: Prism.RenderWorld
+    world.extract(scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let clear = Vector4{0, 0, 0, 1}
+
+    renderer.settings.globalIllumination.enabled = false
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, clear)
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    Swag.require(livePasses(ref renderer, "shadow") != 0)
+    GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, false)
+    device.waitForShaderCooks()
+    var probe: maybe *VulkanPreparedPipeline
+    for job in device.preparedJobs where job.compute and job.state.name == "probetrace.comp" and job.built
+    {
+        probe = job
+        break
+    }
+
+    let pending = unwrap probe
+    renderer.settings.shadows.traced.enabled    = true
+    renderer.settings.globalIllumination.enabled = true
+    scope
+    {
+        pending.built = false
+        defer pending.built = true
+        expect renderer.render(ref world, camera, target, clear)
+        Swag.require(not renderer.viewPreparation.traces)
+        Swag.require(livePasses(ref renderer, "shadow") != 0)
+        Swag.require(livePasses(ref renderer, "traced shadow") == 0)
+    }
+
+    // Queue the shadow without letting a fast worker publish it in this call.
+    device.preparedOnPool = PreparedOnPool
+    Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, device)))
+    device.preparedOnPool = 0
+    device.waitForShaderCooks()
+    var shadow: maybe *VulkanPreparedPipeline
+    for job in device.preparedJobs where job.compute and job.state.name == "tracedshadow.comp" and job.built
+    {
+        shadow = job
+        break
+    }
+
+    let filter = unwrap shadow
+    scope
+    {
+        filter.built = false
+        defer filter.built = true
+        let before = device.stats()
+        renderer.deviceThread = ref executor
+        let prepare = func||(_: Threading.TaskJob) fail {}
+        let completed = func||(failure: string) { Swag.require(failure == "") }
+        let request = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: clear}
+        expect renderer.renderPrepared(ref world, prepare, request, completed)
+        expect renderer.renderPrepared(ref world, prepare, request, completed)
+        renderer.finishFrames()
+        Swag.require(renderer.viewPreparation.traces)
+        Swag.require(livePasses(ref renderer, "shadow") != 0)
+        Swag.require(livePasses(ref renderer, "traced shadow") == 0)
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(livePasses(ref renderer, "shadow") == 0)
+    Swag.require(livePasses(ref renderer, "traced shadow") == 1)
+}

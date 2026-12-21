@@ -1304,7 +1304,7 @@ internal impl Renderer
                              screenSettings.diffuse.finalGather != .Off
                 me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
                 forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid)
-                if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow and not preview
+                if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {
                     let tracing = ScreenShadowTracing{true, me.rayScene.constants(), d.top, d.contactDirection, d.contactRadius}
                     forwardPass.screenLighting.contactLightSlot = d.contactDirectionalSlot

@@ -761,6 +761,37 @@ impl ScreenSpaceLighting
                .gatherRefreshPipeline.isValid() and .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
 
+    private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, text: string)->PipelineHandle fail
+    {
+        let desc = ComputePipelineDesc{shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
+    }
+
+    mtd prepareTracedShadow(device: IDevice, interactive: maybe *VulkanDevice)->bool fail
+    {
+        if not .tracedShadowPipeline.isValid()
+        {
+            let text = tracedShadowSource()
+            .tracedShadowPipeline = try effectPipeline(device, interactive, "tracedshadow.comp", text)
+        }
+
+        if not .guidePipeline.isValid()
+        {
+            let text = source(cast(string, GuideSource))
+            .guidePipeline = try effectPipeline(device, interactive, "guide.comp", text)
+        }
+
+        // The traced shadow and ambient occlusion share the visibility denoiser.
+        let temporal = ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
+        if not temporal.isValid()
+        {
+            let text = source(cast(string, TemporalSource), OcclusionTemporal)
+            deref temporal = try effectPipeline(device, interactive, "temporal.comp", text)
+        }
+
+        return .tracedShadowPipeline.isValid() and .guidePipeline.isValid() and temporal.isValid()
+    }
+
     // Cache each optional pipeline independently. Hardware reflections share the
     // temporal resolve even when screen-space rays are disabled.
     mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool, interactive: maybe *VulkanDevice = null) fail
@@ -807,12 +838,6 @@ impl ScreenSpaceLighting
             }
         }
 
-        func gatherStage(device: IDevice, interactive: maybe *VulkanDevice, name, text: string)->PipelineHandle fail
-        {
-            let desc = ComputePipelineDesc{shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
-            return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
-        }
-
         let mode        = settings.diffuse.finalGather
         let diagnostics = mode == .Confidence or mode == .VisibilityError
         if settings.diffuse.enabled and mode != .Off and frame.globalIllumination.enabled
@@ -822,19 +847,19 @@ impl ScreenSpaceLighting
                 if not .gatherPlacementPipeline.id
                 {
                     let text = gatherSource(false, true)
-                    .gatherPlacementPipeline = try gatherStage(device, interactive, "gatherplace.comp", text)
+                    .gatherPlacementPipeline = try effectPipeline(device, interactive, "gatherplace.comp", text)
                 }
 
                 if not .gatherFilterPipeline.id
                 {
                     let text = source(cast(string, gatherFilterBody()))
-                    .gatherFilterPipeline = try gatherStage(device, interactive, "gatherfilter.comp", text)
+                    .gatherFilterPipeline = try effectPipeline(device, interactive, "gatherfilter.comp", text)
                 }
 
                 if not .worldGatherPipeline.id
                 {
                     let text = source(cast(string, worldGatherBody()), WorldGatherUpdate)
-                    .worldGatherPipeline = try gatherStage(device, interactive, "worldgather.comp", text)
+                    .worldGatherPipeline = try effectPipeline(device, interactive, "worldgather.comp", text)
                 }
 
                 if not .worldGatherCache.isValid()
@@ -853,7 +878,7 @@ impl ScreenSpaceLighting
                 if not .gatherRefreshPipeline.id
                 {
                     let text = gatherSource(false, false, true)
-                    .gatherRefreshPipeline = try gatherStage(device, interactive, "gatherrefresh.comp", text)
+                    .gatherRefreshPipeline = try effectPipeline(device, interactive, "gatherrefresh.comp", text)
                 }
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
@@ -875,7 +900,7 @@ impl ScreenSpaceLighting
                 if not temporal.isValid()
                 {
                     let text = source(cast(string, TemporalSource), GatherTemporal)
-                    deref temporal = try gatherStage(device, interactive, "temporal.comp", text)
+                    deref temporal = try effectPipeline(device, interactive, "temporal.comp", text)
                 }
             }
 
@@ -883,7 +908,7 @@ impl ScreenSpaceLighting
             if not pipeline.id
             {
                 let text = gatherSource(diagnostics)
-                deref pipeline = try gatherStage(device, interactive, diagnostics ? "probeverify.comp" : "finalgather.comp", text)
+                deref pipeline = try effectPipeline(device, interactive, diagnostics ? "probeverify.comp" : "finalgather.comp", text)
             }
         }
 
@@ -928,18 +953,6 @@ impl ScreenSpaceLighting
         if settings.occlusion.enabled
         {
             try ensure(device, ref .gtaoPipeline, "gtao.comp", cast(string, GtaoSource))
-            try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], "temporal.comp", cast(string, TemporalSource), OcclusionTemporal)
-        }
-
-        // The traced shadow shares the denoiser of the occlusion, a visibility too.
-        if frame.shadows.enabled and frame.shadows.traced.enabled
-        {
-            if not .tracedShadowPipeline.id
-            {
-                let text = tracedShadowSource()
-                .tracedShadowPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "tracedshadow.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-            }
-
             try ensure(device, ref .temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)], "temporal.comp", cast(string, TemporalSource), OcclusionTemporal)
         }
 

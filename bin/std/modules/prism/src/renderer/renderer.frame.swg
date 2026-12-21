@@ -289,20 +289,7 @@ internal impl Renderer
                               farPlane: range.farPlane, width: cameraFrame.width, height: cameraFrame.height,
                               exposure: .settings.exposure.scale}
 
-        // The shadow planning needs to know, before the traced scene is prepared and before the
-        // probe volume of the frame begins, whether the frame traces it and whether the fog reads
-        // the shadow maps.
-        let screenSpace = cameraFrame.screenSpace
-        let traced      = .tracesEmissive() or
-                          (.wantsGlobalIllumination() and .rayScene.uploaded) or
-                          .tracesReflections()
-        prepared.tracesShadow = screenSpace and
-                                .lighting and
-                                not neutral and
-                                .settings.shadows.enabled and
-                                .settings.shadows.traced.enabled and
-                                traced
-        prepared.fogShadows = screenSpace and
+        prepared.fogShadows = cameraFrame.screenSpace and
                               not neutral and
                               .settings.volumetricFog.enabled and
                               .device.features().volumeTextures
@@ -713,8 +700,19 @@ private impl Renderer
                 jobs.precede(table, prepared.draws)
             }
 
-            jobs.precede(prepared.lists, view)
-            jobs.precede(prepared.sort, view)
+            if prepared.tracedShadowPlan.isValid()
+            {
+                // Shadow planning follows tracing, which needs the environment of this view.
+                for node in prepared.first
+                {
+                    jobs.precede(node, view)
+                }
+            }
+            else
+            {
+                jobs.precede(prepared.lists, view)
+                jobs.precede(prepared.sort, view)
+            }
         }
         else
         {

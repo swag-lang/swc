@@ -122,7 +122,8 @@ internal impl Renderer
             var drawLists = grid
             if request.settings.shadows.enabled
             {
-                let plan = jobs.device(func|renderer, profiler, prepared, world, frame|(_) fail
+                let tracedShadows = request.settings.shadows.traced.enabled
+                let plan = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -132,6 +133,12 @@ internal impl Renderer
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
                         var virtual = try renderer.prepareVirtualShadows(world)
                         virtual.outputHeight = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
+                        prepared.tracesShadow = tracedShadows and
+                                                frame.screenSpace and
+                                                (prepared.emissive or prepared.traces or prepared.reflects) and
+                                                not renderer.awaitsStreamedAcceleration() and
+                                                renderer.lightGrid.brightestDirectional() != Swag.U32.Max and
+                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.deferredPipelines)
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
@@ -153,6 +160,10 @@ internal impl Renderer
                 jobs.precede(result.draws, plan)
                 jobs.precede(plan, cull)
                 drawLists = cull
+                if tracedShadows
+                {
+                    result.tracedShadowPlan = plan
+                }
             }
 
             let lights = jobs.device(func|renderer, profiler, world, prepared|(_) fail
@@ -185,7 +196,7 @@ internal impl Renderer
 
     // Adds to `jobs` what the passes of the view read besides its draws: the deformation and the
     // material table, which follow the camera draws, and the traced scene, whose instances and
-    // lights are placed on any worker and whose tables and constants follow the lights.
+    // lights are placed on any worker and whose tables and constants follow the light grid.
     //
     // The deformation and the material table go to arrays and tables of the frame's slot, which
     // the passes of a frame still in flight, when `inFlight`, do not read; the uploads must follow
@@ -269,7 +280,15 @@ internal impl Renderer
         jobs.precede(prepared.draws, result.uploads)
         jobs.precede(result.uploads, trace)
         jobs.precede(result.places, trace)
-        jobs.precede(prepared.lists, trace)
+        if prepared.tracedShadowPlan.isValid()
+        {
+            jobs.precede(prepared.first[1], trace)
+            jobs.precede(trace, prepared.tracedShadowPlan)
+        }
+        else
+        {
+            jobs.precede(prepared.lists, trace)
+        }
         return result
     }
 }

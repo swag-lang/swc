@@ -2397,23 +2397,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   allocation recovers and device loss is still reported.
 - Related: std.prism.streaming.021, std.prism.streaming.066
 
-### std.prism.streaming.136 — Retry a transient first read of a required HLOD texture
-
-- Evidence: a whole-image read failure immediately leaves the
-  image in its settled Failed state. Restoring the source
-  during the same activation does not issue another read.
-  A child with a required BaseColor image stays hidden even
-  when its geometry is ready. A native fixture restored the
-  file and only recovered after the child was reactivated.
-- Next: fail the first read of a required PNG, restore the same
-  source and keep the child prefetched. Retry a source failure
-  within a bounded policy before making it terminal. Include a
-  permanent read failure and the secondary-texture fallback.
-- Done when: a transient failure no longer prevents a switch
-  during the same activation, and a permanent failure can still
-  leave the current proxy in place.
-- Related: std.prism.streaming.065, std.prism.streaming.092
-
 ### std.prism.streaming.137 — Account for eager meshes when planning streamed classic levels
 
 - Evidence: classic level admission charges already uploaded

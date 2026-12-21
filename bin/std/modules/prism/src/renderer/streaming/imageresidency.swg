@@ -97,7 +97,7 @@ internal impl ImageStreaming
         }
     }
 
-    // Reads ready headers and discards whole images whose loads failed.
+    // Reads ready headers and settles whole images that could not be loaded.
     mtd readDeliveries()
     {
         let capped = .uploads.device != null
@@ -131,8 +131,17 @@ internal impl ImageStreaming
                 let state = .loader.state(image.whole)
                 if state == .Failed or state == .Released
                 {
+                    // A read can recover within this activation. A failed decode is terminal.
+                    let retry = not image.retriedRead and .loader.requestFailure(image.whole).kind == .Read
                     .stop(image)
-                    image.stage = .Failed
+                    if retry
+                    {
+                        .requestWhole(image, retry: true)
+                    }
+                    else
+                    {
+                        image.stage = .Failed
+                    }
                 }
 
             default:

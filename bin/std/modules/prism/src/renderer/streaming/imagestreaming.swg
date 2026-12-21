@@ -146,6 +146,7 @@ internal struct StreamedImage
     head:         Streaming.Request                // Header, level index and metadata, held while levels load.
     headSize:     u64                              // Bytes of the file the level decodes read, to read them again.
     whole:        Streaming.Request                // The whole file, for images that do not stream by level.
+    retriedRead:  bool                             // The current whole load already retried a source failure.
     levels:       LevelIndex                       // Level index, once the header is read.
     tailFirst:    u32                              // Largest level of the tail, read as one request.
     resident:     u32                              // First resident level; `levels.levelCount` before the tail.
@@ -471,9 +472,15 @@ internal impl ImageStreaming
         return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size, profileAsset: image.profileName, profileType: .Texture}
     }
 
-    mtd requestWhole(image: *StreamedImage)
+    mtd requestWhole(image: *StreamedImage, retry = false)
     {
-        image.stage = .Whole
+        image.stage       = .Whole
+        image.retriedRead = retry
+        if retry and not image.backing
+        {
+            .source.reopen(image.path.toString())
+        }
+
         var decode: func||(*Streaming.DecodeContext) fail = func(context: *Streaming.DecodeContext) fail
         {
             try decodeWhole(context)
@@ -481,7 +488,11 @@ internal impl ImageStreaming
 
         if image.cook.enabled
         {
-            reportViewCook(.activity, .Textures, .Queued)
+            // A failed read never started the cook already counted in the queue.
+            if not retry
+            {
+                reportViewCook(.activity, .Textures, .Queued)
+            }
 
             // ImageStreaming waits for its decodes before releasing their shared encoder.
             let cook      = image.cook

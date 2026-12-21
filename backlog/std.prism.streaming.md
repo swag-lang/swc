@@ -923,3 +923,88 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: shared bindings preserve the largest required mip while the
   image keeps the same coverage and budget priority as the one-slot control.
 - Related: std.prism.streaming.001
+
+### std.prism.streaming.008 — Publish light and fog edits without a placement change
+
+- Evidence: `WorldHandoff.publish` returns success on an empty slot packet
+  and an unchanged placement revision, before it copies lights and fog.
+  Direct edits to a light or fog volume update neither signal. A paused
+  placement stream can leave the mirrored world showing the old light
+  indefinitely, even when publication reports success.
+- Next: include light and fog changes in publication dirtiness. Test add,
+  move, replace and remove with no instance changes, with free packets
+  and with a receiver that temporarily holds every available packet.
+- Done when: successful publication delivers the light and fog state
+  independently of geometry, and a blocked publish keeps the latest edits.
+- Related: std.prism.geometry.001, std.prism.streaming.003
+
+### std.prism.streaming.009 — Capture mesh residency plans from the active catalog entries
+
+- Evidence: `MeshPlanner.capture` inspects up to 256 catalog positions per
+  call and submits only after reaching the end. Dormant meshes keep their
+  stable positions. With 64 active primitives in a 64,000-primitive
+  catalog, the snapshot takes at least 250 calls even though
+  `StreamingIndices.items` already contains the compact active set.
+- Next: capture from the active set and validate its generation across
+  partial captures. Keep deterministic priority ties and compare the
+  planned set when a cell enters or leaves during capture.
+- Done when: capture work follows the active count and completed plans
+  include exactly the intended active primitives.
+- Related: std.prism.streaming.003
+
+### std.prism.streaming.010 — Account for committed memory in the cluster page pool
+
+- Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
+  The mesh residency budget and statistics count page payloads instead.
+  A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
+  while contributing only 4 KiB to the budget. A failed first write
+  releases its run but can leave an empty chunk allocated.
+- Next: track committed and payload bytes separately, charge allocations
+  at chunk creation and reclaim an empty chunk after a failed placement.
+  Compare low-budget churn across several partially occupied chunks.
+- Done when: the budget reflects actual allocations, failed placements
+  leave no empty allocations, and residency still preserves fallback
+  geometry under the existing mandatory-tail rules.
+- Related: std.prism.geometry.001, std.prism.streaming.001
+
+### std.prism.streaming.011 — Apply mesh budget changes through service-only streaming
+
+- Evidence: `setMeshMemoryBudget` changes the cap without marking a new
+  mesh plan pending. With the Vulkan scheduler, `streamingNeedsService`
+  checks mesh reads, headers and ready deliveries but omits capture,
+  pending plan work and unapplied results. A settled renderer can report
+  idle as soon as its budget is lowered, leaving finer levels resident
+  until another frame is drawn.
+- Next: lower the budget of a settled Vulkan scene and drive only
+  `serviceStreaming`. Track changed budgets and unfinished replan work
+  until the currently applicable admission and eviction results are applied.
+- Done when: service-only operation retires fine levels down to the new
+  budget, retains the mandatory base and returns idle after settling.
+- Related: std.prism.streaming.003
+
+### std.prism.streaming.012 — Bound slot snapshots while the world handoff is blocked
+
+- Evidence: while the reader holds every ready packet, `WorldHandoff`
+  advances its capture cursor and appends complete slot and deformation
+  snapshots to its held packet. Updating the same 64 slots for 1,200
+  blocked ticks can retain 76,800 snapshots, which the reader then
+  replays before reaching the 64 final slot states.
+- Next: coalesce held payloads by slot and bound the preserved serial range
+  using the existing full-snapshot fallback. Test a stalled receiver,
+  slot reuse, deformation and a subsequent handoff from the recovered mirror.
+- Done when: retained payload and apply work follow distinct changed slots,
+  and the recovered world and its change cursor match the source.
+- Related: std.prism.geometry.001, std.prism.streaming.003
+
+### std.prism.streaming.013 — Retire paged geometry when its last cell deactivates
+
+- Evidence: `setMeshStreamingActive(false)` cancels reads and releases
+  classic levels but leaves resident cluster pages and pending page
+  uploads. Both cluster planners can still admit stale demand because
+  they check pack availability and priority without checking dormancy.
+- Next: deactivate the last cell of a paged mesh while a page is resident
+  and another is uploading. Reject stale publication and demand for the
+  dormant generation, and retire page allocations after their GPU use ends.
+- Done when: the dormant mesh issues no more page reads, sheds its page
+  memory after the fence and streams again correctly on reactivation.
+- Related: std.prism.geometry.006, std.prism.streaming.001

@@ -93,6 +93,8 @@ using Core, Core.Math
     Swag.require(not cells.advanceDetail(0, children, true, 0.125))
     Swag.require(world.instanceCount() == 3 and world.cellFades[0] == -0.5)
     Swag.require(world.cellFades[1] == 0.5 and world.cellFades[2] == 0.5)
+    Swag.require(not RenderWorld.tracesCell(world.cellFades[0]) and RenderWorld.tracesCell(world.cellFades[1]))
+    let detailedRevision = world.placementRevision
     var handoff: WorldHandoff
     Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
     Swag.require(not cells.advanceDetail(0, [2, 1], true, 0.125))
@@ -100,6 +102,8 @@ using Core, Core.Math
     Swag.require(not cells.advanceDetail(0, children, false, 0.0625))
     Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
     Swag.require(mirror.cellFades[0] == -0.25 and mirror.cellFades[2] == 0.25)
+    Swag.require(world.placementRevision != detailedRevision)
+    Swag.require(RenderWorld.tracesCell(mirror.cellFades[0]) and not RenderWorld.tracesCell(mirror.cellFades[2]))
     Swag.require(cells.remove(1) and world.instanceCount() == 1 and world.cellFades[0] == 0)
     expect cells.prefetch(1, placements)
     Swag.require(cells.advanceDetail(0, children, true, 0, 0))

@@ -100,7 +100,7 @@ uint glassHitFlags(TraceHit hit)
     return traceMaterialFlags(tracePrimitive(primitive).z);
 }
 
-vec4 glassReprojection(TraceSurface receiver, vec4 virtualHit, float identity)
+vec4 glassReprojection(TraceSurface receiver, vec4 virtualHit, float identity, uint target)
 {
     if (identity <= 0.0)
         return vec4(0.0);
@@ -113,7 +113,11 @@ vec4 glassReprojection(TraceSurface receiver, vec4 virtualHit, float identity)
         return vec4(0.0);
 
     vec2 motion = (old.xy / old.w + view.jitter.zw) - now.xy / now.w;
-    return vec4(motion * 0.5 * vec2(passParams.xy), encodeGuideDepth(oldReceiver.w), identity);
+    // Keep the 24-bit pane key intact and put a target fingerprint in
+    // the upper seven bits. Exponents 2..253 are finite normal floats.
+    uint tag = target == TraceNone ? 1u : 2u + uint(abs(tracePlacementIdentity(target, false))) % 125u;
+    float key = uintBitsToFloat((tag << 24u) | uint(identity));
+    return vec4(motion * 0.5 * vec2(passParams.xy), encodeGuideDepth(oldReceiver.w), key);
 }
 
 vec4 glassVirtualPoint(TraceSurface receiver, vec3 position)
@@ -197,7 +201,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     if (dot(reflected, receiver.geometric) <= 0.0)
     {
         if (temporal)
-            motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity);
+            motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity, TraceNone);
         return miss;
     }
 
@@ -218,7 +222,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
         (sky ? traceGlassSheet.instance == TraceNone && !hasFilm : (glassHitFlags(target) & TraceSpecularTransmission) != 0u))
     {
         if (temporal)
-            motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity);
+            motion = glassReprojection(receiver, vec4(receiver.position, 1.0), identity, TraceNone);
         return miss;
     }
 
@@ -228,14 +232,14 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     if (temporal && hasFilm && floatBitsToUint(traceInstance(traceGlassFirstFilm.hit.instance * 7u + 6u).w) == 0u)
     {
         vec3 position = start + traceGlassFirstFilm.hit.t * reflected;
-        motion = glassReprojection(receiver, glassVirtualPoint(receiver, position), identity);
+        motion = glassReprojection(receiver, glassVirtualPoint(receiver, position), identity, traceGlassFirstFilm.hit.instance);
     }
 
     vec3 radiance = vec3(0.0);
     if (sky)
     {
         if (temporal && !hasFilm)
-            motion = glassReprojection(receiver, vec4(reflect(reflected, receiver.normal), 0.0), identity);
+            motion = glassReprojection(receiver, vec4(reflect(reflected, receiver.normal), 0.0), identity, TraceNone);
         radiance = traceEnvironmentRadiance(reflected);
     }
     else
@@ -245,7 +249,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
         {
             // Project the virtual image behind the glass. Its motion differs from the pane's,
             // even when the camera and both placements see no change at the center of the pane.
-            motion = glassReprojection(receiver, glassVirtualPoint(receiver, surface.position), identity);
+            motion = glassReprojection(receiver, glassVirtualPoint(receiver, surface.position), identity, target.instance);
         }
         bool shaded = surface.front || (traceMaterialFlags(surface.material) & TraceMaterialDoubleSided) != 0u;
         if (shaded && surface.unlit)

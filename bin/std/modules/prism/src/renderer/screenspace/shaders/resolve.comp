@@ -52,21 +52,30 @@ const vec2 Pattern[8] = vec2[8](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(-0.5, 0.87)
 // The base level's bilinear footprint can straddle two unrelated depth layers.
 // Keep its compatible color premultiplied by support. Rougher mips intentionally
 // integrate across a cone and retain the nearest receiver's depth test.
-vec4 hitHistory(ScreenView view, vec2 uv, float expected, float lod)
+vec4 hitHistory(ScreenView view, vec2 uv, float expected, float lod, out float changing)
 {
+    changing = 0.0;
     if (expected <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
         return vec4(0.0);
     float tolerance = pc.depthTolerance * expected;
     if (lod >= 1.0)
     {
         float depth = sampleTexture(pc.previousDepth, view.samplers.x, uv, 0.0).x;
-        return abs(depth - expected) <= tolerance ? vec4(sampleTexture(pc.lit, view.samplers.y, uv, lod).rgb, 1.0) : vec4(0.0);
+        if (abs(depth - expected) > tolerance)
+            return vec4(0.0);
+        vec4 lit = sampleTexture(pc.lit, view.samplers.y, uv, lod);
+        changing = lit.a;
+        return vec4(lit.rgb, 1.0);
     }
 
     vec4 depths = textureGather(prismTexture2D(historyDepth, pc.previousDepth, view.samplers.x), uv).wzxy;
     bvec4 valid = lessThanEqual(abs(depths - expected), vec4(tolerance));
     if (all(valid))
-        return vec4(sampleTexture(pc.lit, view.samplers.y, uv, lod).rgb, 1.0);
+    {
+        vec4 lit = sampleTexture(pc.lit, view.samplers.y, uv, lod);
+        changing = lit.a;
+        return vec4(lit.rgb, 1.0);
+    }
     if (!any(valid))
         return vec4(0.0);
 
@@ -82,11 +91,15 @@ vec4 hitHistory(ScreenView view, vec2 uv, float expected, float lod)
         ivec2 delta = ivec2(i & 1, i >> 1);
         vec2 weights = mix(1.0 - f, f, vec2(delta));
         ivec2 tap = clamp(base + delta, ivec2(0), size - 1);
-        result += vec4(fetchTexel(pc.lit, tap, 0).rgb, 1.0) * (weights.x * weights.y);
+        vec4 lit = fetchTexel(pc.lit, tap, 0);
+        changing += lit.a * (weights.x * weights.y);
+        result += vec4(lit.rgb, 1.0) * (weights.x * weights.y);
     }
 
     int nearest = (f.x >= 0.5 ? 1 : 0) + (f.y >= 0.5 ? 2 : 0);
-    vec4 coarse = valid[nearest] ? vec4(sampleTexture(pc.lit, view.samplers.y, uv, 1.0).rgb, 1.0) : vec4(0.0);
+    vec4 coarse = valid[nearest] ? sampleTexture(pc.lit, view.samplers.y, uv, 1.0) : vec4(0.0);
+    changing = mix(changing, coarse.a, lod);
+    coarse.a = float(valid[nearest]);
     return mix(result, coarse, lod);
 }
 
@@ -145,6 +158,7 @@ void main()
 
     vec3  radiance  = vec3(0.0);
     float reactiveWeight = 0.0;
+    float reactiveLight = 0.0;
     float hitWeight = 0.0;     // Weights of the hits, tamed.
     float hitDistance = 0.0;   // Weighted distances of the accepted hits.
     float covered   = 0.0;     // Weights of the hits.
@@ -214,6 +228,7 @@ void main()
 #endif
 
         float reactive = 0.0;
+        float changingLight = 0.0;
         float support = probes.a;
         vec3 light = probes.rgb * (support / Pi);
         float distanceToHit = length(hitPosition - position);
@@ -225,11 +240,13 @@ void main()
             float expectedDepth = exp2(hitMotion.z);
             float historyShare = (1.0 - support) * borderFade(previous, 0.05);
             float footprint = distanceToHit * coneTan * focalPixels / max(expectedDepth, 1e-4);
-            vec4 prior = hitHistory(view, previous, expectedDepth, log2(max(footprint, 1.0)));
+            float changing;
+            vec4 prior = hitHistory(view, previous, expectedDepth, log2(max(footprint, 1.0)), changing);
             light += prior.rgb * (historyShare / max(view.exposure.y, 1e-8));
             support += prior.a * historyShare;
 #ifndef INDIRECT_DIFFUSE
             reactive = hitMotion.w;
+            changingLight = changing * (historyShare / max(view.exposure.y, 1e-8));
 #endif
         }
 
@@ -247,6 +264,7 @@ void main()
         hitWeight   += contribution;
         hitDistance += distanceToHit * contribution;
         reactiveWeight += reactive * share;
+        reactiveLight += changingLight * (weight * currentFade * tame);
         covered     += share;
     }
 
@@ -263,5 +281,6 @@ void main()
     // Distances are nonnegative. Use the sign to mark a reflection
     // whose accepted footprint contains a changing view texture.
     float distance = hitWeight > 0.0 ? hitDistance / hitWeight : 0.0;
-    imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(reactiveWeight > 0.2 * covered ? -distance : distance));
+    bool changing = reactiveWeight > 0.2 * covered || reactiveLight > 0.2 * dot(radiance, vec3(0.2126, 0.7152, 0.0722));
+    imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(changing ? -distance : distance));
 }

@@ -10,6 +10,7 @@ PRISM_PUSH_CONSTANTS
     uint placements;
     uint origin;
     uint previousOrigin;
+    uint checkTarget;
     uint cut;
 } pc;
 
@@ -31,6 +32,7 @@ vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current, float depth
         return current;
 
     vec2 position = vec2(cell + glassGridOrigin(pc.origin) - glassGridOrigin(pc.previousOrigin)) + motion.xy;
+    ivec2 previousSize = textureSize(prismTextures2D[nonuniformEXT(pc.previous)], 0);
     ivec2 base = ivec2(floor(position));
     vec2 fraction = fract(position);
     vec4 sum = vec4(0.0);
@@ -39,9 +41,11 @@ vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current, float depth
     {
         ivec2 offset = ivec2(corner & 1u, corner >> 1u);
         ivec2 tap = base + offset;
-        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, size)))
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, previousSize)))
             continue;
-        if (fetchTexel(pc.previousPlacements, tap, 0).x != motion.w)
+        uint oldKey = floatBitsToUint(fetchTexel(pc.previousPlacements, tap, 0).x);
+        uint mask = pc.checkTarget != 0u ? 0xffffffffu : 0xffffffu;
+        if (((oldKey ^ floatBitsToUint(motion.w)) & mask) != 0u)
             continue;
 
         vec4 old = fetchTexel(pc.previous, tap, 0);
@@ -66,7 +70,7 @@ vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current, float depth
         for (int x = -1; x <= 1; x++)
         {
             ivec2 tap = clamp(cell + ivec2(x, y), ivec2(0), size - 1);
-            if (fetchTexel(pc.motion, tap, 0).w != motion.w)
+            if (((floatBitsToUint(fetchTexel(pc.motion, tap, 0).w) ^ floatBitsToUint(motion.w)) & 0xffffffu) != 0u)
                 continue;
             vec4 neighbor = fetchTexel(pc.samples, tap, 0);
             if (neighbor.w >= 0.0)
@@ -78,7 +82,7 @@ vec4 glassHistory(ivec2 cell, ivec2 size, vec4 motion, vec4 current, float depth
                 // opposite sample confirms it, never across a fold of the same pane.
                 ivec2 opposite = 2 * cell - tap;
                 if (any(lessThan(opposite, ivec2(0))) || any(greaterThanEqual(opposite, size)) ||
-                    fetchTexel(pc.motion, opposite, 0).w != motion.w)
+                    ((floatBitsToUint(fetchTexel(pc.motion, opposite, 0).w) ^ floatBitsToUint(motion.w)) & 0xffffffu) != 0u)
                     continue;
                 float back = -fetchTexel(pc.samples, opposite, 0).w;
                 if (back <= 0.0 || abs(depth / other + depth / decodeGuideDepth(back) - 2.0) > 0.004)

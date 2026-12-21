@@ -2582,6 +2582,7 @@ impl Renderer
             }
         }
 
+        let taskCapacity = meshTaskCapacity(.device)
         var buckets: Array!{ClusterCutBucket}
         for head, run in heads
         {
@@ -2612,7 +2613,7 @@ impl Renderer
             // With mesh shaders, every pass of the camera draws the bucket through the task and
             // mesh stages, which read the cut's draws.
             var meshDepth, meshShading, meshGBuffer, meshVisibility = PipelineCache.Missing
-            if .meshFrame
+            if .meshFrame and capacities[run] <= taskCapacity
             {
                 let stages = try .cameraMeshPipelines(depth, shading, gbuffer, visibility)
                 meshDepth      = stages.depth
@@ -3055,7 +3056,7 @@ impl Renderer
         for head, run in heads
         {
             var meshPipeline = PipelineCache.Missing
-            if shadowMeshes
+            if shadowMeshes and capacities[run] <= taskCapacity
             {
                 meshPipeline = try .meshPipelineOfKey(shadowCache.key(head.pipeline))
             }
@@ -3130,9 +3131,10 @@ impl Renderer
                         {
                             let meshBuffers: [3] u32 = [.clusterPages.chunks[chunk].storage.index, 0, 0]
 
+                            let meshPipeline = bucket.capacity <= taskCapacity ? meshPipelines[index] : PipelineCache.Missing
                             culling.shadowBuckets.add({view: cast(u32, view), primitive: caster.primitive, pipeline: caster.pipeline, chunk: chunk,
                                                        position: bucket.slots, arguments: bucket.commands, count: bucket.count, capacity: bucket.capacity,
-                                                       meshRecord: bucket.meshRecord, meshPipeline: meshPipelines[index], meshBuffers: meshBuffers})
+                                                       meshRecord: bucket.meshRecord, meshPipeline: meshPipeline, meshBuffers: meshBuffers})
                         }
                     }
                 }

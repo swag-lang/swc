@@ -226,7 +226,7 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
     let path   = writeWavesDocument(ref files, 144, 0.025)
-    let camera = OrbitCamera{target: {0, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 0.68, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
     let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var world: RenderWorld
     world.extract(ref scene)
@@ -274,6 +274,11 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     Swag.require(covered > 96 * 96 / 2, "the waves do not cover the view: the test shows nothing")
     Swag.require(differ == 0, "the mesh stages draw other pixels than the indexed draws")
     Swag.require(drawn.draws < expected.draws, "the mesh stages do not merge the cluster draws")
+
+    device.caps.maxMeshTaskGroups = 1
+    let split = clusterFrame(device, ref meshed, ref world, camera, target)
+    Swag.require(split.draws > drawn.draws, "the task run was not split at the device limit")
+    Swag.require(split.image.pixels.toSlice() == drawn.image.pixels.toSlice(), "splitting a task run changes its coverage")
     Swag.require(device.stats().validationMessages == 0)
 }
 
@@ -394,6 +399,17 @@ func meshBuckets(renderer: *const Renderer)->u64
         Console.printf("mesh cut: camera %, % buckets, % pixels covered, % draws indexed, % through the mesh stages\n", index, buckets, covered, expected.draws, drawn.draws)
         Swag.require(covered > 0, "the waves are not in view: the test shows nothing")
         Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the mesh stages draw other pixels than the cut's indexed draws")
+
+        let groups = device.meshLimits.maxTaskWorkGroupTotalCount
+        device.meshLimits.maxTaskWorkGroupTotalCount = 1
+        device.describe()
+        Swag.require(device.caps.maxMeshTaskGroups == 1)
+        let bounded = clusterFrame(device, ref meshed, ref world, camera, target)
+        device.meshLimits.maxTaskWorkGroupTotalCount = groups
+        device.describe()
+        Swag.require(meshed.viewState.gpuCulling.clusters and meshBuckets(ref meshed) == 0,
+                     "oversized cluster buckets did not use indexed draws")
+        Swag.require(bounded.image.pixels.toSlice() == expected.image.pixels.toSlice(), "indexed fallback changes the cut's coverage")
     }
 
     Swag.require(device.stats().validationMessages == 0)

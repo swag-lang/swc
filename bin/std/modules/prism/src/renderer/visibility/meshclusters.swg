@@ -234,9 +234,11 @@ impl Renderer
     // them, since they must all place each vertex alike.
     mtd const meshClustersFor(settings: *const RenderSettings)->bool
     {
+        let features = .device.features()
         return settings.meshShaders and
-               .device.features().meshShaders and
-               .device.features().storageBuffers
+               features.meshShaders and
+               features.maxMeshTaskGroups != 0 and
+               features.storageBuffers
     }
 
     // Returns the index in `meshPipelines` of the mesh permutation of pipeline `index` of
@@ -274,9 +276,11 @@ impl Renderer
     // draws through them in every frame where it does, so its depth never mixes the two stages.
     mtd const meshShadowClustersFor(settings: *const RenderSettings)->bool
     {
+        let features = .device.features()
         return settings.meshShaders and
-               .device.features().meshShaders and
-               .device.features().storageBuffers
+               features.meshShaders and
+               features.maxMeshTaskGroups != 0 and
+               features.storageBuffers
     }
 
     // Writes the record of every cluster draw of the frame's opaque draws into the table of frame
@@ -319,7 +323,13 @@ impl Renderer
     }
 }
 
-// Draws the run of cluster draws from `keys[first]` on that take the same mesh pipeline in `pass`
+// Largest bucket that fits in one indirect task draw.
+func meshTaskCapacity(device: IDevice)->u64
+{
+    return cast(u64, device.features().maxMeshTaskGroups) * MeshClusterTable.TaskClusters
+}
+
+// Draws a run of cluster draws from `keys[first]` on that take the same mesh pipeline in `pass`
 // and the same material as one `drawMeshTasks`, and returns how many draws it took.
 //
 // `position` is the position of `keys[first]` in the frame's opaque draws, where the run's first
@@ -333,8 +343,9 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
 
     let material = materialOf(renderer, keys[first])
     let pipeline = pipelineOf(draws, keys[first], pass)
+    let end      = Math.min(keys.count, first + meshTaskCapacity(renderer.device))
     var next     = first + 1
-    while next < keys.count and
+    while next < end and
           pipelineOf(draws, keys[next], pass) == pipeline and
           materialOf(renderer, keys[next]) == material
     {
@@ -351,7 +362,7 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
     push.clusters              = [draws.meshClusters, position, count, renderer.meshClusters.counted.index]
     push.occlusion             = [occlusion.texture, occlusion.sampler, occlusion.levels, occlusion.size]
     commands.setPushConstants(push)
-    commands.drawMeshTasks((count + MeshClusterTable.TaskClusters - 1) / MeshClusterTable.TaskClusters)
+    commands.drawMeshTasks(1 + (count - 1) / MeshClusterTable.TaskClusters)
     return next - first
 }
 

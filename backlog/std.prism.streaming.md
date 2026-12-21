@@ -1559,19 +1559,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   another ticket still needs it.
 - Related: std.prism.streaming.003, std.prism.streaming.043
 
-### std.prism.streaming.055 — Service unsampled texture demand after the last rendered view
+### std.prism.streaming.055 — Service unsampled texture demand and priority edits
 
-- Evidence: frame-boundary streaming can finish planning from
-  the previous view before the new view publishes its demand.
-  `streamingNeedsService` checks loader work and prepared uploads,
-  but never checks whether the latest demand frame was sampled.
-  After one camera change into an already coarse asset, idle can
-  be reported before the texture upgrade is even requested.
-- Next: hold an older, empty plan until a new view has measured
-  demand, then drive service without another draw. Keep the
-  sampling generation pending until its demand is planned.
-- Done when: the new visible detail can arrive from that one
-  view sample and service reaches idle after the work settles.
+- Evidence: a frame can publish new demand after streaming
+  finishes the previous sample. Raising the priority of a
+  partially resident image only changes priorities of existing
+  requests. The service predicate can see neither new input
+  when there is no loader work or prepared upload yet.
+- Next: drive service without another draw after a new camera
+  sample, then after a priority increase with unchanged camera.
+  Track each input until a residency plan processes it.
+- Done when: both changes can request and publish the appropriate
+  detail, and service returns to idle once it settles.
 - Related: std.prism.streaming.003, std.prism.streaming.011
 
 ### std.prism.streaming.056 — Keep prepared textures when the Vulkan transfer queue is full
@@ -1587,3 +1586,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a stable replacement stays prepared across queue
   contention and each change publishes once.
 - Related: std.prism.streaming.003, std.prism.streaming.015
+
+### std.prism.streaming.057 — Report idle for settled streaming without a Vulkan planner
+
+- Evidence: without a streaming scheduler, `streamingNeedsService`
+  reports whether any image or mesh is active. Residency keeps
+  these entries active after their work finishes, so a CPU
+  renderer's service-only loop can keep returning true forever.
+- Next: account for outstanding work and unapplied demand in
+  the synchronous planner path. Service a deferred image and a
+  mesh to completion on the CPU device without further draws.
+- Done when: service returns false after both settle, then
+  resumes for new requests, budget changes or pending deliveries.
+- Related: std.prism.streaming.003, std.prism.streaming.011

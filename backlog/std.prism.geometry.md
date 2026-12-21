@@ -949,3 +949,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both cameras report the expected deformation motion
   independent of drawing order.
 - Related: std.prism.geometry.023, std.prism.geometry.024
+
+### std.prism.geometry.034 — Consume cluster-cut readback once per submitted cut
+
+- Evidence: a slot with only seeded views can pass the feedback
+  length check after its pending view and caster arrays are
+  cleared. When the slot records no new cut, its feedback lengths
+  remain valid and later frames can invalidate and traverse the
+  same global cluster demand buffer again.
+- Next: mark each submitted result consumed after copying.
+  Disable cuts after a seed-only cut in a scene with GPU
+  instance culling still active and count readbacks per slot.
+- Done when: each submitted cut contributes feedback at most
+  once and frames without a cut do no repeated demand readback.
+- Related: std.prism.geometry.006, std.prism.streaming.017

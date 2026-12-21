@@ -2672,3 +2672,32 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: near-plane receivers yield finite positions and
   normal emissive-light evaluation while the sky remains excluded.
 - Related: std.prism.gi.023
+
+### std.prism.gi.075 — Match traced ReSTIR fallback receivers to the visible opaque surface
+
+- Evidence: ReSTIR traces a fresh camera ray when an opaque
+  G-buffer receiver has nonstandard Fresnel reflectance. The
+  ray can stop at an alpha-blended layer in front. The opaque
+  pass then rejects the result's depth and the visible receiver
+  loses direct emissive light when that layer wins the ray.
+- Next: use the known opaque depth to find the required material
+  without accepting intervening blend hits. Compare a nonstandard
+  dielectric behind a blend layer with the same surface alone
+  and a standard-Fresnel control.
+- Done when: the visible opaque receiver gets the same emissive
+  contribution for equivalent lighting, with cutout coverage intact.
+- Related: std.prism.gi.023
+
+### std.prism.gi.076 — Fall back to the scene when a screen hit needs diffuse transmission
+
+- Evidence: `gatherScreenTrace` accepts a fully diffuse-transmitting
+  surface whose compact G-buffer albedo is zero. The reconstructed
+  hit has zero diffuse transmission too. Without hardware ray
+  queries, this shortcut can replace a software BVH hit that
+  would carry the panel's backlighting into the gather.
+- Next: identify diffuse transmitters that need a full material
+  hit and let the scene traversal shade them. Compare a backlit
+  panel with the screen shortcut enabled and disabled.
+- Done when: equivalent screen-visible and off-screen panels
+  retain the same transmitted contribution on the software path.
+- Related: std.prism.gi.019, std.prism.gi.027

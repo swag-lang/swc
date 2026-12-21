@@ -1258,8 +1258,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage with CPU selection before and after the merge.
 - Done when: accepted resident pages draw and pick before the
   classic merge completes, cast shadows where eligible, and
-  classic draws still wait for
-  their own data.
+  classic draws still wait for their own data.
 - Related: std.prism.geometry.021
 
 ### std.prism.geometry.065 — Validate early mesh pages against an initialized stream layout
@@ -1293,3 +1292,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   pipelines, and the task stage still rejects it when the
   material is single-sided.
 - Related: std.prism.geometry.026, std.prism.021
+
+### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
+
+- Evidence: a tiled pick submits only the picking pass, but
+  it prepares opaque, depth and visibility pipelines through
+  the regular draw path. This can compile unused variants on
+  the first click, such as a separate visibility pipeline the
+  displayed view produced through its G-buffer instead.
+- Next: profile the first pick in a view with integrated
+  visibility and resident geometry. Keep its LOD and coverage
+  decisions while resolving only the pipelines the tiled pick
+  submits.
+- Done when: an on-demand pick never compiles a different
+  draw pass, returns the same hit and leaves the full frame
+  path with picking output working.
+- Related: std.prism.geometry.035, std.prism.021

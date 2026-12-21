@@ -209,3 +209,18 @@ Correctness and performance work centered on GLSL, including material sampling, 
   permutation is reported, and a successful resolve still
   takes over normally.
 - Related: std.prism.021
+
+### std.prism.shaders.074 — Retain neutral materials after a specialized cook fails
+
+- Evidence: when a deferred exact material cook fails, the
+  readiness check raises before the renderer can reuse the
+  neutral pipeline. A mesh that was already drawing with the
+  neutral material can then stop the entire interactive frame.
+- Next: render an opaque mesh with a working neutral pipeline,
+  then inject a failure in its specialized forward cook.
+  Keep reporting the cook error, and distinguish interactive
+  fallback from callers that require exact shading.
+- Done when: the interactive view keeps presenting that mesh
+  as the camera moves, exact rendering still reports the
+  failure and fatal device failures remain visible to callers.
+- Related: std.prism.shaders.073, std.prism.021

@@ -126,11 +126,27 @@ impl EmissiveLighting
         .restart()
     }
 
+    // Only reduce the emitter grid when a plane would exceed the device range.
+    func gridSize(width, height: u32, limit: u64)->[2] u32
+    {
+        let pixels = cast(u64, width) * height
+        let budget = limit / SurfaceBytes
+        if limit == 0 or pixels <= budget
+        {
+            return [width, height]
+        }
+
+        let scale = Math.sqrt(cast(f64, budget) / cast(f64, pixels))
+        let columns = Math.clamp(cast(u64, width * scale), 1, budget)
+        let rows    = Math.clamp(cast(u64, height * scale), 1, budget / columns)
+        return [cast(u32, columns), cast(u32, rows)]
+    }
+
     // Resizes the bank this frame writes, leaving the bank it reads intact.
     mtd prepare(device: IDevice, width, height: u32) fail
     {
-        let size: [2] u32 = [width, height]
-        let pixels        = cast(u64, width) * height
+        let size          = gridSize(width, height, device.features().maxStorageBufferBytes)
+        let pixels        = cast(u64, size[0]) * size[1]
         let next          = ref .history[1 - .current]
         if pixels > next.capacity
         {
@@ -226,6 +242,12 @@ impl EmissiveLighting
 
     // Returns the light the forward pass reads, in the buffer table.
     mtd const radianceEntry()->u32 => .radiance.entry.index
+
+    mtd const radianceExtent()->u32
+    {
+        let size = .history[.current].size
+        return size[0] | (size[1] << 16)
+    }
 
     // Forgets the history: the next frame starts without reuse from the previous one.
     mtd restart()

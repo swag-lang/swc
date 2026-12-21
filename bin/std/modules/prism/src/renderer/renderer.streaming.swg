@@ -258,7 +258,7 @@ internal impl Renderer
             preparation.reflects = frame.screenSpace and try renderer.prepareReflectionTracing(world, deref uniforms, toLight, preparation.emissive or preparation.traces, frame.width, frame.height)
             if preparation.emissive
             {
-                uniforms.emissiveLighting = [renderer.emissiveLighting.radianceEntry(), frame.width, 0, 0]
+                uniforms.emissiveLighting = [renderer.emissiveLighting.radianceEntry(), renderer.emissiveLighting.radianceExtent(), 0, 0]
             }
         })
 

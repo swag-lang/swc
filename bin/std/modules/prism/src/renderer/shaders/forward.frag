@@ -112,9 +112,28 @@ vec3 emissiveLight(vec3 position)
     if (emissiveLighting.x == 0u)
         return vec3(0.0);
 
-    uvec2 pixel    = uvec2(gl_FragCoord.xy);
-    vec4  texel    = prismBuffer(emissiveRadiances, emissiveLighting.x).texels[pixel.y * emissiveLighting.y + pixel.x];
+    uvec2 grid = uvec2(emissiveLighting.y & 65535u, emissiveLighting.y >> 16u);
     float distance = length(position - cameraPosition.xyz);
+    if (any(notEqual(grid, uvec2(viewport.xy))))
+    {
+        // Reconstruct from the supported plane without mixing unrelated depths.
+        vec2 point = gl_FragCoord.xy * vec2(grid) / viewport.xy - 0.5;
+        ivec2 base = ivec2(floor(point));
+        vec2 phase = fract(point);
+        vec4 sum = vec4(0.0);
+        for (int i = 0; i < 4; ++i)
+        {
+            ivec2 delta = ivec2(i & 1, i >> 1);
+            uvec2 tap = uvec2(clamp(base + delta, ivec2(0), ivec2(grid) - 1));
+            vec4 value = prismBuffer(emissiveRadiances, emissiveLighting.x).texels[tap.y * grid.x + tap.x];
+            vec2 weights = mix(1.0 - phase, phase, vec2(delta));
+            if (abs(value.w - distance) <= 0.02 * distance)
+                sum += vec4(value.rgb, 1.0) * (weights.x * weights.y);
+        }
+        return sum.rgb / max(sum.a, 1e-6);
+    }
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    vec4 texel = prismBuffer(emissiveRadiances, emissiveLighting.x).texels[pixel.y * grid.x + pixel.x];
     return abs(texel.w - distance) <= 0.02 * distance ? texel.rgb : vec3(0.0);
 }
 #endif

@@ -360,10 +360,7 @@ internal impl Renderer
     // traced scene holds emissive triangles.
     mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameRecord, jitter: Vector2, toLight: Vector3, width, height: u32)->bool fail
     {
-        // Each descriptor names a plane of at most 16 bytes per pixel.
-        // On larger views let probe tracing sample the emitters directly.
-        let limit = .device.features().maxStorageBufferBytes
-        if not .tracesEmissive() or (limit != 0 and cast(u64, width) * height > limit / EmissiveLighting.SurfaceBytes)
+        if not .tracesEmissive()
         {
             .emissiveLighting.restart()
             return false

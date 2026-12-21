@@ -2605,37 +2605,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   progresses across the fade.
 - Related: std.prism.geometry.027, std.prism.gi.030
 
-### std.prism.gi.091 — Preserve emissive lighting when ReSTIR exceeds a device's buffer range
-
-- Evidence: the renderer disables the entire emissive pass
-  when a 16-byte-per-pixel plane exceeds the storage descriptor
-  range. A device with a 128 MiB range can render the pass at
-  3840 × 2160 but loses it at 4096 × 2160. The expected fallback
-  needs probe GI, which is independently optional.
-- Next: cross the descriptor boundary in a scene lit only by
-  an off-camera emissive panel with probe GI disabled. Keep
-  a supported ReSTIR path using smaller ranges or a reduced
-  sampling grid and compare with the probe-enabled control.
-- Done when: lighting survives the resolution change, every
-  descriptor stays in range and emissive light is counted once.
-- Related: std.prism.gi.023, std.prism.gi.045
-
-### std.prism.gi.092 — Respond to emissive color changes with sparse ReSTIR support
-
-- Evidence: the color-change clamp requires four observations
-  in one filter pass. At an image corner all nonzero taps
-  fail the opposite-pixel extent check. The pixel gets only
-  its own sample every other frame, so the 32-sample history
-  can retain about half its old color after 44 displayed frames.
-  Thin receivers can also fall below the support threshold.
-- Next: change the uniform lighting to an equal-luminance
-  color and compare a rough wall at the corner and center
-  and a thin strip. Combine sparse observations across time
-  or give sparse histories an appropriate limit.
-- Done when: sparse receivers lose the outgoing color promptly
-  and retain effective denoising when lighting is steady.
-- Related: std.prism.gi.023, std.prism.gi.044
-
 ### std.prism.gi.094 — Reproject glossy-glass history across crop size changes
 
 - Evidence: glossy-glass reflection history tracks the crop's

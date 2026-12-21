@@ -19,7 +19,7 @@ struct FrameRecord
     vec4 viewport;           // Scene color width and height, mean extent of the transmission source, level bias of the material maps.
     uvec4 screenTextures;    // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none (std.prism.023).
     uvec4 contactShadows;    // Contact visibility texture, directional-light slot, traced-shadow flag, then the final gather's temporal state descriptor.
-    uvec4 emissiveLighting;  // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
+    uvec4 emissiveLighting;  // Entry of the emissive radiance of each pixel, zero for none, then the grid width and height in 16 bits each.
     uvec4 indirectOcclusion; // Transparent visibility texture, sampler and near-field reach in float bits.
     uvec4 glassTextures;     // Reflection texture, roughness limit in float bits, packed origin and full grid size.
     uvec4 glassExit;         // Refraction texture, sampler, packed origin and strength.

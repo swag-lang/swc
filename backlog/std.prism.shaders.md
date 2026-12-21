@@ -242,3 +242,23 @@ Correctness and performance work centered on GLSL, including material sampling, 
   and each effect transitions to its prepared pipeline without
   a blank frame.
 - Related: std.prism.shaders.080, std.prism.shadows.012
+
+### std.prism.shaders.082 — Keep forward draws while enabling visibility capture
+
+- Evidence: a live view can enable the visibility buffer as
+  soon as settings and device features permit it. Draw
+  preparation then requires a new capture pipeline and skips
+  the existing classic draw while that pipeline is pending.
+  A native Release test on Vulkan lavapipe rendered a resident
+  cube with forward shading, held the cook queues and enabled
+  visibility capture. The center pixel reverted to the clear
+  color and showed the cube again once the capture pipeline
+  was ready.
+- Next: keep a compatible forward and depth route until the
+  visibility capture variants are drawable. Repeat the toggle
+  with GPU culling and in a view that uses the visibility
+  attachment of the G-buffer.
+- Done when: enabling visibility capture preserves draw
+  coverage and depth in each route without waiting for a cook
+  on the frame thread.
+- Related: std.prism.geometry.083, std.prism.geometry.087

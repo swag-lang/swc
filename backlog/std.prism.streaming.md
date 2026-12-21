@@ -1662,22 +1662,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   exceed the allowance to make progress.
 - Related: std.prism.streaming.056, std.prism.streaming.059
 
-### std.prism.streaming.067 — Keep recent mesh levels when ranked requests leave room
-
-- Evidence: the fast mesh residency plan reserves room for recent
-  resident levels. When that plan exceeds the budget, the ranked
-  pass starts from proxies and only lists levels still in demand.
-  With 8 MiB left after the proxies, a 12 MiB requested level is
-  skipped and an unexpired 2 MiB retained level can be released
-  even though the full 8 MiB remains available.
-- Next: exercise this pair after the camera leaves the smaller
-  mesh's fine level. Give unexpired resident levels the space
-  left by ranked demand without scheduling reads for retention.
-- Done when: the recent level survives and the camera can return
-  to it without a reread, while a fitting in-demand upgrade can
-  still use the same space.
-- Related: std.prism.streaming.035
-
 ### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
 
 - Evidence: the background classic mesh planner captures the

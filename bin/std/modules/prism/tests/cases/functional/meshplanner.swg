@@ -63,3 +63,35 @@ using Core
         previous = entry.index
     }
 }
+
+// A requested level that cannot fit leaves room for a recent resident level.
+// If the requested level does fit, it takes precedence over that retained level.
+#test
+{
+    var large:  [2] MeshPlanLevel = [{bytes: 12}, {bytes: 4, error: 2}]
+    let small:  [2] MeshPlanLevel = [{bytes: 2}, {bytes: 4, error: 2}]
+    var meshes: [2] MeshPlanEntry = [
+        {stage: .Levels, seen: true, proxy: 1, resident: 1, drawn: 1, keep: 1, scale: 1,    priority: 1},
+        {stage: .Levels, seen: true, proxy: 1, resident: 0, drawn: 1, keep: 0, scale: 0.25, priority: 1}]
+    meshes[0].levels = large
+    meshes[1].levels = small
+    var scratch: MeshPlanScratch
+
+    let available = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
+    Swag.require(available == 6 and meshes[0].target == 1 and meshes[1].target == 0)
+    Swag.require(meshes[1].needed == 1 and meshes[1].keepAge == 1)
+
+    large[0].bytes = 8
+    let used = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
+    Swag.require(used == 0 and meshes[0].target == 0 and meshes[1].target == 1)
+
+    large[0].bytes    = 12
+    meshes[1].keepAge = MeshStreaming.RetainedPlans
+    let expired = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
+    Swag.require(expired == 8 and meshes[0].target == 1 and meshes[1].target == 1)
+
+    meshes[1].keep     = 0
+    meshes[1].resident = 1
+    let missing = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
+    Swag.require(missing == 8 and meshes[1].target == 1)
+}

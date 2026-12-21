@@ -116,6 +116,30 @@ impl MeshPlanScratch
             }
         }
 
+        // Unused room can keep a recent resident level even when a requested one did not fit.
+        for index in active where meshes[index].levels.count
+        {
+            if not room
+            {
+                break
+            }
+
+            let streamed = ref meshes[index]
+            let retained = Math.max(streamed.keep, streamed.resident)
+            while streamed.target > retained
+            {
+                let finer = streamed.target - 1
+                let bytes = streamed.levels[finer].bytes
+                if bytes > room
+                {
+                    break
+                }
+
+                streamed.target = finer
+                room -= bytes
+            }
+        }
+
         return room
     }
 }

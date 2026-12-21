@@ -175,6 +175,12 @@ func meshLevelPriority!{T}(streamed: *const T, level: u32, levelError, shadowErr
 // it: the finest level it needs.
 func wantedMeshLevel!{T}(streamed: *const T, levelError, shadowError: f32)->u32
 {
+    // A flat simplification can have no position error and still lose authored detail.
+    if streamed.seen and streamed.scale > 0 and levelError == 0
+    {
+        return 0
+    }
+
     var level = cast(u32, streamed.levels.count - 1)
     while level and (streamed.levels[level].error * streamed.scale > levelError or streamed.levels[level].error * streamed.shadow > shadowError)
     {

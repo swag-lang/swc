@@ -1013,13 +1013,17 @@ products.
   [`FSCTL_READ_USN_JOURNAL`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal),
   but both need a volume handle that only an elevated process can open.
 - Next: bind the two controls and their record versions in `win32`, then define a portable
-  enumeration and change-cursor contract that app.scope.files.003 consumes. Decide between a
-  minimal Windows service that owns the volume handles and serves records to Scope over a local
-  pipe, and an elevation prompt; keep folder walking plus `Core.Directory.Watcher` as the path
-  without privilege and for FAT and exFAT volumes.
+  enumeration and change-cursor contract that app.scope.files.003 consumes. Read the volumes
+  through a minimal Windows service installed once with consent and configured to start on
+  demand: Scope starts it when it opens, receives records over a local pipe restricted to the
+  interactive user, and the service stops once no client remains. Its access rule lets that
+  user start it without an elevation prompt. Keep folder walking, folder modification times and
+  `Core.Directory.Watcher` as the path without the service and for FAT and exFAT volumes.
 - Done when: an NTFS volume of one million entries enumerates in a few seconds, changes made
   while Scope was closed are replayed from the stored cursor, a journal reset or wrap is reported
-  so the caller rescans, and an unprivileged Scope still works through the fallback path.
+  so the caller rescans, no process of the service remains while Scope is closed, launching Scope
+  shows no elevation prompt after installation, and an unprivileged Scope still works through the
+  fallback path.
 - Related: app.scope.files.001, app.scope.files.003, platform.portability.109
 
 ### platform.portability.109 — Watch whole Linux file systems without per-folder watches

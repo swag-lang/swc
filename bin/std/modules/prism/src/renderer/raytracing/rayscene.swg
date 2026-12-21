@@ -1307,7 +1307,7 @@ internal impl RayScene
     // Gives ready proxies one target frame interval to accumulate, then publishes them within
     // the service window. Departures and the last proxies on their way can publish immediately.
     // After publication, `entered` and `left` list the primitives added and removed.
-    mtd update(device: IDevice, last: bool = false, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
+    mtd update(device: IDevice, moreComing: maybe func||()->bool = null, asyncTransfer: bool = false, profile: maybe *ProfileSnapshot = null, budget: StreamingFrameBudget = {})->bool fail
     {
         .reapRetired()
         var clock: Time.Stopwatch
@@ -1319,8 +1319,13 @@ internal impl RayScene
 
         .entered.clear()
         .left.clear()
-        let ready = not .staged.isEmpty() and not .staged[0].work.isPending()
-        if not ready
+        var first = 0_u64
+        while first < .staged.count and .staged[first].work.isPending()
+        {
+            first += 1
+        }
+
+        if first == .staged.count
         {
             .readySinceNs = 0
             if .leaving.isEmpty()
@@ -1328,14 +1333,15 @@ internal impl RayScene
                 return false
             }
         }
-        else if not last and .leaving.isEmpty() and budget.startNs
+        else if .leaving.isEmpty() and budget.startNs
         {
             if not .readySinceNs
             {
                 .readySinceNs = budget.startNs
             }
 
-            if cast(f64, budget.startNs - .readySinceNs) < budget.frameNs
+            if cast(f64, budget.startNs - .readySinceNs) < budget.frameNs and
+               (not moreComing or moreComing())
             {
                 return false
             }
@@ -1352,27 +1358,32 @@ internal impl RayScene
             .remove(primitive)
         }
 
-        // Keep arrival order and give each atomic proxy a chance to make progress.
-        var taken   = 0_u64
-        var counted = 0_u64
-        while taken < .staged.count and not .staged[taken].work.isPending()
+        // Keep the relative order of ready proxies. A pending hierarchy does not
+        // hold up another primitive, and the budget admits at least one ready proxy.
+        var admitted  = false
+        var readyLeft = false
+        var kept      = first
+        for index in first until .staged.count
         {
-            if taken and not budget.hasRoom()
+            let proxy   = .staged[index]
+            let pending = proxy.work.isPending()
+            if pending or (admitted and not budget.hasRoom())
             {
-                break
+                .staged[kept] = proxy
+                kept += 1
+                readyLeft = readyLeft or not pending
+                continue
             }
 
-            let proxy = .staged[taken]
-            counted += proxy.counted
+            .stagedTriangles -= proxy.counted
             .insert(proxy)
             Memory.delete(proxy)
-            taken += 1
+            admitted = true
         }
 
-        .staged.removeAtOrdered(0, taken)
+        .staged.removeAtOrdered(kept, .staged.count - kept)
         .leaving.clear()
-        .stagedTriangles -= counted
-        if .staged.isEmpty() or .staged[0].work.isPending()
+        if not readyLeft
         {
             .readySinceNs = 0
         }

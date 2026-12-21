@@ -823,6 +823,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Geometry uploads count payload bytes and advance large meshes in pieces. Proxy workers convert
   snapshots of the source geometry. CPU array growth, compaction and these snapshots can still
   move a large amount of data on the frame thread.
+- Windows High cold scooter route at `2beef33551`, without capture or Vulkan validation:
+  383 measured frames at 26.6 fps, 65.6 ms at p99 and a 106.2 ms maximum.
+  One `traced scene update` call occupied the Prism Device thread for 47.3 ms.
+  The longer transfer events span asynchronous work. Attribute the CPU time to
+  proxy insertion, compaction, and snapshot preparation before changing the budgets.
 - Texture preparation: Vulkan creates streamed images and views on a device executor. The render
   thread admits bounded batches of ready replacements. Retirement waits for the GPU timeline and
   sends native destruction back to the executor. Across three paced lavapipe runs of all 405
@@ -2227,36 +2232,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   reclaimed or remains within its budget.
 - Related: std.prism.streaming.038, std.prism.streaming.099
 
-### std.prism.streaming.122 — Publish ready traced proxies past an unrelated build
-
-- Evidence: `RayScene.update` starts a batch only when its
-  first staged proxy is ready and consumes only the ready
-  prefix. A long hierarchy build at the front keeps later
-  completed proxies absent from tracing, even when their
-  raster meshes already draw.
-- Next: hold one staged hierarchy build and finish an
-  independent blocker behind it. Admit bounded ready work
-  without changing which staged version owns each primitive.
-- Done when: the blocker enters the traced scene while the
-  unrelated build is held, and the held proxy still enters
-  once it finishes.
-- Related: std.prism.streaming.050, std.prism.streaming.097
-
-### std.prism.streaming.123 — Skip the active mesh scan when no proxy batch can publish
-
-- Evidence: every eligible streaming tick calls
-  `MeshStreaming.proxiesComing` before `RayScene.update`
-  checks whether a batch is ready. A settled streamed scene
-  keeps its meshes active. The check walks the entire active
-  list on frames that have no proxy publication to schedule.
-- Next: profile a settled scene with increasing counts of
-  active traced meshes. Evaluate whether this is the last
-  arrival only when it can change the batch decision, and
-  keep retired worker cleanup on its current service path.
-- Done when: idle traced-scene updates avoid the full mesh
-  scan and the final ready batch still publishes promptly.
-- Related: std.prism.streaming.003, std.prism.streaming.122
-
 ### std.prism.streaming.124 — Share cold mesh cooks across equivalent geometry recipes
 
 - Evidence: two deferred primitives can share the same accessors
@@ -2478,6 +2453,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   awaiting drawable geometry, which cannot identify whether
   individual hedge and pavement primitives are awaiting their
   first draw or losing an already drawn representation.
+- A repeat of the cold scooter route on Windows High at `dad182ba09`
+  completed under Vulkan validation and SwagCapture. The sampled
+  peak was 657 of 1136 meshes awaiting drawable geometry, and
+  the recording still shows missing road and facade sections.
+  A separate run without capture or Vulkan validation at
+  `2beef33551` peaked at 500 of 1150 and ended at 0 of 147.
 - Next: trace the first submitted draw and each subsequent
   change of representation by primitive for the left hedge
   and nearby pavement. Compare identical camera poses and

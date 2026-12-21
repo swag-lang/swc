@@ -2089,9 +2089,10 @@ internal impl Renderer
             }
         }
 
-        let last     = .meshStreaming and not .meshStreaming.proxiesComing()
-        let updating = .frameProfiler.beginJob("traced scene update")
-        let changed  = try .rayScene.update(.device, last, .streamScheduler != null, .profileCapture, budget)
+        let streaming  = .meshStreaming
+        let moreComing = func|streaming|()->bool => not streaming or streaming.proxiesComing()
+        let updating   = .frameProfiler.beginJob("traced scene update")
+        let changed    = try .rayScene.update(.device, moreComing, .streamScheduler != null, .profileCapture, budget)
         .frameProfiler.endJob(updating)
         if not changed or not .rayStructures.isBuilt()
         {

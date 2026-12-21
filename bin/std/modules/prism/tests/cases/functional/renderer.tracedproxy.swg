@@ -121,6 +121,61 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     Swag.require(not changed and traced.retired.isEmpty())
 }
 
+// A pending hierarchy does not prevent an independent proxy from becoming a traced blocker.
+// When the worker finishes, its staged proxy can still enter the same scene.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 1)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.globalIllumination.enabled = true
+    expect renderer.upload(ref scene)
+    let traced = ref renderer.rayScene
+
+    var gate: Sync.Event
+    gate.init()
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    defer gate.signal()
+
+    let small = sphereStreams(1)
+    let view  = small.streams.view(small.indices.toSlice())
+    traced.stage(0, view, 0)
+    traced.awaitStaged()
+    let held = traced.staged[0]
+    held.work.submit(func|ref gate|()
+    {
+        discard expect gate.waitFor(Time.Duration.fromSeconds(60))
+    },
+                     executor: ref executor)
+
+    var checked = 0_u32
+    let moreComing = func|ref checked|()->bool
+    {
+        checked += 1
+        return false
+    }
+    let budget = StreamingFrameBudget{startNs: 10_000_000, frameNs: 16_000_000}
+    Swag.require(not expect traced.update(gpu, moreComing, budget: budget))
+    Swag.require(checked == 0, "an update without ready work scanned for incoming proxies")
+
+    traced.stage(1, view, 0)
+    traced.staged[1].work.wait()
+    Swag.require(expect traced.update(gpu, moreComing, budget: budget))
+    Swag.require(held.work.isPending() and traced.staged.count == 1 and traced.staged[0] == held)
+    Swag.require(traced.entered.count == 1 and traced.entered[0] == 1 and traced.primitives[1].triangleCount > 0)
+
+    gate.signal()
+    held.work.wait()
+    Swag.require(expect traced.update(gpu))
+    Swag.require(traced.entered.count == 1 and traced.entered[0] == 0 and traced.primitives[0].triangleCount > 0)
+    Swag.require(traced.staged.isEmpty() and traced.stagedTriangles == 0 and traced.stats().proxies == 2)
+}
+
 // Ready proxies enter the traced scene together after the coalescing interval. A primitive staged again
 // is replaced, one withdrawn leaves, and once departed proxies hold as many triangles as the
 // live ones the arrays are compacted, every live proxy keeping the same geometry. Nothing staged,
@@ -223,7 +278,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     // The last proxy on its way enters without waiting for its batch.
     traced.stage(3, small.streams.view(small.indices.toSlice()), 0)
     traced.awaitStaged()
-    Swag.require(expect traced.update(gpu, true), "the last proxy waited for its batch")
+    Swag.require(expect traced.update(gpu, func||()->bool => false), "the last proxy waited for its batch")
     Swag.require(traced.entered.count == 1 and traced.entered[0] == 3 and traced.stats().proxies == 3)
 
     // A staged proxy withdrawn before its update never enters.
@@ -254,19 +309,19 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     let oldNodes = traced.blasNodeArray.buffer
     device.bufferQuota = 0
     var denied: Swag.Error
-    discard catch traced.update(gpu, true) into denied
+    discard catch traced.update(gpu, func||()->bool => false) into denied
     Swag.require(not denied.isEmpty() and traced.pendingUpload and traced.revision == 0)
     Swag.require(traced.blasNodeArray.buffer == oldNodes)
 
     traced.stage(1, proxy.streams.view(proxy.indices.toSlice()), 0)
     traced.awaitStaged()
     device.bufferQuota = Swag.U32.Max
-    Swag.require(expect traced.update(gpu, true))
+    Swag.require(expect traced.update(gpu, func||()->bool => false))
     Swag.require(traced.entered.count == 1 and traced.entered[0] == 0 and traced.revision == 1)
     expect hardware.publishProxies(gpu, traced)
     Swag.require(hardware.bottoms[0].isValid())
 
-    Swag.require(expect traced.update(gpu, true))
+    Swag.require(expect traced.update(gpu, func||()->bool => false))
     device.bufferQuota = 1
     catch hardware.publishProxies(gpu, traced) into denied
     Swag.require(not denied.isEmpty() and hardware.pendingProxies)

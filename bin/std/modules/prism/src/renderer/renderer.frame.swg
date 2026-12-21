@@ -109,7 +109,8 @@ impl Renderer
         .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, height)
         .expandClusterDraws(world, projection)
-        try .prepareDraws(world, eye, (camera.target - eye).normalized(), picking: true, screenSpace: false, advanceLevels: false)
+        try .prepareDraws(world, eye, (camera.target - eye).normalized(), TileSize, TileSize,
+                          picking: true, screenSpace: false, advanceLevels: false)
         try .preparePickingTarget(TileSize, TileSize)
         try .uploadDrawTable(world)
         try .deformation.uploadFrame(.device, world)

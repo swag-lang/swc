@@ -1108,26 +1108,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   assigning the same tolerance again leaves the pages reusable.
 - Related: std.prism.geometry.027, std.prism.geometry.041
 
-### std.prism.geometry.055 — Keep visibility buffers within the device storage range
-
-- Evidence: the hybrid raster path enables compute rasterization
-  without checking its buffer descriptor ranges. Its hit
-  buffer alone requires eight bytes per pixel, or 253.125 MiB
-  at 7680 × 4320. The hardware capture path also resolves
-  through a decoded buffer of 16 bytes per pixel and per-group
-  tile lists. The decoded buffer grows from 126.56 MiB at
-  3840 × 2160 to 135 MiB at 4096 × 2160, which no longer fits
-  a 128 MiB storage descriptor even with hybrid raster off.
-- Next: inject a 128 MiB range and exercise 8K with geometry
-  eligible for hybrid raster. Then resize a drawn, hardware-only
-  visibility view across the decoded-buffer limit. Check hit,
-  tail, decoded and list ranges before selecting the raster and
-  resolve routes. Keep forward coverage if neither visibility
-  route can fit, or use bounded buffer ranges.
-- Done when: both cases keep coverage with valid bindings and
-  smaller supported views keep their selected visibility path.
-- Related: std.prism.geometry.008, std.prism.geometry.048
-
 ### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
 
 - Evidence: the renderer builds its primitive eligibility table

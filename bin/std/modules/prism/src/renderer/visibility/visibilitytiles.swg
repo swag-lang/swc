@@ -84,6 +84,23 @@ impl VisibilityTiles
     // Pixels of a side of a tile.
     const TileSize = 8_u32
 
+    const DecodedBytes = 16_u64
+
+    func tilesAlong(length: u32)->u32 => length / TileSize + cast(u32, length % TileSize != 0)
+
+    // The full tile lists are at least as large as their masks. Check all three descriptor
+    // ranges before choosing the resolve. Divide first so even a maximally sized view is safe.
+    func fits(width, height: u32, groups, limit: u64)->bool
+    {
+        if cast(u64, width) * height > limit / DecodedBytes
+        {
+            return false
+        }
+
+        let tiles = cast(u64, tilesAlong(width)) * tilesAlong(height)
+        return not groups or (groups <= limit / 16 and tiles <= limit / #sizeof(u32) / groups)
+    }
+
     // Invocations of a group of the clear and the list.
     const GroupSize = 64_u32
 
@@ -312,15 +329,14 @@ impl Renderer
         }
 
         try .visibilityTiles.preparePipelines(.device)
-        let size = VisibilityTiles.TileSize
         var result: VisibilityTileFrame
         result.width       = width
         result.height      = height
-        result.tilesPerRow = (width + size - 1) / size
-        result.tiles       = result.tilesPerRow * ((height + size - 1) / size)
+        result.tilesPerRow = VisibilityTiles.tilesAlong(width)
+        result.tiles       = result.tilesPerRow * VisibilityTiles.tilesAlong(height)
         result.maskWords   = (groups + 31) / 32
         result.groups      = groups
-        result.decoded     = graph.createBuffer("visibility decoded", {size: cast(u64, width) * height * 16, usage: .Storage})
+        result.decoded     = graph.createBuffer("visibility decoded", {size: cast(u64, width) * height * VisibilityTiles.DecodedBytes, usage: .Storage})
         result.masks       = graph.createBuffer("visibility tile masks", {size: cast(u64, result.tiles) * result.maskWords * #sizeof(u32), usage: .Storage})
         result.lists       = graph.createBuffer("visibility tile lists", {size: cast(u64, result.tiles) * groups * #sizeof(u32), usage: .Storage})
         result.arguments   = graph.createBuffer("visibility tile draws", {size: cast(u64, groups) * 16, usage: .Storage | .Indirect})

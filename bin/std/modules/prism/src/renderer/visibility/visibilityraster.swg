@@ -366,6 +366,18 @@ impl VisibilityRaster
         .bucketChunk = cast(u32, .chunkWords.count)
         .buckets     = buckets
 
+        let range = device.features().maxStorageBufferBytes
+        // Every word table is padded to a whole Vector4 for its descriptor.
+        let words = Math.max(.chunkWords.count, Math.max(.workWords.count, .maskedWords.count))
+        if (words + 3) / 4 > range / #sizeof(Vector4) or
+           tailBytesOf(.tailCapacity, buckets, .meshTailWords) > range or
+           (.secondTailCapacity and tailBytesOf(.secondTailCapacity, buckets, .meshTailWords) > range) or
+           DispatchBytes > range
+        {
+            .active = false
+            return
+        }
+
         func upload(array: *ElementArray, device: IDevice, words: *Array!{u32}) fail
         {
             while words.count % 4 or words.isEmpty()

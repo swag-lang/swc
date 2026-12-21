@@ -70,7 +70,8 @@ struct RecordingDevice
     waited:         u32                            // Waits that had to block.
     memory:         Prism.DeviceMemory             // What [[Prism.IDevice.memoryStatus]] reads; one heap of 8 GiB until a test sets it.
     featureSet:     Prism.DeviceFeatures = {name: "recording", compute: true,
-                                            storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
+                                            storageBuffers: true, maxStorageBufferBytes: Swag.U32.Max,
+                                            indirect: true, timestamps: true, asyncCompute: true,
                                             transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
                                             maxBindlessSamplers: 64, maxBindlessBuffers: 1024,
                                             storageTextures: true, rayQuery: true, volumeTextures: true, arrayTextures: true,

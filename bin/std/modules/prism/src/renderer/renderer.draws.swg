@@ -81,7 +81,7 @@ internal impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, picking: bool, screenSpace: bool, advanceLevels: bool = true) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, width, height: u32, picking: bool, screenSpace: bool, advanceLevels: bool = true) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample     = .settings.samples > 1
@@ -107,7 +107,8 @@ internal impl Renderer
         .multisample         = multisample
         .punctualOnly        = punctualOnly
         .pointLightsOnly     = pointLightsOnly
-        .visibilityFrame     = .supportsVisibilityBuffer()
+        .visibilityFrame     = .supportsVisibilityBuffer() and
+                               VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
         .visibilityInGBuffer = screenSpace and .visibilityFrame and .device.features().maxColorImages >= 4
         if let device = .deferredPipelines where .visibilityFrame
         {

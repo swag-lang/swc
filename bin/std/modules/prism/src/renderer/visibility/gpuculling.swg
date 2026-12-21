@@ -1332,12 +1332,6 @@ impl Renderer
         if .visibilityFrame and .drawKeys.count + total + entries > VisibilityPass.MaxIds
         {
             .leaveVisibilityBuffer()
-            for ref bucket in culling.buckets
-            {
-                bucket.visibility = PipelineCache.Missing
-                bucket.resolve    = PipelineCache.Missing
-            }
-
             for ref bucket in buckets
             {
                 bucket.visibility = PipelineCache.Missing

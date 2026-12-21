@@ -103,7 +103,7 @@ internal impl Renderer
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
             renderer.expandClusterDraws(world, frame.viewProjection, frame)
-            try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
+            try renderer.prepareDraws(world, eye, forward, frame.width, frame.height, picking, frame.screenSpace)
             renderer.cullOccludedDraws(world, frame, picking)
         })
         result.first[0] = result.draws

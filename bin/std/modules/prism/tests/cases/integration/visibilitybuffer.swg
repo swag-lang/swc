@@ -172,6 +172,67 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     }
 }
 
+// A storage range can hold the decoded pixels of a view while its software tail needs more.
+// A larger view exceeds the range even for the hardware resolve. Both still draw every surface.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.primitiveIds or not features.fragmentInt64Atomics or not features.indirect
+    {
+        return
+    }
+
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 128, 0.025)
+    let scene = expect Scene.load(path.toString())
+    var world: RenderWorld
+    world.extract(ref scene)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+
+    let small = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(small)
+    let large = expect gpu.createTarget({width: 112, height: 64})
+    defer gpu.destroyTarget(large)
+    var renderer = visibilityRenderer(gpu)
+    renderer.settings.gpuCulling = false
+    renderer.settings.visibilityBuffer = true
+    expect renderer.upload(ref scene)
+    let clear = Vector4{0.025, 0.025, 0.03, 1}
+
+    expect renderer.render(ref world, camera, small, clear)
+    let hardware = expect gpu.readTarget(small)
+    renderer.settings.softwareRaster = true
+    expect renderer.render(ref world, camera, small, clear)
+    Swag.require(livePasses(ref renderer, "visibility raster") == 1, "the wave mesh must be eligible for software rasterization")
+
+    const Limit = 96_u64 * 64 * VisibilityTiles.DecodedBytes
+    Swag.require(VisibilityTiles.fits(96, 64, 256, Limit))
+    Swag.require(not VisibilityTiles.fits(96, 64, 257, Limit))
+    device.caps.maxStorageBufferBytes = Limit
+    expect renderer.render(ref world, camera, small, clear)
+    let bounded = expect gpu.readTarget(small)
+    Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "visibility classify") == 1)
+    Swag.require(bounded.pixels.toSlice() == hardware.pixels.toSlice(), "the oversized software tail changed coverage")
+
+    renderer.settings.visibilityBuffer = false
+    expect renderer.render(ref world, camera, large, clear)
+    let forward = expect gpu.readTarget(large)
+    Swag.require(forward.pixelColor(56, 32).argb != forward.pixelColor(0, 0).argb, "the forward reference is empty")
+    renderer.settings.visibilityBuffer = true
+    expect renderer.render(ref world, camera, large, clear)
+    let resized = expect gpu.readTarget(large)
+    Swag.require(livePasses(ref renderer, "visibility") == 0 and livePasses(ref renderer, "visibility classify") == 0)
+    Swag.require(resized.pixels.toSlice() == forward.pixels.toSlice(), "the oversized decoded pixels changed forward coverage")
+
+    expect renderer.render(ref world, camera, small, clear)
+    Swag.require(livePasses(ref renderer, "visibility classify") == 1, "the smaller view must use visibility again")
+    Swag.require(device.stats().validationMessages == 0)
+}
+
 // Shader errors preserve an available forward or neutral draw. Device failures still propagate.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

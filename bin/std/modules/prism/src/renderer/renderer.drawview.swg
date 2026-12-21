@@ -245,7 +245,7 @@ internal impl Renderer
 
         if .visibilityFrame
         {
-            try .writeVisibilityDraws(d.screenSpace)
+            try .writeVisibilityDraws(d.screenSpace, d.width, d.height)
         }
     }
 

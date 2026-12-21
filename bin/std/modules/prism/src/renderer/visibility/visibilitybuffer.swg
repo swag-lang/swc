@@ -288,11 +288,13 @@ impl Renderer
     // the frame draws. A software-rasterized frame also lays out the chunks of the draws
     // ([[VisibilityRaster]]): one per 64 triangles of a draw the resolve shades, one for any other
     // draw, then those of the instances or clusters of the buckets it rasterizes.
-    mtd writeVisibilityDraws(screenSpace: bool) fail
+    mtd writeVisibilityDraws(screenSpace: bool, width, height: u32) fail
     {
         .visibilityRecords.clear()
         .visibilityGroups.clear()
-        .visibilityRaster.beginFrame(not .visibilityInGBuffer and .softwareRasterFor(ref .settings))
+        let range = .device.features().maxStorageBufferBytes
+        .visibilityRaster.beginFrame(not .visibilityInGBuffer and .softwareRasterFor(ref .settings) and
+                                     cast(u64, width) * height <= range / #sizeof(u64))
 
         // Returns what the resolve `resolve` reads of a draw of `gpu`, of the buffers of its level
         // of detail `level` when it draws one, in the permutations of the frame.
@@ -472,6 +474,13 @@ impl Renderer
             blocks.add(0)
         }
 
+        if not VisibilityTiles.fits(width, height, .visibilityGroups.count, range) or
+           .visibilityRecords.count > range / #sizeof(VisibilityDraw) or blocks.count > range / #sizeof(u32)
+        {
+            .leaveVisibilityBuffer()
+            return
+        }
+
         let elements = Swag.makeSlice(cast([*] const Vector4, cast(*void, .visibilityRecords.toSlice().buffer)), .visibilityRecords.count * 5)
         try .visibilityDraws.write(.device, elements)
         try .visibilityBlocks.write(.device, Swag.makeSlice(cast([*] const Vector4, cast(*void, blocks.toSlice().buffer)), blocks.count / 4))
@@ -490,7 +499,16 @@ impl Renderer
     // draw, once its draws are prepared ([[VisibilityPass.MaxIds]]).
     mtd leaveVisibilityBuffer()
     {
-        .visibilityFrame = false
+        .visibilityFrame         = false
+        .visibilityRaster.active = false
+        for ref bucket in .gpuCulling.buckets
+        {
+            bucket.visibility     = PipelineCache.Missing
+            bucket.resolve        = PipelineCache.Missing
+            bucket.software       = false
+            bucket.secondSoftware = false
+        }
+
         for ref state in .drawPipelines
         {
             state.resolve  = PipelineCache.Missing

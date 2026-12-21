@@ -2071,3 +2071,36 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   metadata can span chunk boundaries and the binary payload
   is still fetched on demand.
 - Related: std.prism.streaming.027, std.prism.streaming.040
+
+### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
+
+- Evidence: the renderer publishes the software proxy tables
+  before the matching bottom-level hardware builds complete.
+  A scene with an existing valid bottom level can keep a
+  nonzero hardware top address and give the new proxy a zero
+  ray mask. Rays then miss an already published proxy because
+  they select the hardware traversal for the entire scene.
+- Next: hold one streamed opaque blocker in the hardware
+  build queue after publishing its software tables. Compare
+  the same segment with hardware queries enabled and disabled.
+  Keep a complete traversal available during the handoff.
+- Done when: the blocker stays visible to rays from software
+  publication through hardware completion, and settled scenes
+  still use hardware traversal.
+- Related: std.prism.streaming.003
+
+### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures
+
+- Evidence: a proxy leaves the waiting queue when recording
+  starts. If the worker then fails to allocate its command
+  buffer, completion cleanup destroys that proxy's bottom
+  level and inputs. The software scene has already published
+  the arrival, and normal service has no pending build to retry.
+- Next: fail one command-buffer allocation after the proxy
+  leaves the queue. Preserve or reconstruct current inputs
+  for a bounded retry, and check cancellation if the region
+  leaves before that retry.
+- Done when: a resident proxy reaches hardware tracing after
+  a transient failure without reloading the region, while
+  withdrawn proxies release their inputs and stay withdrawn.
+- Related: std.prism.streaming.021, std.prism.streaming.097

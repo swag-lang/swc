@@ -1431,17 +1431,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 
-- Evidence: the loader sorts ready tickets when pumped.
-  The asynchronous mesh planner advances only a bounded part
-  of that batch each frame and waits for it to drain before
-  pumping again. A new visible proxy or header can wait behind
-  older work even after its loader ticket becomes ready at
-  higher priority.
-- Next: make a visible base request ready after a large
-  background batch is captured. Admit new deliveries through
-  a bounded merge or an urgent allowance.
-- Done when: the newly visible base can advance before the old
-  batch drains and background deliveries still make progress.
+- Evidence: the loader sorts all ready tickets under its lock
+  before the mesh planner's clock can bound delivery processing.
+  A shared load can finish thousands of tickets together. The
+  planner then waits for that batch to drain before pumping
+  again, delaying a later, more urgent visible base.
+- Next: complete a burst of tickets from one shared load and make
+  a visible base ready during its drain. Measure the initial sort
+  and admit new ready tickets through a bounded merge or an
+  urgent allowance.
+- Done when: the burst respects the preparation budget, the new
+  base can advance promptly and older deliveries still progress.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
@@ -2375,3 +2375,64 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: empty reserves keep frame preparation overlapped,
   and pending changes still publish at a safe frame boundary.
 - Related: std.prism.streaming.003, std.prism.streaming.078
+
+### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
+
+- Evidence: Vulkan captures mesh copies for a worker, but the
+  frame-boundary upload still calls `createGeometry` before
+  it can record those copies. Vertex, index and extra streams
+  create and bind native buffers synchronously, including the
+  first slice of a large incremental delivery.
+- Next: profile native buffer creation and binding separately
+  from copies when a large cold mesh becomes ready. Prepare
+  destination buffers on a device worker and keep their memory
+  reservations visible to the admission policy.
+- Done when: ready mesh arrivals no longer wait on native
+  buffer creation in the frame admission window, and cancelled
+  or superseded allocations retire without publishing geometry.
+- Related: std.prism.streaming.003, std.prism.streaming.099
+
+### std.prism.streaming.133 — Finish loader publication before releasing its entries
+
+- Evidence: loader teardown observes its in-flight counters
+  without the loader mutex. A last decode decrements the count
+  before publishing its result and releasing dependencies.
+  Teardown can start walking and freeing entries while that
+  final publication still has work to do.
+- Next: synchronize the transition to teardown with completion
+  publication and finish active work before releasing entries.
+  Exercise a paused last completion and a decode with retained
+  dependencies. Keep loader locks out of scheduler predicates.
+- Done when: entry and dependency cleanup starts after the last
+  completion can no longer touch those records, on both ordinary
+  closure and scene replacement.
+- Related: std.prism.streaming.085, std.prism.streaming.127
+
+### std.prism.streaming.134 — Reclaim retired streamed image memory before service goes idle
+
+- Evidence: Vulkan sends retired streamed images to an image worker
+  for native destruction. Their memory and descriptors are reclaimed
+  only during a subsequent collection. The service predicate omits
+  that second phase, including when a device memory cap is enabled.
+- Next: replace one streamed texture under a Vulkan cap, hold its
+  destruction worker and continue service without rendering. Release
+  the worker after the last upload and observe the memory commitment
+  and descriptor reclamation.
+- Done when: service remains available through final reclamation,
+  the committed bytes fall and the renderer can then settle.
+- Related: std.prism.streaming.028, std.prism.streaming.104
+
+### std.prism.streaming.135 — Keep a texture tail through recoverable native allocation failures
+
+- Evidence: the image preparation worker stores native creation
+  failures as text. Admission receives a generic error where it
+  handles only a streaming memory budget refusal. A transient
+  Vulkan allocation failure while raising detail can stop service
+  even though the old texture is still drawable.
+- Next: inject one recoverable native allocation failure when a
+  coarse resident texture requests detail. Preserve the failure
+  kind and route pressure through the existing retry or trim policy.
+  Include a device-loss control.
+- Done when: the tail stays bound, detail can arrive once
+  allocation recovers and device loss is still reported.
+- Related: std.prism.streaming.021, std.prism.streaming.066

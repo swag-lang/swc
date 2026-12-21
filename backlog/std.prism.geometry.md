@@ -1244,18 +1244,52 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   every page uses the same buckets and draws the same depths.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.063 — Clear the joint-pose flag when refreshing final skin matrices
+### std.prism.geometry.064 — Draw resident CPU-selected pages before the classic mesh arrives
 
-- Evidence: `setJointPoses` marks the joint range for inverse
-  bind completion. An extracted-scene refresh writes already
-  completed skin matrices into the range, including the copies
-  for instanced placements, but leaves that flag set. Palette
-  preparation then applies the inverse bind a second time.
-- Next: give a live extracted instance raw poses with a
-  nonidentity inverse bind, then refresh a joint from the
-  authored scene. Check the source placement and its sibling
-  with both CPU and GPU palette completion.
-- Done when: the refreshed palette applies each inverse bind
-  exactly once and current culling bounds still match the
-  rendered pose.
-- Related: std.prism.geometry.040
+- Evidence: the CPU cluster cut can replace a draw with
+  resident page draws. Camera and shadow preparation check
+  the classic primitive's index count first and drop these
+  draws or casters even when their pages have indices.
+  A warm pack can reach this state while the loader merges
+  its first classic level from those same pages.
+- Next: use a dense opaque mesh with a profitable page cut.
+  Hold its classic merge after the page reads and let the
+  pages become resident. Compare camera, picking and shadow
+  coverage with CPU selection before and after the merge.
+- Done when: accepted resident pages draw and pick before the
+  classic merge completes, cast shadows where eligible, and
+  classic draws still wait for
+  their own data.
+- Related: std.prism.geometry.021
+
+### std.prism.geometry.065 — Validate early mesh pages against an initialized stream layout
+
+- Evidence: a deferred primitive starts without a shader key
+  or extra vertex stride. A page that arrives before the first
+  classic level is checked against those fields. A valid page
+  with vertex colors, secondary UVs or flat normals can be
+  rejected and disable cluster draws for the activation.
+- Next: delay the classic merge on a colored or multi-UV
+  primitive and publish a valid root page first. Establish
+  the stream layout before comparing page and primitive
+  metadata, and include a mismatched page as a control.
+- Done when: a valid early page can establish cluster
+  residency, the classic result agrees with the same layout
+  and an incompatible page is still rejected.
+- Related: std.prism.geometry.014, std.prism.geometry.064
+
+### std.prism.geometry.066 — Preserve two-sided cluster coverage under neutral mesh shaders
+
+- Evidence: the neutral pipeline keeps two-sided raster
+  state, but strips the two-sided flag again when assembling
+  the mesh shader stages. The task shader can consequently
+  reject the back-facing cluster of a double-sided surface
+  before the rasterizer has a chance to draw it.
+- Next: hold the exact pipeline cook for a paged two-sided
+  plane. Compare views of its rear side with mesh shaders
+  on and off, and include a single-sided plane as a control.
+  Preserve the culling flag when generating the neutral stage.
+- Done when: the rear side draws in both neutral and exact
+  pipelines, and the task stage still rejects it when the
+  material is single-sided.
+- Related: std.prism.geometry.026, std.prism.021

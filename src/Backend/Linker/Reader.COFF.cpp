@@ -2,6 +2,7 @@
 #include "Backend/Linker/Reader.COFF.h"
 #include "Backend/Debug/SymbolTable.h"
 #include "Backend/Linker/Format.COFF.h"
+#include "Backend/Linker/IdenticalContentFold.h"
 #include "Support/Core/StringMap.h"
 #include "Support/Math/Hash.h"
 #include "Support/Math/Helpers.h"
@@ -106,6 +107,13 @@ namespace
         std::string_view name;
         int32_t          sectionNumber = 0;
         uint32_t         value         = 0;
+        bool             local         = false;
+    };
+
+    struct CoffSectionDefinitionView
+    {
+        std::string_view         name;
+        PE::SectionDefinitionAux auxiliary{};
     };
 
     void readCoffDirectives(CoffObject& object, const std::span<const std::byte> bytes)
@@ -171,6 +179,7 @@ namespace
         std::vector<CoffSymbolRecordView>                   records(symbolCount);
         std::vector<std::pair<size_t, PE::WeakExternalAux>> weakExternals;
         std::vector<std::pair<size_t, Utf8>>                localNames;
+        std::vector<CoffSectionDefinitionView>              sectionDefinitions;
         for (size_t i = 0; i < symbolCount;)
         {
             const size_t symbolOffset = symbolTableOffset + i * sizeof(PE::Symbol);
@@ -188,8 +197,23 @@ namespace
             // MSVC reuses names such as $LN6 for separate symbol records, even
             // within one member. Retain the identity of each local reference.
             const bool local = record.StorageClass == PE::SYM_CLASS_STATIC || record.StorageClass == PE::SYM_CLASS_LABEL;
+            records[i].local = local;
             if (!localNamePrefix.empty() && local && record.SectionNumber > 0 && !records[i].name.empty())
                 localNames.emplace_back(i, std::format("{}{}", localNamePrefix, i));
+
+            if (outObject && record.StorageClass == PE::SYM_CLASS_STATIC && !record.Value && !record.Type &&
+                record.SectionNumber > 0 && std::cmp_less_equal(record.SectionNumber, sectionCount) && record.NumberOfAuxSymbols)
+            {
+                if (sectionDefinitions.empty())
+                    sectionDefinitions.resize(sectionCount);
+                CoffSectionDefinitionView& definition = sectionDefinitions[record.SectionNumber - 1];
+                definition.name                       = records[i].name;
+                if (!tryReadValue(definition.auxiliary, bytes, symbolOffset + sizeof(record)))
+                {
+                    outDiag = Diagnostic::get(DiagnosticId::cmd_err_link_coff_truncated_symbols);
+                    return false;
+                }
+            }
 
             if (record.StorageClass == PE::SYM_CLASS_WEAK_EXTERNAL)
             {
@@ -263,6 +287,15 @@ namespace
                 section->characteristics = header.Characteristics;
                 section->isBss           = (header.Characteristics & PE::SCN_CNT_UNINITIALIZED_DATA) != 0;
                 section->bssSize         = section->isBss ? header.SizeOfRawData : 0;
+                if ((header.Characteristics & PE::SCN_LNK_COMDAT) && !sectionDefinitions.empty())
+                {
+                    const CoffSectionDefinitionView& definition = sectionDefinitions[s];
+                    if (definition.name == name)
+                    {
+                        section->comdatSelection = definition.auxiliary.Selection;
+                        section->comdatParent    = definition.auxiliary.Number | (uint32_t{definition.auxiliary.HighNumber} << 16);
+                    }
+                }
             }
 
             const bool isUninit = (header.Characteristics & PE::SCN_CNT_UNINITIALIZED_DATA) != 0;
@@ -351,6 +384,7 @@ namespace
             symbol.name         = Utf8{record.name};
             symbol.sectionIndex = static_cast<uint32_t>(sectionNumber - 1);
             symbol.value        = record.value;
+            symbol.local        = record.local;
             outSymbols.push_back(std::move(symbol));
         }
 
@@ -381,6 +415,87 @@ bool isSelfContainedCoffObject(const std::span<const std::byte> bytes, const std
     Diagnostic                   diag;
     return readCoffContent(symbols, nullptr, diag, bytes, true) &&
            std::ranges::any_of(symbols, [&](const CoffInputSymbol& symbol) { return symbol.name == requiredSymbol; });
+}
+
+namespace
+{
+    bool omitCoffSection(const CoffInputSection& section)
+    {
+        return section.name.view().starts_with(".debug") || section.name.view() == SymbolTable::OBJECT_SECTION ||
+               (section.characteristics & PE::SCN_LNK_REMOVE);
+    }
+
+    void discardDuplicateCoffComdats(std::vector<CoffObject>& objects)
+    {
+        std::unordered_map<std::string_view, const CoffInputSection*> selected;
+        for (CoffObject& object : objects)
+        {
+            if (std::ranges::none_of(object.sections, [](const CoffInputSection& section) { return section.comdatSelection == PE::COMDAT_SELECT_ANY; }))
+                continue;
+
+            const size_t                        count = object.sections.size();
+            std::vector<const CoffInputSymbol*> keys(count);
+            std::vector<bool>                   multipleDefinitions(count);
+            for (const CoffInputSymbol& symbol : object.definedSymbols)
+            {
+                if (symbol.local || symbol.sectionIndex >= count)
+                    continue;
+                const size_t section         = symbol.sectionIndex;
+                multipleDefinitions[section] = keys[section] != nullptr;
+                keys[section]                = &symbol;
+            }
+
+            std::vector<size_t>              roots;
+            std::vector<std::vector<size_t>> children(count);
+            bool                             hasDuplicate = false;
+            for (size_t index = 0; index < count; ++index)
+            {
+                const CoffInputSection& section = object.sections[index];
+                if (omitCoffSection(section))
+                    continue;
+                if (section.comdatSelection == PE::COMDAT_ASSOCIATIVE && section.comdatParent && section.comdatParent <= count &&
+                    !omitCoffSection(object.sections[section.comdatParent - 1]))
+                {
+                    children[section.comdatParent - 1].push_back(index);
+                    if (!keys[index])
+                        continue;
+                }
+                if (section.comdatSelection == PE::COMDAT_SELECT_ANY && keys[index] && !keys[index]->value && !multipleDefinitions[index])
+                {
+                    const auto [prior, inserted] = selected.try_emplace(keys[index]->name.view(), &section);
+                    if (!inserted && prior->second->name == section.name && prior->second->characteristics == section.characteristics)
+                    {
+                        hasDuplicate = true;
+                        continue;
+                    }
+                }
+                roots.push_back(index);
+            }
+            if (!hasDuplicate)
+                continue;
+
+            std::unordered_map<std::string_view, size_t> localTargets;
+            for (const CoffInputSymbol& symbol : object.definedSymbols)
+                if (symbol.local && symbol.sectionIndex < count)
+                    localTargets.try_emplace(symbol.name.view(), symbol.sectionIndex);
+
+            // External references to the key resolve to the first definition.
+            // Object-local references still require their own section. Keeping an
+            // associative section also keeps its owner and the rest of the group.
+            const auto reached = reachContent(count, roots, [&](const size_t index, const auto& visit) {
+                const CoffInputSection& section = object.sections[index];
+                for (const size_t child : children[index])
+                    visit(child);
+                if (section.comdatSelection == PE::COMDAT_ASSOCIATIVE && section.comdatParent && section.comdatParent <= count)
+                    visit(section.comdatParent - 1);
+                for (const CoffInputReloc& relocation : section.relocs)
+                    if (const auto local = localTargets.find(relocation.symbolName.view()); local != localTargets.end())
+                        visit(local->second);
+            });
+            for (size_t index = 0; index < count; ++index)
+                object.sections[index].discarded = !reached[index];
+        }
+    }
 }
 
 bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::vector<CoffObject>&& objects)
@@ -418,6 +533,7 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
     for (const LinkSymbol& symbol : outImage.symbols)
         defineName(presentNames.emplace_back(symbol.name).view());
 
+    discardDuplicateCoffComdats(objects);
     std::vector<std::vector<CoffSectionPlacement>> objectPlacements(objects.size());
     std::vector<Contribution>                      contributions;
     bool                                           hasGroupedSections = false;
@@ -432,8 +548,7 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
             CoffInputSection& section = object.sections[s];
 
             const std::string_view name = section.name.view();
-            if (name.starts_with(".debug") || name == SymbolTable::OBJECT_SECTION ||
-                (section.characteristics & PE::SCN_LNK_REMOVE))
+            if (section.discarded || omitCoffSection(section))
                 continue;
 
             const size_t           separator = name.find('$');

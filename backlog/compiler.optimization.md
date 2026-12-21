@@ -669,6 +669,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
+- Foreign archives: merging the 250 Windows Shaderc members reached from the Scope
+  adapter saves 9,948,553 bytes of section contents by selecting duplicate `ANY`
+  COMDATs and following their associative sections. Measure the complete MSVC Scope
+  link and Vulkan viewer before extending reachability to other selection modes or to
+  unused functions in already selected members. The Linux archive prelink with
+  GNU section GC saved less than 1 MiB in Scope, so measure finer-grained roots
+  before changing how that archive is built.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
   its effects permit; recover granularity where unrelated writable globals share an object.
   Evaluate semantic merging of specialized/generic bodies beyond byte equality while preserving

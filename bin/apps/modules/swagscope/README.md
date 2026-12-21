@@ -120,6 +120,30 @@ Obsolete requests are cancelled, and at most 128 thumbnails are retained in the 
 decoder failure leaves the file's type icon available for opening it normally. Visible previews
 are restored automatically after a graphics device reset.
 
+## Search indexed files
+
+Use the Lens or command interface to run `scope.files.index --root FOLDER`.
+Indexing runs in the background. Read `scope.files.indexStatus` to see the
+current root, progress state and unreadable directory count. Once the index is
+ready, `scope.files.search --text NAME` returns the total number of matching
+names and up to 200 paths. The optional `--limit` accepts up to 1000 paths.
+
+The index is saved in Scope's application data unless the location's mount
+forbids persistent records. Opening a saved index serves its snapshot while
+Scope checks the volume journal. If the journal changed or is unavailable,
+On Windows, an accessible NTFS volume root can use bulk name enumeration.
+This requires existing volume access and may omit additional hard-link names.
+Other locations use parallel directory reads. Disk Usage attempts NTFS volume
+records with parallel metadata queries and hard-link enumeration. If volume
+access fails, it uses the directory scan. Inaccessible entries are omitted
+and their parent folders are counted as unreadable. The completed status
+identifies the method used. Scope rebuilds the index in
+the background. Use
+`scope.files.index --root FOLDER --refresh` to force a rebuild. Disk Usage
+shares these snapshots and labels saved results until Refresh Scan verifies
+them. A refresh also replaces the saved snapshot when all directories could
+be read.
+
 ## Analyze disk usage
 
 In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.

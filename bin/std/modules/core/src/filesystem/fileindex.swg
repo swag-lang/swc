@@ -1,0 +1,879 @@
+#global public
+#global namespace FileIndex
+
+// An entry in a filesystem index. Names are stored separately and paths are reconstructed on demand.
+struct Entry
+{
+    public
+    {
+    nameOffset: u64      // Byte offset in the index name buffer.
+    nameLength: u32      // UTF-8 byte length.
+    foldedOffset: u64     // Offset of the case-folded name.
+    foldedLength: u32     // Byte length of the case-folded name.
+    parent:     u32      // Parent entry, or NoParent for a root.
+    size:       u64      // Logical file size in bytes.
+    attributes: File.FileAttributes // Filesystem attributes.
+    modified:   Time.DateTime // Last write time in UTC.
+    identity:   u64      // Host file identity, or zero when unavailable.
+    allocated:  u64      // Allocated bytes when allocationKnown is true.
+    allocationKnown: bool // Whether the filesystem supplied an allocation size.
+    linkKey:    String   // Shared identity for hard links, empty for other entries.
+    }
+}
+
+// The parent identifier of a root entry.
+const NoParent = Swag.U32.Max
+
+private const SnapshotMagic = 0x5844494647415753_u64
+private const SnapshotRevision = 5_u32
+
+internal struct JournalStamp
+{
+    id: u64
+    next: s64
+}
+
+internal struct VolumeName
+{
+    id: u64
+    parent: u64
+    attributes: File.FileAttributes
+    name: String
+}
+
+// Whether a saved index can be verified against its filesystem.
+enum Freshness
+{
+    Unavailable // The host cannot verify the snapshot.
+    Current     // No volume changes occurred since the scan started.
+    Changed     // The volume changed or its journal was replaced.
+}
+
+private struct VolumeObservation
+{
+    info: File.FileInfo
+    allocated: u64
+    allocationKnown: bool
+    linkKey: String
+    links: Array!{String}
+    valid: bool
+}
+
+private struct DirectoryBatch
+{
+    parent: u32
+    path: String
+    entries: Array!{File.FileInfo}
+    error: String
+}
+
+private struct SnapshotReader
+{
+    bytes: [..] const u8
+    position: u64
+}
+
+private impl SnapshotReader
+{
+    mtd readBytes(count: u64)->[..] const u8 fail
+    {
+        if count > .bytes.count - .position
+        {
+            fail Errors.InvalidFormatError{"File index snapshot is truncated"}
+        }
+
+        let value = .bytes[.position until .position + count]
+        .position += count
+        return value
+    }
+
+    mtd readValue!{T}()->T fail
+    {
+        let bytes = try .readBytes(#sizeof(T))
+        var value: T
+        Memory.copy(ref value, bytes.buffer, #sizeof(T))
+        return Math.littleEndianToNative(value)
+    }
+}
+
+#[Swag.Inline]
+private func writeSnapshotValue!{T}(bytes: *Array!{u8}, value: T)
+{
+    let encoded = Math.nativeToLittleEndian(value)
+    bytes.add(Swag.makeSlice(cast([*] const u8, ref encoded), #sizeof(T)))
+}
+
+// An incrementally built index of names and metadata below one root.
+//
+// Entry identifiers remain stable until the index is cleared or loaded. The index
+// does not follow directory links. Failed directory reads are counted and scanning
+// continues with the remaining directories.
+struct Index
+{
+    private
+    {
+        entries: Array!{Entry}
+        names:   Array!{u8}
+        folded:  Array!{u8}
+        nextDir: u32
+        errors:  u64
+        active:  bool
+        allocations: bool
+        failedDirectory: u32
+        failure: String
+        journal: JournalStamp
+        namesOnly: bool
+        volumeMetadata: bool
+    }
+}
+
+impl Index
+{
+    // Starts a new scan of an existing directory.
+    //
+    // With `allocations`, reads file allocation and hard-link metadata as well.
+    mtd begin(root: string, allocations = false) fail
+    {
+        let info = try File.info(root)
+        if not info.isDirectory() or info.attributes.has(.ReparsePoint)
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        deref me = {}
+        .append(root, NoParent, ref info)
+        .journal = journalNative(root)
+        .allocations = allocations
+        .active = true
+    }
+
+    // Reads at most one directory. Returns false when the scan has finished.
+    //
+    // When supplied, `visitDirectory` can exclude a directory's contents from the scan.
+    mtd advance(visitDirectory: maybe func||(string)->bool = null)->bool
+    {
+        .failure.clear()
+        if not .active
+        {
+            return false
+        }
+
+        while .nextDir < .entries.count
+        {
+            let id = .nextDir
+            .nextDir += 1
+            if not .entries[id].attributes.has(.Directory) or .entries[id].attributes.has(.ReparsePoint)
+            {
+                continue
+            }
+
+            let folder = .path(id)
+            if visitDirectory and not visitDirectory(folder)
+            {
+                continue
+            }
+
+            let children = catch Directory.enumerate(folder, {}) as error
+            {
+                .errors += 1
+                .failedDirectory = id
+                .failure = Errors.message(error)
+                return true
+            }
+
+            for ref child in children
+            {
+                if Swag.isCancelled()
+                {
+                    .active = false
+                    return false
+                }
+
+                .appendChild(id, child)
+            }
+
+            return true
+        }
+
+        .active = false
+        return false
+    }
+
+    // Reads a bounded batch of directories in parallel.
+    //
+    // Entries are published in directory order after the reads finish. The same
+    // exclusion and failure rules as [[Core.FileIndex.Index.advance]] apply.
+    // When supplied, `onFailure` receives each failed directory identifier and message.
+    mtd advanceBatch(visitDirectory: maybe func||(string)->bool = null,
+                     onFailure: maybe func||(u32, string) = null)->bool
+    {
+        const DirectoryLimit = 32
+        .failure.clear()
+        if not .active
+        {
+            return false
+        }
+
+        var batches: Array!{DirectoryBatch}
+        while .nextDir < .entries.count and batches.count < DirectoryLimit
+        {
+            let id = .nextDir
+            .nextDir += 1
+            if not .entries[id].attributes.has(.Directory) or .entries[id].attributes.has(.ReparsePoint)
+            {
+                continue
+            }
+            let folder = .path(id)
+            if not visitDirectory or visitDirectory(folder)
+            {
+                batches.add({parent: id, path: folder})
+            }
+        }
+
+        if batches.isEmpty()
+        {
+            .active = false
+            return false
+        }
+
+        parallel for |ref batches| i in batches.count
+        {
+            let batch = ref batches[i]
+            catch
+            {
+                batch.entries = try Directory.enumerate(batch.path, {})
+            } as error
+            {
+                batch.error = Errors.message(error)
+            }
+        }
+
+        let firstEntry = .entries.count
+        for ref batch in batches
+        {
+            if Swag.isCancelled()
+            {
+                .active = false
+                return false
+            }
+            if batch.error.count
+            {
+                .errors += 1
+                .failedDirectory = batch.parent
+                .failure = batch.error
+                if onFailure
+                {
+                    onFailure(batch.parent, batch.error)
+                }
+                continue
+            }
+            for ref child in batch.entries
+            {
+                .appendChild(batch.parent, child, observe: false)
+            }
+        }
+        if .allocations
+        {
+            .observeAllocations(firstEntry)
+        }
+        return true
+    }
+
+    // Returns the number of indexed entries, including the root.
+    mtd const count()->u64 => .entries.count
+
+    // Returns whether more directories remain to be read.
+    mtd const scanning()->bool => .active
+
+    // Returns the number of directory reads that failed.
+    mtd const failures()->u64 => .errors
+
+    // Reports whether sizes and timestamps are unavailable in this index.
+    mtd const isNamesOnly()->bool => .namesOnly
+
+    // Reports whether this index was built from NTFS volume records.
+    mtd const usesVolumeMetadata()->bool => .volumeMetadata
+
+    // Attempts a bulk NTFS name scan of a volume root without requesting elevation.
+    //
+    // Returns false if the host cannot read the volume or its records. The
+    // current index is unchanged on failure. NTFS enumeration can omit additional
+    // hard-link names, so use a directory scan when complete coverage is required.
+    mtd tryVolumeNames(root: string)->bool
+    {
+        let absolute = catch Path.absolute(root) { return false }
+        let volumeRoot = Path.rootName(absolute) orelse ""
+        if not volumeRoot.count or not Path.equals(absolute, volumeRoot)
+        {
+            return false
+        }
+
+        var records: Array!{VolumeName}
+        var stamp: JournalStamp
+        if not volumeNamesNative(absolute, ref records, ref stamp)
+        {
+            return false
+        }
+
+        var staged: Index
+        var failure: Swag.Error
+        catch staged.begin(absolute) into failure
+        if not failure.isEmpty()
+        {
+            return false
+        }
+        staged.journal = stamp
+        staged.namesOnly = true
+        staged.active = false
+        var directories: HashTable!{u64, u32}
+        const RecordMask = 0x0000FFFFFFFFFFFF_u64
+        const RootRecord = 5_u64
+        var ignored: HashSet!{u64}
+        var remaining = records.count
+        for ref record in records
+        {
+            if (record.id & RecordMask) < 16
+            {
+                ignored.add(record.id)
+                record.id = 0
+                remaining -= 1
+            }
+        }
+        while remaining and not Swag.isCancelled()
+        {
+            var progress: u64
+            for ref record in records
+            {
+                if not record.id
+                {
+                    continue
+                }
+                if (record.id & RecordMask) == RootRecord
+                {
+                    directories.add(record.id, 0)
+                    record.id = 0
+                    remaining -= 1
+                    progress += 1
+                    continue
+                }
+
+                if ignored.contains(record.parent)
+                {
+                    ignored.add(record.id)
+                    record.id = 0
+                    remaining -= 1
+                    progress += 1
+                    continue
+                }
+
+                var parent: u32
+                if (record.parent & RecordMask) == RootRecord
+                {
+                    parent = 0
+                }
+                else if let found = directories.tryFind(record.parent)
+                {
+                    parent = found.value
+                }
+                else
+                {
+                    continue
+                }
+
+                if staged.entries.count >= Swag.U32.Max
+                {
+                    return false
+                }
+                let id = cast(u32, staged.entries.count)
+                let info = File.FileInfo{attributes: record.attributes, identity: record.id}
+                staged.append(record.name, parent, ref info)
+                if record.attributes.has(.Directory) and not record.attributes.has(.ReparsePoint)
+                {
+                    directories.add(record.id, id)
+                }
+                record.id = 0
+                remaining -= 1
+                progress += 1
+            }
+            if not progress
+            {
+                return false
+            }
+        }
+
+        if remaining
+        {
+            return false
+        }
+        deref me = #move staged
+        return true
+    }
+
+    // Builds a complete metadata index from an accessible NTFS volume.
+    //
+    // File metadata is read in parallel. Additional hard-link names are included.
+    // Inaccessible entries are omitted and their parent directories are counted as
+    // failures. Returns false without changing this index if the volume cannot be read.
+    mtd tryVolumeMetadata(root: string)->bool
+    {
+        var staged: Index
+        if not staged.tryVolumeNames(root)
+        {
+            return false
+        }
+
+        let count = staged.entries.count
+        var observations: Array!{VolumeObservation}
+        observations.resize(count)
+        let index = ref staged
+        parallel for |index, ref observations| id in count
+        {
+            if Swag.isCancelled()
+            {
+                continue
+            }
+            let observation = ref observations[id]
+            let path = index.path(cast(u32, id))
+            catch
+            {
+                let attributes = index.entries[id].attributes
+                observation.info.attributes = attributes
+                if not (attributes & (.Directory | .ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
+                {
+                    let version = try File.version(path)
+                    if version.id[0] != index.entries[id].identity
+                    {
+                        continue
+                    }
+                    observation.info.size = version.size()
+                    observation.info.lastWriteTime = volumeModifiedNative(version)
+                    observation.allocationKnown = version.allocatedSize(ref observation.allocated)
+                    observation.linkKey = version.hardLinkKey()
+                    if observation.linkKey.count and not volumeLinksNative(path, ref observation.links)
+                    {
+                        continue
+                    }
+                }
+                else
+                {
+                    observation.info = try File.info(path)
+                    observation.info.fullName = {}
+                    if observation.info.attributes.has(.Directory) != attributes.has(.Directory)
+                    {
+                        continue
+                    }
+                }
+                observation.valid = true
+            }
+        }
+
+        if Swag.isCancelled()
+        {
+            return false
+        }
+
+        if not observations[0].valid
+        {
+            return false
+        }
+
+        // Omit inaccessible entries and their descendants, counting each affected
+        // directory once. The caller can present the result as partial.
+        var compact: Index
+        compact.journal = staged.journal
+        compact.volumeMetadata = true
+        compact.allocations = true
+        var remap: Array!{u32}
+        remap.resize(count)
+        var failed: HashSet!{u32}
+        var directories: HashTable!{String, u32}
+        for ref observation, id in observations
+        {
+            let item = ref staged.entries[id]
+            remap[id] = NoParent
+            if id and remap[item.parent] == NoParent
+            {
+                continue
+            }
+            if not observation.valid
+            {
+                failed.add(remap[item.parent])
+                continue
+            }
+
+            let parent = id ? remap[item.parent] : NoParent
+            let next = cast(u32, compact.entries.count)
+            var info = observation.info
+            info.identity = item.identity
+            compact.append(staged.name(cast(u32, id)), parent, ref info)
+            let added = compact.entries.backPtr()
+            added.allocated = observation.allocated
+            added.allocationKnown = observation.allocationKnown
+            added.linkKey = observation.linkKey
+            remap[id] = next
+            if added.attributes.has(.Directory) and not added.attributes.has(.ReparsePoint)
+            {
+                directories.add(String.toLower(staged.path(cast(u32, id)).toString()), next)
+            }
+        }
+
+        let absolute = catch Path.absolute(root) { return false }
+        for ref observation, id in observations where not observation.links.isEmpty()
+        {
+            if remap[id] == NoParent
+            {
+                continue
+            }
+            let original = staged.path(cast(u32, id))
+            var foundOriginal: bool
+            for ref relative in observation.links
+            {
+                if relative.count < 2 or not Path.isDirectorySeparator(relative[0])
+                {
+                    failed.add(compact.entries[remap[id]].parent)
+                    continue
+                }
+                let path = catch Path.absolute(Path.combine(absolute, relative.toString()[1 to])) { return false }
+                if Path.equals(path, original)
+                {
+                    foundOriginal = true
+                    continue
+                }
+                let parentPath = Path.directoryName(path) orelse ""
+                let parent = directories.tryFind(String.toLower(parentPath))
+                let name = Path.fileName(path) orelse ""
+                if not parentPath.count or not parent or not name.count
+                {
+                    failed.add(compact.entries[remap[id]].parent)
+                    continue
+                }
+                if compact.entries.count >= Swag.U32.Max
+                {
+                    return false
+                }
+                var info = observation.info
+                info.identity = staged.entries[id].identity
+                compact.append(name, parent.value, ref info)
+                let added = compact.entries.backPtr()
+                added.allocated = observation.allocated
+                added.allocationKnown = observation.allocationKnown
+                added.linkKey = observation.linkKey
+            }
+            if not foundOriginal
+            {
+                failed.add(compact.entries[remap[id]].parent)
+            }
+        }
+
+        compact.errors = failed.count
+        deref me = #move compact
+        return true
+    }
+
+    // Checks the volume journal against the cursor captured before scanning.
+    // A changed volume may have changed outside the indexed root.
+    mtd const freshness()->Freshness
+    {
+        if .entries.isEmpty() or not .journal.id
+        {
+            return .Unavailable
+        }
+
+        let current = journalNative(.path(0))
+        if not current.id
+        {
+            return .Unavailable
+        }
+        return current.id == .journal.id and current.next == .journal.next ? .Current : .Changed
+    }
+
+    // Reports whether allocation metadata was requested for this index.
+    //
+    // Individual files can still lack allocation information.
+    mtd const includesAllocations()->bool => .allocations
+
+    // Reads allocation metadata for an existing index without enumerating its directories again.
+    //
+    // Returns false if cancelled. Calling it again after cancellation retries the observations.
+    mtd readAllocations()->bool
+    {
+        if .namesOnly
+        {
+            return false
+        }
+        .allocations = false
+        .observeAllocations(0)
+        if Swag.isCancelled()
+        {
+            return false
+        }
+        .allocations = true
+        return true
+    }
+
+    // Returns the most recent advance failure and its directory identifier.
+    //
+    // The message is empty when that advance succeeded.
+    mtd const lastFailure(directory: *u32)->String
+    {
+        deref directory = .failedDirectory
+        return .failure
+    }
+
+    // Returns metadata for an entry. The identifier must be less than count().
+    mtd const entry(id: u32)->Entry => .entries[id]
+
+    // Returns owned filesystem metadata for an entry, including its reconstructed path.
+    mtd const info(id: u32)->File.FileInfo
+    {
+        let item = .entries[id]
+        return {fullName: .path(id), attributes: item.attributes, size: item.size,
+                lastWriteTime: item.modified, identity: item.identity}
+    }
+
+    // Returns an owned copy of the entry name.
+    mtd const name(id: u32)->String
+    {
+        let item = .entries[id]
+        return String.from(cast(string, .names.toSlice()[item.nameOffset until item.nameOffset + item.nameLength]))
+    }
+
+    // Reconstructs a path from the entry's ancestors.
+    mtd const path(id: u32)->String
+    {
+        var parts: Array!{u32}
+        var current = id
+        while current != NoParent
+        {
+            parts.add(current)
+            current = .entries[current].parent
+        }
+
+        var result: String
+        while not parts.isEmpty()
+        {
+            let part = .name(parts.popBack())
+            result = result.isEmpty() ? part : Path.combine(result, part)
+        }
+
+        return result
+    }
+
+    // Finds names containing the query, ignoring Latin case. Results are entry identifiers.
+    //
+    // The limit bounds returned identifiers; the returned count includes all matches.
+    mtd const search(query: string, results: *Array!{u32}, limit = Swag.U64.Max)->u64
+    {
+        results.clear()
+        let folded = String.toLower(query)
+        var matches: u64
+        for ref item, id in .entries
+        {
+            if Swag.isCancelled()
+            {
+                break
+            }
+
+            let bytes = .folded.toSlice()[item.foldedOffset until item.foldedOffset + item.foldedLength]
+            if folded.isEmpty() or Utf8.contains(cast(string, bytes), folded.toString())
+            {
+                if matches < limit
+                {
+                    results.add(cast(u32, id))
+                }
+
+                matches += 1
+            }
+        }
+
+        return matches
+    }
+
+    // Saves a completed index, replacing the destination after writing succeeds.
+    mtd const save(fileName: string) fail
+    {
+        if .active or .entries.isEmpty()
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        var bytes: Array!{u8}
+        writeSnapshotValue(ref bytes, SnapshotMagic)
+        writeSnapshotValue(ref bytes, SnapshotRevision)
+        writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) | (.volumeMetadata ? 4_u32 : 0_u32))
+        writeSnapshotValue(ref bytes, .errors)
+        writeSnapshotValue(ref bytes, .entries.count)
+        writeSnapshotValue(ref bytes, .names.count)
+        writeSnapshotValue(ref bytes, .folded.count)
+        writeSnapshotValue(ref bytes, .journal.id)
+        writeSnapshotValue(ref bytes, .journal.next)
+        bytes.add(.names.toSlice())
+        bytes.add(.folded.toSlice())
+        for ref item in .entries
+        {
+            writeSnapshotValue(ref bytes, item.nameOffset)
+            writeSnapshotValue(ref bytes, item.nameLength)
+            writeSnapshotValue(ref bytes, item.foldedOffset)
+            writeSnapshotValue(ref bytes, item.foldedLength)
+            writeSnapshotValue(ref bytes, item.parent)
+            writeSnapshotValue(ref bytes, item.size)
+            writeSnapshotValue(ref bytes, cast(u32, item.attributes))
+            let date: [7] u16 = [item.modified.year, item.modified.month, item.modified.day,
+                                 item.modified.hour, item.modified.minute, item.modified.second, item.modified.millisecond]
+            for value in date
+            {
+                writeSnapshotValue(ref bytes, value)
+            }
+            writeSnapshotValue(ref bytes, item.identity)
+            writeSnapshotValue(ref bytes, item.allocated)
+            bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
+            writeSnapshotValue(ref bytes, cast(u32, item.linkKey.count))
+            bytes.add(cast([..] const u8, item.linkKey.toString()))
+        }
+        let temporary = Format.toString("%.%.tmp", fileName, Guid128.random())
+        defer discard catch File.delete(temporary)
+        discard try File.writeAllBytes(temporary, bytes.toSlice())
+        try File.move(fileName, temporary, replace: true)
+    }
+
+    // Loads a saved snapshot, whose metadata may be stale.
+    //
+    // A malformed snapshot leaves the current index unchanged.
+    mtd load(fileName: string) fail
+    {
+        let bytes = try File.readAllBytes(fileName)
+        var reader = SnapshotReader{bytes: bytes.toSlice()}
+        if (try reader.readValue!{u64}()) != SnapshotMagic or (try reader.readValue!{u32}()) != SnapshotRevision
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        let flags = try reader.readValue!{u32}()
+        let errors = try reader.readValue!{u64}()
+        let count = try reader.readValue!{u64}()
+        let nameBytes = try reader.readValue!{u64}()
+        let foldedBytes = try reader.readValue!{u64}()
+        let journal = JournalStamp{try reader.readValue!{u64}(), try reader.readValue!{s64}()}
+        if flags > 7 or not count or count > Swag.U32.Max
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        var names: Array!{u8}
+        var folded: Array!{u8}
+        names.add(try reader.readBytes(nameBytes))
+        folded.add(try reader.readBytes(foldedBytes))
+        if count > (reader.bytes.count - reader.position) / 75
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        var entries: Array!{Entry}
+        entries.reserve(count)
+        for id in count
+        {
+            var item: Entry
+            item.nameOffset   = try reader.readValue!{u64}()
+            item.nameLength   = try reader.readValue!{u32}()
+            item.foldedOffset = try reader.readValue!{u64}()
+            item.foldedLength = try reader.readValue!{u32}()
+            item.parent       = try reader.readValue!{u32}()
+            item.size         = try reader.readValue!{u64}()
+            item.attributes   = cast(File.FileAttributes, try reader.readValue!{u32}())
+            item.modified     = {try reader.readValue!{u16}(), try reader.readValue!{u16}(), try reader.readValue!{u16}(),
+                                 try reader.readValue!{u16}(), try reader.readValue!{u16}(), try reader.readValue!{u16}(),
+                                 try reader.readValue!{u16}()}
+            item.identity     = try reader.readValue!{u64}()
+            item.allocated    = try reader.readValue!{u64}()
+            let known        = try reader.readValue!{u8}()
+            item.allocationKnown = known != 0
+            let keyLength = try reader.readValue!{u32}()
+            let key = try reader.readBytes(keyLength)
+            if known > 1 or not Utf8.isValid(key)
+            {
+                fail Errors.BadParameterError{}
+            }
+            item.linkKey = String.from(cast(string, key))
+            if (id == 0 ? item.parent != NoParent : item.parent >= id) or
+               item.nameOffset > names.count or item.nameLength > names.count - item.nameOffset or
+               item.foldedOffset > folded.count or item.foldedLength > folded.count - item.foldedOffset
+            {
+                fail Errors.BadParameterError{}
+            }
+            entries.add(#move item)
+        }
+
+        if reader.position != reader.bytes.count
+        {
+            fail Errors.BadParameterError{}
+        }
+        deref me = {entries: #move entries, names: #move names, folded: #move folded,
+                    errors: errors, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0, volumeMetadata: (flags & 4) != 0, journal: journal}
+    }
+
+    private mtd observeAllocations(firstEntry: u64)
+    {
+        // The entry and name buffers are stable while allocation metadata is read.
+        // Each worker updates only its own entry.
+        let self = me
+        let entryCount = .entries.count - firstEntry
+        parallel for |self, firstEntry| offset in entryCount
+        {
+            if Swag.isCancelled()
+            {
+                continue
+            }
+            let id = cast(u32, firstEntry + offset)
+            let attributes = self.entries[id].attributes
+            if not (attributes & (.Directory | .ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
+            {
+                self.observeAllocation(id, self.path(id))
+            }
+        }
+    }
+
+    private mtd observeAllocation(id: u32, path: string)
+    {
+        let version = catch File.version(path) orelse {}
+        with let item = ref .entries[id]
+        {
+            item.allocated = 0
+            item.allocationKnown = false
+            item.linkKey = {}
+            if version.size() == .size
+            {
+                .allocationKnown = version.allocatedSize(ref .allocated)
+                .linkKey = version.hardLinkKey()
+            }
+        }
+    }
+
+    private mtd appendChild(parent: u32, child: *const File.FileInfo, observe = true)
+    {
+        let name = Path.fileName(child.fullName) orelse child.fullName.toString()
+        .append(name, parent, child)
+        if observe and .allocations and not child.isDirectory() and
+           not (child.attributes & (.ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
+        {
+            .observeAllocation(cast(u32, .entries.count - 1), child.fullName)
+        }
+    }
+
+    private mtd append(name: string, parent: u32, info: *const File.FileInfo)
+    {
+        let offset = .names.count
+        .names.add(cast([..] const u8, name))
+        let lower = String.toLower(name)
+        let foldedOffset = .folded.count
+        .folded.add(cast([..] const u8, lower.toString()))
+        .entries.add({foldedOffset: foldedOffset,
+                      foldedLength: cast(u32, lower.count),
+                      nameOffset: offset,
+                      nameLength: cast(u32, name.count),
+                      parent: parent,
+                      size: info.size,
+                      attributes: info.attributes,
+                      modified: info.lastWriteTime,
+                      identity: info.identity})
+    }
+}

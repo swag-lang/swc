@@ -12,6 +12,7 @@ ui_Scanning Analyse en cours · % fichiers
 ui_Paused Analyse en pause · % fichiers
 ui_Stopped Analyse arrêtée · % fichiers
 ui_Complete % fichiers
+ui_Cached Instantané enregistré · % fichiers · actualiser pour vérifier
 ui_Partial % · % dossiers inaccessibles
 ui_Amount % analysés
 ui_Logical Taille logique
@@ -49,3 +50,6 @@ ui_RevealFailed L’explorateur de fichiers n’a pas pu afficher cet emplacemen
 ui_ClearType Effacer le filtre
 ui_MapRemainder Autres éléments
 ui_Mount Volume monté
+ui_Ntfs Index NTFS
+ui_FolderScan Parcours des dossiers
+ui_MixedScan Analyse NTFS et dossiers

@@ -144,6 +144,7 @@ impl ViewerWindow
     // its own view, then the other documents of the workspace, each under its file.
     mtd registerViewCommands(catalog: *Commands.Catalog) fail
     {
+        try registerFileIndexCommands(catalog)
         try .registerLocationCommands(catalog)
         try .registerDocumentCommands(catalog)
         if .isExploring()

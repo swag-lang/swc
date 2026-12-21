@@ -35,6 +35,7 @@ private struct Tile
     remainder:   bool
     headingRect: Math.Rectangle
     depth:       u32
+    branch:      u32
 }
 
 private struct WeightedEntry
@@ -144,7 +145,7 @@ impl Map
         case .Treemap:
             var content = rect
             content.applyPadding({0, 4, 0, 0})
-            .layoutChildren(first, content, 0)
+            .layoutChildren(first, content, 0, NoEntry)
 
         case .Sunburst, .Flame:
             .layoutBandChart(first, rect)
@@ -307,7 +308,7 @@ impl Map
         return true
     }
 
-    private mtd layoutChildren(parent: u32, bounds: Math.Rectangle, depth: u32)
+    private mtd layoutChildren(parent: u32, bounds: Math.Rectangle, depth: u32, branch: u32)
     {
         if bounds.width < MinTileSide or
            bounds.height < MinTileSide or
@@ -336,10 +337,10 @@ impl Map
             bytes = total
         }
 
-        .split(children.toSlice(), bytes, bounds, depth)
+        .split(children.toSlice(), bytes, bounds, depth, branch)
     }
 
-    private mtd split(children: [..] const WeightedEntry, bytes: u64, bounds: Math.Rectangle, depth: u32)
+    private mtd split(children: [..] const WeightedEntry, bytes: u64, bounds: Math.Rectangle, depth: u32, branch: u32)
     {
         if not children.count or .tiles.count >= TileLimit
         {
@@ -354,7 +355,7 @@ impl Map
             }
             else
             {
-                .layoutTile(children[0].entry, bounds, depth)
+                .layoutTile(children[0].entry, bounds, depth, branch)
             }
 
             return
@@ -381,11 +382,11 @@ impl Map
             // An unpaintable sliver is smaller than the space reserved for a separator.
             if firstBytes >= bytes - firstBytes
             {
-                .split(children[until cut], firstBytes, bounds, depth)
+                .split(children[until cut], firstBytes, bounds, depth, branch)
             }
             else
             {
-                .split(children[cut to], bytes - firstBytes, bounds, depth)
+                .split(children[cut to], bytes - firstBytes, bounds, depth, branch)
             }
 
             return
@@ -406,27 +407,28 @@ impl Map
             second.height = secondSpan
         }
 
-        .split(children[until cut], firstBytes, first, depth)
-        .split(children[cut to], bytes - firstBytes, second, depth)
+        .split(children[until cut], firstBytes, first, depth, branch)
+        .split(children[cut to], bytes - firstBytes, second, depth, branch)
     }
 
-    private mtd layoutTile(index: u32, rect: Math.Rectangle, depth: u32)
+    private mtd layoutTile(index: u32, rect: Math.Rectangle, depth: u32, branch: u32)
     {
         let entry = ref .panel.projected.map[index]
+        let colorBranch = branch == NoEntry ? index : branch
         if not entry.entry.directory or
            entry.children.isEmpty() or
            rect.width < 56 or
            rect.height < HeadingHeight + GroupInset + 16
         {
-            .tiles.add({entry: index, rect: rect})
+            .tiles.add({entry: index, rect: rect, branch: colorBranch})
             return
         }
 
         let heading = Math.Rectangle{rect.x + GroupInset, rect.y, rect.width - 2 * GroupInset, HeadingHeight}
-        .tiles.add({entry: index, rect: rect, headingRect: heading})
+        .tiles.add({entry: index, rect: rect, headingRect: heading, branch: colorBranch})
         var content = rect
         content.applyPadding({GroupInset, HeadingHeight, GroupInset, GroupInset})
-        .layoutChildren(index, content, depth + 1)
+        .layoutChildren(index, content, depth + 1, colorBranch)
     }
 }
 
@@ -748,10 +750,22 @@ private impl Map
             let group      = not tile.headingRect.isEmpty()
             let chosen     = not tile.remainder and entry.id == .panel.query.selected
             let hovered    = not tile.remainder and entry.id == .hovered
-            var background = .entryColor(entry, theme, colors, directory: entry.directory)
-            if group or tile.remainder
+            // Keep each top-level branch recognizable throughout its nested tiles.
+            let palette = [colors.fileKind_Code, colors.fileKind_Image, colors.fileKind_Video,
+                           colors.fileKind_Audio, colors.fileKind_Document, colors.fileKind_Archive]
+            let tint = palette[tile.branch % palette.count]
+            var background = Color.lerp(colors.ground, tint, group ? 0.24 : 0.46)
+            if tile.remainder
             {
-                background = hovered ? colors.raised : Color.lerp(colors.ground, colors.raised, group ? 0.68 : 0.38)
+                background = Color.lerp(colors.ground, colors.raised, 0.55)
+            }
+            else if hovered
+            {
+                background = Color.lerp(background, tint, 0.22)
+            }
+            if .panel.query.hasTypeFilter and not entry.directory and entry.extension != .panel.query.typeFilter
+            {
+                background = Color.lerp(colors.ground, background, 0.35)
             }
 
             if group

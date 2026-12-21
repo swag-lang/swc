@@ -24,6 +24,9 @@ struct WorkResult
     revealed:   bool
     path:       String
     failure:    Viewer.FailureDiagnostic
+    cached:     bool
+    volumeMetadata: bool
+    folderScan: bool
 }
 
 struct Worker
@@ -35,7 +38,16 @@ struct Worker
     duplicatesReady: bool
     nextProjection:  u64
     breakdown:       BreakdownCache
-    directory:       FolderListing
+    index:           FileIndex.Index
+    entryMap:        Array!{u32}
+    rootPath:        String
+    initialized:     bool
+    allowCache:      bool
+    cached:          bool
+    pendingSave:     bool
+    usedVolume: bool
+    usedFolders: bool
+    disableCache:    bool
     cursor:          u64
 }
 
@@ -54,7 +66,10 @@ impl Worker
             .advance()
         }
 
-        result.hasMore = .cursor < .directory.entries.count or not .model.pending.isEmpty()
+        result.hasMore = .index.scanning() or .cursor < .index.count() or .pendingSave or not .model.pending.isEmpty()
+        result.cached = .cached
+        result.volumeMetadata = .usedVolume
+        result.folderScan = .usedFolders
         if Swag.isCancelled()
         {
             return result
@@ -103,7 +118,7 @@ impl Worker
 
         if result.hasMore
         {
-            result.path = .cursor < .directory.entries.count ? .directory.request.path : .model.pending.back().path
+            result.path = .index.scanning() or .cursor < .index.count() or .pendingSave ? .rootPath : .model.pending.back().path
         }
 
         let now = Time.monotonicMicroseconds()
@@ -130,32 +145,115 @@ impl Worker
                 break
             }
 
-            if .cursor == .directory.entries.count
+            if .cursor == .index.count()
             {
+                if .index.scanning()
+                {
+                    let visit = func|self = me|(path: string) => not self.model.mountPoints.contains(String.from(path))
+                    let failed = func|self = me|(id: u32, message: string)
+                    {
+                        if id < self.entryMap.count
+                        {
+                            self.model.publishFolder(self.entryMap[id], false, {}, message)
+                        }
+                    }
+                    if .index.advanceBatch(visit, failed)
+                    {
+                        continue
+                    }
+                }
+
+                if .pendingSave and not .index.scanning() and not Swag.isCancelled()
+                {
+                    if not .index.failures()
+                    {
+                        catch FileIndexCache.save(ref .index, .rootPath) {}
+                    }
+                    .pendingSave = false
+                }
+
                 if .model.pending.isEmpty()
                 {
                     break
                 }
 
                 let folder = .model.pending.popBack()
-                .directory = readFolder(ref folder)
-                .cursor    = 0
-                .model.publishFolder(folder.entry, folder.readCapacity, .directory.space, .directory.error)
-                if .directory.entries.isEmpty()
+                .index = {}
+                .entryMap.clear()
+                .cursor   = 0
+                .rootPath = folder.path
+                let cachePath = .allowCache ? catch FileIndexCache.path(folder.path) orelse String{} : String{}
+                var loaded: bool
+                if cachePath.count
                 {
-                    continue
+                    catch
+                    {
+                        try .index.load(cachePath)
+                        loaded = true
+                    }
                 }
+                if loaded and not .index.isNamesOnly() and .index.count() and Path.equals(.index.path(0), folder.path)
+                {
+                    .cached = true
+                    if not .index.includesAllocations()
+                    {
+                        .pendingSave = .index.readAllocations() and not .disableCache
+                    }
+                }
+                else
+                {
+                    if not .index.tryVolumeMetadata(folder.path)
+                    {
+                        catch .index.begin(folder.path, allocations: true) as error
+                        {
+                            .model.publishFolder(folder.entry, false, {}, Errors.message(error))
+                            continue
+                        }
+                    }
+                    .pendingSave = not .disableCache
+                }
+
+                if .index.usesVolumeMetadata()
+                {
+                    .model.failures += .index.failures()
+                    .usedVolume = true
+                }
+                else
+                {
+                    .usedFolders = true
+                }
+
+                .entryMap.add(folder.entry)
+                .cursor = 1
+                if folder.readCapacity
+                {
+                    let space = catch Directory.volumeSpace(folder.path) orelse {}
+                    .model.publishFolder(folder.entry, true, space, "")
+                }
+                continue
             }
 
-            var entry = observeEntry(ref .directory.entries[.cursor])
-            .model.publishEntry(.directory.request.entry, ref entry)
+            let item = .index.entry(cast(u32, .cursor))
+            let id = cast(u32, .cursor)
+            var info = .index.info(id)
+            let next = cast(u32, .model.entries.count)
+            .model.publishEntry(.entryMap[item.parent], ref info, ref item)
+            .entryMap.add(next)
             .cursor += 1
         }
     }
 
     private mtd reset()
     {
-        .directory      = {}
+        .allowCache = not .initialized and not .disableCache
+        .initialized = true
+        .cached = false
+        .usedVolume = false
+        .usedFolders = false
+        .pendingSave = false
+        .index          = {}
+        .entryMap.clear()
+        .rootPath       = {}
         .cursor         = 0
         .nextProjection = 0
         .breakdown      = {}
@@ -180,9 +278,10 @@ impl Worker
                 return
             }
 
-            if item.version.sameFile(item.version)
+            let version = catch File.version(item.path) orelse {}
+            if version.sameFile(version) and version.size() == item.bytes
             {
-                candidates.add({cast(u32, index), item.path, item.version})
+                candidates.add({cast(u32, index), item.path, version})
             }
         }
 

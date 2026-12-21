@@ -117,6 +117,34 @@ const FILE_ATTRIBUTE_RECALL_ON_OPEN        = 0x00040000
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x00400000
 
 const FSCTL_SET_SPARSE = 0x000900C4_u32
+const FSCTL_QUERY_USN_JOURNAL = 0x000900F4_u32
+const FSCTL_ENUM_USN_DATA = 0x000900B3_u32
+
+// Input to FSCTL_ENUM_USN_DATA on NTFS.
+struct MFT_ENUM_DATA_V0
+{
+    public
+    {
+        StartFileReferenceNumber: u64
+        LowUsn: s64
+        HighUsn: s64
+    }
+}
+
+// Output of FSCTL_QUERY_USN_JOURNAL.
+struct USN_JOURNAL_DATA_V0
+{
+    public
+    {
+        UsnJournalID:    u64
+        FirstUsn:        s64
+        NextUsn:         s64
+        LowestValidUsn:  s64
+        MaxUsn:          s64
+        MaximumSize:     u64
+        AllocationDelta: u64
+    }
+}
 
 const GENERIC_READ          = 0x80000000
 const GENERIC_WRITE         = 0x40000000
@@ -843,6 +871,9 @@ internal namespace Win32Priv
         func SystemTimeToFileTime(lpSystemTime: *const SYSTEMTIME, lpFileTime: *FILETIME)->BOOL
         func SetFileTime(hFile: HANDLE, lpCreationTime: maybe *const FILETIME, lpLastAccessTime: maybe *const FILETIME, lpLastWriteTime: maybe *const FILETIME)->BOOL
 
+        func CreateHardLinkW(lpFileName: LPCWSTR, lpExistingFileName: LPCWSTR, securityAttributes: LPVOID)->BOOL
+        func FindFirstFileNameW(lpFileName: LPCWSTR, dwFlags: DWORD, stringLength: *DWORD, linkName: LPWSTR)->HANDLE
+        func FindNextFileNameW(hFindStream: HANDLE, stringLength: *DWORD, linkName: LPWSTR)->BOOL
         func FindFirstFileA(lpFileName: LPCSTR, lpFindFileData: *WIN32_FIND_DATAA)->HANDLE
         func FindFirstFileW(lpFileName: LPCWSTR, lpFindFileData: *WIN32_FIND_DATAW)->HANDLE
         func FindFirstFileExA(lpFileName: LPCSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE
@@ -1445,6 +1476,34 @@ internal namespace Win32Priv
         }
 
         return h
+    }
+
+    func CreateHardLinkW(lpFileName: LPCWSTR, lpExistingFileName: LPCWSTR, securityAttributes: LPVOID) fail
+    {
+        if not Win32Priv.CreateHardLinkW(lpFileName, lpExistingFileName, securityAttributes)
+        {
+            try failWinError(GetLastError())
+        }
+    }
+
+    func FindFirstFileNameW(lpFileName: LPCWSTR, dwFlags: DWORD, stringLength: *DWORD, linkName: LPWSTR)->HANDLE fail
+    {
+        let handle = Win32Priv.FindFirstFileNameW(lpFileName, dwFlags, stringLength, linkName)
+        if handle == INVALID_HANDLE_VALUE
+        {
+            try failWinError(GetLastError())
+        }
+        return handle
+    }
+
+    func FindNextFileNameW(hFindStream: HANDLE, stringLength: *DWORD, linkName: LPWSTR)->BOOL fail
+    {
+        let result = Win32Priv.FindNextFileNameW(hFindStream, stringLength, linkName)
+        if not result and GetLastError() != ERROR_HANDLE_EOF
+        {
+            try failWinError(GetLastError())
+        }
+        return result
     }
 
     func FindFirstFileA(lpFileName: LPCSTR, lpFindFileData: *WIN32_FIND_DATAA)->HANDLE fail

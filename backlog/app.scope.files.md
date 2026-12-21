@@ -11,51 +11,40 @@ files contain stays in [app.scope.search.md](app.scope.search.md), which can reu
 learn which files changed. Reading the NTFS change journal and watching whole Linux file systems
 belong to platform.portability.108 and platform.portability.109.
 
-### app.scope.files.001 — Store every name of a volume in one compact index
+### app.scope.files.001 — Accelerate initial volume indexing
 
-- Evidence: Explorer lists one folder at a time and has no record of the rest of a volume.
-  Everything holds roughly one million names in under 100 MB by storing each name once with the
-  index of its parent folder.
-- Next: define an index of entries holding a name offset in one contiguous UTF-8 buffer, the
-  parent entry, size, modification time and attributes, with full paths rebuilt from parents on
-  demand. Fill it by walking a volume with bounded parallel directory reads.
-- Done when: a benchmark under `bench/` reports the memory per million entries and the time to
-  fill an SSD volume, the index rebuilds any entry's full path, and unreadable folders are counted
-  instead of silently dropped.
+- Evidence: `Core.FileIndex` supports snapshots, bounded parallel directory reads and
+  bulk NTFS name enumeration for accessible volume roots. Disk Usage can hydrate
+  volume records with parallel metadata reads and hard-link enumeration.
+- Next: Measure cold builds and snapshot loads under `bench/`. Evaluate complete
+  coverage and metadata acquisition on real NTFS volumes, including access failures.
+- Done when: A benchmark reports memory per million entries and time to fill an SSD volume,
+  paths reconstruct correctly, and unreadable folders are counted.
 - Related: app.scope.files.002, app.scope.files.003
 
-### app.scope.files.002 — Answer each keystroke in a few milliseconds
+### app.scope.files.002 — Measure and accelerate name search at scale
 
-- Evidence: a search that waits for a traversal cannot feel instant; a scan of names held in
-  memory can.
-- Next: match the query against the name buffer with `Math.Simd` substring comparison split
-  across `TaskGraph` workers, after case and accent folding. Return the result count at once and
-  the visible rows on demand, with presorted orders by name, path, size and date.
-- Done when: on an index of one million entries, a substring query returns its count and the first
-  visible rows in under 10 ms and changing the sort order costs no rescan, as measured by the
-  benchmark of app.scope.files.001.
+- Evidence: `Core.FileIndex.search` scans pre-folded names in memory and bounds returned
+  identifiers. Scope exposes the operation through its command catalog.
+- Next: Benchmark a million entries, then add SIMD and bounded parallel matching where the
+  measurements justify it. Add presorted orders and a virtual results view for interactive use.
+- Done when: A substring query returns its count and first visible rows in under 10 ms on the
+  benchmark corpus, and changing sort order costs no filesystem scan.
 - Related: app.scope.files.001, app.scope.files.004
 
-### app.scope.files.003 — Persist the index and keep it current
+### app.scope.files.003 — Keep the shared index current
 
-- Evidence: `Core.Directory.Watcher` already reports normalized changes and an `Overflow` status
-  that requires a rescan, but nothing records a whole volume between sessions. Scope does not run
-  in the background, so the index must be usable the moment Scope opens. NTFS and Linux file
-  systems update a folder's modification time when an entry is created, deleted or renamed in it.
-- Next: save the index in the application cache with each volume's identity and change cursor,
-  in a layout that is searched directly from a memory map. On launch, map it and accept queries
-  at once on the state of the last session, then catch up in the background: replay the NTFS
-  journal from the cursor through platform.portability.108, or compare each folder's stored
-  modification time with its current one and reread only the folders that differ. Apply the
-  corrections to visible results as they arrive.
-- Done when: a query typed as Scope opens returns results from a million-entry index in under
-  200 ms after launch, results show that they are being verified until catch-up ends, changes
-  made while Scope was closed appear within seconds through the journal and within the folder
-  check otherwise, a file changed while Scope runs appears within a second, and a lost cursor
-  triggers a visible rescan instead of stale results.
+- Evidence: Scope serves saved snapshots immediately and checks the volume journal
+  cursor. Changed or unverifiable snapshots are rebuilt in the background. The index
+  does not yet apply individual filesystem changes.
+- Next: Replay the NTFS journal from a saved cursor through platform.portability.108. On Linux
+  use platform.portability.109 and reconcile changes made while Scope was closed. Update
+  affected directory totals and searchable entries without rebuilding the whole index.
+- Done when: Changes appear during a session within a second, changes made while Scope was
+  closed are reconciled on launch, and a lost cursor triggers a visible rescan.
 - Related: platform.portability.108, platform.portability.109, app.scope.files.001
 
-### app.scope.files.004 — Search with a filter syntax and present results in Explorer
+### app.scope.files.004 â€” Search with a filter syntax and present results in Explorer
 
 - Evidence: Explorer's filter matches names in the current listing only. Everything's
   [search syntax](https://www.voidtools.com/support/everything/searching/) adds operators,
@@ -70,7 +59,7 @@ belong to platform.portability.108 and platform.portability.109.
   query works from the Lens, the console and MCP.
 - Related: app.scope.024, app.scope.viewers.017, app.scope.files.002
 
-### app.scope.files.005 — Let users choose what is indexed
+### app.scope.files.005 â€” Let users choose what is indexed
 
 - Evidence: a whole-volume index records names from every user folder, removable drive and
   network share the machine can reach.

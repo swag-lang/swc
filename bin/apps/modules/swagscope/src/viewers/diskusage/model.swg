@@ -21,7 +21,6 @@ struct Entry
     link:              bool
     sharedAllocation:  bool
     extension:         String
-    version:           File.Version
 }
 
 struct FolderRequest
@@ -29,12 +28,6 @@ struct FolderRequest
     entry:        u32
     path:         String
     readCapacity: bool
-}
-
-struct ScannedEntry
-{
-    info:    File.FileInfo
-    version: File.Version
 }
 
 struct Model
@@ -45,56 +38,6 @@ struct Model
     seenLinks:   HashSet!{String}
     space:       Directory.VolumeSpace
     failures:    u64
-}
-
-struct FolderListing
-{
-    request: FolderRequest
-    entries: Array!{File.FileInfo}
-    error:   String
-    space:   Directory.VolumeSpace
-}
-
-func readFolder(request: *const FolderRequest)->FolderListing
-{
-    var result: #returntype
-    result.request = deref request
-    let info = catch File.info(request.path) as error
-    {
-        result.error = Errors.message(error)
-        return result
-    }
-
-    if not info.isDirectory() or info.attributes.has(.ReparsePoint)
-    {
-        result.error = "The location is not a directory that can be scanned."
-        return result
-    }
-
-    if request.readCapacity
-    {
-        result.space = catch Directory.volumeSpace(request.path) orelse {}
-    }
-
-    result.entries = catch Directory.enumerate(request.path, {}) as error
-    {
-        result.error = Errors.message(error)
-        return result
-    }
-
-    return result
-}
-
-func observeEntry(item: *File.FileInfo)->ScannedEntry
-{
-    var version: File.Version
-    if not item.isDirectory() and
-       not (item.attributes & (.ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
-    {
-        version = catch File.version(item.fullName) orelse {}
-    }
-
-    return {info: #move deref item, version: version}
 }
 
 private func containsLocation(parent, child: string, mounts: *const HashSet!{String})->bool
@@ -179,17 +122,17 @@ impl Model
         }
     }
 
-    mtd publishEntry(parent: u32, child: *ScannedEntry)
+    mtd publishEntry(parent: u32, info: *File.FileInfo, indexed: *const FileIndex.Entry)
     {
         let index     = cast(u32, .entries.count)
-        let directory = child.info.isDirectory()
-        let link      = child.info.attributes.has(.ReparsePoint)
+        let directory = info.isDirectory()
+        let link      = info.attributes.has(.ReparsePoint)
         .entries[parent].children.add(index)
 
         .entries.resize(.entries.count + 1)
         with let entry = .entries.backPtr()
         {
-            .path      = #move child.info.fullName
+            .path      = #move info.fullName
             .name      = Path.fileName(.path) orelse .path.toString()
             .parent    = parent
             .directory = directory
@@ -197,21 +140,15 @@ impl Model
             if directory
             {
                 .mountPoint = me.mountPoints.contains(.path)
-                if not link and not .mountPoint
-                {
-                    me.pending.add({index, .path, false})
-                }
-
                 return
             }
 
-            .bytes     = child.info.size
+            .bytes     = info.size
             .files     = 1
-            .version   = child.version
             .extension = String.toLower(Path.extension(.name))
-            let versionMatches = child.version.size() == .bytes
-            .unknownAllocation = .link or (versionMatches and child.version.allocatedSize(ref .allocated)) ? 0 : 1
-            let key = child.version.hardLinkKey()
+            .allocated = indexed.allocated
+            .unknownAllocation = .link or indexed.allocationKnown ? 0 : 1
+            let key = indexed.linkKey
             if key.count and not .unknownAllocation
             {
                 .sharedAllocation = me.seenLinks.contains(key)

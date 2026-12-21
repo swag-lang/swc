@@ -16,6 +16,7 @@ func makeUsageFixture()->String
 func scanFixture(paths: [..] const String)->Model
 {
     var worker: Worker
+    worker.disableCache = true
     worker.paths.add(paths)
     var request = WorkRequest{reset: true, scan: true}
     var result  = expect worker.run(ref request)
@@ -63,7 +64,7 @@ func scanFixture(paths: [..] const String)->Model
     var candidates: Array!{DuplicateCandidate}
     for entry, index in model.entries where not entry.directory
     {
-        candidates.add({cast(u32, index), entry.path, entry.version})
+        candidates.add({cast(u32, index), entry.path, expect File.version(entry.path)})
     }
 
     let report = expect findDuplicates(candidates.toSlice())

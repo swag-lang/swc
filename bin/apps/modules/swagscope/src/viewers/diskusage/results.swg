@@ -59,7 +59,7 @@ impl Panel
         if capacity.capacity and not root.id
         {
             reading = Format.toString(labels.ui_Capacity, displaySize(capacity.free), displaySize(capacity.capacity))
-            if .state == .Complete and
+            if .state == .Complete and not .cached and
                not .projected.failures and
                not root.unknownAllocation and
                not Path.directoryName(.paths[0]) and
@@ -80,6 +80,11 @@ impl Panel
         case .Complete: status = Format.toString(labels.ui_Complete, root.files)
         }
 
+        if .cached and .state == .Complete
+        {
+            status = Format.toString(labels.ui_Cached, root.files)
+        }
+
         if .projected.failures
         {
             status = Format.toString(labels.ui_Partial, status, .projected.failures)
@@ -97,6 +102,12 @@ impl Panel
             }
         }
 
+        if .state == .Complete
+        {
+            status += " | "
+            status += .volumeMetadata and .folderScan ? labels.ui_MixedScan : .volumeMetadata ? labels.ui_Ntfs : labels.ui_FolderScan
+        }
+
         if .projected.omittedRows
         {
             status += " · "
@@ -111,13 +122,14 @@ impl Panel
 
         .status.setText(status)
         .status.toolTip = .nextPath
+        .spinner.show(.state == .Running or .findingDuplicates)
         let pauseTitle = .state == .Paused ? labels.ui_Resume : labels.ui_Pause
-        if .pause.text() != pauseTitle
+        if .pause.toolTip != pauseTitle
         {
-            .pause.setText(pauseTitle)
-            .pause.fitWidthToLabel()
+            .pause.toolTip = pauseTitle
+            let icon = .state == .Paused ? ThemeIcons.Play : ThemeIcons.Pause
+            .pause.setIcon(.theme().icon(icon, themeRowIconSize(.themeMetrics())))
         }
-
         .pause.show(.state == .Paused or .state == .Running)
         .stop.show(.state == .Paused or .state == .Running or .findingDuplicates)
         .refreshButton.show(.state == .Complete or .state == .Stopped)
@@ -220,7 +232,7 @@ impl Panel
                                                let root = ref panel.projected.root
                                                try receive(UsageSummary{root.bytes, root.allocated, root.unknownAllocation,
                                                                         root.files, panel.projected.failures,
-                                                                        panel.state != .Complete or panel.projected.failures != 0})
+                                                                        panel.state != .Complete or panel.cached or panel.projected.failures != 0})
                                            }
                                        }}
         let filter = Commands.Binding{spec: {name: "scope.diskUsage.filterDiskUsage",

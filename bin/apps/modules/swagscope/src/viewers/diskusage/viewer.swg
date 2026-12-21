@@ -60,6 +60,9 @@ struct Panel
     hasSelection:            bool
     awaitingFirstProjection: bool
     state:                   ScanState
+    cached:                  bool
+    volumeMetadata:          bool
+    folderScan:              bool
     resetPending:            bool
     projectPending:          bool
     duplicatesPending:       bool
@@ -77,12 +80,13 @@ struct Panel
         scopeBar:      *Wnd
         sourceLabel:   *Label
         summary:       *Label
+        spinner:       *Spinner
         status:        *Label
         selectedPath:  *Label
         filter:        *EditBox
-        pause:         *PushButton
-        stop:          *PushButton
-        refreshButton: *PushButton
+        pause:         *IconButton
+        stop:          *IconButton
+        refreshButton: *IconButton
         metric:        *ComboBox
         resultsMode:   *Tab
         filesList:     *ListCtrl
@@ -149,11 +153,10 @@ impl Panel
     {
         let header = stripFor(me, 76)
         let bar    = stripFor(header, 40)
-        discard addButton(bar, texts().ui_Export, Action.Export, dock: .Right, form: .Normal)
-        .refreshButton = addButton(bar, texts().ui_Refresh, Action.Refresh, dock: .Right, form: .Normal)
-        .refreshButton.margin.z = 8
-        .stop          = addButton(bar, texts().ui_Stop, Action.Stop, dock: .Right)
-        .pause         = addButton(bar, texts().ui_Pause, Action.Pause, dock: .Right, form: .Normal)
+        discard addHeaderAction(bar, .Export, texts().ui_Export, Action.Export)
+        .refreshButton = addHeaderAction(bar, .Update, texts().ui_Refresh, Action.Refresh)
+        .stop = addHeaderAction(bar, .Stop, texts().ui_Stop, Action.Stop)
+        .pause = addHeaderAction(bar, .Pause, texts().ui_Pause, Action.Pause)
         with .metric = ComboBox.create(bar, {0, 0, 144, 32}, "scope.diskUsage.sizeMetric")
         {
             .dockStyle = .Right
@@ -174,7 +177,14 @@ impl Panel
         .summary = addLabel(bar, "", dock: .Center)
         .summary.updateFlags(remove: .SecondaryText)
         .summary.style.setFont(.theme().createDefaultFont(30, .Light), .Regular)
-        .status = addLabel(stripFor(header, 24), "", dock: .Center, fixed: true)
+        let statusBar = stripFor(header, 24)
+        with .spinner = Spinner.create(statusBar)
+        {
+            .dockStyle = .Left
+            .backgroundStyle = .Transparent
+            .hide()
+        }
+        .status = addLabel(statusBar, "", dock: .Center, fixed: true)
     }
 
     private mtd createResults()
@@ -361,6 +371,9 @@ impl Panel
 
     mtd refresh()
     {
+        .cached = false
+        .volumeMetadata = false
+        .folderScan = false
         .resetPending            = true
         .awaitingFirstProjection = true
         .query.visibleRoot       = 0
@@ -747,6 +760,9 @@ private impl IWnd for Panel
         let error     = .work.finishDiagnostic(ref outcome)
         if not cancelled
         {
+            .cached = outcome.cached
+            .volumeMetadata = outcome.volumeMetadata
+            .folderScan = outcome.folderScan
             if .request.duplicates
             {
                 .findingDuplicates = false
@@ -814,6 +830,18 @@ private func stripFor(parent: *Wnd, height: f32, dock = DockStyle.Top)->*Wnd
     }
 
     return strip
+}
+
+private func addHeaderAction(parent: *Wnd, icon: ThemeIcons, title: string, command: WndId)->*IconButton
+{
+    let size = themeRowIconSize(parent.themeMetrics())
+    with let button = IconButton.create(parent, parent.theme().icon(icon, size), {0, 0, 32, 32}, command, flags: .IconOnly | .CenterContent)
+    {
+        .dockStyle = .Right
+        .toolTip = title
+        .setForm(.Rectangle)
+    }
+    return button
 }
 
 private func addButton(parent: *Wnd, title: string, command: WndId, dock = DockStyle.Left, form = PushButtonForm.Flat)->*PushButton

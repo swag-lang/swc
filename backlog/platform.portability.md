@@ -1012,13 +1012,14 @@ products.
   and every later change through
   [`FSCTL_READ_USN_JOURNAL`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal),
   but both need a volume handle that only an elevated process can open.
-- Next: bind the two controls and their record versions in `win32`, then define a portable
-  enumeration and change-cursor contract that app.scope.files.003 consumes. Read the volumes
-  through a minimal Windows service installed once with consent and configured to start on
-  demand: Scope starts it when it opens, receives records over a local pipe restricted to the
-  interactive user, and the service stops once no client remains. Its access rule lets that
-  user start it without an elevation prompt. Keep folder walking, folder modification times and
-  `Core.Directory.Watcher` as the path without the service and for FAT and exFAT volumes.
+- Implementation: `Core.FileIndex` can enumerate names on a volume when the
+  process already has access and checks the journal cursor when opening snapshots.
+  Disk Usage hydrates volume records and enumerates hard links, falling back
+  to directory scanning when volume access fails. Inaccessible entries are
+  reported as partial results.
+- Next: Bind journal replay and its record versions, then expose a portable change
+  cursor. Evaluate a minimal Windows service installed once with consent for
+  privileged volume access.
 - Done when: an NTFS volume of one million entries enumerates in a few seconds, changes made
   while Scope was closed are replayed from the stored cursor, a journal reset or wrap is reported
   so the caller rescans, no process of the service remains while Scope is closed, launching Scope

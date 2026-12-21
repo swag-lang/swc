@@ -433,7 +433,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     }
 }
 
-// Capture the same cutout with a G-buffer alone, then with the visibility IDs in its fourth output.
+// Joint capture preserves cutout coverage and normal-mapped shading.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -451,6 +451,11 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let comparison = compareVisibility(gpu, ref renderer, ref scene, camera, "joint-mask")
     Swag.require(renderer.visibilityInGBuffer == (gpu.features().maxColorImages >= 4))
     requireVisibilityMatches(comparison, 2000, ExactTolerance)
+
+    scene = expect Prism.Scene.load(testFixturePath("materialmaps.gltf"))
+    camera.fit(scene.bounds())
+    let normalMapped = compareVisibility(gpu, ref renderer, ref scene, camera, "joint-materialmaps")
+    requireVisibilityMatches(normalMapped, 2000, NormalMappedTolerance)
 }
 
 // A skinned figure keeps its forward shading, tested against the depth of the visibility buffer.

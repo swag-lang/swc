@@ -368,6 +368,12 @@ MaterialInfo evaluateMaterial(Surface s)
         m.b  = -m.b;
     }
 
+#ifdef REUSE_GBUFFER_NORMAL
+    // The visibility IDs were captured alongside these values at the same depth.
+    vec3 surface = texelFetch(prismTexture2D(none, prismPush.visibility.w, prismPush.visibilitySize.z), ivec2(gl_FragCoord.xy), 0).xyz;
+    uvec2 oct = uvec2(round(surface.xy * 1023.0));
+    m.n = clusterPageDirection(oct.x, oct.y, 10u);
+#else
 #ifdef PASS_VISIBILITY_RESOLVE
 #ifdef FLAT_NORMALS
     vec3 nx = m.ng;
@@ -393,6 +399,7 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     }
 #endif
+#endif
 
     // Metallic-roughness core and the dielectric layer.
 #ifdef MATERIAL_DIELECTRIC
@@ -408,7 +415,11 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
+#ifdef REUSE_GBUFFER_NORMAL
+    m.perceptualRoughness = surface.z;
+#else
     m.perceptualRoughness = filteredRoughness(m.n, m.perceptualRoughness, normalVariance);
+#endif
     m.alphaRoughness      = m.perceptualRoughness * m.perceptualRoughness;
 
     m.ior            = matDielectric.x;

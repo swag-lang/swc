@@ -63,6 +63,7 @@ impl ShaderKey
     const SamplesMask        = 7_u64 << SamplesShift
     const PagedBit           = 1_u64 << 56     // The draws read packed cluster pages from the page pool, without vertex inputs ([[ClusterPagePool]]).
     const NeutralBit         = 1_u64 << 57     // Immediate coverage while a specialized material pipeline cooks.
+    const GBufferNormalBit   = 1_u64 << 58     // The visibility resolve reads the normal and roughness captured with its IDs.
     const AlphaCaptureBit    = 1_u64 << 60     // Extends the pass field for the alpha capture.
     const NoShadowMapsBit    = 1_u64 << 61     // Shading with shadow maps disabled for the view.
     const PointLightsOnlyBit = 1_u64 << 62     // Every light in the unshadowed view is a punctual point light.

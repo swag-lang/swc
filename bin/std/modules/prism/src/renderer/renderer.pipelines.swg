@@ -180,6 +180,15 @@ internal impl Renderer
             key.bits |= ShaderKey.VisibilityBit
         }
 
+        // Cutouts can discard neighboring samples before filtering their normal.
+        // Clearcoat still needs the triangle's own normal-map derivatives.
+        let normalMap = 1_u32 << cast(u32, TextureSlot.Normal)
+        if pass == .VisibilityResolve and .visibilityInGBuffer and key.textureMask() & normalMap and
+           key.alphaMode() == .Opaque and not (key.features() & .Clearcoat)
+        {
+            key.bits |= ShaderKey.GBufferNormalBit
+        }
+
         let shades = pass == .Opaque or
                      pass == .Transparent or
                      pass == .AlphaCapture or
@@ -791,6 +800,11 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.DielectricBit)
     {
         result += "#define MATERIAL_DIELECTRIC\n"
+    }
+
+    if key.has(ShaderKey.GBufferNormalBit)
+    {
+        result += "#define REUSE_GBUFFER_NORMAL\n"
     }
 
     if key.has(ShaderKey.SharedOcclusionRoughnessBit)

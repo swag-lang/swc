@@ -1450,6 +1450,7 @@ internal impl Renderer
         {
             forwardPass.color            = d.sceneColor
             forwardPass.visibility       = d.visibility
+            forwardPass.materialBuffer   = me.visibilityInGBuffer ? d.gbuffer : {}
             forwardPass.visibilityRaster = d.raster
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}

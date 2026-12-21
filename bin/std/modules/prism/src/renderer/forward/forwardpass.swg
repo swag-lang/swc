@@ -591,6 +591,7 @@ struct ForwardPass
     color:            GraphResource             // Scene color it draws into.
     screenLighting:   ScreenLightingInputs      // What the screen-space passes computed, when the frame has them.
     visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
+    materialBuffer:   GraphResource             // G-buffer that captured the same visible surface as its draw ID.
     visibilityRaster: VisibilityRasterFrame     // Its 64-bit buffer, when the frame rasterizes in software.
     visibilityTiles:  VisibilityTileFrame       // Its pixels, decoded and classified by permutation.
     pyramid:          GraphResource             // Depth pyramid the task stage tests the clusters of the CPU cut against, when the frame has one,
@@ -651,7 +652,7 @@ impl IRenderPass for ForwardPass
         let background = renderer.settings.background == .Environment ? 1_u32 : 0_u32
         if .visibility.isValid() and end > drawn + background
         {
-            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles)
+            recordVisibilityResolve(renderer, graph, commands, record, .visibilityTiles, .materialBuffer)
         }
 
         recordDraws(renderer, .world, keys[Math.min(items.first, draws) until Math.min(end, draws)], .Opaque, commands, record, Math.min(items.first, draws), occlusion)

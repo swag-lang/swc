@@ -44,9 +44,9 @@ impl VisibilityDraw
 struct VisibilityResolveConstants
 {
     forward:    ForwardConstants
-    visibility: [4] u32     // Buffer table entries of the decoded pixels ([[VisibilityTiles]]) and of the draws, permutation, unused.
+    visibility: [4] u32     // Buffer table entries of the decoded pixels ([[VisibilityTiles]]) and of the draws, permutation, G-buffer texture.
     tiles:      [4] u32     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row, unused.
-    size:       [4] u32     // Width and height of the view, two unused words.
+    size:       [4] u32     // Width and height of the view, G-buffer sampler, unused.
 }
 
 #assert(#sizeof(VisibilityResolveConstants) <= 128)
@@ -220,7 +220,8 @@ func recordVisibilityResolve(renderer: *const Renderer,
                              graph: *const RenderGraph,
                              commands: *CommandList,
                              frameRecord: u32,
-                             tiles: VisibilityTileFrame)
+                             tiles: VisibilityTileFrame,
+                             materialBuffer: GraphResource)
 {
     if not tiles.isValid()
     {
@@ -233,6 +234,12 @@ func recordVisibilityResolve(renderer: *const Renderer,
     constants.visibility = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
     constants.tiles      = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
     constants.size       = [tiles.width, tiles.height, 0, 0]
+    if materialBuffer.isValid()
+    {
+        constants.visibility[3] = graph.colorDescriptor(materialBuffer, 0).index
+        constants.size[2]       = renderer.screenSpace.nearest.index
+    }
+
     let arguments = graph.buffer(tiles.arguments)
     for pipeline, group in draws.visibilityGroups
     {

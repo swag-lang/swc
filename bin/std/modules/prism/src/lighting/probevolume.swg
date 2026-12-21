@@ -498,11 +498,11 @@ internal impl ProbeVolume
     }
 
     // Returns the atlas allocation. Below the bordered irradiance maps, one unfiltered
-    // map per probe holds direct history, then a bordered map holds the signed RGB sky deficit.
+    // map holds direct history. Two bordered maps separate local light and directional sky.
     mtd const atlasSize(texels: u32)->{ width: u32, height: u32 }
     {
         let tiles       = .atlasTiles()
-        let historyRows = texels == IrradianceTexels ? 2 * IrradianceTexels + 2 : 0
+        let historyRows = texels == IrradianceTexels ? 3 * IrradianceTexels + 4 : 0
         return {tiles.columns * (texels + 2), tiles.rows * (texels + 2 + historyRows)}
     }
 

@@ -2554,53 +2554,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.096 — Measure sky color in the reflected probe lobe
-
-- Evidence: the RGB sky deficit uses the sky color averaged
-  over the diffuse hemisphere and a scalar difference in
-  openness between the two lobes. A blue opening in the
-  reflected direction and red sky at grazing angles can
-  therefore leave red in the corrected reflection and dim
-  incoming blue that is visible through the opening.
-- Next: trace a two-color environment through a slit and
-  compare the RGB weighted sums for the diffuse and reflected
-  directions before storing the deficit. Include an open-sky
-  control and the GPU atlas update.
-- Done when: the correction follows the color in the reflected
-  opening and preserves local lighting and diffuse irradiance.
-- Related: std.prism.gi.037, std.prism.gi.044
-
-### std.prism.gi.097 — Keep local probe light out of reflected sky visibility
-
-- Evidence: the material shader estimates scalar sky visibility
-  from the luminance of the corrected probe signal, which
-  includes local transport. A blue local contribution of one
-  beside a fully blocked red sky of one can make the red IBL
-  term about 34% visible on a polished metal.
-- Next: run a colored probe fixture with an active environment,
-  screen reflections disabled, and a low-roughness metal.
-  Carry the visible sky and locally transported light separately
-  into the filtered environment blend.
-- Done when: the blocked sky channel stays dark while the
-  local contribution and visible filtered sky remain.
-- Related: std.prism.gi.024, std.prism.gi.096
-
-### std.prism.gi.098 — Preserve HDR local light when encoding probe sky occlusion
-
-- Evidence: the diffuse irradiance and reflected sky deficit
-  are stored separately as half floats and subtracted at
-  lookup. An irradiance of 71,000 and a deficit of 70,000
-  both saturate at 65,504. The local residual of 1,000
-  then becomes zero even though it fits in half precision.
-- Next: feed a bright blocked sky and weaker local emitter
-  in the same color channel through the update. Compare the
-  encoded result with the full-precision reflected residual,
-  including a case below the saturation threshold.
-- Done when: the reflected signal keeps the representable
-  local contribution across both cases and leaves the diffuse
-  readout unchanged.
-- Related: std.prism.gi.096, std.prism.gi.097
-
 ### std.prism.gi.099 — Keep radiance cache samples on compatible surfaces
 
 - Evidence: the optional cache pools outgoing radiance from
@@ -2728,3 +2681,68 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   other stationary targets and the deformation control still
   rejects invalid history.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.107 — Validate transmitted targets in glossy-glass history
+
+- Evidence: a reflected blend film supplies the history
+  key and virtual hit position. The actual target is
+  recorded only on paths without a film, even though its
+  transmitted radiance is part of the composed signal.
+  A moving bright object behind a fixed translucent film
+  can leave the entire reflected history eligible for reuse.
+- Next: reflect a moving bright panel through a fixed film
+  of low opacity. Compare with the film removed and with
+  the panel still. Validate changes in the transmitted
+  contribution as well as the film.
+- Done when: reflected movement discards stale transmitted
+  light while stable layers retain compatible history.
+- Related: std.prism.gi.024, std.prism.gi.106
+
+### std.prism.gi.108 — Keep directional gather capacity for distinct faces in one cell
+
+- Evidence: the world gather uses one spatial key per 24 cm
+  cell and tries four entries. Incompatible fresh entries
+  are preserved. A fifth surface with a different normal
+  in that cell can repeatedly fail to publish while the
+  other four continue refreshing.
+- Next: supply five incompatible receiver directions in a
+  single cell and measure cache hits by direction under
+  repeated refresh. Preserve entries for compatible nearby
+  normals across quantization boundaries while sharing
+  writing capacity among different faces.
+- Done when: every observed face can establish a guide and
+  incompatible surfaces still keep separate histories.
+- Related: std.prism.gi.029, std.prism.gi.099
+
+### std.prism.gi.109 — Release SSR history when a changing off-center source turns dark
+
+- Evidence: the lit history stores reactive luminance in its
+  mip chain. A small display off the center of the reflection
+  footprint can mark its white flash, then stop marking new
+  samples as soon as it turns black. When the center tap stays
+  on a static wall, the previous reflection can retain the
+  flash after the raw reflected signal has gone dark.
+- Next: pulse a display lying near the edge of a wide
+  reflection footprint. Compare the raw and filtered rise
+  and fall. Preserve reactive support or prior reactive
+  state across the transition to zero energy.
+- Done when: a dark transition clears the old flash with
+  comparable latency to the bright transition and the
+  static control retains normal denoising.
+- Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.110 — Reproject glossy-glass history when its full grid changes size
+
+- Evidence: glass history keeps the previous crop and checks
+  its bounds, but reprojection combines only the crop origins
+  and a motion vector in current grid units. Changing reflection
+  resolution at a fixed 1920 × 1080 viewport can replace a
+  960 × 540 grid with 853 × 480. The old history then interprets
+  the new center coordinates without scaling them.
+- Next: keep a named camera fixed on a broad glossy pane with
+  an asymmetric reflected pattern and change only reflection
+  resolution. Convert through the previous grid's coordinates
+  or invalidate only on a full grid change.
+- Done when: the resolution edit cannot import shifted light
+  from the old grid and crop-only changes still reuse overlap.
+- Related: std.prism.gi.006, std.prism.gi.107

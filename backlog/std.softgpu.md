@@ -69,3 +69,34 @@ math operations use `Core.Math`. The module design lives in
   Concurrent parse failures can overwrite one another.
 - Next: carry the message in the error value or guard it, then test concurrent rejected parses.
 - Done when: concurrent failures return their own messages.
+
+### std.softgpu.010 — Preserve screen-linear varyings through homogeneous clipping
+
+- Evidence: the clipper interpolates every varying with the
+  homogeneous edge fraction. For two vertices with W equal
+  to one and two, a clip intersection halfway in homogeneous
+  coordinates lies two thirds of the way along the projected
+  edge. A `noperspective` varying from zero to one gets 0.5
+  there instead of 2/3.
+- Next: pass the interpolation qualifiers to clipping and
+  compare triangles and lines with unequal W to explicitly
+  preclipped controls. Use the projected fraction for
+  screen-linear varyings and retain flat provoking values.
+- Done when: automatic clipping gives the same screen-linear,
+  smooth and flat attributes as the appropriate controls.
+- Related: std.softgpu.005
+
+### std.softgpu.011 — Clamp window depth after interpolation
+
+- Evidence: depth clamp currently clamps triangle corner
+  depths before interpolation and clamps again after bias.
+  For depths −1, 0.5 and 0.5 at barycentric weights 0.25,
+  0.375 and 0.375, clamping the corners gives 0.375.
+  Interpolating first gives 0.125 and wins a depth test
+  against a surface at 0.25.
+- Next: compare overlapping triangles that straddle the near
+  or far plane, including a depth-bias variant. Keep the
+  original depths for interpolation and clamp after bias.
+- Done when: the mixed-depth cases select the expected
+  surface and the fully clamped test cases still match.
+- Related: std.softgpu.005

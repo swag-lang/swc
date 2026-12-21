@@ -3308,6 +3308,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the clear ray keeps the patch's local color and
   the ray through glass applies its path's tint once.
 - Related: std.prism.gi.099
+
 ### std.prism.gi.147 — Keep screen-space lighting reach until probes can take over
 
 - Evidence: the allocated probe volume is marked active even
@@ -3324,3 +3325,22 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   control with populated probes and paused updates.
 - Done when: screen-space lighting keeps its useful range
   through startup and hands it off once the probes contribute.
+
+### std.prism.gi.148 — Use live view textures at traced material hits
+
+- Evidence: named views bind earlier view outputs into the
+  raster material table and restore those bindings when
+  leaving the view. Reflection and probe hit shaders use a
+  separate traced material table that never receives the
+  view binding. A monitor can update in raster shading
+  while its off-screen traced reflection shows the original
+  authored texture.
+- Next: bind a producer view that changes from red to green
+  to an unlit card seen only through a smooth traced mirror.
+  Disable screen-space reflections for the comparison and
+  keep an unbound observer as a control. Carry compatible
+  per-view bindings and their read dependencies into traced
+  shading without leaking them to the other observer.
+- Done when: traced hits sample the correct producer frame
+  and an unbound view keeps its original material.
+- Related: std.prism.gi.130

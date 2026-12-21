@@ -651,9 +651,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   the queue keeps no room to descend their groups again in the second phase (`revisits` counts the
   seeded pool only), and `loadHiding` in `clustercut.comp` limits hiding to seeded views. They are
   never gated on the GPU, so hiding there needs those three changes and a test that forces
-  CPU-written camera views, not the bounds.
+  CPU-written camera views, not the bounds. For second-phase run capacity, settle behind an
+  occluder until the camera room contracts, then remove the occluder at a fixed camera with a
+  drawable classic level. Check the very first uncovered frame with less room than its new cut.
 - Done when: an occluded hierarchy visits only its root groups in every camera view, and a grid of
   instances in any slot order costs the work of its visible nodes, with the pixels of today's cut.
+  Newly uncovered groups keep coverage in that first frame when the gated cut cannot fit.
 - Related: std.prism.094, std.prism.geometry.006
 
 ### std.prism.geometry.008 — Give the visibility buffer room for every visible triangle
@@ -1105,20 +1108,24 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   assigning the same tolerance again leaves the pages reusable.
 - Related: std.prism.geometry.027, std.prism.geometry.041
 
-### std.prism.geometry.055 — Keep hybrid visibility buffers within the device storage range
+### std.prism.geometry.055 — Keep visibility buffers within the device storage range
 
 - Evidence: the hybrid raster path enables compute rasterization
   without checking its buffer descriptor ranges. Its hit
   buffer alone requires eight bytes per pixel, or 253.125 MiB
-  at 7680 × 4320, and a 128 MiB Vulkan device cannot bind
-  that buffer as one storage descriptor.
+  at 7680 × 4320. The hardware capture path also resolves
+  through a decoded buffer of 16 bytes per pixel and per-group
+  tile lists. The decoded buffer grows from 126.56 MiB at
+  3840 × 2160 to 135 MiB at 4096 × 2160, which no longer fits
+  a 128 MiB storage descriptor even with hybrid raster off.
 - Next: inject a 128 MiB range and exercise 8K with geometry
-  eligible for hybrid raster. Check the hit and tail buffers
-  before choosing the path and use hardware visibility or
-  bounded buffer ranges when they exceed the limit.
-- Done when: the eligible scene draws at the requested size
-  with valid bindings, and smaller supported views keep the
-  compute raster path.
+  eligible for hybrid raster. Then resize a drawn, hardware-only
+  visibility view across the decoded-buffer limit. Check hit,
+  tail, decoded and list ranges before selecting the raster and
+  resolve routes. Keep forward coverage if neither visibility
+  route can fit, or use bounded buffer ranges.
+- Done when: both cases keep coverage with valid bindings and
+  smaller supported views keep their selected visibility path.
 - Related: std.prism.geometry.008, std.prism.geometry.048
 
 ### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
@@ -1462,22 +1469,23 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
 
-### std.prism.geometry.085 — Adopt prepared instance culling in resident view batches
+### std.prism.geometry.085 — Adopt prepared culling and occlusion in resident views
 
 - Evidence: deferred Vulkan views require `instanceCullReady`
-  before using GPU instance culling. The single-view path
-  services adoption even without streamed assets or traced
-  work. `renderViews` only services those two conditions,
-  so an otherwise resident unlit batch can stay on the CPU
-  after its culling pipelines finish.
+  before using GPU instance culling. `renderViews` services
+  adoption only while streamed assets or traced work need it.
+  The single-view path does service culling on its own, but
+  it can stop after the frustum pipelines are ready while
+  the depth pyramid shader is still pending. An otherwise
+  resident scene can keep the earlier culling route in either case.
 - Next: render two persistent views of an eagerly uploaded
-  scene with deferred material pipelines and GPU culling
-  requested. Hold and release the culling pipeline build.
-  Use the same nonblocking adoption before the batch chooses
-  its culling mode.
-- Done when: the batch adopts GPU culling when ready, retains
-  the CPU path until then, and mixed views keep their own
-  culling choices.
+  scene with deferred GPU culling. Then use a single view with
+  GPU culling and occlusion and hold just the depth pyramid
+  build until GPU frustum culling is already active. Service
+  each requested stage until it is adopted or has failed.
+- Done when: each route adopts the available pipelines without
+  unrelated streaming work and preserves the earlier drawable
+  route while a later stage is pending.
 
 ### std.prism.geometry.086 — Match the seeded and CPU shadow cuts on Windows
 

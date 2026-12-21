@@ -2420,13 +2420,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: trace the first submitted draw and each subsequent
   change of representation by primitive for the left hedge
   and nearby pavement. Compare identical camera poses and
-  record classic draw, page draw, pipeline readiness, eviction
-  and culling decisions when coverage disappears.
+  record classic draw, page draw, pipeline readiness, repair
+  state, eviction and culling decisions when coverage disappears.
 - Done when: under the same cold camera route, each already
   drawn, still-visible primitive keeps coverage while its
   replacement streams or cooks, without a frame-path wait.
 - Related: std.prism.geometry.021, std.prism.geometry.083,
-  std.prism.geometry.084
+  std.prism.geometry.084, std.prism.streaming.151
 
 ### std.prism.streaming.148 — Deliver cooked assets before slow cache persistence completes
 
@@ -2462,26 +2462,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the temporary refusal cannot strand a paused
   texture on a placeholder and hard memory limits still hold.
 - Related: std.prism.streaming.037, std.prism.streaming.135
-
-### std.prism.streaming.151 — Keep a drawable GPU root during classic cut repair
-
-- Evidence: a failed classic-level delivery enters
-  `MeshStreaming.levelsFailed`, drops the pack reference
-  and marks the cluster hierarchy failed before restarting
-  the cook. The GPU root can already be drawable while the
-  classic merge is pending. A native Release test delivered
-  a failed classic request with a resident root and no
-  classic buffer. The root and its residency word remained
-  present, but camera seed eligibility and drawable-base
-  reporting both turned off.
-- Next: fail a page read used only by the finer classic merge
-  while the GPU is drawing a healthy resident root. Preserve
-  the old cluster serving state while repairing the classic
-  path, and distinguish a failure of a root page itself.
-- Done when: the resident root covers every frame of the
-  independent classic repair and the replacement can still
-  publish without holding the render thread.
-- Related: std.prism.streaming.081, std.prism.streaming.147
 
 ### std.prism.streaming.152 — Preserve a repaired texture pack when an old mip read fails
 

@@ -995,6 +995,13 @@ private impl Renderer
 
         if not cluster.request.isValid()
         {
+            // A classic repair keeps the old pack as the owner of the resident cut. Reads
+            // resume once its replacement has been adopted.
+            if mesh.packless or (mesh.stage != .Levels and mesh.stage != .Resident)
+            {
+                return
+            }
+
             let priority = MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1))
             cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority, mesh.profileName)
             return

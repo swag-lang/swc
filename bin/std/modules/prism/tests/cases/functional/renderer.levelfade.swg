@@ -128,6 +128,50 @@ func fadeLevels()->[4] GpuMeshLevel
     Swag.require(choice.level == 3 and choice.next == NoLevel and fades.fading == 0)
 }
 
+// A delivery must not replace the portion of the silhouette already drawn by the intermediate level.
+#test
+{
+    var levels: [3] GpuMeshLevel
+    levels[0].error = 0.6
+    levels[1].error = 1.2
+    levels[2].error = 2
+    var fades: LevelFades
+    fades.unit     = .Frames
+    fades.duration = 8
+
+    fades.beginFrame()
+    let coarse = fades.advance(1, levels, 2, 1, 1)
+    Swag.require(coarse.level == 2 and coarse.next == NoLevel)
+    for 3
+    {
+        fades.beginFrame()
+        discard fades.advance(1, levels, 1, 1, 1)
+    }
+
+    fades.beginFrame()
+    let half = fades.advance(1, levels, 1, 1, 1)
+    Swag.require(half.level == 2 and half.next == 1 and half.fade == 0.5)
+
+    fades.beginFrame()
+    fades.step = 0
+    let delivered = fades.advance(1, levels, 0, 1, 1)
+    Swag.require(delivered.level == half.level and delivered.next == half.next and delivered.fade == half.fade)
+    fades.beginFrame()
+    let continuing = fades.advance(1, levels, 0, 1, 1)
+    Swag.require(continuing.level == 2 and continuing.next == 1 and continuing.fade == 0.875)
+    fades.beginFrame()
+    let settled = fades.advance(1, levels, 0, 1, 1)
+    Swag.require(settled.level == 1 and settled.next == NoLevel)
+    fades.beginFrame()
+    let finalFade = fades.advance(1, levels, 0, 1, 1)
+    Swag.require(finalFade.level == 1 and finalFade.next == 0 and finalFade.fade == 0.125)
+
+    // A close camera cut must still leave levels whose error is plainly visible at once.
+    fades.beginFrame()
+    let cut = fades.advance(1, levels, 0, 4, 1)
+    Swag.require(cut.level == 0 and cut.next == NoLevel)
+}
+
 // Returns a streamed primitive of four levels of `bytes` bytes each, finest first, seen where a
 // local unit covers `scale` pixels, holding the levels from `resident` on.
 func plannedMesh(bytes: [4] u64, scale: f32, resident: u32, seen: bool = true)->StreamedMesh

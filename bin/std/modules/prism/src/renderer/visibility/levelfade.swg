@@ -38,7 +38,8 @@ internal struct LevelTransition
 // two levels. A change starts a crossfade: both levels are drawn, each discarding the pixels
 // of the other through the same screen dither, the incoming one taking a growing share over
 // `duration`. A change back during a crossfade reverses it from where it stands; a finer level
-// than the one it fades toward becomes its target at once, and a coarser one waits until it ends.
+// than the one it fades toward waits until it ends once the target has drawn pixels, and that
+// fade advances faster while the finer level waits.
 // A level whose error covers `PlainError` times the pixels allowed is left without a crossfade. A draw no frame drew is forgotten, and starts at its level when seen
 // again: its change happened off screen. A level evicted during a crossfade ends it at once.
 #[Swag.NoCopy]
@@ -123,7 +124,8 @@ internal impl LevelFades
         // An evicted level leaves at once: the crossfade ends on the level that remains.
         if t.target < resident
         {
-            t.target = t.shown
+            t.target   = t.shown
+            t.progress = 0
         }
 
         if t.shown < resident
@@ -134,8 +136,16 @@ internal impl LevelFades
         }
 
         // The level a crossfade goes to is the one the hysteresis holds.
-        let wanted = chooseLevel(levels, resident, t.target, scale, allowed, .hysteresis)
-        if t.target == t.shown
+        let wanted        = chooseLevel(levels, resident, t.target, scale, allowed, .hysteresis)
+        let coarsestDrawn = t.progress > 0 ? Math.max(t.shown, t.target) : t.shown
+        let tooCoarse     = wanted < coarsestDrawn and levels[coarsestDrawn].error * scale > allowed * PlainError
+        if allowed == 0 or .duration <= 0 or tooCoarse
+        {
+            t.shown    = wanted
+            t.target   = wanted
+            t.progress = 0
+        }
+        else if t.target == t.shown
         {
             if wanted != t.shown
             {
@@ -149,24 +159,16 @@ internal impl LevelFades
             t.target   = wanted
             t.progress = 1 - t.progress
         }
-        else if wanted < t.target
+        else if wanted < t.target and t.progress <= 0
         {
-            // A finer level than the one it fades toward came: the crossfade goes on toward it from
-            // where it stands, instead of ending on a level that no longer suits.
+            // Retarget only while the incoming level has no pixels yet.
             t.target = wanted
-        }
-
-        // A level that covers plainly more pixels than allowed does not fade out: showing it for
-        // the length of a crossfade is worse than the pop to the level that suits.
-        if allowed == 0 or (t.target < t.shown and levels[t.shown].error * scale > allowed * PlainError)
-        {
-            t.shown    = t.target
-            t.progress = 0
         }
 
         if t.target != t.shown
         {
-            t.progress += .step
+            // Clear the outgoing level sooner when a finer one is waiting for its draw.
+            t.progress += wanted < t.target ? 3 * .step : .step
             if t.progress >= 1
             {
                 t.shown    = t.target

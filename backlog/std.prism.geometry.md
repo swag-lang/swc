@@ -1399,21 +1399,3 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   state, without changing which faces are culled.
 - Done when: both CPU and GPU culling routes preserve the
   silhouette through the change without blocking the frame.
-
-### std.prism.geometry.088 — Keep exposed LOD coverage when a finer level arrives during a fade
-
-- Evidence: `LevelFades.advance` immediately replaces the
-  incoming level with a newly resident finer one and keeps the
-  accumulated dither share. A native Release test using levels
-  with 2, 1.2 and 0.6 pixels of error advanced halfway from the
-  first to the second. Publishing the third with zero progress
-  for that frame reassigned the already open half of the pixels
-  to the third level. Geometry visible only in the second level
-  can disappear within that portion in a single frame.
-- Next: give the middle level a distinguishable silhouette in
-  a three-level test. Preserve the exposed middle level until
-  its contribution can transition, exercising a steady camera
-  and the existing large-error escape.
-- Done when: a normal finer-level delivery does not replace
-  an already exposed share all at once.
-- Related: std.prism.geometry.053

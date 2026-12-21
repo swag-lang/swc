@@ -1104,22 +1104,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   lane scheduling, including cases spanning several workgroups.
 - Related: std.prism.geometry.006, std.prism.geometry.007
 
-### std.prism.geometry.050 — Keep quadric simplification stable under source translation
-
-- Evidence: the simplifier builds and evaluates plane quadrics
-  in absolute source coordinates. Cancellation between large
-  terms can leave a nonzero collapse cost on a flat mesh
-  whose float32 positions are still exact. Translating a 3 × 3
-  planar grid by one million units on all axes can move its
-  interior collapse costs above a tolerance of 0.0001.
-- Next: compare the grid on the plane z = x + y at the origin
-  and at several exactly representable offsets using the same
-  reduction settings. Build and evaluate quadrics in a shared
-  local coordinate frame.
-- Done when: both meshes choose equivalent reductions and
-  report the same error within the evaluation tolerance.
-- Related: std.prism.geometry.003, std.prism.geometry.043
-
 ### std.prism.geometry.051 — Check surface deviation when cooking HLOD and cluster levels
 
 - Evidence: HLOD uses the quadric reduction cost as its error
@@ -1152,7 +1136,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: redundant copies do not block the same
   reductions available on the single-copy grid and genuine
   seams remain intact.
-- Related: std.prism.geometry.003, std.prism.geometry.050
+- Related: std.prism.geometry.003
 
 ### std.prism.geometry.053 — Preserve pixel coverage when reversing a classic LOD fade
 

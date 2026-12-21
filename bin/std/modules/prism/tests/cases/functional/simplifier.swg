@@ -110,6 +110,38 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     requireClosedSphere(sphere.positions.toSlice(), simplifier.triangles())
 }
 
+// A translated planar grid keeps the same collapse order and near-zero error when all
+// positions are still exactly representable. Its diagonal plane exercises the cross terms.
+#test
+{
+    const Indices: [24] u32    = [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 3, 4, 7, 3, 7, 6, 4, 5, 8, 4, 8, 7]
+    const Offsets: [4] Vector3 = [{}, {1_000_000, 1_000_000, 1_000_000}, {-1_000_000, -1_000_000, -1_000_000}, {2_000_000, -1_000_000, 3_000_000}]
+    var reference: Array!{u32}
+    for offset in Offsets
+    {
+        var positions: [9] Vector3
+        for index in positions.count
+        {
+            let x = cast(f32, index % 3)
+            let y = cast(f32, index / 3)
+            positions[index] = offset + Vector3{x, y, x + y}
+        }
+
+        var mesh      = MeshSimplifier.create(positions, Indices)
+        let reduced   = mesh.reduce(18, 1e-4)
+        let triangles = mesh.triangles()
+        Swag.require(reduced and triangles.count == 18 and mesh.error() <= 1e-4)
+        if reference.isEmpty()
+        {
+            reference.add(triangles)
+        }
+        else
+        {
+            Swag.require(triangles == reference.toSlice())
+        }
+    }
+}
+
 // A tetrahedron cannot collapse to two coincident faces, on its own or in a larger cook.
 #test
 {

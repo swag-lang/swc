@@ -60,6 +60,76 @@ using Core.Math
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// A freshly rendered target used as a masked material's base color must transition for the
+// compute rasterizer, in both phases, even when the visibility pass is its first graphics reader.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.primitiveIds or not features.fragmentInt64Atomics or
+       not features.sampledDepth or not features.storageTextures or not features.indirectCount
+    {
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    var files = documentFiles()
+    let path  = writeMaskedWavesDocument(ref files, 32, 0.02, false)
+    var scene = expect Scene.load(path.toString())
+    scene.materials[0].unlit = true
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let feed = expect gpu.createTarget({width: 32, height: 32, sampled: true})
+    defer gpu.destroyTarget(feed)
+    let output = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(output)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    camera.pitch = Angle.fromDegrees(75)
+    var remote = camera
+    remote.target.x += 1000
+
+    let texture: [1] ViewTexture = [{material: 0, slot: .BaseColor, target: feed}]
+    var settings = RenderSettings{toneMapper: .Clamp, samples: 1, visibilityBuffer: true, gpuCulling: true, gpuOcclusion: true}
+    settings.shadows.enabled = false
+    settings.screenSpace.enabled = false
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: remote, target: feed, settings: settings, background: {0.25, 0.65, 0.15, 1}},
+        {view: renderer.createView(), camera: camera, target: output, settings: settings, textures: texture}]
+
+    expect renderer.renderViews(ref world, views)
+    let hardware = expect gpu.readTarget(output)
+    Swag.require(hardware.pixelColor(48, 32).g > 0)
+
+    views[1].settings.softwareRaster = true
+    expect renderer.renderViews(ref world, views)
+    let software = expect gpu.readTarget(output)
+    Swag.require(software.pixels.toSlice() == hardware.pixels.toSlice())
+
+    var phases = 0_u32
+    for pass in renderer.graph.passes where pass.live and
+        (pass.name == "visibility raster" or pass.name == "visibility raster, second phase")
+    {
+        var samples = false
+        for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
+        {
+            samples = samples or (access.usage == .Sampled and renderer.graph.resources[access.resource].name == "view texture")
+        }
+
+        Swag.require(samples, "the compute raster does not declare its view texture")
+        phases += 1
+    }
+
+    Swag.require(phases == 2, "both phases must use the compute raster")
+    Swag.require(device.stats().validationMessages == 0)
+}
+
 // A second view adds reflection variants without taking ownership of the first
 // view's pipelines or borrowing its view buffer. Destroying the first keeps both paths live.
 #[Swag.TestTag("integration.renderer.vulkan")]

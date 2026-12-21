@@ -855,6 +855,7 @@ impl Renderer
                                 passes: *VisibilityRasterPasses,
                                 frame: FrameRecord,
                                 culled: GraphResource,
+                                inputTextures: [..] const GraphResource,
                                 width,
                                 height: u32)->VisibilityRasterFrame fail
     {
@@ -901,6 +902,7 @@ impl Renderer
 
         let pass = graph.addPass("visibility raster", .Compute)
         readCulledDraws(graph, pass, culled)
+        readViewTextures(graph, pass, inputTextures)
         graph.write(pass, result.texels)
         graph.write(pass, result.tail)
         graph.write(pass, result.dispatch)
@@ -916,7 +918,8 @@ impl Renderer
                                       recorders: *Array!{IRenderPass},
                                       passes: *VisibilityRasterPasses,
                                       culled: GraphResource,
-                                      raster: VisibilityRasterFrame)->GraphResource fail
+                                      raster: VisibilityRasterFrame,
+                                      inputTextures: [..] const GraphResource)->GraphResource fail
     {
         let software = ref .visibilityRaster
         if not raster.isValid() or not software.secondTailCapacity
@@ -935,6 +938,7 @@ impl Renderer
 
         let pass = graph.addPass("visibility raster, second phase", .Compute)
         readCulledDraws(graph, pass, culled)
+        readViewTextures(graph, pass, inputTextures)
         graph.read(pass, raster.texels)
         graph.write(pass, raster.texels)
         graph.write(pass, tail)

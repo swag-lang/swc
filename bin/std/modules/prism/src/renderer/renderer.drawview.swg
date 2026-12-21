@@ -727,7 +727,7 @@ internal impl Renderer
             else if me.visibilityFrame and d.sceneColorDesc.samples == 1
             {
                 d.visibility          = .createTarget("visibility buffer", VisibilityPass.targetDesc(d.width, d.height), descriptors: true)
-                d.raster              = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, d.width, d.height)
+                d.raster              = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, inputTextures, d.width, d.height)
                 visibilityPass.target = d.visibility
                 visibilityPass.tail   = d.raster.tail
                 let drawn = .addPass("visibility")
@@ -744,7 +744,7 @@ internal impl Renderer
                 {
                     deref secondVisibilityPass  = deref visibilityPass
                     secondVisibilityPass.second = true
-                    secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, d.culled, d.raster)
+                    secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, d.culled, d.raster, inputTextures)
                     let second = .addPass("visibility, second phase")
                     readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
@@ -2195,7 +2195,7 @@ internal impl Renderer
     }
 }
 
-private func readViewTextures(graph: *RenderGraph, pass: GraphPass, inputs: [..] const GraphResource)
+internal func readViewTextures(graph: *RenderGraph, pass: GraphPass, inputs: [..] const GraphResource)
 {
     for input in inputs
     {

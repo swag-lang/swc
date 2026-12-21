@@ -1009,3 +1009,34 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   buffers while only excluded slots are appended, and the same
   slots still draw through their regular path.
 - Related: std.prism.geometry.007, std.prism.geometry.018
+
+### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
+
+- Evidence: the HLOD builder adds a child's offset into the
+  parent transform and bakes the result into float32 vertices,
+  including at a ratio of one. At a local offset of 262,144
+  meters, the spacing between float32 values is 0.03125 m.
+  Two triangle vertices separated by 0.01 m along that axis
+  can collapse. Rebasing the renderer later only moves the
+  instance and cannot restore the lost area.
+- Next: build a parent from a level-10 child at X = 1024 with
+  256 m base cells and a centimeter-scale triangle. Compare the
+  proxy with the source after rebasing near the child. Keep
+  distant batches anchored close to their vertices.
+- Done when: batching at a ratio of one preserves the small
+  triangle after rebasing and the disk round trip.
+- Related: std.prism.geometry.003, std.prism.geometry.028
+
+### std.prism.geometry.044 — Partition instance-tree nodes without sorting whole subtrees
+
+- Evidence: each recursive split sorts its entire subrange
+  along the chosen axis. The threshold is based on the number
+  of leaves, and later splits only need the members of each
+  half. Repeated sorts add work on large initial builds and
+  when moving placements require a genuine rebuild.
+- Next: compare rank partitioning with the existing sort using
+  the same center and slot tie-breaker. Measure comparisons
+  and build time on a mixed 3D grid and coincident centers.
+- Done when: tree construction lowers measured CPU work and
+  keeps the same leaf membership, bounds and culling results.
+- Related: std.prism.geometry.018, std.prism.geometry.042

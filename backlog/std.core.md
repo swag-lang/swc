@@ -441,3 +441,16 @@ acting on an entry that proposes a boundary change.
 - Next: handle fixed arrays before the scalar bit casts in `crypto/hash32.swg` and check
   the equivalent four-byte case.
 - Done when: tests insert and retrieve distinct `[2] u32` and `[2] u16` keys by value.
+
+### std.core.071 — Share Array allocation code across element types
+
+- Evidence: Scope's Linux Release runtime symbols attribute 1,432,438 code bytes
+  to `array.swg`, including 363,714 bytes in 614 `Array.realloc` bodies and
+  234,689 bytes in 740 `Array.free` bodies. These are size totals, not savings.
+- Next: prototype a shared non-generic helper for buffer growth and release, with
+  typed wrappers for element lifecycle and byte counts. Start with growth on
+  capacity misses and keep the append path for spare capacity independent of it.
+- Done when: both executable formats shrink, allocator and lifecycle tests keep
+  their observable behavior, and append, growth and teardown timings show no
+  regression across trivial and managed element types.
+- Related: compiler.optimization.119

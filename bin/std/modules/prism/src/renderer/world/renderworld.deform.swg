@@ -249,7 +249,14 @@ private impl RenderWorld
     mtd deformNode(scene: *const Scene, index: u32)
     {
         let instances = .instancesOf(index)
-        if not instances.count or not .contains(instances[0])
+        var first: InstanceHandle
+        for instance in instances where .contains(instance)
+        {
+            first = instance
+            break
+        }
+
+        if not first.isValid()
         {
             return
         }
@@ -261,7 +268,7 @@ private impl RenderWorld
         let targetLast  = .targetFirst[mesh + 1]
         let targets     = targetFirst < targetLast ? .targetBoxes[targetFirst until targetLast] : .targetBoxes.toSlice()
         let morphed     = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
-        let source      = instances[0].slot
+        let source      = first.slot
         let skinned     = .jointCounts[source] != 0
         var bounds      = morphed
         if skinned
@@ -284,10 +291,10 @@ private impl RenderWorld
             }
         }
 
-        for instance, placement in instances where .contains(instance)
+        for instance in instances where .contains(instance)
         {
             .setMorphWeights(instance, weights)
-            if skinned and placement
+            if skinned and instance.slot != source
             {
                 let count       = cast(u64, .jointCounts[source]) * 3
                 let fromElement = cast(u64, .deformFirst[source])

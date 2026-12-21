@@ -279,6 +279,54 @@ using Core, Core.Math
     Swag.require((placed - expected).length() < 0.001)
 }
 
+// Refresh the pose of a node after its first placement is removed and the slot is reused.
+#test
+{
+    var scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    const SkinnedNode = 0_u32
+    let mesh  = scene.nodes[SkinnedNode].mesh
+    let joint = scene.skins[scene.nodes[SkinnedNode].skin].joints[0]
+    for x in [0_f32, 10, 20]
+    {
+        var placement = Transform3.Identity
+        placement.position.x = x
+        scene.nodes[SkinnedNode].instances.add(placement)
+    }
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let removed = world.instanceOf(SkinnedNode)
+    let before  = world.localBoxes[world.instancesOf(SkinnedNode)[1].slot]
+    world.remove(removed)
+    let reused = world.add(mesh, Matrix4x4.createIdentity())
+    Swag.require(reused.slot == removed.slot and not world.contains(removed))
+
+    scene.nodes[joint].translation.y += 20
+    world.refresh(ref scene, [joint])
+    var rebuilt: RenderWorld
+    rebuilt.extract(ref scene)
+    let controls  = rebuilt.instancesOf(SkinnedNode)
+    let instances = world.instancesOf(SkinnedNode)
+    Swag.require(instances.count == 3 and controls.count == 3)
+    let jointCount = world.jointCount(instances[1])
+    Swag.require(jointCount != 0 and world.jointCount(reused) == 0)
+    for index in 1 until instances.count
+    {
+        let surviving = instances[index].slot
+        let control   = controls[index].slot
+        let current   = world.deformationOf(surviving)
+        let expected  = rebuilt.deformationOf(control)
+        for column in jointCount * 3
+        {
+            Swag.require(world.deformation[current.joints + column] == rebuilt.deformation[expected.joints + column])
+        }
+
+        let box = world.localBoxes[surviving]
+        Swag.require(box.extent.y > before.extent.y)
+        Swag.require(box.center == rebuilt.localBoxes[control].center and box.extent == rebuilt.localBoxes[control].extent)
+    }
+}
+
 // Animated instances give the render world joint poses; the frame upload lists them, one record
 // per instance naming its range and its skin's inverse bind matrices, and the palette pass
 // completes them in a compute dispatch recorded before any draw.

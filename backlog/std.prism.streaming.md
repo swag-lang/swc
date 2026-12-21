@@ -2213,3 +2213,39 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   for every run, and raster and traced draws see valid entries
   in frame order.
 - Related: std.prism.streaming.083, std.prism.streaming.109
+
+### std.prism.streaming.115 — Refresh cached virtual shadows when caster textures stream in
+
+- Evidence: `swapImageTextures` replaces bindings for masked
+  and light-filtering materials without notifying the virtual
+  shadow maps. Their cache tracks world changes and streamed
+  geometry. A mapped page can retain the solid footprint of a
+  cutout placeholder after its texture tail opens holes in
+  the visible surface.
+- Next: draw a static masked quad with its image read held
+  until a virtual page is warm. Release the tail and compare
+  the lit receiver before and after a forced page redraw.
+  Route changes in shadow-relevant material bindings to the
+  affected casters in each atlas.
+- Done when: overlapping depth or filter pages follow the
+  new binding while unrelated pages stay cached, including
+  across eviction to a placeholder.
+- Related: std.prism.streaming.019, std.prism.shadows.006
+
+### std.prism.streaming.116 — Bound cluster demand capture on the frame thread
+
+- Evidence: the Vulkan cluster planner sorts on a worker.
+  Before scheduling it, `pumpClusterPlan` still walks every
+  demanded page and builds two arrays on the frame thread.
+  The clock bounds applying an older plan but does not bound
+  this capture. `keepPreviousClusters` also walks the entire
+  previous demand even after its drop quota is exhausted.
+- Next: hold the resident budget fixed while raising the
+  demanded page count. Time capture and previous-demand
+  processing separately from sorting and uploads. Hand off
+  an immutable demand batch or capture it in bounded slices
+  while retaining its generation and retirement state.
+- Done when: device preparation stops within its admission
+  window under dense cuts, ready bases keep progressing and
+  applying the resulting plan preserves priority and residency.
+- Related: std.prism.streaming.003, std.prism.streaming.041

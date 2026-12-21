@@ -674,16 +674,14 @@ impl ViewerWorkspace
     mtd marksActiveCell(document: *ViewerWindow)->bool
         => .isTiled() and .usesCellCaptions() and not .focusOnGrid and .activeDocument() == document
 
-    // The thickness of the frame around the active cell.
-    mtd activeCellFrameSize()->f32 => .themeMetrics().tabItem_RailSize
+    // The thickness of the frame around the active cell: the line the charter gives a selected
+    // cell, thin enough to stay quiet in pure Arc.
+    const ActiveCellFrameSize = 1.5
 
-    // The ink of the frame around the active cell: Arc taken halfway to the ground, so the frame
-    // says which cell is chosen without outshining what the cells show.
-    mtd activeCellFrameColor()->Color
-    {
-        let colors = .themeColors()
-        return Color.lerpRgb(colors.ground, colors.arc, 0.5)
-    }
+    mtd activeCellFrameSize()->f32 => ActiveCellFrameSize
+
+    // The ink of the frame around the active cell: Arc, the colour of what is chosen.
+    mtd activeCellFrameColor()->Color => .themeColors().arc
 
     // The slot of the active cell: the whole cell between the seams that part it from its
     // neighbours, from the strip down, gutter included.

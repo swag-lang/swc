@@ -16,6 +16,11 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 - Evidence: `Face` and `FontSource` normalize WOFF1 through `inflateWoff`. WOFF2 needs Brotli
   and reconstruction of transformed `glyf`, `loca` and `hmtx` tables.
   [FreeType WOFF2 loader](https://github.com/freetype/freetype/blob/master/src/sfnt/sfwoff2.c)
+- Packaging evidence: the 14 built-in GUI faces present in Scope's Linux Release
+  image total 2,143,700 bytes with the current zlib encoding. An independent WOFF2
+  encode of each face totals 1,537,252 bytes, before decoder and metadata costs.
+  Check first-frame font loading and outline, metrics and raster parity before
+  switching built-in faces.
 - Next: add bounded Brotli decompression and WOFF2 directory and table reconstruction, then run
   those bytes through the normal sfnt face, collection and metadata entry points.
 - Done when: standalone and collection fixtures match reference sfnt outlines, names and metrics,

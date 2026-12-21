@@ -557,3 +557,15 @@ ships; history lives in Git, not here.
 - Done when: importing ABeautifulGame with its images decoded in parallel faults within 10% of
   its decoded pixels and input, with unchanged pixels.
 - Related: std.prism.006, std.pixel.image.054, runtime.allocator.005, runtime.allocator.019
+
+### std.pixel.image.083 — Share code between RAW decoder specializations
+
+- Evidence: Scope's Linux Release runtime symbols attribute 1,175,780 code bytes
+  to RAW decoders. DNG row rendering accounts for 389,972 bytes across 96 bodies,
+  and lossless JPEG accounts for 350,452 bytes across its source file.
+- Next: identify the duplicated setup and tails across DNG row variants and
+  lossless JPEG predictors. Prototype sharing outside the per-pixel loops.
+  Cover full images and thumbnails, with tiled and striped DNG, packed samples,
+  color profiles and representative camera lossless JPEG files.
+- Done when: Release images shrink and the affected fixtures retain identical
+  pixels and error behavior, with no measured decode regression.

@@ -180,3 +180,16 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: dense hits lose fewer observations and spend less GPU time
   updating the cache, while sparse hits keep the current response.
 - Related: std.prism.gi.004, std.prism.gi.029
+
+### std.prism.shaders.072 — Pack embedded shader source fragments
+
+- Evidence: 125 distinct Prism shader source fragments occur 133 times in Scope's
+  Linux Release image, for 1,009,128 bytes. Independent LZ4-HC blocks total
+  422,814 bytes with the same copies or 386,698 bytes with one copy per fragment,
+  before the lookup metadata and code.
+- Next: test build-time packing per fragment and decode directly into the
+  existing source assembly buffer. Compare exact assembled text and cache keys.
+  Time first model open and shader prewarming on both cold and warm caches.
+- Done when: Release images shrink with identical shader input bytes, cache
+  hits and diagnostics, and no measurable model-open or frame-time regression.
+- Related: std.prism.streaming.001

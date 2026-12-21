@@ -200,6 +200,27 @@ impl Index
         return {entry.firstChunk, entry.chunkCount}
     }
 
+    // Finds the chunk containing a valid byte offset within a nonempty resource.
+    internal mtd const chunkAt(entry: ResourceEntry, offset: u64)->u32
+    {
+        var first = entry.firstChunk
+        var last  = first + entry.chunkCount - 1
+        while first < last
+        {
+            let middle = first + (last - first + 1) / 2
+            if .chunkStarts[middle] <= offset
+            {
+                first = middle
+            }
+            else
+            {
+                last = middle - 1
+            }
+        }
+
+        return first
+    }
+
     // Returns the number of chunks of the pack.
     mtd const chunkCount()->u32 => cast(u32, .chunks.count)
 

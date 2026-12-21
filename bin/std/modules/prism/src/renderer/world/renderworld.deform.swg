@@ -249,13 +249,7 @@ private impl RenderWorld
     mtd deformNode(scene: *const Scene, index: u32)
     {
         let instances = .instancesOf(index)
-        var first: InstanceHandle
-        for instance in instances where .contains(instance)
-        {
-            first = instance
-            break
-        }
-
+        let first     = .firstLivePlacement(instances)
         if not first.isValid()
         {
             return

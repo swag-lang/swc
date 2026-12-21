@@ -500,16 +500,25 @@ impl RenderWorld
     // Returns the number of live instances.
     mtd const instanceCount()->u64 => .liveCount
 
-    // Returns the first instance that node `node` of the extracted scene places, or an invalid handle.
-    mtd const instanceOf(node: u32)->InstanceHandle
+    // Returns the first live instance placed by `node` in the extracted scene, or an invalid handle.
+    mtd const instanceOf(node: u32)->InstanceHandle => .firstLivePlacement(.instancesOf(node))
+
+    internal mtd const firstLivePlacement(placements: [..] const InstanceHandle)->InstanceHandle
     {
-        let instances = .instancesOf(node)
-        return instances.count ? instances[0] : {}
+        for instance in placements where .contains(instance)
+        {
+            return instance
+        }
+
+        return {}
     }
 
-    // Returns the instances that node `node` of the extracted scene places, one per placement:
-    // one per entry of [[Prism.Node.instances]], or one at the node. Empty for a node that places
-    // no mesh or that no root reaches.
+    // Returns the instance handles placed by `node` in the extracted scene.
+    //
+    // There is one entry per [[Prism.Node.instances]] placement, or one for a single instance.
+    // A node that places no mesh or that no root reaches has an empty slice.
+    // Entries keep their placement order after removal. Use [[Prism.RenderWorld.contains]]
+    // to check whether a handle in the slice is still live.
     mtd const instancesOf(node: u32)->[..] const InstanceHandle
     {
         if node >= .nodePlacements.count or .nodePlacements[node] == NoPlacement

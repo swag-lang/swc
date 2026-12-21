@@ -38,7 +38,10 @@ using Core, Core.Math
         scene.vertices.add(TracedVertex{position: {-100, -100, z}})
         scene.vertices.add(TracedVertex{position: {100, -100, z}})
         scene.vertices.add(TracedVertex{position: {0, 100, z}})
-        scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
+        // The opposite wall faces the camera when it turns toward +Z.
+        let second = z > 0 ? start + 2 : start + 1
+        let third  = z > 0 ? start + 1 : start + 2
+        scene.triangles.add(TracedTriangle{start, second, third, 0})
     }
 
     let bounds   = Bounds{min: {-100, -100, -40}, max: {100, 100, 7}}
@@ -117,12 +120,15 @@ using Core, Core.Math
     {
         let start = cast(u32, scene.vertices.count)
 
-        // The near wall faces away from the camera, the far wall toward it.
-        let facing = Vector3{0, 0, index == 0 ? -1.0_f32 : 1.0_f32}
+        // The near wall faces away and the far wall faces the camera.
+        // Give both the same shading normals to isolate raster winding.
+        let facing = Vector3{0, 0, 1}
         scene.vertices.add(TracedVertex{position: {-100, -100, z}, normal: facing})
         scene.vertices.add(TracedVertex{position: {100, -100, z}, normal: facing})
         scene.vertices.add(TracedVertex{position: {0, 100, z}, normal: facing})
-        scene.triangles.add(TracedTriangle{start, start + 1, start + 2, 0})
+        let second = index == 0 ? start + 2 : start + 1
+        let third  = index == 0 ? start + 1 : start + 2
+        scene.triangles.add(TracedTriangle{start, second, third, 0})
     }
 
     let bounds   = Bounds{min: {-100, -100, -10}, max: {100, 100, -0.5}}

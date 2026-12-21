@@ -2687,3 +2687,18 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: slot reassignment leaves each view's lighting age
   stable and a real cube, rotation or intensity edit still relights.
 - Related: std.prism.gi.030, std.prism.gi.033
+
+### std.prism.gi.078 — Carry view-texture reactivity through screen-space reflections
+
+- Evidence: the G-buffer marks surfaces showing another view
+  as reactive even when their geometry is static. The SSR
+  resolve ignores that channel when choosing the hit's previous
+  lit color. A broad, stationary reflection can retain the old
+  display image for many frames after the display changes.
+- Next: propagate the hit's reactivity into reflection history
+  weighting. At a fixed camera, change a large emissive view
+  texture from black to white and include a static reflected surface.
+- Done when: the display reflection follows the new color after
+  the inherent previous-frame fetch and static hits keep their
+  established filtering.
+- Related: std.prism.gi.006, std.prism.gi.024

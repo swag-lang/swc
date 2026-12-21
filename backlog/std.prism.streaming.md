@@ -1685,3 +1685,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the two lookups share source verification, the CPU
   pack remains preferred and normal maps skip the redundant lookup.
 - Related: std.prism.streaming.060, std.prism.streaming.061
+
+### std.prism.streaming.065 — Recheck residency before committing an active HLOD transition
+
+- Evidence: `trySetDetail` normally checks the requested side's
+  readiness. During an active fade it commits immediately.
+  If a Vulkan allocation refusal drops a child texture to its
+  placeholder during the fade, the call can hide the still-ready
+  proxy and report success before that texture is drawable again.
+- Next: reject or defer completion while the requested side
+  is no longer ready. Force a child-only texture to lose its
+  tail during a fade and then restore its residency.
+- Done when: a completed transition follows the same readiness
+  contract as an immediate switch and resumes when the target
+  side becomes ready again.
+- Related: std.prism.streaming.030, std.prism.geometry.027

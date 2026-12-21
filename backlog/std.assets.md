@@ -207,3 +207,17 @@ acting on an entry that proposes a boundary change.
 - Done when: the second cache gets a verified shared hit and
   read-only tiers preserve their current behavior.
 - Related: std.assets.001, std.prism.streaming.044
+
+### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
+
+- Evidence: the shared tier can yield a valid pack larger
+  than the local cache budget. Installing it invokes eviction
+  immediately, but the lookup still returns the deleted local
+  path. A failed local write can likewise discard the usable hit.
+- Next: look up a shared pack larger than a cold local tier's
+  budget. Keep the remote result when local placement fails
+  and report the actual placement to readers.
+- Done when: the returned path stays readable, oversized packs
+  are not repeatedly copied and evicted, and remote hits keep
+  their verification policy.
+- Related: std.assets.001, std.assets.003

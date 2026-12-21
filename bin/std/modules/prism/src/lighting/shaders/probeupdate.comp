@@ -201,8 +201,13 @@ void main()
     // Power samples already include the inverse combined sample density.
     // Add them to both terms so only diffuse bounces use bootstrap history.
     vec3 direct = vec3(0.0);
+    float oddFlux = 0.0;
     for (uint i = 0u; i < emitterCount; i++)
-        direct += emitterFlux[i] * max(dot(direction, emitterDirection[i]), 0.0);
+    {
+        vec3 flux = emitterFlux[i] * max(dot(direction, emitterDirection[i]), 0.0);
+        direct += flux;
+        oddFlux += dot(flux, ProbeLuminance) * float(i & 1u);
+    }
     value.rgb += direct;
 
     // How far this update lies from the stored irradiance, over the whole probe, against how far
@@ -213,8 +218,14 @@ void main()
     float newLuminance = dot(value.rgb, ProbeLuminance);
     float oldLuminance = dot(previous.rgb, ProbeLuminance);
     float weightEven   = weight - weightOdd;
-    float oddLuminance = weightOdd > 1e-6 ? sum.w * ProbePi / weightOdd : newLuminance;
-    float evenLuminance = weightEven > 1e-6 ? (dot(sum.rgb, ProbeLuminance) - sum.w) * ProbePi / weightEven : newLuminance;
+    // The fixed rays come in pairs. Each power sample already carries
+    // the full batch PDF, so each half needs twice its share of the flux.
+    float fluxLuminance = dot(direct, ProbeLuminance);
+    float sphere = newLuminance - fluxLuminance;
+    float oddLuminance = weightOdd > 1e-6 ? sum.w * ProbePi / weightOdd : sphere;
+    float evenLuminance = weightEven > 1e-6 ? (dot(sum.rgb, ProbeLuminance) - sum.w) * ProbePi / weightEven : sphere;
+    oddLuminance += 2.0 * oddFlux;
+    evenLuminance += 2.0 * (fluxLuminance - oddFlux);
     sharedChange[local] = vec4(abs(newLuminance - oldLuminance), 0.5 * abs(oddLuminance - evenLuminance), oldLuminance, newLuminance);
     // Recycle the ray directions once every lane has convolved them.
     barrier();

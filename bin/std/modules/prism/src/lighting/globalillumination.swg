@@ -49,6 +49,7 @@ struct GlobalIllumination
     active:          bool           // Whether the shading of the frame reads the probes.
     lightingHash:    u64            // Hash of the lights, environment and geometry of the last frame.
     lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
+    gatherFrame:     u32            // The directional cache can outlive a probe layout.
     gridFrame:       u32            // Last frame that introduced a new cascade layout.
     lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
     lightingMoving:  bool           // Whether that edit followed another one by a few frames.
@@ -419,6 +420,9 @@ impl GlobalIllumination
     {
         .volume.follow(eye, bounds)
         .volume.frame += 1
+        // Leave one unused stamp between layouts. An earlier observation
+        // then always predates the new layout, even before its first edit.
+        .gatherFrame += .volume.frame == 1 ? 2 : 1
 
         let previous = .constants.cascades
         .volume.fillConstants(ref .constants, settings, .volume.frame)
@@ -487,7 +491,11 @@ impl GlobalIllumination
         // geometry changes. Camera movement and the noise of a ray batch cannot restart it.
         let lights             = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
         let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
-        let environment        = Swag.makeSlice(cast([*] const u8, ref scene.frame.environment), #sizeof(Vector4))
+        // Descriptor slots change when another view binds its own sky.
+        // Only the radiance resource, intensity and rotation affect the probes.
+        let cube = scene.environmentShown ? scene.environmentShown.radiance.texture.id : 0_u32
+        let sky: [2] u32 = [cube, cast #bit (u32, scene.frame.environment.x)]
+        let environment = Swag.makeSlice(cast([*] const u8, ref sky), #sizeof(sky))
         let geometry           = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
         let instances          = scene.instances.toSlice()
         let materials          = scene.materials.toSlice()

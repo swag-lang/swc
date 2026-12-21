@@ -41,9 +41,11 @@ namespace ELF
     inline constexpr uint32_t R_GOTPCRELX       = 41;
     inline constexpr uint32_t R_REX_GOTPCRELX   = 42;
 
+    // Section, symbol and version names view the string tables of the input bytes, which
+    // outlive every File (see below), instead of copying each name to its own allocation.
     struct Section
     {
-        std::string name;
+        std::string_view name;
         uint32_t    type         = 0;
         uint32_t    link         = 0;
         uint32_t    info         = 0;
@@ -59,15 +61,15 @@ namespace ELF
 
     struct Symbol
     {
-        std::string name;
-        std::string version;
-        uint8_t     info          = 0;
-        uint8_t     visibility    = 0;
-        uint16_t    section       = 0;
-        uint64_t    value         = 0;
-        uint64_t    size          = 0;
-        bool        hiddenVersion = false;
-        size_t      target        = SIZE_MAX;
+        std::string_view name;
+        std::string_view version;
+        uint8_t          info          = 0;
+        uint8_t          visibility    = 0;
+        uint16_t         section       = 0;
+        uint64_t         value         = 0;
+        uint64_t         size          = 0;
+        bool             hiddenVersion = false;
+        size_t           target        = SIZE_MAX;
         uint8_t     binding() const { return info >> 4; }
         uint8_t     type() const { return info & 15; }
     };
@@ -97,7 +99,7 @@ namespace ELF
         std::string              soname;
 
         bool read(Utf8& error, std::span<const std::byte> input);
-        bool string(std::string& out, Utf8& error, const Section& strings, uint64_t offset) const;
+        bool string(std::string_view& out, Utf8& error, const Section& strings, uint64_t offset) const;
     };
 
     uint32_t hash(std::string_view name);

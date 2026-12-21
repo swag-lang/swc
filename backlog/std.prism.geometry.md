@@ -759,46 +759,48 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   the same mesh can return to cluster draws after recovery.
 - Related: std.prism.geometry.006, std.prism.streaming.013
 
-### std.prism.geometry.015 — Keep finite affine stretch bounds across the float range
+### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
-- Evidence: `largestScale` and `lodStretch` square FP32 axis
-  components before forming the bound. An orthogonal transform with
-  scales 2^64, 2^-32 and 2^-32 has determinant one and a finite
-  stretch of 2^64, but its longest axis squared overflows. A level
-  error of 2^-60 should then give a world offset of 16 instead of
-  infinity.
-- Next: normalize the axes before forming the squared bound and
-  rescale the result. Compare host and shader estimates across
-  large, small, orthogonal and sheared transforms.
-- Done when: representable stretch and caster offsets stay finite
-  and ordinary affine bounds remain conservative on both paths.
-- Related: std.prism.geometry.006, std.prism.geometry.007
+- Evidence: `InstanceTree` measures refit quality only by the sum of
+  leaf areas. Moving a compact leaf to the other side of a scene
+  need not enlarge that leaf, but its parent can now span the view.
+  The GPU then descends an otherwise irrelevant branch without
+  triggering the rebuild threshold.
+- Next: move a 64-slot leaf across a scene with two large branches.
+  Compare a rebuild metric that includes internal area or overlap
+  against the existing metric using the GPU node-test counters.
+- Done when: visibility agrees with the refit-only path and traversal
+  plus rebuild work drops on the moved-leaf case without regressing
+  ordinary clustered motion.
+- Related: std.prism.geometry.007
 
-### std.prism.geometry.016 — Start fresh LOD history when an instance slot is reused
+### std.prism.geometry.019 — Preserve world-cell fades through GPU cluster draws
 
-- Evidence: `cameraLevels` keys fade state by slot and primitive.
-  Replacing an instance with another of the same mesh between
-  consecutive draws reuses that key despite changing its generation.
-  A new draw whose coarsest level projects to 0.88 pixels can inherit
-  a finer level indefinitely inside the 0.75-to-1-pixel hysteresis
-  interval. It can also inherit a blend already in progress.
-- Next: remove and re-add the same mesh in one slot between visible
-  frames, once during a fade and once around the hysteresis threshold.
-  Check the instance generation in both the advancing and picking paths.
-- Done when: a reused slot selects its LOD as a new draw and existing
-  instances keep their uninterrupted transitions.
-- Related: std.prism.geometry.001
+- Evidence: draw preparation carries the signed cell fade into
+  indexed draw state but lets cell-fading draws onto the mesh-task
+  path, which sets `levelFade` to zero. The GPU cluster cut likewise
+  queues those draws without a cell-fade check. During a proxy-to-
+  detail transition, both sides can render full coverage.
+- Next: compare indexed, mesh-shader and GPU-cut paths at half
+  progress with a resident packed cut. Keep fading draws on a
+  route that honors the mask or carry the signed fade into GPU
+  draw records.
+- Done when: proxy and detailed draws retain complementary coverage
+  throughout the transition in all supported routes.
+- Related: std.prism.geometry.003, std.prism.geometry.006
 
-### std.prism.geometry.017 — Keep rounded culling boxes conservative
+### std.prism.geometry.020 — Include affine rounding in transformed culling bounds
 
-- Evidence: `WorldBox.from` rounds the center and half extent
-  independently. For a local X interval of 1,000,000 to
-  1,000,000.0625, the FP32 center rounds to 1,000,000 and the
-  half extent is 0.03125. After translating by -1,000,000, the
-  box ends at X=0.03125 while the mesh reaches X=0.0625.
-- Next: derive extents from both endpoints and the stored center.
-  Compare an offset thin card with an equivalent origin-based card
-  as a frustum plane moves between the reported and actual edge.
-- Done when: packed bounds contain their source geometry and CPU,
-  GPU and caster culling preserve the visible part of either card.
+- Evidence: a conservative local box can still shrink relative to
+  the transformed vertices. `WorldBox.transformed` and GPU culling
+  transform the center and scale the extents independently. With
+  local X centered at 1,000,000 and half extent 0.0625, X scale
+  1.035 and translation -1,034,999.9375, separate FP32 products
+  give a box maximum near 0.0647 and a vertex at X=0.125.
+- Next: pass a frustum plane at X=0.1 over this card using the
+  invariant raster transform. Bound its actual rounding during
+  box transformation and compare with a card authored near the
+  origin.
+- Done when: both host and GPU culling retain every visible vertex
+  under compensation between the scaled coordinates and translation.
 - Related: std.prism.geometry.007, std.prism.geometry.009

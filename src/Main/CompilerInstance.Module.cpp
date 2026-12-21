@@ -3544,9 +3544,14 @@ ExitCode CompilerInstance::runWorkspace(const DependencyPlan* preparedDependenci
             if (joinPendingLink() != Result::Continue)
                 return ExitCode::CompileError;
 
+            // The pool is idle: drop the code generation scratch the workers sized for this
+            // module's largest functions before the link adds its own working set.
+            global().jobMgr().retireWorkers();
             modulePending->launchLink();
             pendingLink = std::move(modulePending);
         }
+        else if (!pendingLink)
+            global().jobMgr().retireWorkers();
 
         workspaceBuildLogState_.builtModules++;
         if (compiled)

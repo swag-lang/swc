@@ -2537,21 +2537,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   limits and every scheduled probe completes without starvation.
 - Related: std.prism.gi.033, std.prism.gi.046
 
-### std.prism.gi.049 — Age directional gather history on the lighting clock
-
-- Evidence: `worldgather.glsl` compares the age of an entry measured in
-  screen-space frames with the age of a lighting edit measured in GI
-  frames. With screen-space passes disabled, GI can advance without
-  advancing the cache clock. After a light edit and five such frames,
-  a pre-edit cache entry can be one screen-space frame old and still
-  guide rays on reactivation.
-- Next: warm the cache, disable screen-space lighting while GI continues,
-  swap the dominant light direction and re-enable it. Use a shared
-  frame or edit epoch for cache publication and validity.
-- Done when: pre-edit entries do not guide rays after reactivation and
-  unchanged scenes still reuse valid directional observations.
-- Related: std.prism.gi.029, std.prism.gi.034
-
 ### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
 
 - Evidence: `ProbeFocus` selects the median of CPU visibility rays
@@ -2567,74 +2552,63 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.051 — Keep near-light blockers on indirect shadow rays
+### std.prism.gi.056 — Apply blended emitter coverage to direct light samples
 
-- Evidence: `probeLightVisibility` and `traceMeshVisible` remove
-  0.1 percent of the shadow segment at the light end. At 20 meters,
-  a blocker one centimeter before the source lies in the omitted
-  two centimeters and the receiving bounce gets unshadowed light.
-- Next: place a blocker just before and just behind a punctual source
-  and a sampled emitter at several distances. Keep the precision
-  allowance local to the emitter or exclude its own hit explicitly.
-- Done when: distinct blockers remain visible to the shadow query up
-  to the light, and a sampled emitter does not shadow itself.
-- Related: std.prism.gi.021, std.prism.gi.023, std.prism.gi.027
+- Evidence: the emissive table includes BLEND materials, but
+  `traceEmissiveRadiance` checks alpha for MASK only. ReSTIR and
+  secondary direct-light sampling use a shadow segment that stops
+  before the emitter. An unoccluded lit BLEND panel at alpha zero
+  therefore contributes the same direct light as at alpha one.
+- Next: compare alpha zero, one half and one in the endpoint-
+  excluding paths. Apply coverage there, including texture or
+  vertex alpha, and keep the coverage already resolved by ordinary
+  path hits and probe samples that test the emitter itself.
+- Done when: zero-coverage emitters contribute no sampled light,
+  partial coverage has its expected weight, and probe hits count
+  coverage once.
+- Related: std.prism.gi.021, std.prism.gi.023, std.prism.materials.003
 
-### std.prism.gi.052 — Apply probe intensity outside the bounce recurrence
+### std.prism.gi.057 — Use consistent one-sided emitter facing under shear
 
-- Evidence: `gatherProbeLobes` scales the irradiance by the configured
-  intensity, and `probetrace.comp` uses that scaled result when
-  storing the next bounce. In a fully covered diffuse space, a net
-  bounce coefficient of 0.6 becomes 0.9 at intensity 1.5. The settled
-  light then changes by 6 times after the visible gain, instead of
-  the requested factor of 1.5.
-- Next: compare atlas values and pre-tone shading at intensity 0.5,
-  1 and 1.5 in a sealed diffuse room. Keep propagation in physical
-  units, including cache consumers and producers, and apply gain
-  when shading from the result.
-- Done when: changing the gain scales the visible probe contribution
-  without changing converged atlas energy or restarting its history.
-- Related: std.prism.gi.001, std.prism.gi.026, std.prism.gi.047
+- Evidence: `RayScene.addLights` orients emitter triangles using
+  the forward-transformed vertex normals. `traceSurface` aligns
+  its geometric normal to the inverse-transpose shading normal.
+  For a triangle facing +Z with an authored normal proportional
+  to (1, 0, 1), a shear x' = x + 2z leaves its winding unchanged
+  but makes the two paths treat opposite sides as emissive.
+- Next: compare light-table samples, ordinary probe hits and raster
+  facing on both sides of the same sheared emitter. Use a shared
+  geometric facing rule and verify identity and double-sided controls.
+- Done when: each path agrees on which side emits while retaining
+  the authored normal for shading.
+- Related: std.prism.gi.023, std.prism.gi.027
 
-### std.prism.gi.053 — Expire obsolete entries in the experimental radiance cache
+### std.prism.gi.058 — Test ReSTIR neighbors at their actual receiver positions
 
-- Evidence: `radiancecache.glsl` can add to an existing cell or insert
-  into an empty slot, but stores no age or edit revision. A new cell
-  cannot enter a probe window occupied by old cells, and a returning
-  receiver can use a cached value from before a light edit in place
-  of newer probe lighting.
-- Next: traverse more distinct cells than the cache can retain, then
-  edit a light and return to an earlier cell. Add bounded replacement
-  and tie entry validity to the lighting or geometry revision.
-- Done when: new cells obtain cache entries after a long traversal and
-  obsolete radiance cannot replace refreshed probes after an edit.
-- Related: std.prism.gi.004, std.prism.gi.029, std.prism.gi.030
+- Evidence: `restir.comp` reconstructs each spatial tap by
+  extrapolating adjacent normalized rays and multiplying by radial
+  depth. With a 165-degree field of view at 1080 by 1080, a valid
+  startup tap 17 pixels from a receiver five meters away can land
+  about 0.093 meters off the receiver plane, beyond the 0.05-meter
+  support tolerance even though the geometry is coplanar.
+- Next: compare wide and standard field-of-view renders of a sloped
+  plane. Use the actual stored receiver position or the exact
+  tap ray for the support test.
+- Done when: the filter retains coplanar neighbors across the view
+  and still rejects samples from a separate surface.
+- Related: std.prism.gi.023, std.prism.gi.044
 
-### std.prism.gi.054 — Reset the surface gather claim count when a pass is skipped
+### std.prism.gi.059 — Avoid dropping compatible directional priors at cell midpoints
 
-- Evidence: screen-space frames advance the parity used by the
-  gather claim queue, but only the refresh dispatch clears the
-  opposite parity. If the gather writes 20,000 claims in frame 10,
-  skips frame 11 and resumes in frame 12, stale claims occupy the
-  start of the queue. Their frame check rejects them, leaving only
-  12,768 of the 32,768 slots available for new work.
-- Next: exercise an active, disabled and active gather sequence
-  while screen-space lighting stays on. Reset the live count before
-  tracing or track claim parity independently of screen-frame age.
-- Done when: the first new claim starts at zero and the full refresh
-  budget is available on resume and during repeated toggles.
-- Related: std.prism.gi.029, std.prism.gi.049
-
-### std.prism.gi.055 — Initialize gather cells before publishing their keys
-
-- Evidence: `gatherCellFind` publishes a new key before initializing
-  the cell's age and count. Another ray can see that key and claim
-  the cell using the old state. The initializer can then overwrite
-  its claim stamp and append a second claim. Both records pass the
-  refresh shader's frame and key checks.
-- Next: stress simultaneous first hits on one cell, including reuse
-  of an expired slot. Give the initializer exclusive ownership until
-  the key and metadata are ready for claims.
-- Done when: at most one claim per cell and frame reaches the refresh
-  pass and recycled cells cannot expose metadata from their old keys.
-- Related: std.prism.gi.029, std.prism.gi.054
+- Evidence: `worldGatherPrior` searches only one neighbor direction
+  per axis, selected by which half contains the query. A mature
+  coplanar entry at X=0.241 has about 0.916 support for a query at
+  X=0.119, but the +X cell is skipped. At X=0.121 the same entry
+  can immediately guide the rays. The support radius exceeds the
+  0.24-meter cell width.
+- Next: sweep a receiver through the midpoint and compare the
+  available prior and guiding weights. Bound cell visits by whether
+  they can still improve support and avoid duplicate probes.
+- Done when: crossing a cell midpoint does not discard an otherwise
+  compatible observation, within a measured lookup budget.
+- Related: std.prism.gi.029

@@ -445,6 +445,7 @@ struct ScreenSpaceLighting
     surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:            Descriptor
     surfaceFrame:            u32
+    claimParity:             u32     // Changes only when a refresh clears the other queue.
     diagnostics:             GraphResource
     shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
 }
@@ -988,6 +989,7 @@ impl ScreenSpaceLighting
         .surfaceEntry = {}
         .surfaceCache = {}
         .surfaceFrame = 0
+        .claimParity  = 0
         device.destroyBuffer(.views)
         .prepared = false
     }
@@ -1688,7 +1690,7 @@ private impl ScreenSpaceLighting
             worldCache = graph.importBuffer("world directional radiance", .worldGatherCache)
             graph.read(placement, worldCache)
             prepareProbes.constants[Extra / 4]     = .worldGatherDescriptor.index
-            prepareProbes.constants[Extra / 4 + 1] = .surfaceFrame
+            prepareProbes.constants[Extra / 4 + 1] = .probes.age
             prepareProbes.constants[Extra / 4 + 2] = .probes.edited
         }
 
@@ -1727,7 +1729,8 @@ private impl ScreenSpaceLighting
 
         dispatch.constants[Extra / 4 + 1] = .surfaceEntry.index
         dispatch.constants[Extra / 4 + 2] = .surfaceFrame
-        dispatch.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
+        .claimParity ^= 2
+        dispatch.constants[Extra / 4 + 3] = .claimParity | cast(u32, .previousDepthValid)
         let cells = graph.importBuffer("gather surface cache", .surfaceCache)
         graph.write(pass, cells)
 
@@ -1758,7 +1761,7 @@ private impl ScreenSpaceLighting
         var refresh = ScreenDispatch.of(.gatherRefreshPipeline, constants, width, height)
         refresh.constants[Extra / 4 + 1] = .surfaceEntry.index
         refresh.constants[Extra / 4 + 2] = .surfaceFrame
-        refresh.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
+        refresh.constants[Extra / 4 + 3] = .claimParity | cast(u32, .previousDepthValid)
         refresh.groupsX                  = GatherClaims / 64
         refresh.groupsY                  = 1
         .dispatches.add(refresh)
@@ -1784,7 +1787,7 @@ private impl ScreenSpaceLighting
             let update = graph.addPass("world gather update", .Compute)
             graph.read(update, atlas.current)
             graph.write(update, worldCache)
-            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .surfaceFrame, .probes.edited]
+            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .probes.age, .probes.edited]
             var publish = ScreenDispatch.of(.worldGatherPipeline, publishConstants, width, height)
             publish.groupsX = dispatch.groupsX
             publish.groupsY = dispatch.groupsY

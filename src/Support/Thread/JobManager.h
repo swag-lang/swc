@@ -27,6 +27,12 @@ public:
     void waitAll();
     void waitAll(JobClientId client);
 
+    // Ends every worker thread once the ready queue is drained; the next enqueue starts fresh
+    // ones. Thread exit destroys the per-worker scratch that compiler passes keep in
+    // thread_local storage, whose capacity follows the largest function a worker lowered.
+    // Call from outside the pool between workloads, when no job is expected to run.
+    void retireWorkers();
+
     // Runs `fn(workerCtx, index)` for index in [0, count). Each worker owns a
     // TaskContext copy and claims indices atomically. The caller must restrict shared
     // access to thread-safe services and write each result to its own indexed slot.
@@ -173,6 +179,7 @@ private:
 
     // Lifecycle flags
     std::atomic<bool> accepting_{false};
+    bool              retiring_ = false; // workers exit once the ready queue is empty; guarded by mtx_
     std::atomic<bool> joined_{false};
 
     // Client counters and sleeping lists share mtx_. Ready/running jobs need no

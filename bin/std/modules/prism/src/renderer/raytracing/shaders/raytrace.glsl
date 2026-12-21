@@ -1462,7 +1462,7 @@ bool traceMeshVisible(vec3 position, vec3 geometric, vec3 delta)
     vec3  origin   = traceOffset(position, geometric, delta);
     vec3  ray      = delta - (origin - position);
     float distance = length(ray);
-    return distance <= 1e-6 || !traceAny(origin, ray / distance, distance * (1.0 - 1e-3));
+    return distance <= 1e-6 || !traceAny(origin, ray / distance, uintBitsToFloat(floatBitsToUint(distance) - 16u));
 }
 
 // Edge of the closed form of a polygon's irradiance, over 2 Pi, between two unit directions. The arc over

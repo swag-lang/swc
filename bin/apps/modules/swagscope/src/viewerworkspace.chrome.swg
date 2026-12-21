@@ -670,18 +670,23 @@ impl ViewerWorkspace
     }
 
     // Reports whether `document` is the cell the keyboard works in, which a grid marks with a
-    // quiet Arc frame around the whole cell and its name in Arc in the reading line.
+    // quiet frame around the whole cell, and with nothing else.
     mtd marksActiveCell(document: *ViewerWindow)->bool
         => .isTiled() and .usesCellCaptions() and not .focusOnGrid and .activeDocument() == document
 
     // The thickness of the frame around the active cell: the line the charter gives a selected
-    // cell, thin enough to stay quiet in pure Arc.
+    // cell.
     const ActiveCellFrameSize = 1.5
 
     mtd activeCellFrameSize()->f32 => ActiveCellFrameSize
 
-    // The ink of the frame around the active cell: Arc, the colour of what is chosen.
-    mtd activeCellFrameColor()->Color => .themeColors().arc
+    // The ink of the frame around the active cell: Arc taken halfway to the ground. The frame only
+    // says where the keyboard works, so it stays quiet beside what the cells show.
+    mtd activeCellFrameColor()->Color
+    {
+        let colors = .themeColors()
+        return Color.lerpRgb(colors.ground, colors.arc, 0.5)
+    }
 
     // The slot of the active cell: the whole cell between the seams that part it from its
     // neighbours, from the strip down, gutter included.

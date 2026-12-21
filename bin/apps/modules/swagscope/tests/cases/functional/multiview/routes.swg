@@ -234,8 +234,8 @@ using Core, Gui, Audio
     Swag.require(not highlight.isLocallyVisible())
 }
 
-// The active cell is framed flush with the seams around it, in Arc taken halfway to the ground,
-// and its name is in Arc in the reading line. The other cells keep no frame and their faint name.
+// The active cell is framed flush with the seams around it, in Arc taken halfway to the ground.
+// Its name keeps the faint reading colour of every other cell: the frame is the only mark.
 #test
 {
     var host: Testing.HeadlessHost
@@ -256,8 +256,8 @@ using Core, Gui, Audio
             let document = unwrap view.document
             let marked   = index == active
             Swag.require(isCellFramed(ref image, workspace, cellSlot(workspace, scene, scene.cellOf(index))) == marked)
-            Swag.require(document.cellCaption.isVisible() and document.cellCaption.active == marked)
-            Swag.require((document.cellCaption.title.themeColors().label_TextLight == arc) == marked)
+            Swag.require(document.cellCaption.isVisible())
+            Swag.require(document.cellCaption.title.themeColors().label_TextLight != arc)
         }
     }
 
@@ -268,7 +268,6 @@ using Core, Gui, Audio
     {
         let document = unwrap view.document
         Swag.require(not isCellFramed(ref image, workspace, cellSlot(workspace, scene, scene.cellOf(index))))
-        Swag.require(not document.cellCaption.active)
         Swag.require(document.cellCaption.title.themeColors().label_TextLight != arc)
     }
 }

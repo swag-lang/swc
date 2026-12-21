@@ -2545,3 +2545,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: a fully clipped quad does not change the focus or fine
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
+
+### std.prism.gi.064 — Keep ReSTIR weights valid when emissive triangles change area
+
+- Evidence: transform edits preserve history while triangle
+  identities match. ReSTIR samples fresh candidates with a PDF per
+  unit area and reevaluates old barycentric points on the current
+  triangle, but reuses their previous area-based weights. Enlarging
+  a distant emitter can leave its stationary receiver too dim.
+- Next: scale one emitter up and down and compare raw shading
+  with cold history and a rigid-motion control. Convert old
+  weights to the current measure or discard them on area changes.
+- Done when: a scale edit cannot mix reservoir weights expressed
+  in different area measures.
+- Related: std.prism.gi.023

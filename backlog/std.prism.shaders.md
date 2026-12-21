@@ -290,3 +290,88 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: sparse meshlets avoid unnecessary vertex work, with equivalent
   positions, triangle identities and visibility.
 - Related: std.prism.geometry.006, std.prism.geometry.008
+
+### std.prism.shaders.049 — Keep diagonal debug line caps at the viewport edge
+
+- Evidence: `debug/draw/shaders/cull.comp` expands block bounds by the stored
+  half-width plus one pixel. `debug.glsl` also extends square caps along the
+  line tangent, so a diagonal can cover beyond that margin. A 10-pixel line
+  at 45 degrees whose nearest endpoint is 6.5 pixels outside the viewport
+  can still cover the center of the last pixel column, yet the block is culled.
+- Next: compare culling on and off for diagonal and axis-aligned lines and
+  wireframes at each edge. Bound the combined longitudinal and lateral
+  expansion in pixels, including the antialiasing fringe.
+- Done when: GPU block culling preserves every covered line pixel while still
+  dropping blocks wholly outside the viewport.
+- Related: std.prism.027
+
+### std.prism.shaders.050 — Bound projected mesh error under sheared placements
+
+- Evidence: `clustercut.comp` and `instancecull.comp` use the longest linear
+  transform column to scale object-space LOD error. A child rotated 45 degrees
+  under a parent scaled by (4, 1, 1) has a longest column of sqrt(8.5), while
+  a displacement along its most stretched direction grows by 4. Cut selection
+  and streaming can both keep a level whose actual error exceeds the threshold.
+- Next: compare projected endpoints for a known displacement in a sheared
+  hierarchy with the errors used for cluster cuts and streaming demand. Share
+  a conservative affine bound with CPU decisions that use the same estimate.
+- Done when: the cut and streaming bounds cover the actual displacement under
+  shear and keep the tight bound for orthogonal placements.
+- Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
+
+### std.prism.shaders.051 — Include off-axis perspective in mesh LOD error bounds
+
+- Evidence: `clustercut.comp` uses Euclidean range for its perspective error
+  and group pruning, while projected coordinates divide by camera-space
+  depth. At camera-space (8, 0, 10), a 0.05-unit lateral displacement with
+  a 500-pixel focal length moves 2.5 pixels. The range-based estimate is
+  about 1.95 pixels and misses a 2.2-pixel threshold. The classic fallback
+  gate and `instancecull.comp` derive a similar range from the sphere.
+- Next: compare projected error endpoints at the center and edges under
+  different fields of view and aspect ratios. Include displacements along
+  depth and bring CPU and GPU range-based decisions under the same bound.
+- Done when: cuts and streaming requests cover the projected error in-center
+  and off-axis for the same pixel budget.
+- Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
+
+### std.prism.shaders.052 — Keep caster bins tight when their first shadow slot is empty
+
+- Evidence: `virtualpages.comp` uses the first slot's projection axes for
+  both the coarse bucket and fine caster overlap tests. When the first slot
+  has no pages, both tests are bypassed even if a later slot has pages and
+  usable axes. On those jobs, casters wholly outside the live projection can
+  be emitted to its bin.
+- Next: select the shared axes from a live slot and compare bin contents,
+  shadow readbacks and GPU time for empty, partially populated and full jobs.
+- Done when: a live slot rejects spatially disjoint casters regardless of its
+  position in the job and renders the same shadows.
+- Related: std.prism.shadows.006, std.prism.geometry.006
+
+### std.prism.shaders.053 — Match transparency along screen and traced reflection paths
+
+- Evidence: `renderer.drawview.swg` saves scene color after transparency, but
+  the SSR trace and resolve shaders identify hits from opaque depth. A red
+  BLEND film on the camera-to-target path can tint a white target's SSR sample
+  even when the reflected ray misses the film. Conversely,
+  `tracedreflections.trace.comp` can hand an opaque hit behind a tinted pane
+  to the screen term based on depth alone, losing the tint along the ray.
+- Next: render a film on only one of the two optical paths, then on both.
+  Compare screen, traced and hybrid reflection modes and require equivalent
+  transparent coverage before preferring the screen sample.
+- Done when: reflected tint follows the actual reflection path and hybrid
+  composition retains legitimate traced transmission.
+- Related: std.prism.gi.024, std.prism.materials.003
+
+### std.prism.shaders.054 — Limit light-grid scans to spatially relevant candidates
+
+- Evidence: the count and list variants of `lightclusters.comp` scan all
+  light-slice pairs independently in each cluster, even though the packed
+  pairs already carry clipped tile rectangles. On a 64 by 36 slice with
+  512 single-tile rectangles, the two passes perform 2,359,296 rectangle
+  checks for 1,024 rectangle admissions.
+- Next: compare coarse row or tile bins derived from the packed rectangles
+  with the current scans. Measure both dispatches and the binning cost for
+  compact lights and lights that cover most of a slice.
+- Done when: the ordered cluster light lists are unchanged and end-to-end
+  grid build time falls for compact lights as the tile and light counts rise.
+- Related: std.prism.shadows.001

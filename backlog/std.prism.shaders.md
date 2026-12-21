@@ -462,3 +462,60 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: switching receiver paths preserves the authored Fresnel and
   diffuse response while keeping the ordinary dielectric fast path.
 - Related: std.prism.gi.023, std.prism.gi.027
+
+### std.prism.shaders.068 — Match the packed UV sets at traced and raster hits
+
+- Evidence: `traceExtraUv` in `raytrace.glsl` reads UV1 and UV2 from the
+  first extra record and UV3 from the second. `appendTraceExtras` writes
+  UV0 and UV1 into the first record and UV2 into the second. A texture
+  bound to UV1 in raster shading therefore reads UV0 at the traced hit,
+  affecting color and alpha coverage. UV2 reads UV1 in the same way.
+- Next: align both sides of the extra-record layout and verify all four
+  sets with distinct coordinates, including masked albedo and emissive
+  lookups and a mesh without extra coordinates.
+- Done when: raster and traced hits select the same authored UV set and
+  preserve their texture transforms and vertex color.
+- Related: std.prism.materials.003, std.prism.gi.027
+
+### std.prism.shaders.069 — Preserve small emissive triangles in the sampling table
+
+- Evidence: `RayScene.addLights` computes area and proposal weights
+  from independently translated FP32 corners, then the emissive shaders
+  derive edge directions from those same world positions. A triangle
+  spanning X from -0.02 to 0.02 loses all X extent at X=1,000,000, so
+  its proposal weight becomes zero despite preserving its local area.
+- Next: translate a small emitter, receiver and camera together and
+  compare proposal weights and shader irradiance. Preserve transformed
+  edges and compute sample directions in a shared local frame.
+- Done when: the emitter's area, facing and contribution remain stable
+  under translation at the precision supported by the traced scene.
+- Related: std.prism.gi.023, std.prism.gi.027
+
+### std.prism.shaders.070 — Preserve the link between near-emitter texture and geometry
+
+- Evidence: the near-triangle path in `restir.comp` and `raytrace.glsl`
+  multiplies point-sampled emission by the geometric average of the
+  triangle. The expected product is wrong when their variations are
+  correlated. A textured triangle with its bright patch nearest the
+  receiver is dimmed because most of the average includes farther,
+  dark parts that should contribute no radiance.
+- Next: place a bright patch near one corner of an unoccluded triangle
+  and move the receiver between corners. Compare against pointwise
+  integration, keeping a uniformly emissive control on the analytic path.
+- Done when: textured and masked near emitters agree with a point-sampled
+  reference within sampling error without losing the uniform-emitter path.
+- Related: std.prism.shaders.058, std.prism.gi.023, std.prism.gi.027
+
+### std.prism.shaders.071 — Combine radiance cache updates that target the same cell
+
+- Evidence: `probecache.comp` and `tracedreflections.trace.comp` publish
+  one update per hit. `radianceCacheUpdate` acquires a per-slot lock and
+  drops samples that contend for it. Many nearby hits can therefore issue
+  competing atomics while only one member of a concurrent group updates
+  the cell.
+- Next: count accepted samples and atomics in dense and dispersed hit
+  fixtures. Compare grouping equal full cell keys within a workgroup
+  before updating the cache, preserving radiance sums and sample counts.
+- Done when: dense hits lose fewer observations and spend less GPU time
+  updating the cache, while sparse hits keep the current response.
+- Related: std.prism.gi.004, std.prism.gi.029

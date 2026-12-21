@@ -232,6 +232,7 @@ struct MeshPlanner
     active:        Array!{u32}
     running:       bool
     input:         u64
+    inputRevision: u64
     output:        u64
     clusterBudget: u64
 
@@ -255,16 +256,19 @@ impl MeshPlanner
 
     mtd capture(streaming: *const MeshStreaming, budget: u64, clock: Time.Stopwatch)
     {
-        let end = Math.min(streaming.meshes.count, .input + 256)
+        // Removing an active primitive moves the last entry into its position.
+        if .inputRevision != streaming.active.revision
+        {
+            .clearPlan()
+            .inputRevision = streaming.active.revision
+        }
+
+        let active = streaming.active.items.toSlice()
+        let end    = Math.min(active.count, .input + 256)
         while .input < end and clock.elapsedMicroseconds() < 1500
         {
-            let index = cast(u32, .input)
+            let index = active[.input]
             .input += 1
-            if index >= streaming.active.positions.count or not streaming.active.positions[index]
-            {
-                continue
-            }
-
             let mesh = ref streaming.meshes[index]
             if mesh.levels.isEmpty()
             {
@@ -282,7 +286,7 @@ impl MeshPlanner
             }
         }
 
-        if .input != streaming.meshes.count
+        if .input != active.count
         {
             return
         }
@@ -297,6 +301,15 @@ impl MeshPlanner
         {
             let span = scheduler.beginWork("Plan mesh residency")
             defer span.finish()
+
+            // Keep priority ties and application order in stable catalog order.
+            func compare(left, right: MeshPlanEntry)->s32 => left.index <=> right.index
+            let entries = planner.entries.toSlice()
+            if not Slice.isSorted(entries, ref compare)
+            {
+                Slice.sort(entries, ref compare)
+            }
+
             let levels = planner.levels.toSlice()
             for ref entry in planner.entries
             {

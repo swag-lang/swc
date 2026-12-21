@@ -910,20 +910,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   mip and selecting a different set uses that set's scale in both paths.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.009 — Capture mesh residency plans from the active catalog entries
-
-- Evidence: `MeshPlanner.capture` inspects up to 256 catalog positions per
-  call and submits only after reaching the end. Dormant meshes keep their
-  stable positions. With 64 active primitives in a 64,000-primitive
-  catalog, the snapshot takes at least 250 calls even though
-  `StreamingIndices.items` already contains the compact active set.
-- Next: capture from the active set and validate its generation across
-  partial captures. Keep deterministic priority ties and compare the
-  planned set when a cell enters or leaves during capture.
-- Done when: capture work follows the active count and completed plans
-  include exactly the intended active primitives.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.010 — Account for committed memory in the cluster page pool
 
 - Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.

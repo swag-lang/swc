@@ -5,6 +5,7 @@ internal struct StreamingIndices
 {
     items:     Array!{u32}
     positions: Array!{u32}     // One-based position in `items`; zero means inactive.
+    revision:  u64             // Changes whenever the dense list may be reordered.
 }
 
 internal impl StreamingIndices
@@ -18,6 +19,7 @@ internal impl StreamingIndices
 
         .items.add(index)
         .positions[index] = cast(u32, .items.count)
+        .revision         += 1
     }
 
     mtd remove(index: u32)
@@ -31,11 +33,13 @@ internal impl StreamingIndices
         }
 
         .positions[index] = 0
+        .revision         += 1
     }
 
     mtd clear()
     {
         .items.clear()
         .positions.clear()
+        .revision += 1
     }
 }

@@ -910,22 +910,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   normals and normal-mapped shading within the encoding tolerance.
 - Related: std.prism.geometry.003, std.prism.geometry.027
 
-### std.prism.geometry.032 — Match visibility-resolve roughness to the shaded normal derivatives
-
-- Evidence: the visibility resolve differentiates smoothed
-  vertex normals even when the fragment shades a flat face.
-  For normal maps it samples the adjoining pixel's UV in the
-  center pixel's tangent frame, so it misses variance when the
-  frame rotates and the texel stays the same. Both affect
-  roughness filtering, including the clearcoat lobe.
-- Next: reconstruct the neighboring shaded normal with the
-  face and tangent frame that apply there. Compare an untextured
-  flat face and a uniform tilted normal map over varying tangents
-  with the ordinary forward path.
-- Done when: both paths give matching roughness in face interiors,
-  including base and clearcoat normal maps.
-- Related: std.prism.geometry.001, std.prism.geometry.008
-
 ### std.prism.geometry.033 — Preserve deformation motion across cameras in a view batch
 
 - Evidence: `renderViews` uploads deformation for each camera.

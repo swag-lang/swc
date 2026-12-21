@@ -889,9 +889,9 @@ impl RayScene
         .uploaded = true
     }
 
-    // Builds the instance hierarchy, the light list and the frame constants of `world` seen
-    // through `frame`, and copies them to the GPU. `headlight` is a directional light standing
-    // in for the lights of a world without any, black for none.
+    // Prepares the instance hierarchy and lights of `world` and assembles the frame constants.
+    // `headlight` lights a world without any punctual lights. [[writeFrame]] publishes the
+    // constants once the traversal has been selected.
     mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, cubeSampler: SamplerHandle, brdfTable: TextureHandle, headlight: TracedLight, sun: RenderLight) fail
     {
         Swag.assert(.uploaded, "upload a scene before tracing it")
@@ -966,22 +966,13 @@ impl RayScene
         .frame.environmentRotation = environment.uniforms().rotation
         .frame.environment         = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), cast #bit (f32, .brdfDescriptor.index)}
         try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
-        let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(TraceFrameData) / #sizeof(Vector4))
-        try .frameArray.write(device, frameElements)
     }
 
-    // Gives the traced passes the address of the frame's top level after [[RayScene.prepareFrame]].
-    // A zero address selects the software hierarchies.
-    mtd useStructures(device: IDevice, top: u64) fail
+    // Publishes the constants after selecting the traversal. A zero address selects the
+    // software hierarchy.
+    mtd writeFrame(device: IDevice, top: u64) fail
     {
-        let low  = cast(u32, top & 0xFFFFFFFF)
-        let high = cast(u32, top >> 32)
-        if .frame.topAddress[0] == low and .frame.topAddress[1] == high
-        {
-            return
-        }
-
-        .frame.topAddress = [low, high]
+        .frame.topAddress = [cast(u32, top & 0xFFFFFFFF), cast(u32, top >> 32)]
         let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(TraceFrameData) / #sizeof(Vector4))
         try .frameArray.write(device, frameElements)
     }

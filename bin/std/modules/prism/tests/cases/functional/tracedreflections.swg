@@ -16,7 +16,7 @@ func tracedPasses(renderer: *const Renderer, name: string)->u32
 
 // Uploads a scene of one unit cube to `renderer` and renders `frames` frames of it on the
 // recording device at a 4:3 aspect ratio.
-func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24)
+func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24, checkFrameUpload = false)
 {
     let gpu:       IDevice = device
     var scene:     Scene
@@ -51,7 +51,25 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
             world.refresh(ref scene, [0_u32])
         }
 
+        let first = device.bufferWrites.count
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+        if checkFrameUpload and frame > 0
+        {
+            let buffer = renderer.rayScene.frameArray.buffer
+            var writes = 0_u32
+            for write in device.bufferWrites[first until device.bufferWrites.count] where write.buffer == buffer.id
+            {
+                writes += 1
+            }
+
+            Swag.require(writes == 1, "the trace frame constants were uploaded more than once")
+            let bytes  = device.contents[buffer.id - 1].toSlice()
+            let record = cast(*const TraceFrameData, bytes.buffer)
+            Swag.require(record.hasTop() == gpu.features().rayQuery)
+            let address = cast(u64, record.topAddress[0]) | (cast(u64, record.topAddress[1]) << 32)
+            Swag.require(address == renderer.rayStructures.frameTopAddress())
+        }
     }
 }
 
@@ -108,6 +126,21 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     renderTracedCube(ref device, ref renderer, 2, true)
     Swag.require(tracedPasses(ref renderer, "ray scene top") == 1, "an instance transform invalidates the top level")
     Swag.require(renderer.rayScene.ordered[0].toWorld[0].x == -1)
+}
+
+// A settled frame writes its final tracing constants once in either traversal mode.
+#test
+{
+    for hardware in [true, false]
+    {
+        var device: RecordingDevice
+        device.featureSet.rayQuery = hardware
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
+        renderer.settings.screenSpace.enabled       = true
+        renderer.settings.tracedReflections.enabled = true
+        renderTracedCube(ref device, ref renderer, 2, checkFrameUpload: true)
+    }
 }
 
 // An abandoned graph must not consume pending builds. The next graph builds both levels,

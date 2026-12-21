@@ -2877,23 +2877,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the light upload, while an edited light, solar state or
   active headlight reaches the next relevant trace.
 
-### std.prism.gi.120 — Upload trace constants after selecting the traversal
-
-- Evidence: a traced view first uploads its constants with
-  a zero top-level address. Once a hardware top level has
-  been selected, it uploads the same constants again with
-  that address. Vulkan stages both copies and records their
-  buffer barriers even when the top level is reused.
-- Next: count constant-buffer writes on a fixed scene in
-  software and hardware modes. Assemble the final frame
-  record before uploading it, including exits that use the
-  software traversal during warmup or restore.
-- Done when: each prepared view uploads its constants once,
-  with the address appropriate to that view, including the
-  first frame that switches traversal.
-- Related: std.prism.gi.119
-
-
 ### std.prism.gi.121 — Distinguish parallel surfaces in the final gather cache
 
 - Evidence: the surface cache groups hits by a world cell and

@@ -530,9 +530,16 @@ private impl Renderer
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
         try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
+        let top = try .prepareTracedStructures()
+        try .rayScene.writeFrame(.device, top)
+    }
+
+    // Selects the top level, or the software hierarchy while native structures are preparing.
+    mtd prepareTracedStructures()->u64 fail
+    {
         if not .rayStructures.isBuilt()
         {
-            return
+            return 0
         }
 
         if let vulkan = .deferredPipelines
@@ -563,15 +570,14 @@ private impl Renderer
             {
                 if restore.work.isPending()
                 {
-                    return
+                    return 0
                 }
 
                 let restored = catch .rayStructures.finishAccelerationCookRestore(vulkan, ref .rayScene) orelse false
                 if restored
                 {
                     reportViewAccelerationRestore(.activity)
-                    try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())
-                    return
+                    return .rayStructures.frameTopAddress()
                 }
 
                 catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
@@ -585,7 +591,7 @@ private impl Renderer
 
             if not vulkan.accelerationReady() and not cook.restored
             {
-                return
+                return 0
             }
 
             if not cook.restored and
@@ -596,13 +602,13 @@ private impl Renderer
                 catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
                 if not vulkan.accelerationReady()
                 {
-                    return
+                    return 0
                 }
             }
         }
 
         try .rayStructures.prepareFrame(.device, ref .rayScene)
-        try .rayScene.useStructures(.device, .rayStructures.frameTopAddress())
+        return .rayStructures.frameTopAddress()
     }
 
     // Whether the probe volume of the frame traces the scene: when it is on and the scene was

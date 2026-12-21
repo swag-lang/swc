@@ -920,6 +920,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: track committed and payload bytes separately, charge allocations
   at chunk creation and reclaim an empty chunk after a failed placement.
   Compare low-budget churn across several partially occupied chunks.
+  In a separate case, let a new chunk allocate but refuse its first
+  upload staging allocation. After the failure and GPU retirement,
+  check that another request can use the recovered capacity.
 - Done when: the budget reflects actual allocations, failed placements
   leave no empty allocations, and residency still preserves fallback
   geometry under the existing mandatory-tail rules.
@@ -1813,3 +1816,35 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the abandoned cut starts no reads while outstanding
   uploads and resident pages still retire safely.
 - Related: std.prism.streaming.041, std.prism.streaming.045
+
+### std.prism.streaming.074 — Reserve geometry residency while uploads are in flight
+
+- Evidence: the admission check counts published geometry bytes.
+  Cluster uploads hold space in the page pool before their fence
+  completes. Classic LOD uploads can use the same reported
+  headroom while those pages are pending and then publish along
+  with them, exceeding a fixed mesh residency budget.
+- Next: hold page transfers behind a fence, then deliver a
+  classic upgrade that only fits before their reservations are
+  counted. Include the reverse ordering and a cancelled transfer.
+- Done when: both upload paths reserve from the same headroom,
+  publication moves the reservation into resident bytes once
+  and cancellation releases it when the storage is safe to reuse.
+- Related: std.prism.streaming.010, std.prism.streaming.045
+
+### std.prism.streaming.075 — Request zero-error classic detail at zero LOD tolerance
+
+- Evidence: the classic draw chooser now takes the finest
+  resident level at zero tolerance. The streaming demand
+  loop still refines only above the allowed error, so a
+  coarser level at exactly zero position error can satisfy it
+  with the original level absent. Drawing the finest resident
+  level then leaves that coarser level in use indefinitely.
+- Next: stream a classic-only coplanar mesh whose fine level
+  adds vertex-color detail at zero position error. Start with
+  only the proxy and set camera tolerance to zero while allowing
+  the full mesh to fit.
+- Done when: the missing original level is requested and
+  drawn, with a positive-tolerance control retaining the
+  coarser level.
+- Related: std.prism.geometry.028, std.prism.geometry.037

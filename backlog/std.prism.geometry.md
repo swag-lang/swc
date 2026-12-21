@@ -979,3 +979,33 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and a moving skin updates the dynamic shadow layer even when
   its bounds stay equal.
 - Related: std.prism.geometry.033, std.prism.shadows.006
+
+### std.prism.geometry.041 — Bound indirect instance-tree dispatches across shadow views
+
+- Evidence: shadow culling dispatches the tree root by view on Y,
+  then appends all surviving node and view pairs into the X count
+  of each indirect descendant dispatch. With 100,000 instances in
+  1,563 leaves and 48 overlapping spot views, the leaf dispatch
+  can need 75,024 groups on X, past Vulkan's guaranteed 65,535.
+- Next: capture the indirect group counts for overlapping views
+  above the device limit. Tile or batch the node and view pairs
+  and compare caster coverage with the traversal that skips the
+  instance tree.
+- Done when: every dispatch fits the device and each surviving
+  pair contributes its casters once.
+- Related: std.prism.geometry.007
+
+### std.prism.geometry.042 — Avoid rebuilding the instance tree for excluded slots
+
+- Evidence: adding a deformed instance or another slot excluded
+  from the instance tree changes the slot-to-leaf array length.
+  That alone triggers a full scan, spatial sort and tree upload
+  even when every eligible placement and bound stays the same.
+- Next: add one deformed slot per frame to a large static scene.
+  Resize the slot mapping without replacing an unchanged tree,
+  keeping the node occlusion history valid when the slot count
+  that precedes it changes.
+- Done when: the static tree keeps its generation and node
+  buffers while only excluded slots are appended, and the same
+  slots still draw through their regular path.
+- Related: std.prism.geometry.007, std.prism.geometry.018

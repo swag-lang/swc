@@ -2706,3 +2706,58 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   still adds light and the direct emitter path counts emission
   once.
 - Related: std.prism.gi.027, std.prism.gi.029
+
+### std.prism.gi.082 — Fit ReSTIR history descriptors within the storage-buffer limit
+
+- Evidence: each emissive history bank binds its entire surface
+  buffer as one storage descriptor. At 32 bytes per pixel, a
+  3840 × 2160 view needs 253.125 MiB for that descriptor and
+  exceeds the Vulkan limit on a device with a 128 MiB range.
+- Next: exercise 4,194,304 and 4,194,305 pixels against a 128 MiB
+  descriptor limit. Partition the buffers or choose a supported
+  ReSTIR resolution before allocating history.
+- Done when: both sizes use valid descriptors and temporal history
+  restarts or remains usable as appropriate when the view changes
+  size across the boundary.
+- Related: std.prism.gi.023
+
+### std.prism.gi.083 — Fit the probe ray-results descriptor within the storage-buffer limit
+
+- Evidence: the probe ray buffer is bound as a single descriptor
+  with 32 bytes per ray slot. A 32 × 16 × 32 grid with two cascades,
+  256 rays per probe and a 4,194,560-ray budget needs 8 KiB more
+  than a 128 MiB descriptor range. The atlas and dispatch can
+  both fit on the same device.
+- Next: exercise this volume with the optional ray cache disabled
+  and a 128 MiB range. Bound the scratch allocation and the
+  matching schedule, or address multiple bounded ranges.
+- Done when: all ray-result bindings stay within the device
+  range and probes left for later batches still advance.
+- Related: std.prism.gi.046, std.prism.gi.047, std.prism.gi.048
+
+### std.prism.gi.084 — Shorten ReSTIR history after an equal-luminance color change
+
+- Evidence: the emissive temporal filter bounds history using
+  only luminance, then rescales all channels and the history
+  length together. A uniform change from red to equal-luminance
+  green leaves about half of the stored red after 22 updates
+  with the 32-frame history of a rough surface.
+- Next: switch between two fixed colors with matching luminance
+  at constant receiver position and normal. Compare a
+  color-aware history bound with a stationary noisy control.
+- Done when: the outgoing color clears promptly and steady
+  lighting still benefits from the existing noise reduction.
+- Related: std.prism.gi.023, std.prism.gi.044
+
+### std.prism.gi.085 — Clear probe atlases on the GPU at initialization
+
+- Evidence: creating the probe volume builds a large CPU array
+  of zeros and uploads it into both atlases. With the standard
+  three cascades and their scroll reserve, image initialization
+  alone uploads about 80 MiB of zeros on Vulkan.
+- Next: clear the atlases before their first shader or debug
+  read with GPU commands. Compare startup or layout rebuild
+  time, staging bytes and first-frame images.
+- Done when: atlas initialization no longer stages those zero
+  payloads and readers still observe the same initial lighting.
+- Related: std.prism.gi.046, std.prism.gi.047

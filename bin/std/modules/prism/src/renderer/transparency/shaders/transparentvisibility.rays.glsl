@@ -18,9 +18,6 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
         if (traceCandidateGuarded(query, direction))
             continue;
 
-        uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
-        uint primitiveIndex = floatBitsToUint(traceInstance(instance * 7u + 6u)).x;
-        uvec4 primitive = tracePrimitive(primitiveIndex);
         uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
         if ((flags & TraceMaterialAlpha) == 0u)
         {
@@ -28,6 +25,9 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
             continue;
         }
 
+        uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+        uint primitiveIndex = floatBitsToUint(traceInstance(instance * 7u + 6u)).x;
+        uvec4 primitive = tracePrimitive(primitiveIndex);
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         uvec3 tri = traceTriangleRecord(triangle).xyz;
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
@@ -103,9 +103,6 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
             continue;
         }
 
-        uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
-        uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
-        uvec4 primitive = tracePrimitive(info.x);
         uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
         if ((flags & TraceMaterialAlpha) == 0u)
         {
@@ -113,6 +110,9 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
             continue;
         }
 
+        uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+        uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+        uvec4 primitive = tracePrimitive(info.x);
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
         uvec4 tri = traceTriangleRecord(triangle);

@@ -1399,3 +1399,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   state, without changing which faces are culled.
 - Done when: both CPU and GPU culling routes preserve the
   silhouette through the change without blocking the frame.
+
+### std.prism.geometry.089 — Resolve missing pavement coverage at the Bistro Scooter viewpoint
+
+- Evidence: a bright dotted line crosses the shaded left sidewalk after Reset View at
+  1328 by 747. It also appears with traced reflections disabled on the earlier renderer.
+  In a settled frame, picking at pixel (272, 550) misses while pixels just above and
+  below hit the same instance. The miss is reproducible with the visibility buffer
+  disabled. Turning off temporal anti-aliasing makes the line steady.
+- Next: find the primitive under the adjacent picks and compare the decoded glTF
+  triangles with the geometry drawn at the active level of detail along the line.
+- Done when: the expected sidewalk coverage is stable across temporal sample offsets
+  on the fixed Scooter camera.

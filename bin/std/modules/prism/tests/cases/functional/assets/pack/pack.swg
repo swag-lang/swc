@@ -142,6 +142,78 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(whole.toSlice() == expected(pack.ranges.toSlice(), 0, 70_005).toSlice())
 }
 
+// Two consumers can send the first reads to the same pack concurrently. Each loader
+// must get its own completion once, including when the inner source finishes inline.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let pack  = testPack()
+    let index = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
+    let image = index.part(index.find("texture"), 5)
+    let mesh  = index.part(index.find("buffer"), 0)
+    var memory: Streaming.MemorySource
+    memory.add("pack", pack.bytes.toSlice())
+
+    for 8
+    {
+        var source: Streaming.Pack.Source
+        source.open(index, "pack", ref memory)
+        var loaders:  [2] Streaming.Loader
+        var requests: [2] Streaming.Request
+        loaders[0]  = Streaming.Loader.create({manual: true})
+        loaders[1]  = Streaming.Loader.create({manual: true})
+        requests[0] = loaders[0].request({source: ref source, resource: "texture", offset: image.offset, size: image.size})
+        requests[1] = loaders[1].request({source: ref source, resource: "buffer", offset: mesh.offset, size: mesh.size})
+
+        var start:   Core.Sync.Event
+        var arrived: AtomicValue!{u32}
+        var threads: [2] Core.Threading.Thread
+        start.init(manual: true)
+        let gate  = ref start
+        let ready = ref arrived
+        for ref thread, worker in threads
+        {
+            let loader = ref loaders[worker]
+            expect thread.init(func|loader, gate, ready|(_: *const Core.Threading.Thread)
+            {
+                discard ready.add(1)
+                let released = expect gate.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+                Swag.require(released)
+                var delivered: Array!{Streaming.Request}
+                loader.pump(ref delivered)
+            })
+            expect thread.start()
+        }
+
+        Swag.helpUntil(func|ready|()->bool => ready.load() == 2)
+        start.signal()
+        for ref thread in threads
+        {
+            thread.wait()
+        }
+
+        let bytes = [pack.levels[5].toSlice(), pack.ranges[0].toSlice()]
+        for ref loader, worker in loaders
+        {
+            let request = requests[worker]
+            var delivered: Array!{Streaming.Request}
+            loader.pump(ref delivered)
+            Swag.require(delivered.count == 1 and delivered[0] == request)
+            Swag.require(loader.data(request) == bytes[worker])
+            delivered.clear()
+            loader.pump(ref delivered)
+            Swag.require(delivered.isEmpty())
+            loader.release(request)
+        }
+
+        Swag.require(source.isIdle())
+    }
+}
+
 // Chunks start on 4 KiB boundaries and hold at most 64 KiB once decompressed; the small levels
 // share one chunk, a level that does not fit in the open chunk starts its own, an incompressible
 // chunk is stored as it is, and a read that starts and ends inside chunks, or spans several,

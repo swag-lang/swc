@@ -32,6 +32,8 @@ struct Source
     localCook:       bool          // Regenerable local cooked payloads are read without chunk hashes.
     directLocalRead: bool          // Upload-ready ranges can be read in place without a caller-owned buffer.
 
+    private callbackReady: AtomicFlag
+
     // Memory of the chunk reads, guarded by `mutex`: free blocks are kept up to the most bytes
     // that were in flight at once.
     mutex:        Mutex
@@ -130,12 +132,7 @@ impl ISource for Source
 
     mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
     {
-        if not .queue.notify
-        {
-            let source = me
-            .queue.notify = func|source|() { source.complete() }
-        }
-
+        .prepareCallback()
         var failed: Array!{*Read}
         var batch:  Array!{*Read}
         for read in reads
@@ -204,6 +201,25 @@ impl ISource for Source
 
 private impl Source
 {
+    // The source is stationary once submit reaches it. Publish the callback before giving
+    // any read to the inner source, since that source can complete reads inside submit.
+    mtd prepareCallback()
+    {
+        if .callbackReady.isRaised()
+        {
+            return
+        }
+
+        .queue.mutex.lock()
+        defer .queue.mutex.unlock()
+        if not .callbackReady.isRaised()
+        {
+            let source = me
+            .queue.notify = func|source|() { source.complete() }
+            discard .callbackReady.raise()
+        }
+    }
+
     // A read fits directly in the destination when it covers whole raw chunks with no file padding.
     mtd const storesContiguously(read: *const Read, first, last: u32)->bool
     {

@@ -191,6 +191,9 @@ impl MeshSimplifier
 
 internal impl MeshSimplifier
 {
+    // Part of the cache key for cooks that use this simplifier.
+    const CookVersion = 1_u32
+
     // Cookers can use the canonical positions to decide whether to weld
     // identical attributes before supplying the triangles.
     func withPositions(positions: [..] const Vector3)->MeshSimplifier
@@ -622,17 +625,50 @@ private impl MeshSimplifier
             }
         }
 
-        var common = 0_u32
+        var common         = 0_u32
+        var targetLinkEdge = false
         for triangle in .around(onto)
         {
+            var neighbours = 0_u32
             for corner in 3
             {
                 let index  = .indices[triangle * 3 + corner]
                 let vertex = .representative!{Shared}(index)
                 if vertex != onto and .ringB[vertex]
                 {
-                    common         += 1
-                    .ringB[vertex] = 0
+                    neighbours += 1
+                    if .ringB[vertex] == 1
+                    {
+                        .ringB[vertex] = 2
+                        common         += 1
+                    }
+                }
+            }
+
+            targetLinkEdge = targetLinkEdge or neighbours == 2
+        }
+
+        // The surviving faces would coincide if both vertex links contain the edge
+        // between their two common neighbours.
+        var valid = shared == 2 and common == 2
+        if valid and targetLinkEdge
+        {
+            for triangle in .around(from)
+            {
+                var neighbours = 0_u32
+                for corner in 3
+                {
+                    let vertex = .representative!{Shared}(.indices[triangle * 3 + corner])
+                    if .ringB[vertex] == 2
+                    {
+                        neighbours += 1
+                    }
+                }
+
+                if neighbours == 2
+                {
+                    valid = false
+                    break
                 }
             }
         }
@@ -642,7 +678,7 @@ private impl MeshSimplifier
             .ringB[vertex] = 0
         }
 
-        return shared == 2 and common == 2
+        return valid
     }
 
     // Reports whether moving canonical vertex `from` to the position of `onto` turns over, or

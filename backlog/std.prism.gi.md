@@ -2505,10 +2505,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   count. A legal 32 by 30 by 2 grid has 1,920 probes per cascade, fewer
   than the default 2,048, but its 18-texel visibility tiles require an
   atlas 17,280 pixels wide. `GlobalIllumination.prepare` checks the Vulkan
-  dimension limit only while considering extra scrolled slots.
-- Next: pack linear probe IDs into a device-limited width and use the same
+  dimension limit only while considering extra scrolled slots. The RGB deficit
+  rows expand the irradiance atlas from 18 to 28 texels per tile row. With
+  8 × 8 × 48 probes, four cascades and no extra slots, irradiance now needs
+  5,376 rows while visibility still needs 3,456.
+- Next: pack linear probe IDs within both device dimensions and use the same
   tile addressing for allocation and shader lookup. Test anisotropic grids,
-  all cascades and the last tile against 8K and 16K limits.
+  both atlas layouts and the last tile against 4K, 8K and 16K limits.
 - Done when: grids that fit the device's dimensions and budget allocate
   and address all probes, including irradiance history and scrolled slots.
 - Related: std.prism.gi.001, std.prism.gi.031
@@ -2708,3 +2711,68 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: unrelated placements preserve useful accumulation
   and true reflected motion continues to reject stale history.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.096 — Measure sky color in the reflected probe lobe
+
+- Evidence: the RGB sky deficit uses the sky color averaged
+  over the diffuse hemisphere and a scalar difference in
+  openness between the two lobes. A blue opening in the
+  reflected direction and red sky at grazing angles can
+  therefore leave red in the corrected reflection and dim
+  incoming blue that is visible through the opening.
+- Next: trace a two-color environment through a slit and
+  compare the RGB weighted sums for the diffuse and reflected
+  directions before storing the deficit. Include an open-sky
+  control and the GPU atlas update.
+- Done when: the correction follows the color in the reflected
+  opening and preserves local lighting and diffuse irradiance.
+- Related: std.prism.gi.037, std.prism.gi.044
+
+### std.prism.gi.097 — Keep local probe light out of reflected sky visibility
+
+- Evidence: the material shader estimates scalar sky visibility
+  from the luminance of the corrected probe signal, which
+  includes local transport. A blue local contribution of one
+  beside a fully blocked red sky of one can make the red IBL
+  term about 34% visible on a polished metal.
+- Next: run a colored probe fixture with an active environment,
+  screen reflections disabled, and a low-roughness metal.
+  Carry the visible sky and locally transported light separately
+  into the filtered environment blend.
+- Done when: the blocked sky channel stays dark while the
+  local contribution and visible filtered sky remain.
+- Related: std.prism.gi.024, std.prism.gi.096
+
+### std.prism.gi.098 — Preserve HDR local light when encoding probe sky occlusion
+
+- Evidence: the diffuse irradiance and reflected sky deficit
+  are stored separately as half floats and subtracted at
+  lookup. An irradiance of 71,000 and a deficit of 70,000
+  both saturate at 65,504. The local residual of 1,000
+  then becomes zero even though it fits in half precision.
+- Next: feed a bright blocked sky and weaker local emitter
+  in the same color channel through the update. Compare the
+  encoded result with the full-precision reflected residual,
+  including a case below the saturation threshold.
+- Done when: the reflected signal keeps the representable
+  local contribution across both cases and leaves the diffuse
+  readout unchanged.
+- Related: std.prism.gi.096, std.prism.gi.097
+
+### std.prism.gi.099 — Keep radiance cache samples on compatible surfaces
+
+- Evidence: the optional cache pools outgoing radiance from
+  probe hits and traced reflection hits by half-meter position
+  cell alone. Probe tracing then uses a cache hit as local
+  incident light. A shaded face can inherit the outgoing
+  radiance of a brightly lit face on the opposite side of an
+  opaque partition in the same cell.
+- Next: place a thin opaque divider within one cell, illuminate
+  only one side and compare cache-on and cache-off results
+  and a divider aligned to a cell boundary. Check surface
+  compatibility and distinguish reusable diffuse incident
+  light from view-dependent outgoing estimates.
+- Done when: the divider blocks the cached light, nearby
+  compatible receivers still reuse samples and the result
+  stays stable as the divider crosses a cell boundary.
+- Related: std.prism.gi.004, std.prism.gi.030

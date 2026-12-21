@@ -774,21 +774,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   ordinary clustered motion.
 - Related: std.prism.geometry.007
 
-### std.prism.geometry.019 — Preserve world-cell fades through GPU cluster draws
-
-- Evidence: draw preparation carries the signed cell fade into
-  indexed draw state but lets cell-fading draws onto the mesh-task
-  path, which sets `levelFade` to zero. The GPU cluster cut likewise
-  queues those draws without a cell-fade check. During a proxy-to-
-  detail transition, both sides can render full coverage.
-- Next: compare indexed, mesh-shader and GPU-cut paths at half
-  progress with a resident packed cut. Keep fading draws on a
-  route that honors the mask or carry the signed fade into GPU
-  draw records.
-- Done when: proxy and detailed draws retain complementary coverage
-  throughout the transition in all supported routes.
-- Related: std.prism.geometry.003, std.prism.geometry.006
-
 ### std.prism.geometry.020 — Include affine rounding in transformed culling bounds
 
 - Evidence: a conservative local box can still shrink relative to

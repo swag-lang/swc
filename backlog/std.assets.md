@@ -269,22 +269,6 @@ acting on an entry that proposes a boundary change.
   growth past the budget.
 - Related: std.assets.001, std.assets.006
 
-### std.assets.009 — Publish completed file-lane reads before unrelated slow reads
-
-- Evidence: the threaded file lane completes its reads
-  sequentially and publishes the results only at the end of
-  a group sharing one completion queue. The loader cannot
-  start a ready decode when a following independent read in
-  the group is slow. The Windows automatic backend uses
-  these file lanes.
-- Next: hold the second read in a one-lane batch while an
-  urgent first read has already completed. Bound the
-  notification delay without losing the throughput of
-  short reads that can complete together.
-- Done when: an urgent completed read starts its decode
-  without waiting for the unrelated read to finish.
-- Related: std.assets.002, std.prism.streaming.147
-
 ### std.assets.010 — Bound loader bookkeeping for highly shared source ranges
 
 - Evidence: attaching a ticket or decode dependency to a

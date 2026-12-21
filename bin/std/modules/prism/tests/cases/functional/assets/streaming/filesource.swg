@@ -127,6 +127,107 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     }
 }
 
+// Gives the slow read its own profiling gate without changing file-lane submission.
+struct DelayedFileSource
+{
+    files:   Streaming.FileSource
+    path:    string
+    profile: *ProfileSnapshot
+}
+
+impl Streaming.ISource for DelayedFileSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    {
+        for read in reads where read.resource == .path
+        {
+            read.profileCapture = .profile
+        }
+
+        let source: Streaming.ISource = ref .files
+        source.submit(reads, completions)
+    }
+}
+
+// A ready decode starts while another file in the same lane is still completing.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var fast = patternFile(7, 64)
+    var slow = patternFile(8, 64)
+    defer catch File.delete(fast)
+    defer catch File.delete(slow)
+    var profile: ProfileSnapshot
+    profile.durationMs = 10_000
+    profile.collecting.store(monotonicTicksToNanoseconds(Time.monotonicTicks()))
+    var files   = DelayedFileSource{Streaming.FileSource.create({backend: .Threads, threads: 1}), slow, ref profile}
+    var loader  = Streaming.Loader.create({})
+    var decoded = Sync.Event.create()
+    var first, second: Streaming.Request
+    var started:       bool
+    scope
+    {
+        // Only the second read has to acquire this lock before returning to the lane.
+        profile.streamMutex.lock()
+        defer profile.streamMutex.unlock()
+        let stream: Streaming.ISource = ref files
+        let loads = ref loader
+        let done  = ref decoded
+        loader.batch(func|stream, loads, done, ref fast, ref slow, ref first, ref second|()
+        {
+            first = loads.request({source: stream, resource: fast.toString(), size: 64, priority: 2,
+                                   decode: func|done|(context: *Streaming.DecodeContext)
+                                   {
+                                       context.output.add(context.input)
+                                       done.signal()
+                                   }})
+            second = loads.request({source: stream, resource: slow.toString(), size: 64, priority: 1})
+        })
+
+        started = expect decoded.waitFor(Time.Duration.fromMilliseconds(2000))
+        Swag.check(loader.state(second) == .Reading)
+    }
+
+    loader.waitFor(first)
+    loader.waitFor(second)
+    Swag.check(started, "a completed read waited for an unrelated file")
+    Swag.check(holdsPattern(loader.data(first), seed: 7, offset: 0))
+    Swag.check(holdsPattern(loader.data(second), seed: 8, offset: 0))
+    loader.release(first)
+    loader.release(second)
+}
+
+// The same lane still publishes consecutive short ranges of a single file together.
+#test
+{
+    let path = patternFile(9, 64)
+    defer catch File.delete(path)
+    var files = Streaming.FileSource.create({backend: .Threads, threads: 1})
+    var batch: RangeBatch
+    for index in 4
+    {
+        batch.add(path, seed: 9, offset: index * 16, size: 16)
+    }
+
+    var pushes: AtomicValue!{u32}
+    let count = ref pushes
+    var queue:  Streaming.CompletionQueue
+    queue.notify = func|count|() { discard count.add(1) }
+    let source: Streaming.ISource = ref files
+    var reads = batch.batch()
+    source.submit(reads.toSlice(), ref queue)
+    let complete = harvest(ref queue, reads.count)
+    let output   = ref queue
+    Swag.helpUntil(func|output|()->bool => output.active.load() == 0)
+    Swag.require(complete.count == 4 and pushes.load() == 1 and batch.allHold())
+}
+
 // A file replaced on disk while the source keeps it open is read as it was until `reopen` names
 // it; the reads submitted after read the new file, and another file kept open stays readable.
 #test

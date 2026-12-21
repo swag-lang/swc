@@ -253,10 +253,11 @@ private impl FileLane
         .work.submit(func|lane|() { lane.drain() }, .Background, ref .executor)
     }
 
-    // Reads until the queue is empty, pushing each pass as one batch of completions per run of
-    // reads bound for the same queue.
+    // Reads until the queue is empty and publishes completed ranges before unrelated I/O.
     mtd drain()
     {
+        const BatchBytes = 256 * 1024_u64
+        const BatchReads = 32_u64
         for
         {
             var pending:  Array!{FileLaneRead}
@@ -285,16 +286,36 @@ private impl FileLane
             }
 
             var batch: Array!{*Read}
+            var bytes = 0_u64
             for i in pending.count
             {
                 let entry = pending[i]
-                .perform(entry.read)
-                batch.add(entry.read)
-                if i + 1 == pending.count or pending[i + 1].completions != entry.completions
+                let read  = entry.read
+                .perform(read)
+                batch.add(read)
+                bytes += read.size
+
+                // Keep notifications batched for short ranges that advance through one file.
+                if i + 1 < pending.count and
+                   batch.count < BatchReads and
+                   bytes < BatchBytes and
+                   not read.failed
                 {
-                    entry.completions.push(batch.toSlice())
-                    batch.clear()
+                    let following = pending[i + 1]
+                    let next      = following.read
+                    if following.completions == entry.completions and
+                       next.resource == read.resource and
+                       next.offset >= read.offset and
+                       next.offset - read.offset <= read.size and
+                       next.size <= BatchBytes - bytes
+                    {
+                        continue
+                    }
                 }
+
+                entry.completions.push(batch.toSlice())
+                batch.clear()
+                bytes = 0
             }
         }
     }

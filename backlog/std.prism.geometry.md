@@ -804,3 +804,32 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both host and GPU culling retain every visible vertex
   under compensation between the scaled coordinates and translation.
 - Related: std.prism.geometry.007, std.prism.geometry.009
+
+### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted
+
+- Evidence: camera culling can reuse a previous `ClusterSeedSet`
+  after a streaming admission drops a root page. That seed set
+  excludes the instance from CPU draws. The later GPU cut omits
+  its no-longer-resident root and does not create its classic
+  fallback bucket, so a visible mesh can disappear for the
+  transition frame despite a drawable classic proxy.
+- Next: evict a complete root between two frames at a fixed
+  camera. Check seed validity before excluding CPU draws, or
+  retain a classic fallback for seeds whose roots left.
+- Done when: coverage stays continuous through root eviction and
+  re-admission, including overlapped frames and shadow casters.
+- Related: std.prism.geometry.006, std.prism.streaming.014
+
+### std.prism.geometry.022 — Pick the mirrored placements of the requested frame
+
+- Evidence: `View.requestPick` can name a retained presented
+  frame. `ViewPublisher` keeps its camera and animation players,
+  while `pickRenderedFrame` queries the current mirrored world.
+  A front instance that moved away after that frame can therefore
+  return the rear instance under the old frame's serial.
+- Next: retain or identify the placement snapshot used by the
+  selected frame. Test a moved instance and a handoff detach
+  between presentation and a deferred pick of the old serial.
+- Done when: picks use the selected frame's placements, or report
+  unavailable when that snapshot can no longer be replayed.
+- Related: std.prism.geometry.006, std.prism.streaming.012

@@ -2628,3 +2628,33 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: history clipping and confidence reflect distinct
   compatible observations at borders as they do in the interior.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.061 — Keep screen diffuse rays from borrowing the opposite face's light
+
+- Evidence: the diffuse path in `trace.comp` disables the
+  hierarchical trace's hit-normal test. Its resolve can then use
+  camera-side radiance or probe irradiance for a ray that reached
+  the opposite side. A bright front face can illuminate a receiver
+  behind a two-sided card through its dark back face.
+- Next: compare a receiver behind the card against a front-side
+  control and traced diffuse lighting, with and without probes.
+  Preserve the card's visibility blocking while rejecting
+  incompatible radiance from the stored side.
+- Done when: screened bounce depends on the face that the ray
+  reaches, and the card still blocks the surfaces behind it.
+- Related: std.prism.gi.027, std.prism.gi.039
+
+### std.prism.gi.062 — Shorten stable reflection history on lighting edits
+
+- Evidence: a stationary broad lobe in `temporal.comp` can reach
+  a 64-frame history with no radiance clip and valid depths.
+  Turning off a light without changing coverage then leaves
+  about 49 percent of its old reflection after 45 frames.
+  Only the surface-gather variant limits history by edit age.
+- Next: switch a lamp off on a reflected target while the camera
+  and geometry stay fixed. Compare screen and traced reflections
+  and use bounded edit-aware response without shortening settled
+  history for static lighting.
+- Done when: a reflected light edit settles promptly in both
+  paths while steady-scene noise stays within its current range.
+- Related: std.prism.gi.006, std.prism.gi.024, std.prism.gi.034

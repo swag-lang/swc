@@ -1772,21 +1772,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and cancellation releases it when the storage is safe to reuse.
 - Related: std.prism.streaming.010, std.prism.streaming.045
 
-### std.prism.streaming.076 — Wake manual loader waits when a request or its staging changes
-
-- Evidence: manual `waitFor` can leave its admission loop and wait
-  for I/O completions only. Releasing the queued request changes
-  it to Released without completing any I/O. Releasing a different
-  ready result can free enough staging for the queued request
-  without submitting a read until the manual loop runs again.
-- Next: use a controlled source with staging filled by a ready
-  result and wait on a smaller queued read. Release the queued
-  handle in one run and the ready result in another. Let either
-  state change wake the wait without a completion from another read.
-- Done when: cancellation returns promptly and a newly fitting
-  read starts without a separate pump.
-- Related: std.assets.002, std.prism.streaming.038
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Evidence: every batch of regional HLOD descriptors calls

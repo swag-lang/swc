@@ -881,6 +881,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   resolves the same lines without a PDB. The real `TrueType.parseCffFont` stays at 4,919 bytes
   across 47 passing native tests. Its 16 failure arms depend on indirect return storage and
   already-resolved recursive drops, which the proof excludes.
+- Scope size evidence. In the 45,889,280-byte Linux Release image built with the packed
+  Shaderc archive, `Document.loadProjection` occupies 1,122,207 code bytes. It has 53,096
+  direct calls to `String.opDrop`, accounting for 690,248 bytes with their adjacent stack
+  adjustments, before argument setup. `Reader` stores eight `TablePaintState` values, each
+  with three arrays of 63 `TableEdgeCarry` values. Constant-count lifecycle lowering
+  unrolls each array recursively, and the same drop sequences appear on multiple exits.
+  The full image has 84,319 direct `String.opDrop` calls in 38 functions that each contain
+  at least 128 such calls, accounting for 862,180 bytes with adjacent stack adjustments.
+  Measure bounded lifecycle loops and shared cleanup separately. Use valid DOCX files and
+  early and late failure paths to check load time, drop order, and stack use.
 - Next: share cleanup between sites only when the live actions match and every triggering source
   location remains visible in runtime stack traces. Check the cleanup and source-location records
   together. The runtime can report source locations even when full debug information is disabled.

@@ -259,13 +259,19 @@ impl RenderWorld
     //
     // The light shines from the origin of the transform along its -Z axis, as the node of a
     // [[Prism.Scene]] places a [[Prism.Light]].
-    mtd addLight(light: Light, transform: Matrix4x4)->LightHandle => .lights.add(light, transform)
+    mtd addLight(light: Light, transform: Matrix4x4)->LightHandle
+    {
+        let handle = .lights.add(light, transform)
+        .noteLightingChange()
+        return handle
+    }
 
     // Moves the live light `light` to the node transform `transform`.
     mtd setLightTransform(light: LightHandle, transform: Matrix4x4)
     {
         Swag.assert(.lights.contains(light), "the light was removed")
         .lights.records[light.slot].place(transform)
+        .noteLightingChange()
     }
 
     // Replaces the kind, color, intensity, shape and range of the live light `light` with those
@@ -280,6 +286,7 @@ impl RenderWorld
         placed.axisX     = record.axisX
         placed.axisY     = record.axisY
         deref record     = placed
+        .noteLightingChange()
     }
 
     // Removes the light `light`; its handle no longer names anything.
@@ -287,6 +294,7 @@ impl RenderWorld
     {
         Swag.assert(.lights.contains(light), "the light was removed")
         .lights.remove(light)
+        .noteLightingChange()
     }
 
     // Reports whether `light` names a live light of this world.
@@ -334,7 +342,7 @@ internal impl RenderWorld
         {
             if placed
             {
-                .lights.remove(handle)
+                .removeLight(handle)
                 .lights.nodeLights[index] = {}
             }
 
@@ -347,7 +355,7 @@ internal impl RenderWorld
         }
         else
         {
-            .lights.nodeLights[index] = .lights.add(scene.lights[node.light], world)
+            .lights.nodeLights[index] = .addLight(scene.lights[node.light], world)
         }
     }
 }

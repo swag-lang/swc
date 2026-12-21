@@ -2546,20 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
-
-- Evidence: `FocusRay.trace` has 768 visits and traverses children
-  in node order. A farther branch can spend the budget before a
-  closer child is visited, and the focus estimator consumes the
-  partial depth as if it were the nearest hit.
-- Next: visit intersecting children by entry depth and distinguish
-  budget exhaustion when an unvisited branch may still win.
-  Swap the child order in a fixture with a cheap near surface
-  and a dense overlapping far branch.
-- Done when: swapping siblings does not move the probe focus
-  toward a farther hit and per-ray work remains bounded.
-- Related: std.prism.gi.031
-
 ### std.prism.gi.067 — Keep directional gather entries tied to their probe lifetime
 
 - Evidence: the world directional gather stamps entries with
@@ -2587,3 +2573,117 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: emitter sampling noise alone does not repeatedly raise
   probe priority and sustained changes still receive earlier updates.
 - Related: std.prism.gi.021, std.prism.gi.033
+
+### std.prism.gi.069 — Center final-gather variance control within each sampled sector
+
+- Evidence: `finalgather.comp` samples conditional directional
+  sectors and centers their control term on the mean of the
+  whole cosine hemisphere. A tangent lighting moment then shifts
+  opposite sectors in opposite directions. The raw sum cancels
+  those shifts, but visibility-weighted sector filtering and
+  subsequent directional guidance consume the shifted values.
+- Next: center the correction on each sector's conditional mean
+  direction. Compare per-sector averages for constant incoming
+  light with an injected tangent moment, then apply unequal
+  visibility weights across sectors.
+- Done when: the control reduces variance without shifting the
+  mean of individual sectors or their visibility-weighted result.
+- Related: std.prism.gi.034, std.prism.gi.035
+
+### std.prism.gi.070 — Keep software ray hits invariant under instance scale
+
+- Evidence: the software BVH transforms rays into object space
+  and applies a fixed determinant cutoff of 1e-12. Scaling local
+  vertices by 2^-16 and scaling the instance by 2^16 leaves the
+  world triangle unchanged. A perpendicular ray's determinant
+  falls from one to 2^-48 and the intersection is rejected.
+- Next: compare a unit triangle with the rescaled equivalent
+  in software probe and visibility traces. Use a robust
+  intersection test that preserves the world-space ray parameter.
+- Done when: equivalent representations keep the same hit and
+  distance, and parallel and degenerate cases still reject.
+- Related: std.prism.gi.013, std.prism.gi.027
+
+### std.prism.gi.071 — Choose the bounce hemisphere from the geometric normal
+
+- Evidence: probe bounce and final gather use the shading normal
+  to select reflected point-light contributions. A tilted normal
+  can give a lamp behind an opaque sheet positive reflected
+  weight. The visibility ray starts on the lamp's side of the
+  sheet, so the sheet itself cannot reject that contribution.
+- Next: choose the side from the geometric frame and evaluate
+  the lobe with the shading frame. Compare front and rear lamps
+  on a matte sheet with tilted normals and on a diffuse transmitter.
+- Done when: rear lights contribute only through a supported
+  transmission lobe and the front-side reflection keeps its shape.
+- Related: std.prism.gi.027, std.prism.gi.038
+
+### std.prism.gi.072 — Keep other folds of a diffuse transmitter in probe visibility
+
+- Evidence: probe visibility excludes the whole hit instance
+  when avoiding self-intersection on a diffuse transmitter.
+  Both software and hardware rays then skip a second fold of
+  the same primitive. Splitting identical faces into two
+  primitives restores attenuation from the second face.
+- Next: exclude the source triangle or its contact only. Compare
+  two parallel 50-percent transmitting faces as one primitive
+  and as two primitives, with a single-sheet control.
+- Done when: the rear face contributes its attenuation in both
+  trace modes regardless of how the mesh groups the faces.
+- Related: std.prism.gi.019, std.prism.gi.071
+
+### std.prism.gi.074 — Keep ReSTIR receiver reconstruction finite at the near plane
+
+- Evidence: `drawnSurface` accepts a covered depth of zero
+  and subtracts four from its unsigned float representation.
+  The result wraps to NaN and is unprojected and written to
+  the valid receiver record.
+- Next: make the nearward offset saturate in the legal depth
+  range. Exercise zero, the next four depth encodings and a
+  normal covered texel.
+- Done when: near-plane receivers yield finite positions and
+  normal emissive-light evaluation while the sky remains excluded.
+- Related: std.prism.gi.023
+
+### std.prism.gi.075 — Match traced ReSTIR fallback receivers to the visible opaque surface
+
+- Evidence: ReSTIR traces a fresh camera ray when an opaque
+  G-buffer receiver has nonstandard Fresnel reflectance. The
+  ray can stop at an alpha-blended layer in front. The opaque
+  pass then rejects the result's depth and the visible receiver
+  loses direct emissive light when that layer wins the ray.
+- Next: use the known opaque depth to find the required material
+  without accepting intervening blend hits. Compare a nonstandard
+  dielectric behind a blend layer with the same surface alone
+  and a standard-Fresnel control.
+- Done when: the visible opaque receiver gets the same emissive
+  contribution for equivalent lighting, with cutout coverage intact.
+- Related: std.prism.gi.023
+
+### std.prism.gi.076 — Fall back to the scene when a screen hit needs diffuse transmission
+
+- Evidence: `gatherScreenTrace` accepts a fully diffuse-transmitting
+  surface whose compact G-buffer albedo is zero. The reconstructed
+  hit has zero diffuse transmission too. Without hardware ray
+  queries, this shortcut can replace a software BVH hit that
+  would carry the panel's backlighting into the gather.
+- Next: identify diffuse transmitters that need a full material
+  hit and let the scene traversal shade them. Compare a backlit
+  panel with the screen shortcut enabled and disabled.
+- Done when: equivalent screen-visible and off-screen panels
+  retain the same transmitted contribution on the software path.
+- Related: std.prism.gi.019, std.prism.gi.027
+
+### std.prism.gi.077 — Keep probe lighting revisions independent of environment descriptor slots
+
+- Evidence: traced views share an environment descriptor slot.
+  Switching between per-view sky cubes can allocate a new slot
+  when returning to the same cube. Probe lighting hashes the
+  slot index as part of the environment, so a fixed view can
+  repeatedly shorten its irradiance history.
+- Next: identify the environment by its radiance resource or
+  content revision along with rotation and intensity. Alternate
+  views with distinct fixed cubes and deliberately vary slot reuse.
+- Done when: slot reassignment leaves each view's lighting age
+  stable and a real cube, rotation or intensity edit still relights.
+- Related: std.prism.gi.030, std.prism.gi.033

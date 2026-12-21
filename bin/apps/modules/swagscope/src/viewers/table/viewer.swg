@@ -109,6 +109,7 @@ private
     const IndexLimit     = 1024 * 1024 * 1024_u64
     const ReadSize       = 256 * 1024_u64
     const ProgressiveSize = 32 * 1024 * 1024_u64
+    const IndexPublishBytes = 2 * 1024 * 1024_u64
     const PageRows       = 2_048_u64
     const ColumnLimit    = 256_u64
     const ColumnMinWidth = 96.0
@@ -386,19 +387,24 @@ impl Document
         .generatedColumns.clear()
         for index in .columns.count
         {
-            let heading = enabled ? .cell(.firstRecord, index) : ""
-            if heading.count
-            {
-                .columns[index] = heading
-            }
-            else
-            {
-                .columns[index] = Format.toString(texts().ui_Column, index + 1)
-                .generatedColumns.add(cast(u32, index))
-            }
+            .setColumnName(index)
         }
 
         return true
+    }
+
+    private mtd setColumnName(index: u64)
+    {
+        let heading = .firstRecordIsHeader ? .cell(.firstRecord, index) : ""
+        if heading.count
+        {
+            .columns[index] = heading
+        }
+        else
+        {
+            .columns[index] = Format.toString(texts().ui_Column, index + 1)
+            .generatedColumns.add(cast(u32, index))
+        }
     }
 
     // Infers layout from the same opening sample for the reader and its worker.
@@ -525,8 +531,22 @@ private struct TablePreviewReadyEvent
 
 impl IEvent for TablePreviewReadyEvent {}
 
+// Appends completed source ranges. A queued batch contains no decoded records.
+private struct TableIndexReadyEvent
+{
+    using base: Event
+    firstPage, records, width: u64
+    delimiter: u8
+    version: File.Version
+    pages: Array!{RecordPage}
+    headerLayout, dataLayout: Array!{ColumnSample}
+}
+
+impl IEvent for TableIndexReadyEvent {}
+
 private func loadDocument(fileName: string,
-                          publishPreview: maybe func||(preview: *Document) = null)->Document fail
+                          publishPreview: func||(preview: *Document),
+                          publishIndex: func||(batch: *TableIndexReadyEvent))->Document fail
 {
     var stream = try File.openRead(fileName)
     let size   = try stream.size()
@@ -549,7 +569,8 @@ private func loadDocument(fileName: string,
     try parser.consume(prefix)
 
     // Expose complete records from the first read while the rest is indexed.
-    if publishPreview and size > ProgressiveSize and parser.document.rows.count >= 2 and not Swag.isCancelled()
+    let previewRecords = parser.document.rows.count
+    if indexed and previewRecords >= 2 and not Swag.isCancelled()
     {
         var preview = parser.document
         preview.cells.resize(parser.firstCell)
@@ -572,7 +593,10 @@ private func loadDocument(fileName: string,
         }
     }
 
-    var inputBytes = sample.length
+    var inputBytes     = sample.length
+    var publishedPages = 0_u64
+    var publishedEnd   = 0_u64
+    var publishedAt    = Time.monotonicMilliseconds()
     while not Swag.isCancelled()
     {
         let chunk = try stream.readUtf8Chunk(ReadSize)
@@ -617,6 +641,31 @@ private func loadDocument(fileName: string,
         }
 
         try parser.consume(chunk.toString())
+        if document.records < Math.max(previewRecords, 2) or document.pages.count <= publishedPages or Swag.isCancelled()
+        {
+            continue
+        }
+
+        let end = document.pages[document.pages.count - 1].end
+        let now = Time.monotonicMilliseconds()
+        if publishedPages and end - publishedEnd < IndexPublishBytes and now - publishedAt < 100
+        {
+            continue
+        }
+
+        let batch = Event.create!{TableIndexReadyEvent}()
+        batch.firstPage    = publishedPages
+        batch.records      = document.records
+        batch.width        = width
+        batch.delimiter    = document.delimiter
+        batch.version      = document.version
+        batch.headerLayout = document.headerLayout
+        batch.dataLayout   = document.dataLayout
+        batch.pages.add(document.pages.toSlice()[publishedPages to])
+        publishedPages = document.pages.count
+        publishedEnd   = end
+        publishedAt    = now
+        publishIndex(batch)
     }
 
     return {}
@@ -1354,21 +1403,37 @@ private impl IWnd for Panel
             return
         }
 
-        let focused = .list.focusIndex < .document.rowCount() ? .documentRow(.list.focusIndex) : Swag.U64.Max
-        let header  = .document.columns.isEmpty() or .document.firstRecordIsHeader
-        .failure = .load.finishDiagnostic(ref .document)
+        var finished: Document
+        .failure = .load.finishDiagnostic(ref finished)
         if .failure.kind != .None
         {
             .services.failed(me, ref .failure)
             return
         }
 
-        .clearSearch()
-        discard .document.setFirstRecordAsHeader(header)
-        .rebuildColumns()
-        if focused < .document.rowCount()
+        let focused = .list.focusIndex < .document.rowCount() ? .documentRow(.list.focusIndex) : Swag.U64.Max
+        let header  = .document.columns.isEmpty() or .document.firstRecordIsHeader
+        let keepRows = .document.cache != null
+        discard finished.setFirstRecordAsHeader(header)
+        .document = #move finished
+        if keepRows
         {
-            .revealLine(.lineOfRow(focused))
+            .profiles.clear()
+            .refreshColumns()
+            .showIndexedRows()
+            if .sortColumn < .document.columns.count
+            {
+                .applySort(.sortColumn, .descending)
+            }
+        }
+        else
+        {
+            .clearSearch()
+            .rebuildColumns()
+            if focused < .document.rowCount()
+            {
+                .revealLine(.lineOfRow(focused))
+            }
         }
 
         .services.informationChanged(me)
@@ -1412,34 +1477,43 @@ private impl Panel
             .document.columns[index] = Format.toString(texts().ui_Column, index + 1)
             if index < .list.header.items.count
             {
-                .list.header.items[index]!.name.set(.document.columns[index])
+                .list.header.itemForColumn(index).name.set(.document.columns[index])
             }
         }
 
         .list.header.invalidate()
     }
 
-    // Creates the columns, each sized from its name and the first 128 rows, then shows the rows
-    // virtually. A column whose values all read as quantities is aligned on the right, where
-    // their digits line up the way a reader compares them.
-    mtd publishDocument()
+    // Adds newly discovered columns and updates inferred kinds without resetting the headers.
+    mtd refreshColumns()
     {
         .refreshColumnNames()
+        .numeric.resize(.document.columns.count)
+        .kinds.resize(.document.columns.count)
         for column, index in .document.columns
         {
             let layout = .document.columnLayout(index)
             let numeric = layout.kind == .Integer or layout.kind == .Decimal
-            .numeric.add(numeric)
-            .kinds.add(layout.kind)
-            let width = Math.clamp(cast(f32, layout.longest) * CellWidth + 32, ColumnMinWidth, ColumnMaxWidth)
+            .numeric[index] = numeric
+            .kinds[index]   = layout.kind
             let range = cellPreviewRange(column.toString())
             let align = numeric ? StringHorzAlignment.Right : StringHorzAlignment.Left
-            let item  = .list.header.addColumn(column.toString()[range.start until range.end], width, {}, align)
+            let name  = column.toString()[range.start until range.end]
+            let width = Math.clamp(cast(f32, layout.longest) * CellWidth + 32, ColumnMinWidth, ColumnMaxWidth)
+            let item  = index < .list.header.items.count ? .list.header.itemForColumn(cast(u32, index)) :
+                        .list.header.addColumn(name, width, {}, align)
+            item.name.set(name)
+            item.horzAlign = align
             item.detail = kindName(layout.kind)
         }
 
         .list.header.fitHeight()
+        .list.header.invalidate()
+    }
 
+    mtd publishDocument()
+    {
+        .refreshColumns()
         .order.clear()
         .rowLines.clear()
         .footSumColumn = Swag.U64.Max
@@ -1448,6 +1522,72 @@ private impl Panel
         .fitWidth()
 
         .refreshDetails()
+    }
+
+    mtd showIndexedRows()
+    {
+        let count = cast(u32, .document.rowCount())
+        if .list.isVirtual
+        {
+            .list.extendVirtualCount(count)
+        }
+        else
+        {
+            .list.setVirtualCount(count)
+        }
+
+        .applyLayout()
+        .fitWidth()
+        .refreshDetails()
+    }
+
+    mtd acceptIndex(batch: *TableIndexReadyEvent)
+    {
+        if batch.firstPage != .document.pages.count
+        {
+            return
+        }
+
+        let first = not .document.cache
+        let header = .document.columns.isEmpty() or .document.firstRecordIsHeader
+        let previousRecords = .document.records
+        let previousWidth   = .document.columns.count
+        if first
+        {
+            .document = {}
+            .document.source    = .load.fileName
+            .document.version   = batch.version
+            .document.delimiter = batch.delimiter
+            .document.cache     = Memory.new!{RecordCache}()
+        }
+
+        .document.pages.add(batch.pages.toSlice())
+        .document.records      = batch.records
+        .document.headerLayout = #move batch.headerLayout
+        .document.dataLayout   = #move batch.dataLayout
+        if first
+        {
+            .document.firstRecord = .document.row(0)
+            .document.firstRecordIsHeader = header
+        }
+
+        let addedFrom = .document.columns.count
+        .document.columns.resize(batch.width)
+        for index in addedFrom until batch.width
+        {
+            .document.setColumnName(index)
+        }
+
+        if first or previousRecords <= LayoutRows or batch.width > previousWidth
+        {
+            .refreshColumns()
+        }
+
+        .showIndexedRows()
+        if first
+        {
+            .services.loadingChanged(me)
+        }
     }
 
     // Rebuilds the projection and keeps the same focused source record when it is still data.
@@ -1657,6 +1797,13 @@ private impl Panel
 
     mtd applySort(column: u32, descending: bool)
     {
+        if .load.isPending()
+        {
+            .sortColumn = column
+            .descending = descending
+            return
+        }
+
         // The keyboard stays on the row it was on, wherever the order moves it.
         let focused = .list.focusIndex < .document.rowCount() ? .documentRow(.list.focusIndex) : Swag.U64.Max
 
@@ -2035,7 +2182,7 @@ impl Panel
             entries.add(texts().ui_CopyRowsNames, .Copy, func|view = me|() { Clipboard.setString(view.selectionText(withNames: true)) }, disabled: empty, bindId: "scope.table.copyRowsNames")
 
             // The column the table is sorted on, its values one per line in the order shown.
-            if .sortColumn < .document.columns.count
+            if not .load.isPending() and .sortColumn < .document.columns.count
             {
                 entries.add(Format.toString(texts().ui_CopyColumn, .document.columns[.sortColumn]), .Copy, func|view = me|() { Clipboard.setString(view.columnText(view.sortColumn)) }, bindId: "scope.table.copyColumn")
             }
@@ -2097,6 +2244,16 @@ impl Panel
                     return true
                 }
 
+                if event is TableIndexReadyEvent as batch
+                {
+                    if result.load.isPending() and not result.load.retiring
+                    {
+                        result.acceptIndex(batch)
+                    }
+
+                    return true
+                }
+
                 return false
             }
 
@@ -2114,7 +2271,13 @@ impl Panel
                     }
                 }
 
-                return try loadDocument(result.load.fileName, publish)
+                let progress = func|result, app|(batch: *TableIndexReadyEvent)
+                {
+                    batch.target = ref result.wnd
+                    app.postEvent(batch)
+                }
+
+                return try loadDocument(result.load.fileName, publish, progress)
             },
                         result)
         }

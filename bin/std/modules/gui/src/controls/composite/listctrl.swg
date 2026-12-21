@@ -1888,6 +1888,17 @@ impl ListCtrl
         .computeLayout()
     }
 
+    // Adds virtual rows after the existing rows, keeping their focus, selection and scroll position.
+    mtd extendVirtualCount(count: u32)
+    {
+        Swag.assert(.isVirtual)
+        if count > .virtualCount
+        {
+            .virtualCount = count
+            .computeLayout()
+        }
+    }
+
     // Returns the first visible row index, or `Swag.U32.Max` when empty.
     mtd firstVisibleLineIndex()->u32
     {

@@ -226,8 +226,9 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
     if (receiver <= 0.0)
         return 0.0;
     float spread  = cosine / max(distance * distance, 1e-8);
-    float diffuse = traceTriangleNear(s.position, a, b, c) ? traceTriangleLight(s.position, s.normal, a, b, c, traceEmissive(light * 5u).w)
-                                                           : receiver * spread / TracePi;
+    float diffuse = traceTriangleNear(light, s.position, a, b, c)
+                  ? traceTriangleLight(s.position, s.normal, a, b, c, traceEmissive(light * 5u).w)
+                  : receiver * spread / TracePi;
     contribution = (albedo * diffuse + specular * spread) * traceEmissiveRadiance(light, w);
     return traceLuminance(contribution);
 }
@@ -499,7 +500,7 @@ void main()
                 uint light = traceChooseEmissive(random, weights, i, Candidates);
                 float target = evaluateSample(s, wo, light, weights.yz, contribution, toLight, distance);
                 float area = traceEmissive(light * 5u).w;
-                float sourcePdf = target > 0.0 && area > 0.0 ? traceAliasProbability(lightTables.y, light) / area : 0.0;
+                float sourcePdf = target > 0.0 && area > 0.0 ? traceLightProbability(light) / area : 0.0;
                 if (updateReservoir(r, light, weights.yz, sourcePdf > 0.0 ? target / sourcePdf : 0.0, 1.0, target, random))
                 {
                     selectedDirection = toLight;

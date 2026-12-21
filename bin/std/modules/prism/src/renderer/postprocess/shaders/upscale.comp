@@ -364,26 +364,34 @@ void main()
     bool  cut    = pc.cut != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     bool inFrame = all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0)));
     bool valid = pc.historyValid != 0u && !cut && expectedDepth > 0.0;
-    bool entering = valid && moving && !inFrame;
     float support = 0.0;
-    if (valid && inFrame &&
-        all(greaterThanEqual(previousDepthUV, vec2(0.0))) && all(lessThan(previousDepthUV, vec2(1.0))))
+    // Pure rotation only needs the projected output center. A jittered
+    // depth sample can fall outside even when that center is on screen.
+    if (valid && inFrame && rotating)
+        support = 1.0;
+    else if (valid && inFrame &&
+             all(greaterThanEqual(previousDepthUV, vec2(0.0))) && all(lessThan(previousDepthUV, vec2(1.0))))
     {
-        if (rotating)
-            support = 1.0;
-        else if (moving)
+        if (moving)
             support = visibleSupport(view, pc.previousDepth, previousDepthUV, motion, expectedDepth, pc.depthTolerance);
         else if (!uncoveredByMotion(view, center, centerDepth, previousDepthUV, expectedDepth))
             support = 1.0;
     }
+    // Gaps in foliage expose new samples just like the leading edge
+    // of the viewport. Start both with a spatial reconstruction.
+    bool fresh = valid && moving && support <= 0.1;
     if (support > 0.1)
     {
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame
         // whose neighborhood does not hold that luminance shortens it twice as fast: a feature
         // finer than a render texel is missed by many frames' samples, but one that moved away
         // or whose light changed releases its texels within half a jitter sequence.
-        vec4  previousLock = fetchTexel(pc.weights, clamp(ivec2(previous * outSize), ivec2(0), ivec2(outSize) - 1), 0);
-        float lockedLuma   = previousLock.z * view.exposure.z;
+        // Transport confidence with the color instead of jumping to a
+        // different history length at every half-pixel crossing.
+        vec4 previousLock = sampleTexture(pc.weights, view.samplers.y, previous, 0.0);
+        // Interpolate the locked luminance in proportion to the remaining
+        // lifetime. Expired neighbors carry no evidence of a thin feature.
+        float lockedLuma   = previousLock.z * view.exposure.z / max(previousLock.y, 1e-5);
         float compressed   = compressLuma(lockedLuma);
         bool  holds        = compressed * SimilarRatio + 1e-3 >= compressLuma(lumaLow) && compressed <= compressLuma(lumaHigh) * SimilarRatio + 1e-3;
         if (!locks)
@@ -396,19 +404,22 @@ void main()
         // spare weight channel, so a departing surface also releases its history. A transparent
         // surface that stays where it was, over a still pixel, leaves the history right: it
         // releases it only as it moves with the pixel, or where its mask changed.
-        float settling = smoothstep(0.0, 0.25, length(motion * renderSize));
+        float renderSpeed = length(motion * renderSize);
+        float settling = smoothstep(0.0, 0.25, renderSpeed);
         float moved    = max(settling, smoothstep(0.15, 0.4, abs(reactive - previousLock.w)) * smoothstep(0.25, 0.6, abs(reactive - previousLock.w) / max(max(reactive, previousLock.w), 1e-3)));
         keep = 1.0 - max(surfaceReactive, max(reactive, previousLock.w) * moved);
         // Release genuinely uncovered pixels, retaining partial evidence
         // where jitter only moved an edge across the depth footprint.
         keep *= smoothstep(0.1, 0.5, support);
         lifetime *= keep;
-        float lock = moving && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
+        float lock = clamp(lifetime * 4.0, 0.0, 1.0);
+        if (moving)
+            lock = holds ? smoothstep(0.12, 0.55, lifetime) : 0.0;
 
         // A slightly steeper cubic preserves fine lines transported over
         // many frames. At zero motion the center texel is exact.
         history = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
-                  sampleCubicHistory(pc.history, view.samplers.y, previous, outSize, 0.55);
+                  sampleCubicHistory(pc.history, view.samplers.y, previous, outSize, 0.61);
         history = max(history, vec4(0.0));
         history.a = min(history.a, 1.0);
         history.rgb   *= view.exposure.z;
@@ -426,11 +437,23 @@ void main()
         // history far outside them shows what the scene no longer does, and loses its weight. A
         // locked texel keeps its history as it was.
         float speed   = length(motion * outSize);
-        float travel  = smoothstep(0.0, 1.0, length(motion * renderSize));
+        float travel  = smoothstep(0.0, 1.0, renderSpeed);
         // In motion the jittered sample may miss the output center by a
         // whole pixel. Give the reconstructed color a minimum weight so
         // the next centered sample cannot replace a stale history at once.
         confidence = mix(confidence, max(confidence, 0.15), travel);
+        // For a turn in place a stationary receiver keeps its viewing
+        // direction. Allow the newly visible lighting to converge over
+        // the first few samples without clipping it to each noisy phase.
+        float entering = 0.0;
+        if (rotating)
+        {
+            // Estimate the number of frames since entry in units of
+            // local screen motion, including diagonal entry at a corner.
+            vec2 inward = mix(1.0 - previous, previous, greaterThan(motion, vec2(0.0)));
+            vec2 age = inward / max(abs(motion), vec2(1e-6));
+            entering = keep * (1.0 - smoothstep(0.0, 6.0, min(age.x, age.y))) * smoothstep(3.0, 12.0, speed);
+        }
         vec4 boxLow = n.low;
         vec4 boxHigh = n.high;
         if (travel > 0.0)
@@ -450,6 +473,7 @@ void main()
             // Fine silhouettes alternate between two sets of taps. Keep
             // some of their contrast across phases on a visible surface.
             slack += travel * keep * min(0.12 * deviation.x, 0.06 * max(mean.x, 0.0));
+            slack += entering * (0.27 * max(mean.x, 0.0) + 0.38 * deviation.x);
             vec3 margin = vec3(slack, vec2(0.5 * slack));
             boxLow.xyz -= margin;
             boxHigh.xyz += margin;
@@ -473,7 +497,7 @@ void main()
         // Fast motion resamples the history every frame, which blurs it: it keeps less.
         // Pure rotation keeps the same visible samples even at high
         // speed. Retain enough phases to resolve a subpixel railing.
-        float capacity = max(pc.maxWeight / (1.0 + speed * 0.125), rotating ? 4.0 : 1.0);
+        float capacity = max(pc.maxWeight / (1.0 + speed * 0.125), rotating ? 4.0 : 1.0 + lock);
         accumulated = previousLock.x;
         accumulated = min(accumulated / (1.0 + max(worst - 1.0, 0.0)), capacity);
 
@@ -482,6 +506,11 @@ void main()
         // In motion, retain the detail of well-centered samples while
         // reconstructing distant ones and newly uncovered surfaces.
         trust = keep * mix(1.0, smoothstep(0.25, 0.95, confidence), travel) * min(accumulated * 4.0, 1.0);
+        // A centered jitter phase can outweigh the preceding six phases.
+        // Preserve the centered sample but limit its contribution during
+        // pans and on thin features whose luminance still matches.
+        float tracked = rotating ? keep : lock;
+        confidence = mix(confidence, min(confidence, 0.42), tracked * smoothstep(4.0, 16.0, speed));
         weight = min(keep * accumulated + confidence, capacity);
     }
 
@@ -492,7 +521,7 @@ void main()
     {
         vec3 x = lanczosWeights(centerOffset.x);
         vec3 y = lanczosWeights(centerOffset.y);
-        if (entering)
+        if (fresh)
         {
             x = enteringWeights(centerOffset.x, mid, x);
             y = enteringWeights(centerOffset.y, vec3(top.y, mid.y, bottom.y), y);
@@ -504,9 +533,9 @@ void main()
     // The first reconstruction covers the output center even if its
     // closest raw sample was far away. Otherwise a near-zero initial
     // weight makes the next jitter phase replace the entire leading strip.
-    if (entering)
+    if (fresh)
     {
-        weight = max(weight, 0.75);
+        weight = max(weight, (rotating ? 1.75 : 0.75) * (1.0 - reactive));
         lifetime = 0.0;
     }
 
@@ -521,7 +550,7 @@ void main()
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, lockedAt, reactive));
+    imageStore(IMAGE_RGBA16F(pc.weightDestination), p, vec4(weight, lifetime, lifetime * lockedAt, reactive));
 }
 
 #endif

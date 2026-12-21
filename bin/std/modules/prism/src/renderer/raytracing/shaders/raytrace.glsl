@@ -749,6 +749,15 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
 #ifdef PRISM_RAY_QUERY
 #extension GL_EXT_ray_tracing : require
 
+// RayTracingScene places material flags in the unused hit group offset
+// of inline queries. The high bit marks simplified geometry.
+const uint TraceProxyBit = 0x800000u;
+
+uint traceCandidateFlags(rayQueryEXT query)
+{
+    return uint(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false));
+}
+
 // Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
 bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
 {
@@ -756,9 +765,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     return false;
 #else
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
-    uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
-    uvec4 primitive = tracePrimitive(info.x);
-    uint flags = traceMaterialFlags(primitive.z);
+    uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
     // The alpha compositor already applies the coverage of films in front of the glass.
@@ -786,6 +793,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     if (!hasAlpha && !sheet && !thinGlass)
         return false;
 
+    uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+    uvec4 primitive = tracePrimitive(info.x);
     uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
 #ifdef TRACE_GLASS_REFLECTION
@@ -824,7 +833,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 // Reports whether the guard skips the candidate triangle of `query`, traced along `direction`.
 bool traceCandidateGuarded(rayQueryEXT query, vec3 direction)
 {
-    if (traceGuard.w <= 0.0)
+    if (traceGuard.w <= 0.0 || (traceCandidateFlags(query) & TraceProxyBit) == 0u)
         return false;
     uint  instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     vec4 record = traceInstance(instance * 7u + 6u);
@@ -1201,13 +1210,10 @@ uint traceAliasChoose(uint table, uint count, float u, float v)
     return v < entry.x ? index : floatBitsToUint(entry.y);
 }
 
-float traceAliasProbability(uint table, uint index)
-{
-    return prismBuffer(traceAliasBuffers, table).data[index].z;
-}
-
 // Emissive triangle `index`: three vertices with the area, then the material and flags, then
-// the texture coordinates of its vertices.
+// the texture coordinates of its vertices. The last two components hold the
+// squared longest edge and the probability of drawing this triangle by power.
+float traceLightProbability(uint index) { return traceEmissive(index * 5u + 4u).w; }
 vec3 traceEmissiveVertex(uint index, uint corner) { return traceEmissive(index * 5u + corner).xyz; }
 
 // Returns the radiance an emissive triangle sends toward -`direction` at barycentrics `w`.
@@ -1334,11 +1340,10 @@ vec3 traceArc(vec3 from, vec3 to)
 
 // Whether a triangle is near enough to a point for `traceTriangleLight`: the point is closer to its
 // center than its longest edge. Its points then light the point very unevenly.
-bool traceTriangleNear(vec3 position, vec3 a, vec3 b, vec3 c)
+bool traceTriangleNear(uint light, vec3 position, vec3 a, vec3 b, vec3 c)
 {
-    vec3 ab = b - a, bc = c - b, ca = a - c;
     vec3 toCenter = (a + b + c) / 3.0 - position;
-    return max(dot(ab, ab), max(dot(bc, bc), dot(ca, ca))) > dot(toCenter, toCenter);
+    return traceEmissive(light * 5u + 4u).z > dot(toCenter, toCenter);
 }
 
 // A clipped vertex can coincide with the receiver. Its zero direction contributes no arc.
@@ -1436,9 +1441,10 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
             source = abs(source);
         if (receiver <= 0.0 || source <= 0.0 || dot(geometric, l) <= 0.0)
             continue;
-        float geometry = traceTriangleNear(position, a.xyz, b, c) ? TracePi * traceTriangleLight(position, normal, a.xyz, b, c, a.w)
-                                                                  : receiver * source / square;
-        geometry *= a.w / traceAliasProbability(lightTables.y, light);
+        float geometry = traceTriangleNear(light, position, a.xyz, b, c)
+                       ? TracePi * traceTriangleLight(position, normal, a.xyz, b, c, a.w)
+                       : receiver * source / square;
+        geometry *= a.w / traceLightProbability(light);
         vec3 value = traceEmissiveRadiance(light, weights) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
         // Keep invalid proposals out of the resampling sum.

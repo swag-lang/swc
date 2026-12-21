@@ -236,10 +236,6 @@ void main()
     // The shading normal and perceptual roughness of the surface, and how far it moved on screen
     // since the previous frame, in texture units.
     MaterialInfo m = evaluateMaterial(s);
-#ifdef ALPHA_MASK
-    if (m.baseColor.a < materialAlphaCutoff())
-        discard;
-#endif
 #ifdef MATERIAL_UNLIT
     m.perceptualRoughness = 1.0;
     m.metallic = 0.0;

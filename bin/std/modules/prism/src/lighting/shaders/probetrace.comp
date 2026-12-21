@@ -110,7 +110,7 @@ vec2 probeDensities(uint light, vec3 direction, float distance, uvec2 draws)
     float projected = -0.5 * dot(normal, direction);
     if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialDoubleSided) != 0u)
         projected = abs(projected);
-    float density = projected > 0.0 ? traceAliasProbability(lightTables.y, light) * distance * distance / projected : 0.0;
+    float density = projected > 0.0 ? traceLightProbability(light) * distance * distance / projected : 0.0;
     return vec2(float(draws.x) / (4.0 * TracePi), float(draws.y) * density);
 }
 

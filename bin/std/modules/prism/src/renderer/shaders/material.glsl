@@ -330,6 +330,12 @@ MaterialInfo evaluateMaterial(Surface s)
 {
     MaterialInfo m;
     m.baseColor = evaluateBaseColor(s);
+#if defined(PASS_GBUFFER) && defined(ALPHA_MASK)
+    // Reject holes in masked surfaces before fetching the normal and
+    // reflectance maps for the G-buffer.
+    if (m.baseColor.a < materialAlphaCutoff())
+        discard;
+#endif
 
     // The tangent frame. Without texture coordinates the tangent is zero and any frame around
     // the normal serves the features that need one.

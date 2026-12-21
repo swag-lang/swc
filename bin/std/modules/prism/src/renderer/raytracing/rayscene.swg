@@ -220,16 +220,17 @@ struct TracedSceneStats
 // One emissive triangle in the world: 80 bytes.
 struct EmissiveTriangle
 {
-    a:        Vector3
-    area:     f32
-    b:        Vector3
-    material: u32
-    c:        Vector3
-    flags:    u32
-    uvA:      Vector2
-    uvB:      Vector2
-    uvC:      Vector2
-    padding:  Vector2
+    a:           Vector3
+    area:        f32
+    b:           Vector3
+    material:    u32
+    c:           Vector3
+    flags:       u32
+    uvA:         Vector2
+    uvB:         Vector2
+    uvC:         Vector2
+    maxEdge2:    f32     // Squared length of the longest edge for the near-field integration test.
+    probability: f32     // Probability of selecting this triangle by power.
 }
 
 // One punctual light as the shaders read it: 64 bytes.
@@ -1078,6 +1079,13 @@ internal impl RayScene
         }
 
         .lightTable.build(.lightWeights.toSlice())
+        // Keep the PDF with the geometry. A sampled triangle otherwise needs
+        // a second lookup in the alias table after its index becomes known.
+        for ref light, index in .lights
+        {
+            light.probability = .lightTable.entries[index].probability
+        }
+
         if .lights.isEmpty()
         {
             .lights.add(EmissiveTriangle{})
@@ -1925,8 +1933,9 @@ private impl RayScene
 
             let area     = cross.length() * 0.5
             let radiance = emission[triangle.original]
+            let maxEdge2 = Math.max((a - b).lengthSquared(), Math.max((b - c).lengthSquared(), (c - a).lengthSquared()))
             .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
-                                                                  {va.u, va.v}, {vb.u, vb.v}, {vc.u, vc.v}, {}}
+                                                                  {va.u, va.v}, {vb.u, vb.v}, {vc.u, vc.v}, maxEdge2, 0}
             let luminance = 0.2126 * radiance.x + 0.7152 * radiance.y + 0.0722 * radiance.z
             .lightWeights[first + triangle.original] = Math.max(luminance, 0) * area * Math.ConstF32.Pi * sides
         }

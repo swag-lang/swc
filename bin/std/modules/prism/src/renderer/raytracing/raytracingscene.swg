@@ -648,11 +648,20 @@ impl RayTracingScene
             instance.transform       = placement.transform
             instance.customIndexMask = cast(u32, index) | (mask << 24)
             instance.structure       = device.accelerationStructureAddress(bottom.isValid() ? bottom : anyBottom)
+            // Inline queries have no hit groups. Carry the material flags in
+            // the 24-bit record offset so alpha candidates need no dependent
+            // instance, primitive and material reads to classify the hit.
+            let material = scene.primitives[placement.primitive].material
+            if material < scene.materials.count
+            {
+                instance.offsetFlags = scene.materials[material].flags & 0x7FFFFF
+            }
+
             // Only a simplified mesh needs its opaque hits exposed to the
             // ray guard. Exact opaque triangles stay on the hardware path.
             if scene.ordered[index].offset > 0
             {
-                instance.offsetFlags = cast(u32, AccelerationInstanceFlags.ForceNoOpaque) << 24
+                instance.offsetFlags |= 0x800000 | (cast(u32, AccelerationInstanceFlags.ForceNoOpaque) << 24)
             }
 
             placed.add(instance)

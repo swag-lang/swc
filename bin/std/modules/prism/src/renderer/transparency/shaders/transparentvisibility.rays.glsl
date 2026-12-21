@@ -21,7 +21,7 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
         uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
         uint primitiveIndex = floatBitsToUint(traceInstance(instance * 7u + 6u)).x;
         uvec4 primitive = tracePrimitive(primitiveIndex);
-        uint flags = traceMaterialFlags(primitive.z);
+        uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
         if ((flags & TraceMaterialAlpha) == 0u)
         {
             rayQueryConfirmIntersectionEXT(query);
@@ -106,7 +106,7 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
         uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
         uvec4 primitive = tracePrimitive(info.x);
-        uint flags = traceMaterialFlags(primitive.z);
+        uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
         if ((flags & TraceMaterialAlpha) == 0u)
         {
             rayQueryConfirmIntersectionEXT(query);

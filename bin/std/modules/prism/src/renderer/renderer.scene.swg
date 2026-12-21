@@ -272,6 +272,12 @@ impl Renderer
                 }
             }
 
+            if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
+                                                     .rayStructures.isBuilt() and TracedReflections.supports(vulkan.caps)
+            {
+                TracedReflections.prepareHardwareTrace(vulkan)
+            }
+
             if let vulkan = .deferredPipelines where probesUsed
             {
                 let rayQueries = .probeRayQueries and .rayStructures.isBuilt()

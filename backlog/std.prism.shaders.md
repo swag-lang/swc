@@ -25,6 +25,10 @@ Correctness and performance work centered on GLSL, including material sampling, 
   [FP16 trial](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#fp16-in-the-opaque-forward-shader)
   using half-precision diffuse dots and Schlick weight kept both Low and High timings within
   the two FP32 runs. Low also produced localized image differences.
+- On the Windows Bistro camera path at a fixed 1,317-pixel render width, the hardware-only
+  reflection shader reduced the median trace from 52.25 to 29.69 ms and the p95 from 57.35 to
+  35.76 ms. The GPU reported its power limit active at about 15 W in both runs. The general
+  shader still runs when the frame uses the software hierarchy.
 - Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
   Retain a full-rate comparison for each affected preset and track shader occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible

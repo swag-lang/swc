@@ -19,7 +19,7 @@ struct RayPlacement
 // primitive with alpha coverage or a thin shadow filter reports its candidates to the shader. The top
 // level holds one instance per instance record of the frame, in the order of the records, with
 // the record as its custom index. Changes to the instance table or to the bottom levels force
-// a rebuild. [[RayScene.useStructures]] then names it in the frame
+// a rebuild. [[RayScene.writeFrame]] then names it in the frame
 // constants, and `traceClosest` and `traceAny` trace it instead of walking the hierarchies.
 //
 // A streamed primitive's proxy level of detail ([[RayScene.stage]]) gets a bottom level of its

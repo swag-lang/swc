@@ -999,8 +999,8 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
 
 TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 {
-#if defined(PRISM_RAY_QUERY) && defined(PROBE_TRACES)
-    // The CPU only selects this probe pipeline when the frame provides its top level.
+#if defined(PRISM_RAY_QUERY) && (defined(PROBE_TRACES) || defined(TRACE_HARDWARE_ONLY))
+    // The CPU selects the hardware pipeline after publishing the frame's top level.
     return traceHardware(origin, direction, tMax, false);
 #else
 #ifdef PRISM_RAY_QUERY
@@ -1014,7 +1014,7 @@ TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 // Reports whether anything lies between `origin` and `origin + direction * tMax`.
 bool traceAny(vec3 origin, vec3 direction, float tMax)
 {
-#if defined(PRISM_RAY_QUERY) && defined(PROBE_TRACES)
+#if defined(PRISM_RAY_QUERY) && (defined(PROBE_TRACES) || defined(TRACE_HARDWARE_ONLY))
     return traceHardware(origin, direction, tMax, true).instance != TraceNone;
 #else
 #ifdef PRISM_RAY_QUERY

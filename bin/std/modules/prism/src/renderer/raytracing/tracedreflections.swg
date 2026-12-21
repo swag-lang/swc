@@ -100,8 +100,9 @@ impl IRenderPass for TracedReflectionTrace
 struct TracedReflections
 {
     prepared:        bool
-    tracePipeline:   PipelineHandle
-    resolvePipeline: PipelineHandle
+    tracePipeline:    PipelineHandle
+    hardwarePipeline: PipelineHandle
+    resolvePipeline:  PipelineHandle
     composePipeline: PipelineHandle
     parameters:      BufferHandle     // The parameters of the frame.
     parameterEntry:  Descriptor
@@ -125,9 +126,14 @@ impl TracedReflections
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
 
-    private func rayShaderSource(thinGlass: bool = false, glassReflection: bool = false)->String
+    private func rayShaderSource(thinGlass = false, glassReflection = false, hardware = false)->String
     {
         var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
+        if hardware
+        {
+            source += "#define TRACE_HARDWARE_ONLY\n"
+        }
+
         if thinGlass
         {
             source += "#define TRACE_THIN_GLASS\n"
@@ -158,9 +164,9 @@ impl TracedReflections
     }
 
     // Returns the compute stage of the reflection trace, which reads the probe volume.
-    private func traceSource()->String
+    private func traceSource(hardware: bool)->String
     {
-        var result = rayShaderSource(true)
+        var result = rayShaderSource(thinGlass: true, hardware: hardware)
         result += cast(string, CacheSource)
         result += cast(string, TraceSource)
         return result
@@ -174,16 +180,28 @@ impl TracedReflections
         return ScreenSpaceLighting.source(text)
     }
 
-    // Starts building the opaque reflection passes. Glass has a separate pipeline that only a
-    // frame with transmitting surfaces needs.
+    private func traceDesc(source: string, hardware: bool)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: source, name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"},
+                pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+    }
+
+    // Starts building the common reflection passes. A scene that can build a top level
+    // also prepares the variant that leaves the software BVH out of the hot trace shader.
     internal func preparePipelines(device: *VulkanDevice)
     {
-        const names: [3] string = ["tracedreflections.trace.comp", "tracedreflections.resolve.comp", "tracedreflections.compose.comp"]
-        let texts: [3] String = [traceSource(), screenSource(cast(string, ResolveSource)), screenSource(cast(string, ComposeSource))]
-        for index in texts.count
-        {
-            device.prepareComputePipeline({shaders: {glslCompute: texts[index], name: names[index]}})
-        }
+        let trace   = traceSource(false)
+        let resolve = screenSource(cast(string, ResolveSource))
+        let compose = screenSource(cast(string, ComposeSource))
+        device.prepareComputePipeline(traceDesc(trace, false))
+        device.prepareComputePipeline({shaders: {glslCompute: resolve, name: "tracedreflections.resolve.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        device.prepareComputePipeline({shaders: {glslCompute: compose, name: "tracedreflections.compose.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+    }
+
+    internal func prepareHardwareTrace(device: *VulkanDevice)
+    {
+        let source = traceSource(true)
+        device.prepareComputePipeline(traceDesc(source, true))
     }
 
     func adoptGlass(device: *VulkanDevice)->PipelineHandle
@@ -193,13 +211,23 @@ impl TracedReflections
                                     pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))})
     }
 
-    mtd adoptPipelines(device: *VulkanDevice)->bool
+    mtd const traceFor(hardware: bool)->PipelineHandle
     {
-        if not .tracePipeline.isValid()
+        return hardware and .hardwarePipeline.isValid() ? .hardwarePipeline : .tracePipeline
+    }
+
+    mtd adoptPipelines(device: *VulkanDevice, hardware: bool)->bool
+    {
+        if hardware and not .hardwarePipeline.isValid()
         {
-            let source = traceSource()
-            .tracePipeline = device.adoptCompute({shaders: {glslCompute: source, name: "tracedreflections.trace.comp"},
-                                                   pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+            let source = traceSource(true)
+            .hardwarePipeline = device.adoptCompute(traceDesc(source, true))
+        }
+
+        if not .traceFor(hardware).isValid()
+        {
+            let source = traceSource(false)
+            .tracePipeline = device.adoptCompute(traceDesc(source, false))
         }
 
         if not .resolvePipeline.isValid()
@@ -216,7 +244,7 @@ impl TracedReflections
                                                      pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
-        return .tracePipeline.isValid() and .resolvePipeline.isValid() and .composePipeline.isValid()
+        return .traceFor(hardware).isValid() and .resolvePipeline.isValid() and .composePipeline.isValid()
     }
 
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
@@ -228,26 +256,39 @@ impl TracedReflections
 
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
     // of a frame of `width` by `height` pixels.
-    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32) fail
+    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware: bool) fail
     {
+        if not .traceFor(hardware).isValid()
+        {
+            let source   = traceSource(hardware)
+            let pipeline = try device.createComputePipeline(traceDesc(source, hardware))
+            if hardware
+            {
+                .hardwarePipeline = pipeline
+            }
+            else
+            {
+                .tracePipeline = pipeline
+            }
+        }
+
         if not .prepared
         {
             defer #fail .release(device)
 
-            // The trace starts with the traced scene, whose push constants it shares, and reads
-            // the probe volume; the other passes are screen-space passes.
-            if not .tracePipeline.isValid()
+            func compute(device: IDevice, name, body: string)->PipelineHandle fail
             {
-                let trace = traceSource()
-                .tracePipeline = try device.createComputePipeline({shaders: {glslCompute: trace, name: "tracedreflections.trace.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                let source = TracedReflections.screenSource(body)
+                return try device.createComputePipeline({shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            }
 
-                func compute(device: IDevice, name, body: string)->PipelineHandle fail
-                {
-                    let source = TracedReflections.screenSource(body)
-                    return try device.createComputePipeline({shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-                }
-
+            if not .resolvePipeline.isValid()
+            {
                 .resolvePipeline = try compute(device, "tracedreflections.resolve.comp", cast(string, ResolveSource))
+            }
+
+            if not .composePipeline.isValid()
+            {
                 .composePipeline = try compute(device, "tracedreflections.compose.comp", cast(string, ComposeSource))
             }
 
@@ -279,6 +320,11 @@ impl TracedReflections
             device.destroyPipeline(.tracePipeline)
         }
 
+        if .hardwarePipeline.isValid()
+        {
+            device.destroyPipeline(.hardwarePipeline)
+        }
+
         if .resolvePipeline.isValid()
         {
             device.destroyPipeline(.resolvePipeline)
@@ -295,12 +341,13 @@ impl TracedReflections
         }
 
         device.destroyBuffer(.parameters)
-        .tracePipeline   = {}
-        .resolvePipeline = {}
-        .composePipeline = {}
-        .parameters      = {}
-        .parameterEntry  = {}
-        .prepared        = false
+        .tracePipeline    = {}
+        .hardwarePipeline = {}
+        .resolvePipeline  = {}
+        .composePipeline  = {}
+        .parameters       = {}
+        .parameterEntry   = {}
+        .prepared         = false
     }
 
     // Declares the passes of a frame of `width` by `height` pixels into `graph`, after the
@@ -322,7 +369,7 @@ impl TracedReflections
         // The rays, with what each brings back.
         let rays     = graph.createTexture("traced reflection rays", {width: raySize[0], height: raySize[1], format: .Rgba32Float, mipmaps: false, storage: true})
         let radiance = graph.createTexture("traced reflection light", {width: raySize[0], height: raySize[1], format: .Rgba16Float, mipmaps: false, storage: true})
-        .trace = TracedReflectionTrace{pipeline: .tracePipeline, constants: trace, gbuffer: gbuffer, rays: rays, radiance: radiance, cache: cache, groupsX: (raySize[0] + 7) / 8, groupsY: (raySize[1] + 7) / 8}
+        .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: trace, gbuffer: gbuffer, rays: rays, radiance: radiance, cache: cache, groupsX: (raySize[0] + 7) / 8, groupsY: (raySize[1] + 7) / 8}
         .trace.constants.passTables = [view, 0, 0, parameters]
         .trace.constants.passParams = [0, 0, probeVolume, 0]
         let traced = graph.addPass("traced reflection trace", .Compute)

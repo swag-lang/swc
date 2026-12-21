@@ -115,12 +115,15 @@ using Core, Core.Math
         .globalIllumination.probeCounts   = [6, 6, 6]
         .globalIllumination.raysPerProbe  = 64
         .tracedReflections.enabled        = true
+        .screenSpace.enabled              = true
     }
 
     expect renderer.upload(ref scene)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayStructures.placements.count == 65 and renderer.rayStructures.capacity == Limit)
     Swag.require(renderer.rayScene.frame.hasTop() and renderer.globalIllumination.traceRayQuery)
+    let hardware = renderer.tracedReflections.hardwarePipeline
+    Swag.require(hardware.isValid() and renderer.tracedReflections.trace.pipeline == hardware)
 
     for index in 2
     {
@@ -133,12 +136,15 @@ using Core, Core.Math
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayScene.ordered.count == Limit + 1)
     Swag.require(not renderer.rayScene.frame.hasTop() and not renderer.globalIllumination.traceRayQuery)
+    let general = renderer.tracedReflections.tracePipeline
+    Swag.require(general.isValid() and renderer.tracedReflections.trace.pipeline == general)
     Swag.require(renderer.rayStructures.placements.isEmpty() and renderer.rayStructures.capacity == Limit)
 
     world.remove(extra)
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.rayStructures.placements.count == Limit and renderer.rayScene.frame.hasTop())
     Swag.require(renderer.globalIllumination.traceRayQuery)
+    Swag.require(renderer.tracedReflections.trace.pipeline == hardware)
 }
 
 // The first native build is recorded on a private command buffer. The device remains usable

@@ -355,12 +355,13 @@ internal impl Renderer
             return false
         }
 
-        if let device = .deferredPipelines where not .tracedReflections.prepared and not .tracedReflections.adoptPipelines(device)
+        let hardware = .rayScene.frame.hasTop()
+        if let device = .deferredPipelines where not .tracedReflections.adoptPipelines(device, hardware)
         {
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware)
         return true
     }
 

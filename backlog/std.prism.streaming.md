@@ -2143,3 +2143,52 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and draw occlusion still uses bounds covering the actual
   delivered geometry.
 - Related: std.prism.streaming.003, std.prism.geometry.013
+
+
+### std.prism.streaming.104 — Retire completed transfer batches before service goes idle
+
+- Evidence: timeline completion removes the last Vulkan
+  transfer from the active list and queues lease and command
+  pool cleanup. Only a later collection deletes the batch
+  and releases its host copies and payload arrays. The idle
+  predicate ignores that release queue and can skip collection
+  even if the caller continues to service without drawing.
+- Next: block the cleanup worker after the final transfer
+  leaves the active list, then release it and continue with
+  service calls alone. Track the host payload retained by
+  the finished batch.
+- Done when: release work and host payloads retire without
+  another frame or scene teardown, and the renderer can
+  settle normally afterwards.
+- Related: std.prism.streaming.028, std.prism.streaming.088
+
+### std.prism.streaming.105 — Invalidate streaming depth when a deformed occluder moves
+
+- Evidence: historical streaming depth is accepted when
+  the world and depth revision still match. Updating joint
+  matrices or morph weights without moving the placement
+  leaves that revision unchanged. Demand can still omit a
+  mesh that the old pose covered, even though its current
+  draw is visible.
+- Next: capture depth behind a skinned or morphed opaque
+  panel, then uncover a streamed object using only its pose
+  at a fixed camera. Compare the next demand sample with
+  an equivalent change of the placement transform.
+- Done when: the uncovered object's detail can be requested
+  immediately and a stationary panel still suppresses demand.
+- Related: std.prism.geometry.040, std.prism.streaming.087
+
+### std.prism.streaming.106 — Draw decodable meshes when only their cold cook fails
+
+- Evidence: a cold mesh can decode from its source and fail
+  later in cooked level or cluster construction. That failure
+  enters the same terminal state as a failed source. The raw
+  upload is chosen after an unavailable cook lookup, but the
+  failed cook path never tries it after successful decoding.
+- Next: inject a failure during cluster cooking after a
+  source mesh decodes. Compare with cooking disabled and
+  keep the source geometry usable for a raw fallback.
+- Done when: the mesh stays drawable after a cook-only error,
+  absent or invalid source data still reports failure, and
+  later openings can cook the mesh again.
+- Related: std.prism.streaming.034, std.prism.streaming.100

@@ -63,6 +63,7 @@ struct EmissiveLighting
     light:                  EmissiveBuffer     // Light before the filter, with its normal and distance.
     radiance:               EmissiveBuffer     // Light and distance read by the forward pass.
     scratchSize:            [2] u32
+    lightRevision:          u64     // Identity of the triangle indices in the reservoirs.
     frame:                  u32     // Frames since the history restarted.
     current:                u32     // Surface and reservoir buffers of this frame.
     previousViewProjection: Matrix4x4
@@ -155,6 +156,12 @@ impl EmissiveLighting
     // frame's dispatches over `scene`.
     mtd advance(scene: *const RayScene, viewProjection: Matrix4x4, jitter: Vector2)
     {
+        if .lightRevision != scene.lightRevision
+        {
+            .frame = 0
+            .lightRevision = scene.lightRevision
+        }
+
         .current = 1 - .current
         let current = ref .history[.current]
         let last    = ref .history[1 - .current]

@@ -4,17 +4,13 @@ using Core, Pixel, Gui
 //
 // A single view sets it in the strip, centred, as a quiet chip holding the name and its cross; a
 // grid cell sets it bare at the start of its reading line. Either way the cross follows the name
-// it closes.
-//
-// In a grid the active cell names its file in Arc, the colour of what is chosen; every other cell
-// keeps the faint reading colour.
+// it closes. The name keeps its colour in the active cell: the frame alone tells which cell it is.
 struct ViewerFileCaption
 {
     using wnd:  Wnd
     framed:     bool
     icon:       Icon
     late title: *Label
-    active:     bool
     late close: *IconButton
 }
 
@@ -34,7 +30,7 @@ impl IWnd for ViewerFileCaption
         if .icon.isValid()
         {
             let colors = .themeColors()
-            let ink    = .active ? colors.arc : (.framed ? colors.softText : colors.faintText)
+            let ink    = .framed ? colors.softText : colors.faintText
             .icon.paint(painter, .frameLeading(), Math.round(area.vertCenter() - .icon.sizeY * 0.5), ink)
         }
     }
@@ -77,27 +73,6 @@ impl ViewerFileCaption
         }
 
         .title.toolTip = path
-    }
-
-    // Names the active cell in Arc, or returns the name to the faint reading colour.
-    mtd markActive(active: bool)
-    {
-        if .active == active
-        {
-            return
-        }
-
-        .active = active
-        if active
-        {
-            .title.style.setStyleSheetColors("label_TextLight $arc")
-        }
-        else
-        {
-            .title.style.clearStyleSheetColors()
-        }
-
-        .invalidate()
     }
 
     // Sets the name on its chip in label ink, or bare in the faint ink of the line around it.

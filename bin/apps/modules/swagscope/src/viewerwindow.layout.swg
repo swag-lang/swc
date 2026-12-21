@@ -245,7 +245,6 @@ impl ViewerWindow
         let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
         .refreshFollowLink(footer)
         caption.setFile(path, label, .fileNameIcon(name, themeRowIconSize(.themeMetrics())))
-        caption.markActive(footer and .workspace!.marksActiveCell(me))
         caption.setFramed(not footer)
         caption.show()
         .readingLine.computeLayout()

@@ -4,7 +4,7 @@
 // as far as the occlusion radius, with the traced scene's ray queries: unlike the horizon search
 // it sees occluders hidden behind the visible surfaces and outside the screen. An occluder fades
 // out over the last part of the radius, as the horizon search's do. The output is that of the
-// horizon search: the bent normal, the mean direction of the open rays, in world space in RGB,
+// horizon search: the first moment of the open directions, in world space in RGB,
 // and the visibility in A, which the shared temporal denoiser accumulates.
 //
 // Push constants are those of the traced scene, in the 128 bytes of the screen-space passes: the
@@ -66,5 +66,5 @@ void main()
     }
 
     visibility /= float(rays);
-    imageStore(IMAGE_RGBA16F(passParams.x), cell, vec4(length(bent) > 1e-5 ? normalize(bent) : n, visibility));
+    imageStore(IMAGE_RGBA16F(passParams.x), cell, vec4(bent / float(rays), visibility));
 }

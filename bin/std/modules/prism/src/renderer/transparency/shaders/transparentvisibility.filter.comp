@@ -55,8 +55,8 @@ void accumulateVisibility(vec4 tap, float weight, inout VisibilityAverage averag
 // Match a receiver across both slots by placement and then by depth.
 void filterTap(vec4 center, vec4 first, vec4 second, float weight, inout VisibilityAverage average)
 {
-    float firstDelta = first.y > 0.0 && first.z == center.z ? abs(first.y - center.y) : pc.reach;
-    float secondDelta = second.y > 0.0 && second.z == center.z ? abs(second.y - center.y) : pc.reach;
+    float firstDelta = first.y > 0.0 && first.z == center.z && (first.x < 0.0) == (center.x < 0.0) ? abs(first.y - center.y) : pc.reach;
+    float secondDelta = second.y > 0.0 && second.z == center.z && (second.x < 0.0) == (center.x < 0.0) ? abs(second.y - center.y) : pc.reach;
     vec4 tap = firstDelta <= secondDelta ? first : second;
     if ((tap.x < 0.0) != (center.x < 0.0))
         return;
@@ -99,7 +99,11 @@ void historyTap(ivec2 cell, float identity, float depth, bool reflected, float w
 
     vec4 history = texelFetch(prismTextures2D[nonuniformEXT(pc.previous)], cell, 0);
     vec2 difference = abs(history.yw - depth);
-    vec2 tap = ids.x == identity && (ids.y != identity || difference.x <= difference.y) ? history.xy : history.zw;
+    bool first = ids.x == identity && (history.x < 0.0) == reflected;
+    bool second = ids.y == identity && (history.z < 0.0) == reflected;
+    if (!first && !second)
+        return;
+    vec2 tap = first && (!second || difference.x <= difference.y) ? history.xy : history.zw;
     float tolerance = min(pc.reach, 0.02 * depth);
     if ((tap.x < 0.0) == reflected && abs(tap.y - depth) <= tolerance)
     {

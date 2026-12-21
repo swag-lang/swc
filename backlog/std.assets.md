@@ -236,3 +236,19 @@ acting on an entry that proposes a boundary change.
 - Done when: the queued expired jobs cause no I/O and the
   next active lookup reaches the share without waiting on them.
 - Related: std.assets.001, std.assets.003
+
+### std.assets.006 — Keep the local cook budget accurate during concurrent eviction
+
+- Evidence: concurrent publications can trigger overlapping
+  eviction scans. Each scan replaces the tier's used-byte
+  counter from its own disk snapshot. An older scan can
+  overwrite the tally after a newer publication and scan,
+  letting another addition exceed the budget without eviction.
+- Next: pause a purge after it removes an old pack and before
+  its tally is stored. Publish and tally a second pack, resume
+  the older purge, then publish a third pack that only exceeds
+  the budget when the newer bytes are counted.
+- Done when: the tier records its actual pack bytes after
+  concurrent publications and keeps the configured budget
+  without serializing the codec work.
+- Related: std.assets.001, std.assets.004

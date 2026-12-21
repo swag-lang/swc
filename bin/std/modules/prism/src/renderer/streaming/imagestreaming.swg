@@ -1053,13 +1053,13 @@ impl Renderer
         }
     }
 
-    // Controls whether the file-backed image at `index` in the uploaded scene can reside.
+    // Sets direct streaming demand for the file-backed image at `index`.
     //
-    // Deactivation cancels its reads and replaces every resident level with a neutral texel.
-    // GPU allocations are reclaimed after queued frames finish using them. Activation resumes
-    // streaming at the priority last set with [[Prism.Renderer.setImagePriority]]. Call on the
-    // renderer's thread between frames. The engine can keep shared images active until the last
-    // cell using them leaves. Unknown images and images decoded at import are ignored.
+    // Activation resumes streaming at the priority last set with [[Prism.Renderer.setImagePriority]].
+    // When direct demand and all [[Prism.WorldStreaming]] cell references are gone, reads are
+    // cancelled and the image is replaced with a neutral texel. GPU allocations are reclaimed
+    // after queued frames finish using them. Call on the renderer's thread between frames.
+    // Unknown images and images decoded at import are ignored.
     mtd setImageStreamingActive(index: u32, active: bool)
     {
         let streaming = .imageStreaming
@@ -1068,6 +1068,29 @@ impl Renderer
             return
         }
 
+        if not .streamOnUpload
+        {
+            if active
+            {
+                discard .explicitImageStreams.add(index)
+            }
+            else
+            {
+                .explicitImageStreams.remove(index)
+            }
+
+            if index < .cellImageRefs.count and .cellImageRefs[index]
+            {
+                return
+            }
+        }
+
+        .applyImageStreamingActive(index, active)
+    }
+
+    internal mtd applyImageStreamingActive(index: u32, active: bool)
+    {
+        let streaming = unwrap .imageStreaming
         streaming.invalidatePlan()
         let image = ref streaming.images[index]
         if image.stage == .Idle or active == (image.stage != .Dormant)

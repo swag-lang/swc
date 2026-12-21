@@ -1526,16 +1526,42 @@ impl Renderer
         }
     }
 
-    // Controls whether the file-backed primitives of `mesh` in the uploaded scene can reside.
+    // Sets direct streaming demand for the file-backed primitives of `mesh`.
     //
-    // Deactivation cancels their reads, releases all their levels including traced proxies, and
-    // makes their instances skip drawing. GPU allocations are reclaimed after queued frames
-    // finish using them. Activation resumes streaming at the priority last set with
-    // [[Prism.Renderer.setMeshPriority]]. The geometry becomes drawable as its loads finish.
-    // Call on the renderer's thread between frames. The engine can keep shared meshes active
-    // until the last cell using them leaves. Unknown meshes and uploaded geometry that was
-    // decoded at import are ignored.
+    // Activation resumes streaming at the priority last set with [[Prism.Renderer.setMeshPriority]].
+    // The geometry becomes drawable as its loads finish. When direct demand and all
+    // [[Prism.WorldStreaming]] cell references are gone, reads are cancelled, all levels and
+    // traced proxies are released, and instances skip drawing. GPU allocations are reclaimed
+    // after queued frames finish using them. Call on the renderer's thread between frames.
+    // Unknown meshes and geometry decoded at import are ignored.
     mtd setMeshStreamingActive(mesh: u32, active: bool)
+    {
+        if not .meshStreaming or cast(u64, mesh) + 1 >= .meshFirst.count
+        {
+            return
+        }
+
+        if not .streamOnUpload
+        {
+            if active
+            {
+                discard .explicitMeshStreams.add(mesh)
+            }
+            else
+            {
+                .explicitMeshStreams.remove(mesh)
+            }
+
+            if mesh < .cellMeshRefs.count and .cellMeshRefs[mesh]
+            {
+                return
+            }
+        }
+
+        .applyMeshStreamingActive(mesh, active)
+    }
+
+    internal mtd applyMeshStreamingActive(mesh: u32, active: bool)
     {
         let streaming = .meshStreaming
         if not streaming

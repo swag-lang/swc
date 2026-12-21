@@ -111,6 +111,8 @@ struct Renderer
     primitives:                          Array!{GpuPrimitive}       // Every primitive, mesh by mesh.
     cellMeshRefs:                        Array!{u64}                // Per-mesh references held by registered streaming cells.
     cellImageRefs:                       Array!{u64}                // Per-image references held by registered streaming cells.
+    explicitMeshStreams:                HashSet!{u32}              // Meshes active through the renderer independently of cells.
+    explicitImageStreams:               HashSet!{u32}              // Images active through the renderer independently of cells.
     meshFirst:                           Array!{u32}                // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}        // Each scene material, then the default material.
     materialTable:                       Array!{MaterialRecord}     // Shader parameters of each material, indexed like `materials`.

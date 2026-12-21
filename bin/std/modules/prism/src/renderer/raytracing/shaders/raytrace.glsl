@@ -29,6 +29,7 @@ PRISM_PUSH_CONSTANTS
 #endif
 #ifdef TRACE_RESTIR_HISTORY
     uvec2 previousSize;    // Dimensions of the previous ReSTIR buffers.
+    uint receiverMaterials;
 #endif
 #ifdef TRACE_PROBE_HISTORY
     uvec4 probeHistory;    // Previous atlas, current atlas, camera cut, flags and DDGI age.
@@ -134,7 +135,7 @@ struct TraceHit
 // For a probe shadow ray, retain the closest thin hit while the BVH looks for any opaque
 // blocker. Neither the primary ray nor the placement rays use this state.
 TraceHit probeShadowSheet;
-uint probeSourceSheet = TraceNone;
+uvec2 probeSourceSheet = uvec2(TraceNone);
 #endif
 
 #ifdef TRACE_THIN_GLASS
@@ -456,6 +457,12 @@ bool traceBlendRejects(uvec4 placement, float alpha, vec3 origin, vec3 direction
 bool traceAlphaRejects(uvec4 placement, uvec4 primitive, uint flags, uvec4 triangle, vec2 weights,
                        vec3 origin, vec3 direction, bool anyHit)
 {
+#ifdef TRACE_RESTIR_HISTORY
+    // The camera fallback recovers the opaque material behind composited
+    // layers. Shadow rays still sample blend coverage as usual.
+    if (!anyHit && passExtra.w != 0u && (flags & TraceMaterialBlended) != 0u)
+        return true;
+#endif
     vec2 coverage = traceAlphaCoverage(primitive, flags, triangle.xyz, weights);
     if ((flags & TraceMaterialMasked) != 0u)
         return coverage.x < coverage.y;
@@ -659,8 +666,6 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #endif
 #ifdef PROBE_TRACES
     bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
-    if (sheet && instance == probeSourceSheet)
-        return false;
 #endif
     float guarded   = traceGuard.w > 0.0 ? uintBitsToFloat(info.z) : 0.0;
 
@@ -701,7 +706,9 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             if (traceGlassReceiver && (flags & TraceMaterialDoubleSided) == 0u && det <= 0.0)
                 continue;
 #endif
-            if (abs(det) < 1e-12)
+            // Compare cancellation against the products themselves. A
+            // uniform object-space scale multiplies both by its cube.
+            if (abs(det) <= 1.2e-7 * dot(abs(e1), abs(p)))
                 continue;
             float inv = 1.0 / det;
             vec3 s    = origin - a;
@@ -762,6 +769,8 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #ifdef PROBE_TRACES
             if (sheet)
             {
+                if (uvec2(instance, i) == probeSourceSheet)
+                    continue;
                 if (t < probeShadowSheet.t || (t == probeShadowSheet.t && traceEarlier(instance, i, probeShadowSheet)))
                     probeShadowSheet = TraceHit(t, instance, i, vec2(u, v));
                 continue;
@@ -872,8 +881,6 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 #endif
 #ifdef PROBE_TRACES
     bool sheet = anyHit && (flags & TraceShadowFilter) != 0u;
-    if (sheet && instance == probeSourceSheet)
-        return true;
 #else
     const bool sheet = false;
 #endif
@@ -912,6 +919,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 #ifdef PROBE_TRACES
     if (sheet)
     {
+        if (uvec2(instance, triangle) == probeSourceSheet)
+            return true;
         float t = rayQueryGetIntersectionTEXT(query, false);
         if (t < probeShadowSheet.t || (t == probeShadowSheet.t && traceEarlier(instance, triangle, probeShadowSheet)))
             probeShadowSheet = TraceHit(t, instance, triangle, w);

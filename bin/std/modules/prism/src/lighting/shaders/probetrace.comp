@@ -12,7 +12,7 @@ layout(local_size_x = 32, local_size_y = 1) in;
 
 // Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise the
 // closest diffuse sheet and up to two clear panes filter the light along the ray.
-vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sourceSheet)
+vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uvec2 sourceSheet)
 {
     float reach = uintBitsToFloat(floatBitsToUint(max(distance, 1e-8)) - 1u);
 #ifdef PROBE_DIFFUSE_ONLY
@@ -49,26 +49,28 @@ vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sour
 
 // Irradiance arriving on the two sides of a probe hit. The back lobe is diffuse, so
 // light from behind a curtain can reach a wall even when that wall cannot see the lamp.
-vec3 probeDirectRadiance(TraceSurface s, uint instance, vec3 reflectance, vec3 transmittance)
+vec3 probeDirectRadiance(TraceSurface s, uvec2 source, vec3 reflectance, vec3 transmittance)
 {
     vec3 result = vec3(0.0);
     for (uint i = 0u; i < traceFrame.counts.y; i++)
     {
         TraceLightSample light = tracePunctual(i, s.position);
         float cosine = dot(s.normal, light.direction);
-        vec3 lobe = cosine >= 0.0 ? reflectance : transmittance;
+        bool front = dot(s.geometric, light.direction) > 0.0;
+        vec3 lobe = front ? reflectance : transmittance;
+        cosine = max(front ? cosine : -cosine, 0.0);
         if (cosine == 0.0 || all(equal(lobe * light.radiance, vec3(0.0))))
             continue;
         vec3 origin = traceOffset(s.position, s.geometric, light.direction);
-        uint sourceSheet = cosine < 0.0 ? instance : TraceNone;
-        result += lobe * light.radiance * abs(cosine) * probeLightVisibility(origin, light.direction, light.distance, sourceSheet);
+        uvec2 sourceSheet = front ? uvec2(TraceNone) : source;
+        result += lobe * light.radiance * cosine * probeLightVisibility(origin, light.direction, light.distance, sourceSheet);
     }
     return result / TracePi;
 }
 
 // Outside reliable probe coverage, sample the sky along a cosine-weighted ray from the hit.
 // The cosine divided by the sampling density is pi, applied by the irradiance caller.
-vec3 probeSkyRadiance(vec3 position, vec3 geometric, vec3 normal, uint sourceSheet, inout TraceRandom random)
+vec3 probeSkyRadiance(vec3 position, vec3 geometric, vec3 normal, uvec2 sourceSheet, inout TraceRandom random)
 {
     float u   = traceNext(random);
     float phi = 2.0 * TracePi * traceNext(random);
@@ -161,7 +163,8 @@ vec3 probeMeshBounce(TraceSurface s, vec3 reflectance, vec3 transmittance, inout
     vec3 direction;
     vec3 flux = probeMeshSample(s.position, s.geometric, uvec2(0u, 1u), random, direction);
     float cosine = dot(direction, s.normal);
-    return (cosine >= 0.0 ? reflectance : transmittance) * flux * (abs(cosine) / TracePi);
+    bool front = dot(s.geometric, direction) > 0.0;
+    return (front ? reflectance : transmittance) * flux * (max(front ? cosine : -cosine, 0.0) / TracePi);
 }
 
 // Keep the first hit for probe visibility. A polished reflector and a backlit
@@ -182,7 +185,7 @@ vec3 probeSecondaryLight(TraceSurface s, vec3 direction, vec3 weight, inout Trac
         {
             // A diffuse sheet filters the sky even when other meshes emit light.
             if ((traceMaterialFlags(material) & TraceShadowFilter) != 0u && any(greaterThan(sky, vec3(0.0))))
-                return weight * sky * probeLightVisibility(origin, direction, ProbeMissDistance, TraceNone);
+                return weight * sky * probeLightVisibility(origin, direction, ProbeMissDistance, uvec2(TraceNone));
         }
         TraceSurface light = traceSurface(hit, direction, false, 0.02 * hit.t);
         if (light.backface)
@@ -193,7 +196,7 @@ vec3 probeSecondaryLight(TraceSurface s, vec3 direction, vec3 weight, inout Trac
             return tint * light.baseColor;
         vec3 diffuse, transmitted;
         probeDiffuseLobes(light, diffuse, transmitted);
-        vec3 direct = light.emission + probeDirectRadiance(light, hit.instance, diffuse, transmitted);
+        vec3 direct = light.emission + probeDirectRadiance(light, uvec2(hit.instance, hit.triangle), diffuse, transmitted);
         // The probe atlas includes emitter irradiance. Sample the source directly
         // instead in narrow coves, where its visibility changes within a cell.
         if (traceFrame.counts.x != 0u)
@@ -324,7 +327,7 @@ void main()
                 vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
                 indirect = probes.rgb * probes.a;
                 if (probes.a < 1.0)
-                    indirect += probeSkyRadiance(s.position, s.geometric, s.normal, TraceNone, random) * TracePi * (1.0 - probes.a);
+                    indirect += probeSkyRadiance(s.position, s.geometric, s.normal, uvec2(TraceNone), random) * TracePi * (1.0 - probes.a);
             }
             emission = s.emission;
 #ifndef PROBE_DIFFUSE_ONLY
@@ -381,13 +384,13 @@ void main()
                 vec4 back = sampleProbeIrradiance(s.position, -s.geometric, -s.normal);
                 vec3 transmitted = back.rgb * back.a / TracePi;
                 if (back.a < 1.0)
-                    transmitted += probeSkyRadiance(s.position, -s.geometric, -s.normal, hit.instance, random) * (1.0 - back.a);
+                    transmitted += probeSkyRadiance(s.position, -s.geometric, -s.normal, uvec2(hit.instance, hit.triangle), random) * (1.0 - back.a);
                 outgoing += transmittance * transmitted;
             }
 #endif
             // The emission and the direct light are whole from the first update; only the
             // bounces the probes give grow as the probes converge.
-            emission += probeDirectRadiance(s, hit.instance, reflectance, transmittance);
+            emission += probeDirectRadiance(s, uvec2(hit.instance, hit.triangle), reflectance, transmittance);
             result = vec4(emission + outgoing, hit.t);
         }
     }

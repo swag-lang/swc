@@ -138,7 +138,12 @@ uint gatherCellKey(TraceSurface s, inout TraceRandom random)
     vec3  shift = basis[0] * (traceNext(random) - 0.5) + basis[1] * (traceNext(random) - 0.5) + s.geometric * 0.3;
     uvec3 cell  = uvec3(ivec3(floor(s.position / size + shift)));
     uvec3 side  = uvec3(ivec3(round(s.geometric * 2.0)) + 2);
-    uint  key   = tracePcg(cell.x + tracePcg(cell.y + tracePcg(cell.z + tracePcg(side.x + 5u * side.y + 25u * side.z + 125u * floatBitsToUint(size)))));
+    // A cached value already includes the cosine of its shading normal.
+    // Nearby flat surfaces still share a key, opposing mapped lobes do not.
+    uvec3 lobe = uvec3(ivec3(round(s.normal * 2.0)) + 2);
+    uint orientation = side.x + 5u * side.y + 25u * side.z;
+    orientation += 125u * (lobe.x + 5u * lobe.y + 25u * lobe.z);
+    uint key = tracePcg(cell.x + tracePcg(cell.y + tracePcg(cell.z + tracePcg(orientation + 15625u * floatBitsToUint(size)))));
     return clamp(key, 1u, TraceNone - 1u);
 }
 

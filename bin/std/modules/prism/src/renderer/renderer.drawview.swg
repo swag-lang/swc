@@ -1107,7 +1107,7 @@ internal impl Renderer
             let names: [EmissiveLighting.BufferCount] string = ["emissive surfaces", "emissive previous surfaces",
                                                                 "emissive reservoirs", "emissive previous reservoirs",
                                                                 "emissive light", "emissive past light", "emissive previous past light",
-                                                                "emissive radiance"]
+                                                                "emissive radiance", "emissive receiver materials"]
             let lighting = ref me.emissiveLighting
             let handles  = lighting.buffers()
             var buffers: [EmissiveLighting.BufferCount] GraphResource
@@ -1118,6 +1118,7 @@ internal impl Renderer
 
             let sampled = .addPass("emissive samples", .Compute)
             .write(sampled, buffers[0])
+            .write(sampled, buffers[8])
             .write(sampled, buffers[2])
             if buffers[1].isValid()
             {
@@ -1143,6 +1144,7 @@ internal impl Renderer
 
             let shaded = .addPass("emissive shading", .Compute)
             .read(shaded, buffers[0])
+            .read(shaded, buffers[8])
             .read(shaded, buffers[2])
             .write(shaded, buffers[4])
             if d.top.isValid()
@@ -1154,6 +1156,7 @@ internal impl Renderer
 
             let filtered = .addPass("emissive filter", .Compute)
             .read(filtered, buffers[0])
+            .read(filtered, buffers[8])
             .read(filtered, buffers[4])
             .write(filtered, buffers[5])
             .write(filtered, buffers[7])

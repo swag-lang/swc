@@ -56,7 +56,9 @@ bool gatherScreenTrace(ScreenView view, vec3 origin, vec3 direction, out TraceSu
         // Alpha excludes unlit and emissive materials. The stored reflectance
         // already includes the diffuse fraction, so apply it only once.
         vec4 reflectance = fetchTexel(passExtra.x, q, 0);
-        if (reflectance.a < 0.5)
+        // The compact albedo omits transmission from the far side.
+        // Leave those hits to the scene tracer and its full material.
+        if (reflectance.a < 253.5 / 255.0)
             return false;
         surface.position = position;
         surface.normal = material.normal;

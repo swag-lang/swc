@@ -264,17 +264,26 @@ impl GlobalIllumination
     // Every probe starts fresh: zero maps and zero data, so it gives no light until it updates.
     mtd prepare(device: IDevice, settings: GlobalIlluminationSettings, automatic: bool) fail
     {
+        // The schedule addresses a single 32-byte record per ray. Keep
+        // complete probe batches within the device's descriptor range.
+        var layout = settings
+        let limit = device.features().maxStorageBufferBytes
+        if limit != 0
+        {
+            layout.rayBudget = cast(u32, Math.min(cast(u64, settings.rayBudget), limit / 32))
+        }
+
         if .data.isValid() and
            .volume.automatic == automatic and
            .cache.buffer.isValid() == settings.useRadianceCache and
-           not .volume.needsLayout(settings)
+           not .volume.needsLayout(layout)
         {
             return
         }
 
         .release(device)
         defer #fail .release(device)
-        .volume.setLayout(settings, automatic)
+        .volume.setLayout(layout, automatic)
 
         if .volume.storageCount() > .volume.probeCount()
         {

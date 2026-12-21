@@ -64,6 +64,7 @@ struct EmissiveLighting
     history:                [2] EmissiveHistory
     light:                  EmissiveBuffer     // Packed light before the filter. Receiver geometry stays in the surface table.
     radiance:               EmissiveBuffer     // Light and distance read by the forward pass.
+    materials:              EmissiveBuffer     // Only current shading needs material properties.
     scratchCapacity:        u64
     lightRevision:          u64     // Identity and area of the triangles in the reservoirs.
     frame:                  u32     // Frames since the history restarted.
@@ -79,10 +80,10 @@ impl EmissiveLighting
 {
     const Shader = #include("shaders/restir.comp")
 
-    const BufferCount = 8_u64
+    const BufferCount = 9_u64
 
     // Bytes a pixel takes in each buffer.
-    const SurfaceBytes   = 32_u64
+    const SurfaceBytes   = 16_u64
     const ReservoirBytes = 16_u64
     const LightBytes     = 4_u64
     const PastBytes      = 8_u64
@@ -120,6 +121,7 @@ impl EmissiveLighting
 
         .light.release(device)
         .radiance.release(device)
+        .materials.release(device)
         .scratchCapacity = 0
         .restart()
     }
@@ -146,7 +148,11 @@ impl EmissiveLighting
         {
             var light = try EmissiveBuffer.create(device, pixels * LightBytes)
             defer #fail light.release(device)
+            var materials = try EmissiveBuffer.create(device, pixels * SurfaceBytes)
+            defer #fail materials.release(device)
             let radiance = try EmissiveBuffer.create(device, pixels * #sizeof(Vector4))
+            .materials.release(device)
+            .materials = materials
             .light.release(device)
             .radiance.release(device)
             .light           = light
@@ -178,6 +184,7 @@ impl EmissiveLighting
             pass.constants.trace.passParams = [width, height, .frame, current.reservoirs.entry.index]
             pass.constants.extra            = [last.filtered.entry.index, current.filtered.entry.index, light, 0]
             pass.constants.previousSize     = last.size
+            pass.constants.materials        = .materials.entry.index
             pass.groupsX                    = (width + 7) / 8
             pass.groupsY                    = (height + 7) / 8
         }
@@ -214,7 +221,7 @@ impl EmissiveLighting
         let current = ref .history[.current]
         let last    = ref .history[1 - .current]
         return [current.surfaces.buffer, last.surfaces.buffer, current.reservoirs.buffer, last.reservoirs.buffer,
-                .light.buffer, current.filtered.buffer, last.filtered.buffer, .radiance.buffer]
+                .light.buffer, current.filtered.buffer, last.filtered.buffer, .radiance.buffer, .materials.buffer]
     }
 
     // Returns the light the forward pass reads, in the buffer table.
@@ -233,6 +240,7 @@ struct EmissiveLightingConstants
     trace:        TraceConstants
     extra:        [4] u32     // Filtered light of the previous frame and of this one, then the light to filter. First dispatch: the G-buffer.
     previousSize: [2] u32
+    materials:    u32
 }
 
 // Records one dispatch of the emissive lighting.

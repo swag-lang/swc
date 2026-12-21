@@ -95,7 +95,7 @@ vec3 unpackDirection(uint encoded)
 // compare it with another.
 bool loadReceiver(uint table, uint pixel, out vec3 position, out vec3 normal)
 {
-    uvec4 r  = restirRecord(table, pixel * 2u);
+    uvec4 r  = restirRecord(table, pixel);
     position = uintBitsToFloat(r.xyz);
     normal   = unpackDirection(r.w);
     return r.w != NoSurface;
@@ -105,7 +105,7 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
 {
     if (!loadReceiver(table, pixel, s.position, s.normal))
         return false;
-    uvec4 r     = restirRecord(table, pixel * 2u + 1u);
+    uvec4 r     = restirRecord(receiverMaterials, pixel);
     vec2  blue  = unpackHalf2x16(r.z);
     vec2  lobes = unpackUnorm2x16(r.w);
     s.geometric = unpackDirection(r.x);
@@ -122,10 +122,10 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
 
 void storeSurface(uint table, uint pixel, bool hit, TraceSurface s)
 {
-    restirRecord(table, pixel * 2u) = uvec4(floatBitsToUint(s.position), hit ? packDirection(s.normal) : NoSurface);
+    restirRecord(table, pixel) = uvec4(floatBitsToUint(s.position), hit ? packDirection(s.normal) : NoSurface);
     if (!hit)
         return;
-    restirRecord(table, pixel * 2u + 1u) = uvec4(packDirection(s.geometric),
+    restirRecord(receiverMaterials, pixel) = uvec4(packDirection(s.geometric),
                                                  packHalf2x16(s.baseColor.rg),
                                                  packHalf2x16(vec2(s.baseColor.b, traceDielectricF0(s))),
                                                  packUnorm2x16(vec2(s.roughness, s.metallic)));
@@ -257,16 +257,20 @@ bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
         return false;
 
     // Octahedral normal, roughness and metallic on two bits, then the diffuse albedo: zero in
-    // alpha for unlit or emissive surfaces, full alpha only for standard F0.
+    // alpha for unlit or emissive surfaces.
     vec4 shape       = texelFetch(prismTextures2D[nonuniformEXT(passExtra.y)], pixel, 0);
     vec4 reflectance = texelFetch(prismTextures2D[nonuniformEXT(passExtra.z)], pixel, 0);
-    if (shape.w != 0.0 || reflectance.a != 1.0)
+    // A diffuse sheet reserves one more pair of alpha codes so the
+    // software gather can request its back lobe without changing F0.
+    if (shape.w != 0.0 || (reflectance.a != 1.0 && abs(reflectance.a - 253.0 / 255.0) > 0.5 / 255.0))
         return false;
 
     // The stored depth is known to one step: take the point four steps nearer, so that the
     // shadow rays leave from in front of the surface.
     vec2 ndc   = (vec2(pixel) + 0.5) / vec2(passParams.xy) * 2.0 - 1.0;
-    vec4 world = traceFrame.inverseViewProjection * vec4(ndc, uintBitsToFloat(floatBitsToUint(depth) - 4u) * 2.0 - 1.0, 1.0);
+    uint bits  = depth > 0.0 ? floatBitsToUint(depth) : 0u;
+    float nearDepth = uintBitsToFloat(max(bits, 4u) - 4u);
+    vec4 world = traceFrame.inverseViewProjection * vec4(ndc, nearDepth * 2.0 - 1.0, 1.0);
     vec2 f     = shape.xy * 2.0 - 1.0;
     vec3 n     = vec3(f, 1.0 - abs(f.x) - abs(f.y));
     float t    = clamp(-n.z, 0.0, 1.0);
@@ -368,6 +372,7 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
 
     // The present light around the pixel, its mean and its spread.
     vec3  sum    = vec3(0.0);
+    vec3 squares = vec3(0.0);
     vec2  levels = vec2(0.0);     // Luminance and its square.
     float total  = 0.0;
     if (sampledPixel(ivec2(pixel)))
@@ -375,6 +380,7 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
         sum    = traceUnpackLight(prismBuffer(restirLights, passExtra.z).packedLight[index]);
         levels = vec2(traceLuminance(sum), 0.0);
         levels.y = levels.x * levels.x;
+        squares = sum * sum;
         total  = 1.0;
     }
 
@@ -419,6 +425,7 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
         float level = traceLuminance(light);
         sum    += light;
         levels += vec2(level, level * level);
+        squares += light * light;
         total  += 1.0;
     }
 
@@ -428,7 +435,18 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
     {
         levels /= total;
         float spread = PastSpread * sqrt(max(levels.y - levels.x * levels.x, 0.0));
+        // Equal-energy color edits escape a luminance clamp. Compare
+        // chroma at the current intensity, allowing the channel variance
+        // of a stochastic mixture of differently colored lamps.
         float level  = traceLuminance(past);
+        if (level > 1e-6 && levels.x > 1e-6)
+        {
+            vec3 error = abs(past * (levels.x / level) - mean);
+            vec3 variance = max(squares / total - mean * mean, vec3(0.0));
+            vec3 excess = error - 3.0 * sqrt(variance);
+            float change = max(excess.x, max(excess.y, excess.z)) / levels.x;
+            frames *= 1.0 - smoothstep(0.15, 0.6, change);
+        }
         float kept   = clamp(level, levels.x - spread, levels.x + spread);
         past   *= kept / max(level, 1e-6);
         frames *= min(kept, level) / max(max(kept, level), 1e-6);

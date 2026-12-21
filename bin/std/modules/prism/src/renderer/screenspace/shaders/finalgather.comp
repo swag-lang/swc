@@ -50,7 +50,7 @@ vec3 gatherDirect(TraceSurface s, inout TraceRandom random)
     {
         TraceLightSample direct = tracePunctual(k, s.position);
         float cosine = dot(s.normal, direct.direction);
-        if (cosine > 0.0 && any(greaterThan(direct.radiance, vec3(0.0))))
+        if (cosine > 0.0 && dot(s.geometric, direct.direction) > 0.0 && any(greaterThan(direct.radiance, vec3(0.0))))
             incident += direct.radiance * (cosine * intensity) *
                         gatherVisibility(traceOffset(s.position, s.geometric, direct.direction), direct.direction, direct.distance * 0.999);
     }
@@ -175,6 +175,10 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
         bool  mirrored = polish > 0.0 && traceNext(random) < polish;
         if (mirrored)
         {
+            // The metal emits before its Fresnel tint and the next hit.
+            // Direct emitter sampling already accounts for this first leg.
+            if (!gatherEmittersLit)
+                incident[link] += tint * s.emission * (Pi * intensity);
             vec3 pane;
             tint *= traceFresnel(s.baseColor, dot(-direction, s.normal));
             direction = reflect(direction, s.normal);
@@ -502,9 +506,15 @@ void main()
         mat3 moments = mat3(fetchTexel(passParams.x, base + ivec2(0, 5), 0).xyz,
                             fetchTexel(passParams.x, base + ivec2(0, 6), 0).xyz,
                             fetchTexel(passParams.x, base + ivec2(0, 7), 0).xyz);
-        // Coverage guarantees a sample in every bin. The conditional mean
-        // inside each bin retains its original cosine mass of one eighth.
-        vec3 residual = (point.normal * (2.0 / 3.0) - direction / float(samples)) * moments;
+        // Each sector covers a quadrant and half the uniform squared radius.
+        // Integrate sqrt(u) on that half and cos/sin over its quadrant.
+        // Center before visibility and history give the sectors unequal weights.
+        const float inner = 0.4714045208; // sqrt(2) / 3
+        const float outer = 4.0 / 3.0 - inner;
+        vec2 signXY = vec2((index & 1u) == 0u ? 1.0 : -1.0, (index & 2u) == 0u ? 1.0 : -1.0);
+        float radius = index < 4u ? inner : outer;
+        vec3 mean = tangentFrame(point.normal) * vec3(signXY * (radius * (2.0 / Pi)), index < 4u ? outer : inner);
+        vec3 residual = (mean - direction / float(samples)) * moments;
         vec4 sector = vec4(light / float(samples) + 0.6 * residual, 1.0) * 0.125;
         float count = prior.z;
         if (count > 0.0)

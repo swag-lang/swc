@@ -170,21 +170,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   and off-axis for the same pixel budget.
 - Related: std.prism.geometry.006, std.prism.geometry.007, std.prism.streaming.001
 
-### std.prism.shaders.053 — Match transparency along screen and traced reflection paths
-
-- Evidence: `renderer.drawview.swg` saves scene color after transparency, but
-  the SSR trace and resolve shaders identify hits from opaque depth. A red
-  BLEND film on the camera-to-target path can tint a white target's SSR sample
-  even when the reflected ray misses the film. Conversely,
-  `tracedreflections.trace.comp` can hand an opaque hit behind a tinted pane
-  to the screen term based on depth alone, losing the tint along the ray.
-- Next: render a film on only one of the two optical paths, then on both.
-  Compare screen, traced and hybrid reflection modes and require equivalent
-  transparent coverage before preferring the screen sample.
-- Done when: reflected tint follows the actual reflection path and hybrid
-  composition retains legitimate traced transmission.
-- Related: std.prism.gi.024, std.prism.materials.003
-
 ### std.prism.shaders.054 — Limit light-grid scans to spatially relevant candidates
 
 - Evidence: the count and list variants of `lightclusters.comp` scan all
@@ -271,20 +256,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   the masked compute pass costs less on dense quads.
 - Related: std.prism.geometry.008, std.prism.materials.003
 
-### std.prism.shaders.061 — Apply the traced reflection facing rule to unlit hits
-
-- Evidence: `tracedreflections.trace.comp` and
-  `tracedreflections.glass.comp` return unlit base color before their
-  facing checks. A single-sided unlit card can therefore still appear
-  colored when reflected from its back, where a lit card returns no
-  reflected radiance.
-- Next: reflect an opaque unlit card over a black environment in both paths.
-  Compare front, back and double-sided cards and apply the existing facing
-  rule before the unlit shading branch.
-- Done when: back-facing single-sided hits follow the same reflection
-  policy for lit and unlit materials, with front and double-sided hits intact.
-- Related: std.prism.gi.024, std.prism.gi.027
-
 ### std.prism.shaders.063 — Reuse complete depth reductions for streaming feedback
 
 - Evidence: `streamingdepth.comp` reads each opaque depth sample again
@@ -302,14 +273,8 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.064 — Skip empty post-source taps on even axes
 
-- Evidence: `postsource.frag` runs the full 16 wide and nine narrow
-  texture taps when either source extent is odd. On an even axis only
-  three wide and two narrow folded weights are nonzero. A 1920 by 1081
-  source therefore needs 18 weighted samples even though the odd-size
-  path requests 25 in source.
-- Next: specialize the tap extent independently for each axis. Compare
-  bright impulses at the edges and in the interior for even, odd and
-  mixed extents, then time the pass on mixed sizes.
+- Next: time mixed odd and even extents after skipping the zero-weight
+  tail on each even or singleton axis. Compare the regular even-size kernel.
 - Done when: the post source agrees with the current kernel and its
   mixed-size path issues fewer samples and takes less GPU time.
 - Related: std.prism.postprocess.001
@@ -329,49 +294,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: sky history survives valid overlap during rotation while
   newly revealed sky still rejects previous foreground samples.
 - Related: std.prism.postprocess.002
-
-### std.prism.shaders.066 — Preserve normal reconstruction for BC5 maps without a Z plane
-
-- Evidence: `traceSurface` reads the companion Z plane when present but
-  retains the decoded blue value otherwise. On a two-channel BC5 texture
-  with no companion, blue is zero, so a nearly flat map sends the traced
-  normal toward negative tangent-space Z. `decodeNormalMap` still
-  reconstructs positive Z for the same map in the raster path.
-- Next: trace a reflective view of the existing two-channel BC5 fixture.
-  Restore the reconstruction for maps without a Z plane and include the
-  RGB and BC5 plus BC4 paths as controls.
-- Done when: BC5 without a companion matches the raster normal, while
-  maps carrying filtered Z still use their stored value.
-- Related: std.prism.streaming.001, std.prism.gi.027
-
-### std.prism.shaders.067 — Preserve authored dielectric F0 in G-buffer ReSTIR receivers
-
-- Evidence: the traced receiver path now stores the material's dielectric
-  F0, while `drawnSurface` in `restir.comp` still assigns 0.04 to every
-  accepted dielectric. `forward.frag` already applies authored F0 and
-  specular weight to the stored diffuse reflectance. An opaque dielectric
-  with IOR 2.5 and unit specular weight therefore uses 0.04 in the
-  G-buffer receiver and about 0.184 in the ray receiver.
-- Next: compare both receiver paths under the same emissive source using
-  roughness, IOR and specular controls. Carry the matching material terms
-  into the G-buffer receiver or fall back where it lacks them.
-- Done when: switching receiver paths preserves the authored Fresnel and
-  diffuse response while keeping the ordinary dielectric fast path.
-- Related: std.prism.gi.023, std.prism.gi.027
-
-### std.prism.shaders.068 — Match the packed UV sets at traced and raster hits
-
-- Evidence: `traceExtraUv` in `raytrace.glsl` reads UV1 and UV2 from the
-  first extra record and UV3 from the second. `appendTraceExtras` writes
-  UV0 and UV1 into the first record and UV2 into the second. A texture
-  bound to UV1 in raster shading therefore reads UV0 at the traced hit,
-  affecting color and alpha coverage. UV2 reads UV1 in the same way.
-- Next: align both sides of the extra-record layout and verify all four
-  sets with distinct coordinates, including masked albedo and emissive
-  lookups and a mesh without extra coordinates.
-- Done when: raster and traced hits select the same authored UV set and
-  preserve their texture transforms and vertex color.
-- Related: std.prism.materials.003, std.prism.gi.027
 
 ### std.prism.shaders.069 — Preserve small emissive triangles in the sampling table
 

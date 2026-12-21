@@ -34,6 +34,8 @@ private func appendTraceExtras(vertices: *Array!{TracedVertex}, geometry: Geomet
     var cursor = 0_u64
     for vertex in geometry.vertices
     {
+        // buildExtras starts at TEXCOORD_1. UV0 lives in the primary record
+        // and only supplies defaults for absent sets in this extra record.
         var uv: [3] Vector2 = [vertex.texCoord, vertex.texCoord, vertex.texCoord]
         for set in geometry.extraSets
         {

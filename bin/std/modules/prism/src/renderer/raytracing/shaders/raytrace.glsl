@@ -1133,6 +1133,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
             uint normalZ = uint(traceMaterial(s.material * TraceMaterialStride + 9u + TraceMapNormal * 2u).w);
             if (normalZ != 0u)
                 mapped.z = traceHitMap(normalZ, samplers.z, coords, s.material, flags, TraceMapNormal).r * 2.0 - 1.0;
+            // A two-channel map without a Z plane reads zero blue before remapping.
+            if (mapped.z == -1.0)
+                mapped.z = sqrt(max(1.0 - dot(mapped.xy, mapped.xy), 0.0));
             mapped.xy *= surface.z;
             vec3 tilted = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z;
             float length2 = dot(tilted, tilted);

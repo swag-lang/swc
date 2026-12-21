@@ -257,7 +257,7 @@ bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
         return false;
 
     // Octahedral normal, roughness and metallic on two bits, then the diffuse albedo: zero in
-    // alpha for an unlit or emissive surface.
+    // alpha for unlit or emissive surfaces, full alpha only for standard F0.
     vec4 shape       = texelFetch(prismTextures2D[nonuniformEXT(passExtra.y)], pixel, 0);
     vec4 reflectance = texelFetch(prismTextures2D[nonuniformEXT(passExtra.z)], pixel, 0);
     if (shape.w != 0.0 || reflectance.a != 1.0)

@@ -53,10 +53,11 @@ vec3 filtered(vec2 index, vec2 size, bool wide)
 {
     Kernel x = axis(index.x, size.x, wide);
     Kernel y = axis(index.y, size.y, wide);
-    int taps = wide ? 4 : 3;
+    ivec2 taps = ivec2(wide ? 3 : 2) + (ivec2(size) & 1);
+    taps = min(taps, ivec2(size));
     vec3 result = vec3(0.0);
-    for (int j = 0; j < taps; ++j)
-        for (int i = 0; i < taps; ++i)
+    for (int j = 0; j < taps.y; ++j)
+        for (int i = 0; i < taps.x; ++i)
             result += box(vec2(x.positions[i], y.positions[j])) * (x.weights[i] * y.weights[j]);
     return result;
 }

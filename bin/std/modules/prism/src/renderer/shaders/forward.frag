@@ -256,7 +256,11 @@ void main()
     vec3 albedo = m.baseColor.rgb * (1.0 - m.metallic) * (1.0 - m.f0Dielectric * m.specularWeight);
     albedo *= (1.0 - m.transmissionFactor) * (1.0 - m.diffuseTransmissionFactor);
     // Emissive hits need the previous frame's light, which includes their own emission.
-    reflectance = vec4(albedo, any(greaterThan(m.emissive, vec3(0.0))) ? 0.0 : 1.0);
+    // Reserve full alpha for the compact ReSTIR dielectric receiver. A
+    // different Fresnel term needs the material record, but still accepts probes.
+    bool standard = all(lessThanEqual(abs(m.f0Dielectric * m.specularWeight - 0.04), vec3(1e-6)));
+    float eligible = standard ? 1.0 : 254.0 / 255.0;
+    reflectance = vec4(albedo, any(greaterThan(m.emissive, vec3(0.0))) ? 0.0 : eligible);
 #endif
 #endif
 #ifdef GBUFFER_VISIBILITY

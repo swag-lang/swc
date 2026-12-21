@@ -1963,20 +1963,10 @@ internal impl Renderer
     mtd declareViewOutput(d: *ViewDraw) fail
     {
         let passes     = unwrap d.passes
-        let copyPass   = ref passes.copyPass
         let outputPass = ref passes.outputPass
         let recorders  = ref passes.recorders
         with let graph = ref .graph
         {
-            // The lit scene, kept for the next frame's screen-space rays.
-            if d.screenSpace and me.screenSpace.lit.isValid()
-            {
-                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, d.sceneColor)
-                litCopy.constants = copyPass.constants
-                litCopy.sampler   = copyPass.sampler
-                recorders.add(litCopy)
-            }
-
             // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
             if d.probeDebug != .None and d.probes.irradiance.isValid()
             {
@@ -2098,6 +2088,17 @@ internal impl Renderer
 
         let shading = profiler.beginJob("Declare forward shading pass", d.declaring)
         try .declareViewForward(ref d)
+        // Screen rays intersect opaque depth. Keep the matching radiance
+        // before camera-path films, overlays and inspection geometry.
+        if d.screenSpace and .screenSpace.lit.isValid()
+        {
+            let passes  = unwrap d.passes
+            let litCopy = .screenSpace.declareLitCopy(ref .graph, .copyPipeline, d.sceneColor)
+            litCopy.constants = passes.copyPass.constants
+            litCopy.sampler   = passes.copyPass.sampler
+            passes.recorders.add(litCopy)
+        }
+
         profiler.endJob(shading)
 
         let overlays = profiler.beginJob("Declare overlays", d.declaring)

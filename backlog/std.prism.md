@@ -7303,7 +7303,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
 - Done when: the shared path matches a repeatable reference at odd and even sizes and reduces
   median bloom GPU time on Sponza.
-- Related: std.prism.152
+- Related: std.prism.033
 
 ### std.prism.158 — Keep exact opaque hits in hardware for transparent visibility
 
@@ -7360,7 +7360,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   during receiver selection on software traversal and ray queries, including mirrored draws.
 - Done when: single-sided back faces neither take a receiver slot nor hide a visible receiver,
   while double-sided cards retain their expected visibility and panes retain their reflections.
-- Related: std.prism.028, std.prism.150
+- Related: std.prism.028
 
 ### std.prism.162 — Count each reused reflection ray once
 
@@ -7573,7 +7573,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   textures shared by materials with different cutoffs.
 - Done when: the Vulkan base level retains the authored coverage of the threshold
   fixture, and opaque color textures can still use the fast path.
-- Related: std.prism.024, std.prism.149
+- Related: std.prism.020, std.prism.024
 
 ### std.prism.177 — Keep narrow directional shadow disks from collapsing to a ray
 
@@ -7618,7 +7618,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   the marking pass in the stationary and moving Bistro views.
 - Done when: the mark buffers match and redundant page tests decrease without a
   frame-time regression at page or window boundaries.
-- Related: std.prism.100, std.prism.131, std.prism.155
+- Related: std.prism.100, std.prism.131
 
 ### std.prism.180 — Keep normals finite when skinning flattens a surface
 
@@ -7648,7 +7648,7 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   shading, and check both authored signs and the case where both transforms reflect.
 - Done when: the skin and instance transforms both contribute their orientation
   and the normal map tilts the two reference cards in the same direction.
-- Related: std.prism.025, std.prism.150, std.prism.180
+- Related: std.prism.020, std.prism.025, std.prism.180
 
 ### std.prism.182 — Keep occlusion mip selection consistent when maps are shared
 

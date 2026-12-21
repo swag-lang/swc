@@ -1093,7 +1093,10 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     vec3 areaVector = cross(traceTransformDirection(o0, o1, o2, b0.xyz - a0.xyz),
                             traceTransformDirection(o0, o1, o2, c0.xyz - a0.xyz));
     vec3 geometric = normalize(areaVector);
-    if (dot(geometric, normal) < 0.0)
+    // Match raster winding. A tilted shading normal must never flip
+    // the emitting side under shear.
+    bool mirrored = dot(cross(o0.xyz, o1.xyz), o2.xyz) < 0.0;
+    if (mirrored)
         geometric = -geometric;
 
     s.front = dot(geometric, rayDirection) < 0.0;
@@ -1148,7 +1151,6 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
             vec3 tangent   = normalize(traceTransformDirection(o0, o1, o2, objectTangent.xyz));
             tangent        = normalize(tangent - normal * dot(normal, tangent));
             // Reflection reverses the orientation of the tangent frame.
-            bool mirrored = dot(cross(o0.xyz, o1.xyz), o2.xyz) < 0.0;
             vec3 bitangent = cross(normal, tangent) * ((objectTangent.w < 0.0) != mirrored ? -1.0 : 1.0);
             vec3 mapped    = traceHitMap(textures.z, samplers.z, coords, s.material, flags, TraceMapNormal).xyz * 2.0 - 1.0;
             // BC5 and its filtered BC4 Z plane share the UV transform and ray footprint.
@@ -1344,22 +1346,28 @@ vec3 traceEmissiveOrigin(uint index, vec3 receiver)
 }
 
 // Returns the radiance an emissive triangle sends toward -`direction` at barycentrics `w`.
-vec3 traceEmissiveRadiance(uint index, vec3 w)
+vec3 traceEmissiveRadiance(uint index, vec3 w, bool testEndpoint)
 {
     uint material = floatBitsToUint(traceEmissive(index * 5u + 1u).w);
     vec4 emission = traceMaterialEmission(material);
     vec3 radiance = emission.rgb;
     uint flags = floatBitsToUint(emission.w);
     uint emissiveTexture = traceMaterialTextures(material).w;
-    if (emissiveTexture == 0u && (flags & TraceMaterialMasked) == 0u)
+    bool coverageNeeded = testEndpoint && (flags & TraceMaterialAlpha) != 0u;
+    if (emissiveTexture == 0u && !coverageNeeded)
         return radiance;
 
     uvec4 vertices = floatBitsToUint(traceEmissive(index * 5u + 3u));
-    if ((flags & TraceMaterialMasked) != 0u)
+    if (coverageNeeded)
     {
         vec2 coverage = traceAlphaCoverage(uvec4(0u, 0u, material, vertices.w), flags, vertices.xyz, w.yz);
-        if (coverage.x < coverage.y)
-            return vec3(0.0);
+        if ((flags & TraceMaterialMasked) != 0u)
+        {
+            if (coverage.x < coverage.y)
+                return vec3(0.0);
+        }
+        else
+            radiance *= clamp(coverage.x, 0.0, 1.0);
     }
     if (emissiveTexture != 0u)
     {
@@ -1462,7 +1470,7 @@ bool traceMeshVisible(vec3 position, vec3 geometric, vec3 delta)
     vec3  origin   = traceOffset(position, geometric, delta);
     vec3  ray      = delta - (origin - position);
     float distance = length(ray);
-    return distance <= 1e-6 || !traceAny(origin, ray / distance, distance * (1.0 - 1e-3));
+    return distance <= 1e-6 || !traceAny(origin, ray / distance, uintBitsToFloat(floatBitsToUint(distance) - 16u));
 }
 
 // Edge of the closed form of a polygon's irradiance, over 2 Pi, between two unit directions. The arc over
@@ -1490,7 +1498,7 @@ bool traceTriangleNear(uint light, vec3 geometric, vec3 a, vec3 ab, vec3 ac)
         return false;
     uint flags = floatBitsToUint(traceEmissive(light * 5u + 2u).w);
     uint material = floatBitsToUint(traceEmissive(light * 5u + 1u).w);
-    return (flags & TraceMaterialMasked) == 0u && traceMaterialTextures(material).w == 0u;
+    return (flags & TraceMaterialAlpha) == 0u && traceMaterialTextures(material).w == 0u;
 }
 
 // A clipped vertex can coincide with the receiver. Its zero direction contributes no arc.
@@ -1592,7 +1600,7 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
                        ? TracePi * traceTriangleLight(vec3(0), normal, a, a + ab, a + ac, area)
                        : receiver * source / square;
         geometry *= area / traceLightProbability(light);
-        vec3 value = traceEmissiveRadiance(light, weights) * geometry;
+        vec3 value = traceEmissiveRadiance(light, weights, true) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
         // Keep invalid proposals out of the resampling sum.
         if (!(weight > 0.0) || isinf(weight))

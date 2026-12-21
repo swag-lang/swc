@@ -267,17 +267,14 @@ Result ELFLinker::prepareLink(LinkJob& outJob)
     if (kind == Runtime::BuildCfgBackendKind::Executable && compiler.hasImportedStaticLinkInputs() &&
         compiler.cmdLine().command != CommandKind::Test && !compiler.buildCfg().backend.debugInfo && !compiler.importedNativeExecuted())
     {
-        // Preserve exactly the objects used by this link, including function-cache hits.
-        // One checksummed generation avoids mixing objects from interrupted publications.
-        ByteArray bytes;
-        if (buildRelinkCache(bytes, outJob.archiveMembers))
-        {
-            const fs::path path = outJob.buildDir / (Utf8(outJob.outputPath.filename()) + ".relink.elfcache").c_str();
-            outJob.incrementalObjects.push_back({.path = path, .bytes = std::move(bytes)});
-            outJob.incrementalLibraries.assign(libraries.begin(), libraries.end());
-        }
+        outJob.relinkCachePath = outJob.buildDir / (Utf8(outJob.outputPath.filename()) + ".relink.elfcache").c_str();
+        outJob.incrementalLibraries.assign(libraries.begin(), libraries.end());
     }
-    return prepareFunctionCache(outJob);
+    SWC_RESULT(prepareFunctionCache(outJob));
+
+    // The job owns every object it links or caches; the descriptions only keep their paths.
+    builder_->objectDescriptions = {};
+    return Result::Continue;
 }
 
 Result ELFLinker::prepareFunctionCache(LinkJob& job) const
@@ -352,6 +349,16 @@ Result ELFLinker::tryPrepareIncrementalLink(bool& outPrepared, LinkJob& outJob, 
 void ELFLinker::execute(LinkJob& job)
 {
     job.ok = executePrepared(job);
+    if (!job.ok || job.relinkCachePath.empty())
+        return;
+
+    // Preserve exactly the objects used by this link, including function-cache hits.
+    // One checksummed generation avoids mixing objects from interrupted publications.
+    ByteArray bytes;
+    if (buildRelinkCache(bytes, job.archiveMembers))
+        job.incrementalObjects.push_back({.path = job.relinkCachePath, .bytes = std::move(bytes)});
+    else
+        job.incrementalLibraries.clear();
 }
 
 SWC_END_NAMESPACE();

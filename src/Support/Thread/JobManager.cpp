@@ -5,6 +5,7 @@
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
 #include "Main/Stats.h"
+#include "Support/Memory/Allocator.h"
 #include "Support/Os/Os.h"
 #include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
@@ -871,6 +872,35 @@ void JobManager::shutdown() noexcept
     // They are not runnable; their rec_ remains set until they are woken and run to completion.
 }
 
+void JobManager::retireWorkers()
+{
+    // A worker cannot join itself.
+    SWC_ASSERT(threadManager_ != this || threadIndex_ >= configuredWorkerCount_);
+    std::vector<std::thread> retired;
+    {
+        const std::unique_lock lk(mtx_);
+        if (workers_.empty() || !accepting_)
+            return;
+        retiring_ = true;
+        retired.swap(workers_);
+        cv_.notify_all();
+    }
+
+    for (std::thread& t : retired)
+        t.join();
+
+    // A job enqueued while the workers drained found no thread to start.
+    {
+        const std::unique_lock lk(mtx_);
+        retiring_ = false;
+        growWorkersForLoadLocked();
+    }
+    cv_.notify_all();
+
+    // Freed pages of an exiting thread return to the arenas without being purged.
+    Allocator::releaseUnused();
+}
+
 void JobManager::pushReady(JobRecord* rec, JobPriority priority)
 {
 #if SWC_DEV_MODE
@@ -882,7 +912,7 @@ void JobManager::pushReady(JobRecord* rec, JobPriority priority)
 
 void JobManager::growWorkersForLoadLocked()
 {
-    if (singleThreaded_ || !accepting_)
+    if (singleThreaded_ || !accepting_ || retiring_)
         return;
 
     const size_t desiredWorkers = std::min<size_t>(configuredWorkerCount_, readyCount_ + activeWorkers_);
@@ -1024,8 +1054,8 @@ void JobManager::workerLoop()
     {
         // An idle worker leaves the CPU to jobs that can make progress. Completion
         // and the next dequeue share one lock acquisition while work remains ready.
-        cv_.wait(lk, [this] { return readyCount_ != 0 || !accepting_; });
-        if (isDrainedLocked())
+        cv_.wait(lk, [this] { return readyCount_ != 0 || !accepting_ || retiring_; });
+        if (isDrainedLocked() || (retiring_ && readyCount_ == 0))
             return;
 
         JobRecord* rec = popReadyLocked();

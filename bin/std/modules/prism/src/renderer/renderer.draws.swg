@@ -191,6 +191,7 @@ internal impl Renderer
                not transparent and
                not deformed and
                not fading and
+               cellFade == 0 and
                level != NoLevel and
                .meshLevels[level].indexCount <= MeshClusterTable.MaxIndices
             {

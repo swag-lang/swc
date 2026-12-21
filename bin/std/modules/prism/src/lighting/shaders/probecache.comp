@@ -2,7 +2,7 @@
 
 layout(local_size_x = 64, local_size_y = 1) in;
 
-void main()
+void collectProbe()
 {
     // The probes of the schedule that trace every ray come first, then those that trace their
     // fixed rays only (`probecommon.glsl`).
@@ -36,5 +36,13 @@ void main()
 
     vec3 origin = probePosition(probe, grid);
     vec3 point  = origin + probeRayDirection(probe, rayIndex) * result.w;
-    radianceCacheUpdate(probePushCache, radianceCacheCell(point), result.rgb);
+    cacheHit = true;
+    cacheCell = radianceCacheCell(point);
+    cacheLight = result.rgb;
+}
+
+void main()
+{
+    collectProbe();
+    radianceCachePublish(probePushCache);
 }

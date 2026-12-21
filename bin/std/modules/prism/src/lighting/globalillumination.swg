@@ -47,7 +47,7 @@ struct GlobalIllumination
     passes:          [6] ProbePass
     debug:           ProbeDebug     // The debug view of the settings.
     active:          bool           // Whether the shading of the frame reads the probes.
-    lightingHash:    u64            // Hash of the lights, the environment and the intensity of the last frame.
+    lightingHash:    u64            // Hash of the lights, environment and geometry of the last frame.
     lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
     gridFrame:       u32            // Last frame that introduced a new cascade layout.
     lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
@@ -503,8 +503,7 @@ impl GlobalIllumination
         .constants.schedule[1] = .placementFrame
         .constants.schedule[2] = cast(u32, directMesh or scene.frame.counts[0] == 0)
         .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)
-        let intensity = Swag.makeSlice(cast([*] const u8, ref .constants.params[2]), #sizeof(f32))
-        let hash      = Hash.xxHash64(intensity, Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh))))))
+        let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
         let since     = .volume.frame - Math.min(.lightingFrame, .volume.frame)
         if .lightingKnown and hash != .lightingHash
         {

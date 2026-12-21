@@ -96,22 +96,29 @@ float worldGatherPrior(vec3 position, vec3 normal, out uint index)
     uint key = worldGatherKey(normal);
     worldGatherLookup(coordinate, key, position, normal, index, weight);
 
-    // Probe the closest cell across each boundary so motion across cell edges does not lose the cache.
-    vec3 cell = fract(position / WorldGatherCell);
-    ivec3 direction = ivec3(sign(cell - 0.5));
-    if (weight < 0.95)
+    // A compatible point may lie on either side of a cell midpoint.
+    // Visit each intersecting cell at most once. Its closest point and
+    // projected half extent bound the two spatial support factors.
+    if (weight >= 1.0)
+        return weight;
+    vec3 local = position - vec3(coordinate) * WorldGatherCell;
+    ivec3 lo = ivec3(floor((local - 0.27) / WorldGatherCell));
+    ivec3 hi = ivec3(floor((local + 0.27) / WorldGatherCell));
+    float planeRadius = dot(abs(normal), vec3(0.5 * WorldGatherCell));
+    for (int z = lo.z; z <= hi.z; ++z)
+    for (int y = lo.y; y <= hi.y; ++y)
+    for (int x = lo.x; x <= hi.x; ++x)
     {
-        worldGatherLookup(coordinate + ivec3(direction.x, 0, 0), key, position, normal, index, weight);
-        worldGatherLookup(coordinate + ivec3(0, direction.y, 0), key, position, normal, index, weight);
-        worldGatherLookup(coordinate + ivec3(0, 0, direction.z), key, position, normal, index, weight);
-    }
-    if (weight < 0.95)
-    {
-        // At an edge or a corner the closest sample can lie across two or three faces.
-        worldGatherLookup(coordinate + ivec3(direction.xy, 0), key, position, normal, index, weight);
-        worldGatherLookup(coordinate + ivec3(direction.x, 0, direction.z), key, position, normal, index, weight);
-        worldGatherLookup(coordinate + ivec3(0, direction.yz), key, position, normal, index, weight);
-        worldGatherLookup(coordinate + direction, key, position, normal, index, weight);
+        ivec3 offset = ivec3(x, y, z);
+        if (all(equal(offset, ivec3(0))))
+            continue;
+        vec3 delta = (vec3(offset) + 0.5) * WorldGatherCell - local;
+        vec3 nearest = max(abs(delta) - 0.5 * WorldGatherCell, vec3(0.0));
+        float plane = abs(dot(delta, normal)) - planeRadius;
+        float bound = (1.0 - smoothstep(0.018, 0.065, plane)) *
+                      (1.0 - smoothstep(0.09, 0.27, length(nearest)));
+        if (bound > weight)
+            worldGatherLookup(coordinate + offset, key, position, normal, index, weight);
     }
 
     return weight;

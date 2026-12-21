@@ -1982,6 +1982,7 @@ private impl RayScene
         let material = .materials[record.material]
         let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
         let emission = .emission[primitive].toSlice()
+        let mirrored = transform.determinant() < 0
         let first    = .lights.count
         .lights.resize(first + record.triangleCount)
         .lightWeights.resize(first + record.triangleCount)
@@ -1999,10 +2000,9 @@ private impl RayScene
             var b        = transform.transformDirection(vb.position - va.position)
             var c        = transform.transformDirection(vc.position - va.position)
 
-            // The front of the light is the side its vertex normals face.
-            let cross  = b.cross(c)
-            let normal = transform.transformDirection(va.normal + vb.normal + vc.normal)
-            if cross.dot(normal) < 0
+            // The rasterizer reverses front winding for a mirrored instance.
+            let cross = b.cross(c)
+            if mirrored
             {
                 let swapped = b
                 b = c

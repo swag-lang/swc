@@ -231,7 +231,7 @@ void main()
     // The rays of the next frame count their claims on the other side.
     if (claim == 0u)
     {
-        if ((passExtra.z & 1u) == 0u)
+        if ((passExtra.w & 2u) == 0u)
             gatherCell(GatherCells).y = 0u;
         else
             gatherCell(GatherCells).x = 0u;

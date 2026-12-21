@@ -2537,104 +2537,57 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   limits and every scheduled probe completes without starvation.
 - Related: std.prism.gi.033, std.prism.gi.046
 
-### std.prism.gi.049 — Age directional gather history on the lighting clock
-
-- Evidence: `worldgather.glsl` compares the age of an entry measured in
-  screen-space frames with the age of a lighting edit measured in GI
-  frames. With screen-space passes disabled, GI can advance without
-  advancing the cache clock. After a light edit and five such frames,
-  a pre-edit cache entry can be one screen-space frame old and still
-  guide rays on reactivation.
-- Next: warm the cache, disable screen-space lighting while GI continues,
-  swap the dominant light direction and re-enable it. Use a shared
-  frame or edit epoch for cache publication and validity.
-- Done when: pre-edit entries do not guide rays after reactivation and
-  unchanged scenes still reuse valid directional observations.
-- Related: std.prism.gi.029, std.prism.gi.034
-
 ### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
 
-- Evidence: `ProbeFocus` selects the median of CPU visibility rays
-  to place the fine cascade. Its triangle test ignores alpha masking.
-  A front quad with alpha zero and a positive cutoff can therefore
-  capture all 25 focus rays even though the opaque view sees a wall
-  farther away.
-- Next: compare focus depth and fine-grid coverage with the quad removed
-  and with masked-out and surviving alpha controls. Apply the known
-  material cutoff for factor-only masks, and compare textured masks
-  against a focus signal that respects visible depth.
+- Next: factor-only and vertex-alpha holes are rejected by the CPU
+  rays. Compare a masked card whose texture alone cuts it out against
+  a focus signal from the rendered depth, without a synchronous readback.
 - Done when: a fully clipped quad does not change the focus or fine
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.051 — Keep near-light blockers on indirect shadow rays
+### std.prism.gi.061 — Keep screen diffuse rays from borrowing the opposite face's light
 
-- Evidence: `probeLightVisibility` and `traceMeshVisible` remove
-  0.1 percent of the shadow segment at the light end. At 20 meters,
-  a blocker one centimeter before the source lies in the omitted
-  two centimeters and the receiving bounce gets unshadowed light.
-- Next: place a blocker just before and just behind a punctual source
-  and a sampled emitter at several distances. Keep the precision
-  allowance local to the emitter or exclude its own hit explicitly.
-- Done when: distinct blockers remain visible to the shadow query up
-  to the light, and a sampled emitter does not shadow itself.
-- Related: std.prism.gi.021, std.prism.gi.023, std.prism.gi.027
+- Evidence: the diffuse path in `trace.comp` disables the
+  hierarchical trace's hit-normal test. Its resolve can then use
+  camera-side radiance or probe irradiance for a ray that reached
+  the opposite side. A bright front face can illuminate a receiver
+  behind a two-sided card through its dark back face.
+- Next: compare a receiver behind the card against a front-side
+  control and traced diffuse lighting, with and without probes.
+  Preserve the card's visibility blocking while rejecting
+  incompatible radiance from the stored side.
+- Done when: screened bounce depends on the face that the ray
+  reaches, and the card still blocks the surfaces behind it.
+- Related: std.prism.gi.027, std.prism.gi.039
 
-### std.prism.gi.052 — Apply probe intensity outside the bounce recurrence
+### std.prism.gi.062 — Shorten stable reflection history on lighting edits
 
-- Evidence: `gatherProbeLobes` scales the irradiance by the configured
-  intensity, and `probetrace.comp` uses that scaled result when
-  storing the next bounce. In a fully covered diffuse space, a net
-  bounce coefficient of 0.6 becomes 0.9 at intensity 1.5. The settled
-  light then changes by 6 times after the visible gain, instead of
-  the requested factor of 1.5.
-- Next: compare atlas values and pre-tone shading at intensity 0.5,
-  1 and 1.5 in a sealed diffuse room. Keep propagation in physical
-  units, including cache consumers and producers, and apply gain
-  when shading from the result.
-- Done when: changing the gain scales the visible probe contribution
-  without changing converged atlas energy or restarting its history.
-- Related: std.prism.gi.001, std.prism.gi.026, std.prism.gi.047
+- Evidence: a stationary broad lobe in `temporal.comp` can reach
+  a 64-frame history with no radiance clip and valid depths.
+  Turning off a light without changing coverage then leaves
+  about 49 percent of its old reflection after 45 frames.
+  Only the surface-gather variant limits history by edit age.
+- Next: switch a lamp off on a reflected target while the camera
+  and geometry stay fixed. Compare screen and traced reflections
+  and use bounded edit-aware response without shortening settled
+  history for static lighting.
+- Done when: a reflected light edit settles promptly in both
+  paths while steady-scene noise stays within its current range.
+- Related: std.prism.gi.006, std.prism.gi.024, std.prism.gi.034
 
-### std.prism.gi.053 — Expire obsolete entries in the experimental radiance cache
+### std.prism.gi.063 — Weight reflection history by accepted reprojection support
 
-- Evidence: `radiancecache.glsl` can add to an existing cell or insert
-  into an empty slot, but stores no age or edit revision. A new cell
-  cannot enter a probe window occupied by old cells, and a returning
-  receiver can use a cached value from before a light edit in place
-  of newer probe lighting.
-- Next: traverse more distinct cells than the cache can retain, then
-  edit a light and return to an earlier cell. Add bounded replacement
-  and tie entry validity to the lighting or geometry revision.
-- Done when: new cells obtain cache entries after a long traversal and
-  obsolete radiance cannot replace refreshed probes after an edit.
-- Related: std.prism.gi.004, std.prism.gi.029, std.prism.gi.030
-
-### std.prism.gi.054 — Reset the surface gather claim count when a pass is skipped
-
-- Evidence: screen-space frames advance the parity used by the
-  gather claim queue, but only the refresh dispatch clears the
-  opposite parity. If the gather writes 20,000 claims in frame 10,
-  skips frame 11 and resumes in frame 12, stale claims occupy the
-  start of the queue. Their frame check rejects them, leaving only
-  12,768 of the 32,768 slots available for new work.
-- Next: exercise an active, disabled and active gather sequence
-  while screen-space lighting stays on. Reset the live count before
-  tracing or track claim parity independently of screen-frame age.
-- Done when: the first new claim starts at zero and the full refresh
-  budget is available on resume and during repeated toggles.
-- Related: std.prism.gi.029, std.prism.gi.049
-
-### std.prism.gi.055 — Initialize gather cells before publishing their keys
-
-- Evidence: `gatherCellFind` publishes a new key before initializing
-  the cell's age and count. Another ray can see that key and claim
-  the cell using the old state. The initializer can then overwrite
-  its claim stamp and append a second claim. Both records pass the
-  refresh shader's frame and key checks.
-- Next: stress simultaneous first hits on one cell, including reuse
-  of an expired slot. Give the initializer exclusive ownership until
-  the key and metadata are ready for claims.
-- Done when: at most one claim per cell and frame reaches the refresh
-  pass and recycled cells cannot expose metadata from their old keys.
-- Related: std.prism.gi.029, std.prism.gi.054
+- Evidence: `surfaceHistory` normalizes age by the weight of the
+  accepted depth taps. The shared reflection filter then accepts
+  any support of at least 0.25 and blends using the full normalized
+  age. One tap with weight 0.251 and age 64 can supply 63/64 of
+  the result on a broad, otherwise well-supported reflection.
+- Next: sweep accepted weights through the threshold on a moving
+  silhouette, and vary reflected radiance while keeping coverage
+  and current support comparable. Limit inherited confidence
+  according to the surviving footprint.
+- Done when: weak support cannot have the weight of a complete
+  footprint and small support changes do not switch abruptly
+  from near-full history to none.
+- Related: std.prism.gi.006, std.prism.gi.024, std.prism.gi.044

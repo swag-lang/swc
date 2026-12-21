@@ -777,7 +777,7 @@ private impl Renderer
                     let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodDepth, .lodPixels, 1)
 
                     // The GPU cuts for the undeformed instances; the others draw their cut here.
-                    if view.seen and onGpu and not world.isDeformed(item.instance)
+                    if view.seen and onGpu and world.cellFades[item.instance] == 0 and not world.isDeformed(item.instance)
                     {
                         if not .queueClusterCut(world, deref item, viewProjection, index, view.scale)
                         {

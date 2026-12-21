@@ -763,3 +763,45 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
         }
     }
 }
+
+// A replacement in the same slot must neither keep the old level in the
+// hysteresis band nor continue its crossfade.
+#test
+{
+    let levels = fadeLevels()
+    let slice  = levels[0 until 4]
+    var fades: LevelFades
+    fades.duration = 4
+    fades.unit     = .Frames
+    fades.hysteresis = 0.25
+    fades.beginFrame()
+    discard fades.advance(1, slice, 0, 10, 1, 1)
+    fades.beginFrame()
+    let fresh = fades.advance(1, slice, 0, 5.5, 1, 2)
+    Swag.require(fresh.level == 3 and fresh.next == NoLevel)
+    fades.beginFrame()
+    discard fades.advance(1, slice, 0, 10, 1, 2)
+    fades.beginFrame()
+    let replaced = fades.advance(1, slice, 0, 5.5, 1, 3)
+    Swag.require(replaced.level == 3 and replaced.next == NoLevel)
+}
+
+#test
+{
+    let large = 1.8446744e19_f32
+    let tiny  = 2.3283064e-10_f32
+    Swag.require(largestScale(Matrix4x4.createScale({large, tiny, tiny})) == large)
+    Swag.require(largestScale(Matrix4x4.createScale({tiny, tiny, tiny})) == tiny)
+    var bounds: Bounds
+    bounds.add({1000000, 0, 0})
+    bounds.add({1000000.0625, 1, 1})
+    let box = WorldBox.from(bounds).transformed(Matrix4x4.createTranslation({-1000000, 0, 0}))
+    Swag.require(box.center.x + box.extent.x >= 0.0625 and box.center.x - box.extent.x <= 0)
+
+    var model = Matrix4x4.createScale({1.035, 1, 1})
+    model.m[3, 0] = -1034999.9375
+    bounds.add({999999.9375, 0, 0})
+    let thin = WorldBox.from(bounds).transformed(model)
+    Swag.require(thin.center.x + thin.extent.x >= model.transformPoint(bounds.max).x)
+    Swag.require(thin.center.x - thin.extent.x <= model.transformPoint(bounds.min).x)
+}

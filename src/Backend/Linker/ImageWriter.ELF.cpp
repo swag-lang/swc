@@ -1566,10 +1566,10 @@ namespace
                     const std::string& provider = target.reference.file->soname;
                     if (std::ranges::find(needed_, provider) == needed_.end())
                         needed_.push_back(provider);
-                    const std::string& version = target.reference.symbol().version;
+                    const std::string_view version = target.reference.symbol().version;
                     if (!version.empty())
                     {
-                        const auto [entry, inserted] = versions_.try_emplace({provider, version}, static_cast<uint16_t>(versions_.size() + 2));
+                        const auto [entry, inserted] = versions_.try_emplace({provider, std::string(version)}, static_cast<uint16_t>(versions_.size() + 2));
                         SWC_UNUSED(inserted);
                         target.version = entry->second;
                     }
@@ -2124,11 +2124,14 @@ namespace
         appendProgram(image, 0x6474e552, 4, relro.begin, base_ + relro.begin, relro.end - relro.begin, relro.memoryEnd - relro.begin, 1);
         SWC_ASSERT(image.size() == 64 + size_t{phCount} * 56);
         image.resize(fileEnd_);
+        // Release each section once the image holds it, so the merged contents and the image
+        // never both exist in full.
         for (size_t index = 1; index < sections_.size(); ++index)
         {
-            const OutputSection& output = sections_[index];
+            OutputSection& output = sections_[index];
             if (output.type != ELF::SHT_NOBITS && !output.bytes.empty())
                 std::memcpy(image.data() + output.offset, output.bytes.data(), output.bytes.size());
+            output.bytes = ByteArray{};
         }
         image.resize(image.size() + 64); // Mandatory null section.
         for (size_t index = 1; index < sections_.size(); ++index)

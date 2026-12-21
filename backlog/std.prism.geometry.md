@@ -759,17 +759,77 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   the same mesh can return to cluster draws after recovery.
 - Related: std.prism.geometry.006, std.prism.streaming.013
 
-### std.prism.geometry.015 — Keep finite affine stretch bounds across the float range
+### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
-- Evidence: `largestScale` and `lodStretch` square FP32 axis
-  components before forming the bound. An orthogonal transform with
-  scales 2^64, 2^-32 and 2^-32 has determinant one and a finite
-  stretch of 2^64, but its longest axis squared overflows. A level
-  error of 2^-60 should then give a world offset of 16 instead of
-  infinity.
-- Next: normalize the axes before forming the squared bound and
-  rescale the result. Compare host and shader estimates across
-  large, small, orthogonal and sheared transforms.
-- Done when: representable stretch and caster offsets stay finite
-  and ordinary affine bounds remain conservative on both paths.
-- Related: std.prism.geometry.006, std.prism.geometry.007
+- Evidence: `InstanceTree` measures refit quality only by the sum of
+  leaf areas. Moving a compact leaf to the other side of a scene
+  need not enlarge that leaf, but its parent can now span the view.
+  The GPU then descends an otherwise irrelevant branch without
+  triggering the rebuild threshold.
+- Next: move a 64-slot leaf across a scene with two large branches.
+  Compare a rebuild metric that includes internal area or overlap
+  against the existing metric using the GPU node-test counters.
+- Done when: visibility agrees with the refit-only path and traversal
+  plus rebuild work drops on the moved-leaf case without regressing
+  ordinary clustered motion.
+- Related: std.prism.geometry.007
+
+### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted
+
+- Evidence: camera culling can reuse a previous `ClusterSeedSet`
+  after a streaming admission drops a root page. That seed set
+  excludes the instance from CPU draws. The later GPU cut omits
+  its no-longer-resident root and does not create its classic
+  fallback bucket, so a visible mesh can disappear for the
+  transition frame despite a drawable classic proxy.
+- Next: evict a complete root between two frames at a fixed
+  camera. Check seed validity before excluding CPU draws, or
+  retain a classic fallback for seeds whose roots left.
+- Done when: coverage stays continuous through root eviction and
+  re-admission, including overlapped frames and shadow casters.
+- Related: std.prism.geometry.006, std.prism.streaming.014
+
+### std.prism.geometry.022 — Pick the mirrored placements of the requested frame
+
+- Evidence: `View.requestPick` can name a retained presented
+  frame. `ViewPublisher` keeps its camera and animation players,
+  while `pickRenderedFrame` queries the current mirrored world.
+  A front instance that moved away after that frame can therefore
+  return the rear instance under the old frame's serial.
+- Next: retain or identify the placement snapshot used by the
+  selected frame. Test a moved instance and a handoff detach
+  between presentation and a deferred pick of the old serial.
+- Done when: picks use the selected frame's placements, or report
+  unavailable when that snapshot can no longer be replayed.
+- Related: std.prism.geometry.006, std.prism.streaming.012
+
+### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
+
+- Evidence: a tiled pick of a retained frame uploads that frame's
+  joints through the same `uploadFrame` that rotates current and
+  previous deformation arrays for normal rendering. Draw poses
+  at joint translations 0 and 1, pick the first frame, then draw
+  at 2. Motion is measured from the picked pose at 0 instead of
+  from the previously rendered pose at 1.
+- Next: use a pick-scoped palette upload or keep auxiliary uploads
+  out of the render history rotation. Compare G-buffer motion
+  across the same animation with and without a tiled pick.
+- Done when: picking an older pose gives the correct hit without
+  changing the next rendered frame's deformation motion.
+- Related: std.prism.geometry.022, std.prism.gi.028
+
+### std.prism.geometry.024 — Reject previous deformation from a reused instance slot
+
+- Evidence: `Deformation.captured` uses the previous palette when
+  the total array length matches. A reused slot can retain its
+  range and receive a new pose without changing that length.
+  The model transform checks the instance generation, but the
+  G-buffer still reads the previous occupant's joints or morph
+  weights for the new instance.
+- Next: reuse a deformed slot between frames with a stationary
+  replacement and a different pose in the same range. Compare
+  motion against a new-slot control and validate the instance
+  generation and layout of previous pose reads.
+- Done when: a replacement starts with its current deformation
+  as previous, and continuing instances retain valid pose motion.
+- Related: std.prism.geometry.001, std.prism.gi.028

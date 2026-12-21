@@ -139,6 +139,13 @@ using Core, Core.Math
     scene.materials[0].flags = RayScene.DoubleSidedFlag
     let against = ProbeFocus.measure(ref scene, projection)
     Swag.require(Math.abs(against.center.z + 0.5) < 0.001)
+
+    scene.materials[0].flags |= RayScene.MaskedFlag
+    scene.materials[0].alphaCutoff  = 0.5
+    scene.materials[0].baseColor.w = 0
+    Swag.require(ProbeFocus.measure(ref scene, projection).width == 0)
+    scene.materials[0].baseColor.w = 0.5
+    Swag.require(Math.abs(ProbeFocus.measure(ref scene, projection).center.z + 0.5) < 0.001)
 }
 
 // In a small room, adding an emitter changes the camera grid even at a fixed view.

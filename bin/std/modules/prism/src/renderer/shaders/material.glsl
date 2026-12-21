@@ -296,12 +296,18 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slo
 // forward pass difference both pixels of a pair from the even one to the odd one.
 #define resolveQuadStep vec2((int(gl_FragCoord.x) & 1) == 0 ? 1.0 : -1.0, (int(gl_FragCoord.y) & 1) == 0 ? 1.0 : -1.0)
 
-// Returns the normal the map `map` tilts the frame of `m` to one pixel step `offset` away from
-// `uv`, where the quad derivatives of the forward pass would have read it.
-#define resolveMapNormal(map, uv, offset, slot, scale, m) \
-    resolveTiltedNormal(decodeNormalMap(lobeTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, m.t, m.b, m.ng)
-vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
+// Build the neighboring frame from the same triangle as the center,
+// even where another primitive occupies the neighboring pixel.
+#define resolveMapNormal(map, uv, offset, slot, scale, ng, tangent) \
+    resolveTiltedNormal(decodeNormalMap(lobeTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, ng, tangent)
+vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 ng, vec4 tangent)
 {
+    vec3 t = tangent.xyz - ng * dot(ng, tangent.xyz);
+    float t2 = dot(t, t);
+    if (t2 <= 1e-12)
+        return ng;
+    t *= (resolveFrontFacing ? 1.0 : -1.0) * inversesqrt(t2);
+    vec3 b = cross(ng, t) * (tangent.w < 0.0 ? -1.0 : 1.0) * (resolveFrontFacing ? 1.0 : -1.0);
     float unused;
     return tiltNormal(mapped, scale, t, b, ng, unused);
 }
@@ -313,8 +319,8 @@ vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
 float filteredRoughness(vec3 n, float roughness, float slopeVariance)
 {
 #ifdef PASS_VISIBILITY_RESOLVE
-    vec3  dx       = resolveNormalDx + resolveMapNormalDx;
-    vec3  dy       = resolveNormalDy + resolveMapNormalDy;
+    vec3  dx       = resolveNormalDx;
+    vec3  dy       = resolveNormalDy;
 #else
     vec3  dx       = dFdx(n);
     vec3  dy       = dFdy(n);
@@ -362,6 +368,17 @@ MaterialInfo evaluateMaterial(Surface s)
         m.b  = -m.b;
     }
 
+#ifdef PASS_VISIBILITY_RESOLVE
+#ifdef FLAT_NORMALS
+    vec3 nx = m.ng;
+    vec3 ny = m.ng;
+#else
+    vec3 nx = dot(resolveNormalX, resolveNormalX) > 1e-12 ? normalize(resolveNormalX) * (s.frontFacing ? 1.0 : -1.0) : m.ng;
+    vec3 ny = dot(resolveNormalY, resolveNormalY) > 1e-12 ? normalize(resolveNormalY) * (s.frontFacing ? 1.0 : -1.0) : m.ng;
+#endif
+    resolveNormalDx = resolveQuadStep.x * (nx - m.ng);
+    resolveNormalDy = resolveQuadStep.y * (ny - m.ng);
+#endif
     m.n = m.ng;
     float normalVariance = 0.0;
 #ifdef HAS_NORMAL_MAP
@@ -371,8 +388,8 @@ MaterialInfo evaluateMaterial(Surface s)
         vec3 mapped = decodeNormalMap(lobeTexture(normalMap, uv).rgb, uv, SlotNormal);
         m.n = tiltNormal(mapped, matSurface.z, m.t, m.b, m.ng, normalVariance);
 #ifdef PASS_VISIBILITY_RESOLVE
-        resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(normalMap, uv, resolveQuadStep.x * resolveUvDx, SlotNormal, matSurface.z, m) - m.n);
-        resolveMapNormalDy = resolveQuadStep.y * (resolveMapNormal(normalMap, uv, resolveQuadStep.y * resolveUvDy, SlotNormal, matSurface.z, m) - m.n);
+        resolveNormalDx = resolveQuadStep.x * (resolveMapNormal(normalMap, uv, resolveQuadStep.x * resolveUvDx, SlotNormal, matSurface.z, nx, resolveTangentX) - m.n);
+        resolveNormalDy = resolveQuadStep.y * (resolveMapNormal(normalMap, uv, resolveQuadStep.y * resolveUvDy, SlotNormal, matSurface.z, ny, resolveTangentY) - m.n);
 #endif
     }
 #endif
@@ -448,8 +465,8 @@ MaterialInfo evaluateMaterial(Surface s)
     m.clearcoatRoughness *= lobeTexture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
 #endif
 #ifdef PASS_VISIBILITY_RESOLVE
-    resolveMapNormalDx = vec3(0.0);
-    resolveMapNormalDy = vec3(0.0);
+    resolveNormalDx = resolveQuadStep.x * (nx - m.ng);
+    resolveNormalDy = resolveQuadStep.y * (ny - m.ng);
 #endif
 #ifdef HAS_CLEARCOAT_NORMAL_MAP
     if (hasFrame)
@@ -458,8 +475,8 @@ MaterialInfo evaluateMaterial(Surface s)
         vec3 mapped = decodeNormalMap(lobeTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
         m.clearcoatNormal = tiltNormal(mapped, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
 #ifdef PASS_VISIBILITY_RESOLVE
-        resolveMapNormalDx = resolveQuadStep.x * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.x * resolveUvDx, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
-        resolveMapNormalDy = resolveQuadStep.y * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.y * resolveUvDy, SlotClearcoatNormal, matClearcoat.z, m) - m.clearcoatNormal);
+        resolveNormalDx = resolveQuadStep.x * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.x * resolveUvDx, SlotClearcoatNormal, matClearcoat.z, nx, resolveTangentX) - m.clearcoatNormal);
+        resolveNormalDy = resolveQuadStep.y * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.y * resolveUvDy, SlotClearcoatNormal, matClearcoat.z, ny, resolveTangentY) - m.clearcoatNormal);
 #endif
     }
 #endif

@@ -822,13 +822,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
-- Evidence: `facesAway` inverts the same model matrix and
-  transforms the same eye or orthographic direction for each
-  eligible cluster. The emit dispatch visits multiple cluster
-  groups with the same resolved instance and view.
-- Next: compute the local cone input once per resolved view when
-  cone tests are active. Profile the emit dispatch on dense,
-  opaque single-sided geometry.
+- Evidence: setup now transforms the local view once per eligible
+  view. On Windows the cone fixture omits seven of fourteen
+  visible clusters with identical CPU and GPU pixels.
+- Next: time setup and emit together on dense single-sided geometry.
+  Include reflected, sheared and orthographic controls.
 - Done when: culling and draw output match for perspective,
   orthographic, reflected and sheared instances, with a measured
   reduction in the cone test work.
@@ -864,36 +862,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   range and shared cluster boundaries still decode consistently.
 - Related: std.prism.geometry.010, std.prism.geometry.012
 
-### std.prism.geometry.029 — Select the finest resident geometry when the LOD tolerance is zero
-
-- Evidence: the zero tolerance promises the finest level.
-  The CPU and GPU cluster cuts require positive projected
-  error to refine. The classic CPU chooser also accepts coarser
-  resident levels whose projected error is zero. A coplanar
-  simplification can therefore remove distinct vertex colors
-  or UVs at zero measured position error.
-- Next: use a coplanar fan with non-affine vertex color and two
-  resident zero-error levels. Give zero tolerance an explicit
-  finest-resident rule for both classic draws and visible cluster
-  cuts, with positive request priority for missing refinement.
-- Done when: classic and cluster paths draw the original at
-  zero tolerance when resident, including with HZB occlusion.
-- Related: std.prism.geometry.006, std.prism.geometry.028
-
-### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
-
-- Evidence: `recordOcclusion` dispatches over test capacity on
-  X alone. At 9,000 placements of a 480-cluster mesh, capacity
-  alone requests 67,500 groups, past Vulkan's guaranteed 65,535.
-  The reset and GPU-generated traversal and convergence dispatches
-  also use one axis.
-- Next: split long dispatches across dimensions and linearize
-  shader indices. Cover direct and indirect passes at and above
-  the device limit, including a large post-occlusion convergence.
-- Done when: dispatches respect the device limits and visit each
-  entry once with the same cut and visibility results.
-- Related: std.prism.geometry.006, std.prism.gi.048
-
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 
 - Evidence: the HLOD builder normalizes transformed normals
@@ -907,22 +875,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: equivalent proxy and detailed surfaces produce matching
   normals and normal-mapped shading within the encoding tolerance.
 - Related: std.prism.geometry.003, std.prism.geometry.027
-
-### std.prism.geometry.032 — Match visibility-resolve roughness to the shaded normal derivatives
-
-- Evidence: the visibility resolve differentiates smoothed
-  vertex normals even when the fragment shades a flat face.
-  For normal maps it samples the adjoining pixel's UV in the
-  center pixel's tangent frame, so it misses variance when the
-  frame rotates and the texel stays the same. Both affect
-  roughness filtering, including the clearcoat lobe.
-- Next: reconstruct the neighboring shaded normal with the
-  face and tangent frame that apply there. Compare an untextured
-  flat face and a uniform tilted normal map over varying tangents
-  with the ordinary forward path.
-- Done when: both paths give matching roughness in face interiors,
-  including base and clearcoat normal maps.
-- Related: std.prism.geometry.001, std.prism.geometry.008
 
 ### std.prism.geometry.033 — Preserve deformation motion across cameras in a view batch
 
@@ -979,3 +931,51 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the fallback follows the configured hysteresis
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
+
+### std.prism.geometry.038 — Refresh a node's pose after removing its first placement
+
+- Evidence: a node extracted into several placements exposes
+  each instance handle. The deformation refresh exits when handle
+  zero is gone, even if later placements remain alive. Moving a
+  joint then leaves the surviving placements on their old pose
+  and bounds.
+- Next: remove the first of two placements of a skinned node,
+  move a joint on a separate node and call `RenderWorld.refresh`.
+  Build the shared palette from a live placement and copy it by
+  slot identity.
+- Done when: all surviving placements receive current joint and
+  morph data and bounds after any one placement is removed.
+- Related: std.prism.geometry.024
+
+### std.prism.geometry.039 — Include rigid primitives in partly skinned mesh bounds
+
+- Evidence: a mesh is treated as skinned if any primitive has
+  joint influences. Rigid primitives still draw in mesh space.
+  The rig's tight boxes cover only influenced vertices, and
+  extracted-node refresh only unions the joint-transformed
+  boxes. A joint moving far away can leave a rigid primitive
+  outside the mesh's culling box.
+- Next: build a mesh with a rigid triangle in the camera and a
+  skinned triangle on a joint that moves out of view. Check both
+  rig evaluation and extracted-node refresh. Union the rigid
+  part's bounds, including its morphs when present.
+- Done when: each path keeps the rigid triangle visible and
+  retains conservative bounds for the animated part.
+- Related: std.prism.geometry.024
+
+### std.prism.geometry.040 — Publish deformation changes only when the pose or bounds move
+
+- Evidence: extracted-node refresh revisits every deformed node
+  after a light-only edit. Rewriting the same joint columns,
+  morphs or bounds logs instance changes, which can copy palettes
+  and invalidate static shadow pages. A genuinely moving skin
+  with no morphs can also stay in the static shadow layer because
+  refresh writes its joint columns without marking motion.
+- Next: compare change-log entries, handoff bytes and virtual shadow
+  pages after moving only a light and after animating only a
+  joint. Share change and motion detection with rig evaluation
+  and cover a pose change that preserves the local bounds.
+- Done when: a stable pose adds no deformation work downstream,
+  and a moving skin updates the dynamic shadow layer even when
+  its bounds stay equal.
+- Related: std.prism.geometry.033, std.prism.shadows.006

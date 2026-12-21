@@ -42,10 +42,9 @@ vec2 resolveUvDx;                // Derivatives of the coordinates the last map 
 vec2 resolveUvDy;
 vec3 resolvePositionDx;          // Screen derivatives of the world position.
 vec3 resolvePositionDy;
-vec3 resolveNormalDx;            // Screen derivatives of the unit interpolated normal.
-vec3 resolveNormalDy;
-vec3 resolveMapNormalDx = vec3(0.0); // Screen derivatives a normal map adds to the normal it tilts.
-vec3 resolveMapNormalDy = vec3(0.0);
+vec3 resolveNormalX, resolveNormalY;  // Unoriented normals at the other lanes of each quad pair.
+vec4 resolveTangentX, resolveTangentY;
+vec3 resolveNormalDx, resolveNormalDy; // Differences of the final shaded normals.
 
 #define MATERIAL_INDEX resolveMaterial
 
@@ -162,16 +161,16 @@ bool resolveVisibility()
 #endif
     resolveFaceNormal = cross(positions[1] - positions[0], positions[2] - positions[0]);
 
-    // The change of the unit normal, as the specular anti-aliasing measures it across the quad.
-    float normalLength = max(length(worldNormal), 1e-8);
-    vec3  unitNormal   = worldNormal / normalLength;
-    resolveNormalDx = (normalDx - unitNormal * dot(unitNormal, normalDx)) / normalLength;
-    resolveNormalDy = (normalDy - unitNormal * dot(unitNormal, normalDy)) / normalLength;
-    if (!resolveFrontFacing)
-    {
-        resolveNormalDx = -resolveNormalDx;
-        resolveNormalDy = -resolveNormalDy;
-    }
+    // Use the finite differences of the actual quad, including perspective
+    // interpolation and a mirrored tangent frame at both ends.
+#ifdef MIRRORED_INSTANCE
+    tangentDx.w = -tangentDx.w;
+    tangentDy.w = -tangentDy.w;
+#endif
+    resolveNormalX = worldNormal + quadStep.x * normalDx;
+    resolveNormalY = worldNormal + quadStep.y * normalDy;
+    resolveTangentX = worldTangent + quadStep.x * tangentDx;
+    resolveTangentY = worldTangent + quadStep.y * tangentDy;
 
     for (int set = 1; set < 4; ++set)
     {

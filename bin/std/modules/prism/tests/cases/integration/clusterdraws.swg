@@ -310,7 +310,8 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
 }
 
 // A box of six dense faces whose back faces are culled, cut on the GPU from its instance's seeds:
-// the normal cones of the clusters of the three faces turned away from the camera leave them out,
+// a narrow field keeps the finest visible cut cheaper than the full flat faces. The normal
+// cones reject the back-facing clusters
 // and the frame matches the one whose clusters the CPU cuts and draws one by one, every cluster
 // in view drawn.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -342,7 +343,7 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
     var world:     RenderWorld
     world.extract(ref scene)
 
-    let camera = OrbitCamera{target: {0, 0, 0}, distance: 5, sceneRadius: 3, yaw: Angle.fromDegrees(35), pitch: Angle.fromDegrees(30)}
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 5, sceneRadius: 3, verticalFov: Angle.fromDegrees(8)}
     var cpu    = clusterRenderer(gpu, ref scene, directory.toString(), false, 0)
     cpu.settings.meshShaders = false
     let expected = drawClusters(gpu, ref cpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
@@ -354,7 +355,7 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
     let culling = ref onGpu.viewState.gpuCulling
     Console.printf("cluster cones: % clusters in view facing away from the camera left out, % drawn by the CPU\n", culling.cut.facingAway, cpu.meshStreamingStats().drawnRegions)
     Swag.require(culling.clusters and culling.seeded, "the instance culling seeds no view of the cut")
-    Swag.require(culling.cut.facingAway >= 3, "the clusters of the three faces turned away from the camera are drawn")
+    Swag.require(culling.cut.facingAway >= 3, "the back-facing clusters in view are drawn")
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the cones leave out show")
 }
 

@@ -1705,7 +1705,7 @@ private impl ScreenSpaceLighting
             worldCache = graph.importBuffer("world directional radiance", .worldGatherCache)
             graph.read(placement, worldCache)
             prepareProbes.constants[Extra / 4]     = .worldGatherDescriptor.index
-            prepareProbes.constants[Extra / 4 + 1] = .probes.age
+            prepareProbes.constants[Extra / 4 + 1] = .probes.gather
             prepareProbes.constants[Extra / 4 + 2] = .probes.edited
         }
 
@@ -1802,7 +1802,7 @@ private impl ScreenSpaceLighting
             let update = graph.addPass("world gather update", .Compute)
             graph.read(update, atlas.current)
             graph.write(update, worldCache)
-            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .probes.age, .probes.edited]
+            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .probes.gather, .probes.edited]
             var publish = ScreenDispatch.of(.worldGatherPipeline, publishConstants, width, height)
             publish.groupsX = dispatch.groupsX
             publish.groupsY = dispatch.groupsY

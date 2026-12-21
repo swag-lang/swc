@@ -209,7 +209,7 @@ void main()
     }
 
     barrier();
-    bool compact  = triangles != 0u && meshHighest - meshLowest < MESH_MESHLET_VERTICES;
+    bool compact  = triangles != 0u && meshHighest - meshLowest < min(uint(MESH_MESHLET_VERTICES), triangles * 3u);
     uint vertices = compact ? meshHighest - meshLowest + 1u : triangles * 3u;
     SetMeshOutputsEXT(vertices, triangles);
     if (lane < triangles)

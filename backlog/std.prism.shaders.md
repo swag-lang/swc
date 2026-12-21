@@ -247,34 +247,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   facing, geometric area and texture footprint.
 - Related: std.prism.gi.027, std.prism.gi.037
 
-### std.prism.shaders.043 — Reject compute visibility at the cleared far depth
-
-- Evidence: `visibilityraster.comp` clamps interpolated depth to [0, 1] and
-  atomically writes a packed depth and payload against the empty sentinel.
-  Depth 1.0 can therefore write a covered identifier that
-  `visibilityclassify.comp` accepts. The hardware visibility and tail paths
-  use a strict Less test against the cleared depth of 1.0.
-- Next: draw a small triangle at the far clip plane and another at the previous
-  representable depth. Compare raw coverage and visibility identities in compute
-  and both hardware paths.
-- Done when: the paths agree on far-plane coverage and still retain the last
-  representable in-range depth.
-- Related: std.prism.geometry.008, std.prism.shaders.012
-
-### std.prism.shaders.044 — Sample the actual quad neighbor for visibility normal variance
-
-- Evidence: `visibilityBarycentrics` supplies forward UV differences. On an odd
-  lane, `material.glsl` negates that difference to find the opposite normal-map
-  sample, which extrapolates under perspective interpolation. For
-  u(x)=x/(1+x), the lane at x=1 reads u=1/3 instead of its actual left
-  neighbor at u=0. The base and clearcoat normal filters both use this offset.
-- Next: compare visibility resolve and hardware forward on a slanted quad with
-  a deterministic normal stripe. Read the reconstructed UVs and roughness on
-  both parities, including mips and a clearcoat normal map.
-- Done when: the visibility resolve measures normal variation using the same
-  neighboring sample positions as the forward shader.
-- Related: std.prism.materials.003, std.prism.geometry.008
-
 ### std.prism.shaders.045 — Reuse froxel density between shadow marking and injection
 
 - Evidence: the `FOG_MARK` and `FOG_INJECT` variants of `volumetricfog.comp`
@@ -305,26 +277,16 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.047 — Scan meshlet counts once per task workgroup
 
-- Evidence: every lane in `forward.task` walks all 32 shared meshlet counts to
-  compute its prefix and the group's total. That is 1,024 logical lane reads
-  of the counts per 32-lane workgroup, including when every cluster is culled.
-- Next: compare a subgroup scan with a shared path for devices or configurations
-  with different subgroup widths. Read back the task payload and measure task
-  dispatch time with empty, sparse and full groups.
+- Next: measure the shared prefix scan against the per-lane loop on dense and
+  culled task groups, including the extra workgroup barrier.
 - Done when: the payload order and meshlet count are unchanged and the task
   stage performs less work across supported subgroup configurations.
 - Related: std.prism.geometry.006
 
 ### std.prism.shaders.048 — Avoid decoding unused vertices in sparse meshlets
 
-- Evidence: `forward.mesh` uses the full contiguous range of vertex IDs
-  whenever it fits the output limit. Two triangles with vertex IDs (0, 1, 2)
-  and (90, 91, 92) therefore emit and transform 93 vertices even though the
-  existing deindexed path would emit six. A short tail of a packed meshlet
-  run can reuse early and late vertex IDs this way.
-- Next: compare choosing the contiguous range only when it is economical
-  against the existing limit check. Exercise packed and unpacked geometry,
-  sparse tails and dense meshlets, and measure decoded vertices and GPU time.
+- Next: measure sparse meshlets with the vertex range capped by the number of
+  corners against the original contiguous path.
 - Done when: sparse meshlets avoid unnecessary vertex work, with equivalent
   positions, triangle identities and visibility.
 - Related: std.prism.geometry.006, std.prism.geometry.008

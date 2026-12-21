@@ -2556,3 +2556,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: driver allocations scale with concurrent batches
   instead of total deliveries, and resets never touch commands
   still in use.
+
+### std.prism.streaming.146 — Route ready decodes to an available dedicated worker
+
+- Evidence: `Loader.submitDecodes` assigns work round-robin to
+  the dedicated serial executors. The loader counts work queued
+  on an executor against its global decode limit. In a native
+  Release test with two workers, one short callback finished
+  on the second worker while the first remained occupied. The next high-priority decode
+  stayed in `Decoding` for the whole 150 ms observation window,
+  then ran on the worker whose long callback the test released.
+- Next: dispatch the next ready decode to a worker with room
+  or let idle workers take from the shared priority queue.
+  Keep the decode limit and verify cancellation and shutdown
+  with work queued or running.
+- Done when: a short high-priority decode starts while another
+  worker remains occupied, and dedicated background workers
+  still keep decode callbacks off the frame caller.

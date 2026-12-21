@@ -430,6 +430,7 @@ func changeWorld(thread: *const Threading.Thread)
         {
             let finished = Swag.atomicLoad(ref run.done) != 0
             let count    = run.handoff.receive(ref mirror)
+            Swag.require(count <= 2)
             applied += count
             if count
             {

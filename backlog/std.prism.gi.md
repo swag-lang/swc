@@ -2088,6 +2088,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: an edited material or a moved instance changes the light too and only dates the
   placements: the history does not hear of it. A moved object should restart the histories near
   it, not the whole view.
+- Evidence: the GI intensity control now changes the displayed gain without changing the probe
+  lighting age. The gather still uses that age for image history while blending light already scaled
+  by the gain, so the recorded intensity-step response can regress with the transport left intact.
+- Next: rerun the 1 to 0.4 gain step and date the image history independently of probe transport.
+  Check the gather and reflected lit history, and verify that the pre-gain irradiance remains settled.
 - Done when: a 4 % change of a lamp is 90 % complete after 32 frames and static noise does not rise.
 - Related: std.prism.gi.004, std.prism.gi.008
 
@@ -2573,3 +2578,71 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: atlas initialization no longer stages those zero
   payloads and readers still observe the same initial lighting.
 - Related: std.prism.gi.046, std.prism.gi.047
+
+### std.prism.gi.086 — Detect panorama changes when Vulkan reuses a radiance handle
+
+- Evidence: the probe lighting revision uses the radiance
+  texture ID to avoid depending on the bound descriptor.
+  Vulkan recycles that ID after environment eviction. If the
+  outgoing panorama is evicted and a second replacement takes
+  its ID before the next draw, the old probe history can
+  survive the content change at equal intensity and rotation.
+- Next: warm five distinct panoramas, revisit the oldest and
+  settle the probes. Set two new panoramas without drawing in
+  between and exercise a reused radiance slot. Track content
+  or allocation generation across the switch.
+- Done when: new panorama content changes the lighting stamp
+  even with the same handle, and rebinding the same panorama
+  across views leaves the stamp stable.
+- Related: std.prism.gi.030, std.prism.gi.033
+
+### std.prism.gi.087 — Detect changing view textures that dominate a reflection footprint
+
+- Evidence: the SSR resolve tests reactive coverage separately
+  from its radiance sum. One changing view-texture hit among
+  five equal geometric hits can contribute over 95 percent
+  of the weighted light while its coverage stays below the
+  reactive threshold. Sampling a rough reflection's lit mip
+  can also include a view texture whose center hit is on a
+  static wall, because it reads reactivity only at that center.
+- Next: pulse a small bright screen on a static rough reflector.
+  Compare mixed rays and a coplanar mip footprint whose center
+  stays on the wall. Carry reactivity over the contributing
+  footprint and use its contribution to the reflected signal.
+- Done when: the reflected light follows the screen after the
+  inherent previous-frame fetch and a static control keeps its
+  normal temporal filtering.
+- Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.088 — Reuse compatible directional gather normals across key boundaries
+
+- Evidence: the cache searches neighboring spatial cells
+  using the same quantized normal key in every cell. Directions
+  with X components of 0.124 and 0.126 on a shared receiver
+  satisfy the angular and tangent-frame support checks, but
+  their keys differ. A small normal variation can therefore
+  discard a valid directional guide during warmup.
+- Next: store a settled guide on one side of a quantization
+  boundary and query from the other at the same position.
+  Measure hit rate and lookup cost with compatible neighboring
+  keys, retaining the existing geometric support tests.
+- Done when: the nearly identical receivers reuse the guide
+  and incompatible folds remain independent.
+- Related: std.prism.gi.029, std.prism.gi.034
+
+### std.prism.gi.089 — Trace one representation of a fading HLOD group
+
+- Evidence: a cell fade places both proxy and detailed
+  instances with complementary camera coverage. Ray placement
+  includes both as full instances and adds emitters from both
+  sets. A proxy covering an opening can still block indirect
+  rays through the revealed detail. Coplanar copies of an
+  emissive surface also enter the light proposal table twice.
+- Next: trace an opening and a shared emissive panel across
+  both directions of an HLOD fade. Use a single selection
+  for ray geometry and emitter registration, with a history
+  update when the selected representation changes.
+- Done when: the ray scene and emitter table contain exactly
+  the selected representation while raster coverage still
+  progresses across the fade.
+- Related: std.prism.geometry.027, std.prism.gi.030

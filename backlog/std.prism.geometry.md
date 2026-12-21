@@ -1294,21 +1294,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reuse their pipelines and camera mesh variants stay warm.
 - Related: std.prism.geometry.006, std.prism.shadows.006
 
-### std.prism.geometry.070 — Declare view texture reads before software visibility rasterization
-
-- Evidence: the masked software visibility raster samples
-  the base color binding in the material table. A substituted
-  view texture enters the graph as a color target, but the
-  compute raster does not declare it as an input. The first
-  declared read can belong to the subsequent hardware pass.
-- Next: use a freshly rendered target as the base color of a
-  small masked triangle on the software path. Disable earlier
-  consumers of that target, compare with hardware visibility
-  and check Vulkan layout and ordering at both raster phases.
-- Done when: both compute phases sample a transitioned target
-  after its producer and match the hardware mask coverage.
-- Related: std.prism.geometry.001, std.prism.shaders.059
-
 ### std.prism.geometry.071 — Recompute only skins affected by a local world refresh
 
 - Evidence: `RenderWorld.refresh` updates the requested

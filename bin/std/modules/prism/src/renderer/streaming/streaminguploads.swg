@@ -140,9 +140,12 @@ internal impl Renderer
                 let mesh       = ref meshes.meshes[delivery.mesh]
                 let continuing = delivery.level == MeshStreaming.Whole and mesh.cookedDelivery == delivery.request
                 let level      = continuing ? mesh.resident - 1 : delivery.level
-                let base       = level == MeshStreaming.Whole or level >= Math.min(mesh.proxy, cast(u32, mesh.levels.count - 1))
+                // A finer traced proxy still competes as detail once the camera has a drawable level.
+                let firstLevel = level == MeshStreaming.Whole or level + 1 == mesh.levels.count
+                let base       = firstLevel and not .primitives[mesh.primitive].indexCount and
+                                 not meshes.hasDrawableBase(delivery.mesh, ref .clusterTables)
                 let visible    = mesh.seen or mesh.shadow > 0
-                let detail     = base ? 0 : meshes.levelPriority(mesh, level)
+                let detail     = level == MeshStreaming.Whole ? meshes.need(mesh) : meshes.levelPriority(mesh, level)
                 let urgent     = visible and base
                 .streamUploads.add({StreamingUpload.rank(visible, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
                 meshBaseReady = meshBaseReady or urgent

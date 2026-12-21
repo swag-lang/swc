@@ -2402,6 +2402,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   compiling. The pavers appear in later frames and the left
   hedge is visible as the camera passes it. The stream count
   alone does not establish when the road first draws.
+- A cold pass in the stock GLB, using per-mesh LODs and cluster
+  pages, still reported 237 of 1,084 visible meshes without a
+  drawable base after 1,498 of 1,591 mesh cooks had finished.
+  Track publication separately from decode and material readiness.
 - Next: trace the first submitted draw and each subsequent
   change of representation by primitive for the left hedge
   and nearby pavement. Compare identical camera poses and

@@ -369,6 +369,55 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(not streaming.transfer.request.isValid())
 }
 
+// A ready classic refinement cannot take the only upload slot from a visible mesh's first draw.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var source: Streaming.MemorySource
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+
+    let sphere  = spherePrimitive(0)
+    let streams = GeometryStreams.build(ref sphere)
+    let view    = streams.view(sphere.indices.toSlice())
+    let head    = geometryHead(ref sphere, streams)
+    renderer.setMeshUploadBudget(view.byteCount())
+    var bytes: Array!{u8}
+    encodeGeometry(ref bytes, head, view)
+    source.add("level", bytes.toSlice())
+
+    let streaming = unwrap renderer.meshStreaming
+    for index in 2_u32
+    {
+        let mesh = ref streaming.meshes[index]
+        streaming.active.add(index)
+        mesh.stage    = .Levels
+        mesh.seen     = true
+        mesh.coverage = index == 0 ? 1 : 0.05
+        mesh.proxy    = 0
+        mesh.levels.resize(index == 0 ? 2 : 1)
+        mesh.resident = cast(u32, mesh.levels.count)
+        if index == 0
+        {
+            renderer.publishMeshLevel(mesh, 1, view, head, expect renderer.createGeometry(view))
+        }
+
+        let request = streaming.loader.request({source: ref source, resource: "level", size: bytes.count})
+        mesh.levels[0].request = request
+        streaming.owners.add(request.id(), index)
+        streaming.loader.waitFor(request)
+    }
+
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[1].indexCount != 0 and renderer.primitives[0].levelResident == 1,
+                 "a visible mesh waited for a refinement of geometry that could already draw")
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.primitives[0].levelResident == 0)
+}
+
 // A replacement layout keeps its fallback until the new buffers fit. If the device refuses
 // that allocation, the fallback must be reclaimed to let the same ready request retry.
 #test

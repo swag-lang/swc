@@ -33,10 +33,7 @@ impl IWnd for ViewerFileCaption
         }
         else if .cell and .active
         {
-            let metrics = .themeMetrics()
-            let corner  = metrics.corner_Chip
-            painter.setAntialiased(true)
-            painter.drawRoundRect(area, corner, corner, .activeOutline(), metrics.wnd_BorderSize)
+            paintActiveCellOutline(painter, me, area)
         }
 
         if .icon.isValid()
@@ -87,14 +84,6 @@ impl ViewerFileCaption
         .title.toolTip = path
     }
 
-    // The outline of the active cell's chip: the ink of the current tab's outline, which here
-    // stands alone on the foot of the cell.
-    mtd activeOutline()->Color
-    {
-        let colors = .themeColors()
-        return Color.lerp(colors.raised, colors.arc, 0.72)
-    }
-
     // Sets the chip of a grid cell: the shape of the strip's chip, without its ground.
     mtd setCell(cell: bool)
     {
@@ -114,10 +103,6 @@ impl ViewerFileCaption
             .invalidate()
         }
     }
-
-    // How far the chip of a grid cell reaches before its name, so that the name itself stays
-    // aligned with the readings and the lines around it.
-    mtd outset()->f32 => .cell ? FrameLeading : 0
 
     // Sets the name on its chip in label ink, or bare in the faint ink of the line around it.
     mtd setFramed(framed: bool)
@@ -175,6 +160,27 @@ impl ViewerFileCaption
     private mtd frameLeading()->f32  => .framed or .cell ? FrameLeading : 0
     private mtd leadingRoom()->f32   => .frameLeading() + (.icon.isValid() ? .icon.sizeX + .themeMetrics().action_Gap : 0)
     private mtd trailingRoom()->f32  => .frameTrailing() + (.close.isLocallyVisible() ? CloseGap + CloseSize : 0)
+}
+
+// The ink that outlines what names the active cell of a grid: the ink of the current tab's
+// outline in the strip, here without the tab's raised ground.
+func activeCellOutline(wnd: *Wnd)->Color
+{
+    let colors = wnd.themeColors()
+    return Color.lerp(colors.raised, colors.arc, 0.72)
+}
+
+// Outlines `area` of `wnd` as the mark of the active cell: a rounded line drawn wholly inside the
+// area, so that no edge of it is cut by the bounds of the window.
+func paintActiveCellOutline(painter: *Painter, wnd: *Wnd, area: Math.Rectangle)
+{
+    let metrics = wnd.themeMetrics()
+    let stroke  = metrics.wnd_BorderSize
+    let corner  = metrics.corner_Chip
+    var rect    = area
+    rect.inflate(-stroke * 0.5)
+    painter.setAntialiased(true)
+    painter.drawRoundRect(rect, corner, corner, activeCellOutline(wnd), stroke)
 }
 
 func createViewCloseButton(parent: *Wnd)->*IconButton
@@ -398,10 +404,9 @@ impl ViewerReadingLine
         var left = client.x
         if named
         {
-            let outset = .caption!.outset()
-            let width  = .caption.widthFor(right - left + outset)
-            .caption.place(left - outset, client.vertCenter(), width)
-            left += width - outset + spacing
+            let width = .caption!.widthFor(right - left)
+            .caption.place(left, client.vertCenter(), width)
+            left += width + spacing
         }
 
         if stepping

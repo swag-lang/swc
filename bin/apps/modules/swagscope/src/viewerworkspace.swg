@@ -1394,6 +1394,7 @@ impl ViewerWorkspace
         {
             .vacancy.setPosition(.gridPaneRect(unwrap scene, .vacantCell))
             .vacancy.applyLayout()
+            .vacancy.home.invalidate()
         }
 
         .focusDelegate = .focusOnGrid ? null : .activeDocument()

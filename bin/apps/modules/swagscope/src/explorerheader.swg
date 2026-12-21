@@ -627,10 +627,9 @@ impl Explorer
         let caption = .window.cellCaption
         if caption != null and caption.parent == .foot and caption.isLocallyVisible()
         {
-            let outset = caption.outset()
-            let width  = caption.widthFor(Math.max(right - left, 0) + outset)
-            caption.place(left - outset, FootHeight * 0.5, width)
-            start = Math.min(left + width - outset + ViewerReadingLine.GroupSpacing, right)
+            let width = caption.widthFor(Math.max(right - left, 0))
+            caption.place(left, FootHeight * 0.5, width)
+            start = Math.min(left + width + ViewerReadingLine.GroupSpacing, right)
         }
 
         .footLabel.setPosition({start, 0, Math.max(right - start, 0), FootHeight})

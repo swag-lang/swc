@@ -279,11 +279,33 @@ using Core, Gui, Audio
     }
 }
 
-// Reports whether the chip of `caption` carries its outline, read at the middle of its top edge.
+// Reports whether the chip of `caption` carries its outline, whole: read at the middle of its top
+// edge and of its left edge, which the bounds of the line around it must not cut.
 func isChipOutlined(image: *const Pixel.Image, caption: *ViewerFileCaption)->bool
 {
     let chip = caption.surfaceRect()
-    return image.pixelColor(cast(s32, chip.horzCenter()), cast(s32, chip.y)) == caption.activeOutline()
+    let ink  = activeCellOutline(caption)
+    return isInkedNear(image, chip.horzCenter(), chip.y, ink) and isInkedNear(image, chip.x, chip.vertCenter(), ink)
+}
+
+// Reports whether an antialiased stroke of `ink` covers a pixel around `x`, `y`.
+func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
+{
+    for dy in -1 to 1
+    {
+        for dx in -1 to 1
+        {
+            let pixel = image.pixelColor(cast(s32, x) + dx, cast(s32, y) + dy)
+            if Math.abs(cast(s32, pixel.r) - ink.r) <= 16 and
+               Math.abs(cast(s32, pixel.g) - ink.g) <= 16 and
+               Math.abs(cast(s32, pixel.b) - ink.b) <= 16
+            {
+                return true
+            }
+        }
+    }
+
+    return false
 }
 
 // A distant hole keeps its physical position. Cancelling an open leaves it empty, and closing
@@ -310,6 +332,18 @@ func isChipOutlined(image: *const Pixel.Image, caption: *ViewerFileCaption)->boo
     let line     = workspace.themeColors().line
     let previous = original.surfaceRect()
     Swag.require(not original.cellCaption.active)
+
+    // The chosen empty cell has no name and nothing to close: it underlines its invitation.
+    let home  = workspace.vacancy.home
+    let place = home.layout()
+    let rule  = home.vacantUnderline(ref place)
+    let ink   = activeCellOutline(home)
+    Swag.require(place.invite)
+    for x in [rule.x + 1, rule.horzCenter(), rule.right() - 1]
+    {
+        let at = home.localToSurface(Math.Point{x, rule.y})
+        Swag.require(image.pixelColor(cast(s32, at.x), cast(s32, at.y)) == ink)
+    }
     let seam = Math.Point{previous.right(), previous.bottom()}
     Swag.require(image.pixelColor(cast(s32, seam.x), cast(s32, previous.y + 10)) == line)
     Swag.require(image.pixelColor(cast(s32, previous.x + 10), cast(s32, seam.y)) == line)

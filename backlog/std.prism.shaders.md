@@ -225,19 +225,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   moving objects leave no stale visibility in uncovered cells.
 - Related: std.prism.shaders.078, std.prism.gi.132
 
-### std.prism.shaders.080 — Keep forward shading after a recoverable optional pipeline failure
-
-- Evidence: deferred native pipeline creation failures are stored
-  as text. Optional material readiness falls back for failures
-  loading shader stages, but a recoverable allocation refusal can
-  leave the optional resolve permanently failing every frame.
-- Next: inject a single native memory refusal while building an
-  optional visibility resolve with a working forward pipeline.
-  Preserve the typed result and keep the fallback or retry under
-  bounded memory policy. Include device loss as a separate case.
-- Done when: the mesh stays drawable during the refusal, valid
-  variants can take over after recovery and device loss propagates.
-- Related: std.prism.021, std.prism.streaming.135
 ### std.prism.shaders.081 — Adopt late screen-space effect pipelines without blocking the frame
 
 - Evidence: the deferred glass trace adopts without waiting,

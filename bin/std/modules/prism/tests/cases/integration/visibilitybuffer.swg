@@ -209,8 +209,11 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(resolve != Prism.PipelineCache.Missing)
     let handle = renderer.pipelines.handle(resolve)
     let pipeline = expect device.pipeline(handle)
-    pipeline.cookError = String.from("injected resolve cook failure")
-    pipeline.stageError = true
+    catch { fail Errors.BadParameterError{"injected resolve cook failure"} } as failure
+    {
+        pipeline.cookError.capture(failure)
+        pipeline.stageError = true
+    }
     Swag.require(not (expect renderer.materialPipelineReady(resolve, ref renderer.pipelines, optional: true)))
     camera.yaw = Angle.fromDegrees(5)
     expect renderer.render(ref world, camera, target, clear)
@@ -220,7 +223,23 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(image.pixelColor(48, 32).r != image.pixelColor(0, 0).r)
     let restored = expect device.pipeline(handle)
     Swag.require(not restored.cookError.isEmpty())
-    restored.cookError.clear()
+    restored.stageError = false
+
+    for result in [Prism.Vulkan.VkResult.VK_ERROR_OUT_OF_HOST_MEMORY, .VK_ERROR_OUT_OF_DEVICE_MEMORY]
+    {
+        let optional = expect device.pipeline(handle)
+        catch Prism.Vulkan.check(result, "injected resolve allocation") as failure
+        {
+            optional.cookError.capture(failure)
+        }
+
+        expect renderer.render(ref world, camera, target, clear)
+        let forward = expect gpu.readTarget(target)
+        Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve == Prism.PipelineCache.Missing)
+        Swag.require(forward.pixels.toSlice() == image.pixels.toSlice(), "memory refusal changed forward coverage")
+    }
+
+    (expect device.pipeline(handle)).cookError.reset()
     expect renderer.render(ref world, camera, target, clear)
     Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve == resolve)
 
@@ -232,8 +251,11 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let shading = renderer.frameSlots[renderer.frameSlot].pipelines[0].shading
     let material = renderer.pipelines.handle(shading)
     let exact = expect device.pipeline(material)
-    exact.cookError = String.from("injected material cook failure")
-    exact.stageError = true
+    catch { fail Errors.BadParameterError{"injected material cook failure"} } as failure
+    {
+        exact.cookError.capture(failure)
+        exact.stageError = true
+    }
     camera.yaw = Angle.fromDegrees(15)
     expect renderer.render(ref world, camera, target, clear)
     let neutral = expect gpu.readTarget(target)
@@ -244,9 +266,21 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(not strictError.isEmpty())
     let failed = expect device.pipeline(material)
     failed.stageError = false
+    catch Prism.Vulkan.check(.VK_ERROR_DEVICE_LOST, "injected device loss") as failure
+    {
+        failed.cookError.capture(failure)
+    }
+
     var fatal: Swag.Error
     discard catch device.materialPipelineReady(material, optional: true) into fatal
-    Swag.require(not fatal.isEmpty())
+    if fatal.value() is Prism.Vulkan.ResultError as native
+    {
+        Swag.require(native.result == .VK_ERROR_DEVICE_LOST)
+    }
+    else
+    {
+        Swag.require(false, "device loss did not propagate as a Vulkan error")
+    }
 }
 
 // Capture the same cutout with a G-buffer alone, then with the visibility IDs in its fourth output.

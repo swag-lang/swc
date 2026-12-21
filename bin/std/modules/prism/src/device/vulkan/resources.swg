@@ -233,7 +233,7 @@ struct VulkanPipeline
 {
     name:            String     // Debug name shared by the attachment variants.
     live:            bool
-    cookError:       String     // Failure of a pipeline requested asynchronously.
+    cookError:       Swag.Error // Failure of a pipeline requested asynchronously.
     stageError:      bool       // Only shader preparation failed, before any device call.
     compute:         bool
     vertex:          VkShaderModule

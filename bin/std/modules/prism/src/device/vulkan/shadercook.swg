@@ -46,7 +46,7 @@ struct VulkanCookJob
     state:     VulkanPipelineState
     result:    VulkanPipeline     // The pipeline built from the cooked shaders.
     built:     bool
-    error:     String     // Why the shaders did not cook; the fallback then stays.
+    error:     Swag.Error // Preserves the failure type and message across the cook thread.
     stageError: bool     // Shader source or compilation failed before Vulkan pipeline creation.
     cancelled: bool       // The pipeline was destroyed while its shaders cooked.
     deferred:  bool       // The handle has no live pipeline before this job finishes.
@@ -152,7 +152,7 @@ impl VulkanCookJob
             var stages = catch .loadStages(device) as failure
             {
                 .stageError = true
-                .error = Errors.message(failure)
+                .error.capture(failure)
                 return
             }
 
@@ -168,7 +168,7 @@ impl VulkanCookJob
                 }
             } as failure
             {
-                .error = Errors.message(failure)
+                .error.capture(failure)
                 return
             }
 
@@ -185,7 +185,7 @@ impl VulkanCookJob
 
             discard catch device.createVariant(ref .result, format.colors, format.samples, format.depth) as failure
             {
-                .error = Errors.message(failure)
+                .error.capture(failure)
                 return
             }
         }
@@ -800,7 +800,7 @@ impl VulkanDevice
                 job.built   = false
                 .counters.swappedPipelines += 1
             }
-            else if job.error.count
+            else if not job.error.isEmpty()
             {
                 .counters.failedCooks += 1
                 if job.deferred and not job.cancelled
@@ -863,14 +863,23 @@ impl VulkanDevice
         let pipeline = try .pipeline(handle)
         if not pipeline.cookError.isEmpty()
         {
-            // The view already reports failed shader jobs. A usable fallback
-            // covers those stages, but device failures must still propagate.
-            if optional and pipeline.stageError
+            // A shader failure or a memory refusal can leave an optional pipeline
+            // on its drawable fallback. The original error still applies to required draws.
+            if optional
             {
-                return false
+                if pipeline.stageError
+                {
+                    return false
+                }
+
+                if pipeline.cookError.value() is ResultError as native where
+                   native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+                {
+                    return false
+                }
             }
 
-            fail Errors.BadParameterError{Errors.mkString(pipeline.cookError)}
+            try pipeline.cookError.raise()
         }
 
         return pipeline.layout != cast(VkPipelineLayout, 0)

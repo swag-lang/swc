@@ -107,6 +107,7 @@ struct ShaderCache
     counters:        ShaderCacheStats
     loadFailure:     String     // Why no compiler is available, when `compile` asked for one.
     compileObserver: maybe func||()
+    viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
 }
 
 // A shader registered for the graphs that cook or look it up.
@@ -447,6 +448,10 @@ internal impl ShaderCache
             }
         }
 
+        // Observe actual cache misses, including work on the background cook threads.
+        reportViewCook(.viewActivity, .Shaders, .Started)
+        defer #fail reportViewCook(.viewActivity, .Shaders, .Failed)
+        defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
         return try (unwrap .provider).compileShader(source)
     }
 

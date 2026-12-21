@@ -2764,3 +2764,94 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   while the smooth path preserves the environment's directional
   detail where the sky is clear.
 - Related: std.prism.gi.024, std.prism.gi.037
+
+### std.prism.gi.112 — Preserve reflected energy when probes trade local light for sky
+
+- Evidence: the directional gather interpolates the square
+  roots of local and sky irradiance independently and squares
+  each result before adding them. Two equally weighted probes
+  with (local, sky) values (1, 0) and (0, 1) each return one
+  unit alone but only half a unit at their midpoint.
+- Next: use a two-probe fixture with equal total irradiance
+  and complementary sources. Compare it with the same total
+  supplied by only one source. Derive the component shares
+  from an interpolation that preserves their combined energy.
+- Done when: both fixtures produce the same broad reflected
+  energy across the handoff and still respect sky visibility.
+- Related: std.prism.gi.037, std.prism.gi.111
+
+### std.prism.gi.113 — Accumulate local probe bounces without subtracting rounded sky
+
+- Evidence: `probeupdate.comp` reconstructs previous indirect
+  light by subtracting the half-precision direct history from
+  the half-precision total. Direct sky at 32,783 plus two
+  units of local bounce rounds to 32,800, while the history
+  rounds to 32,768. The second update sees 32 units of old
+  bounce instead of two and writes part of the excess to Local.
+- Next: run two identical updates on either side of a half
+  rounding boundary below saturation. Store and blend the
+  previous local bounce in its own range.
+- Done when: the local layer holds the same weak bounce on both
+  sides of the sky rounding threshold and still tracks real edits.
+- Related: std.prism.gi.023, std.prism.gi.112
+
+### std.prism.gi.114 — Apply probe display gain across the specular roughness range
+
+- Evidence: the gather scales local and sky RGB by GI intensity,
+  while keeping sky openness independent. With full probe
+  coverage and an open uniform sky, only the rough lobe reads
+  the scaled sky RGB. At zero GI intensity the rough lobe loses
+  its sky and the smooth lobe still shows it at full intensity.
+- Next: measure a display gain step on two metal finishes with
+  screen and traced reflections disabled. Apply the same gain
+  to both estimates of the covered sky, and keep it out of the
+  probe transport and the fallback outside the volume.
+- Done when: the covered term responds immediately at both
+  roughnesses and the uncovered environment keeps its own gain.
+- Related: std.prism.gi.034, std.prism.gi.111
+
+### std.prism.gi.115 — Separate local light from sky openness in cloth sheen
+
+- Evidence: the Charlie sheen lobe still estimates sky openness
+  from combined diffuse probe irradiance. With a blocked red
+  sky and blue light carried by the probes, the blue contributes
+  to the estimated openness and the sheen adds a red sky term.
+- Next: isolate white sheen in an enclosed receiver with a
+  red environment and a blue local source. Use separate local
+  and sky terms evaluated for the broad sheen lobe.
+- Done when: local light still illuminates the cloth with a
+  closed sky, and the exposed control keeps normal Charlie
+  environment lighting.
+- Related: std.prism.gi.037, std.prism.gi.111
+
+### std.prism.gi.116 — Sample probe light symmetrically in isotropic fog
+
+- Evidence: fog averages the upward and downward lobes, but
+  both use an upward surface normal for the receiver bias
+  and probe weights. At a cell midpoint, the receiver plane
+  test discards the four lower probes before either lobe is
+  read. Swapping equally visible bright probes from below to
+  above changes the estimate for an isotropic point.
+- Next: mirror a two-layer probe fixture vertically and
+  compare scattering with local light evaluation disabled.
+  Use symmetric weights at the fog sample while preserving
+  the visibility test against walls.
+- Done when: mirrored probe arrangements with clear paths
+  give matching fog light and blockers still suppress it.
+- Related: std.prism.gi.037
+
+### std.prism.gi.117 — Keep traced placement tables within Vulkan storage ranges
+
+- Evidence: `RayScene` binds ordered instances and top-level
+  nodes as full-buffer storage descriptors. The 112-byte
+  instance table alone exceeds a 128 MiB range at 1,198,373
+  primitive placements, even if they all share one small
+  mesh. The Vulkan descriptor helper checks buffer bounds and
+  alignment before writing the full range.
+- Next: inject a small storage range and cross it with repeated
+  placements. Bound or page the instance and node tables and
+  verify the lookups in both software and hardware tracing.
+- Done when: no trace binding exceeds the advertised range,
+  and supported placements remain visible through the boundary
+  in both traversal modes.
+- Related: std.prism.geometry.055

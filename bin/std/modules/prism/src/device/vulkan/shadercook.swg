@@ -88,7 +88,10 @@ impl VulkanPreparedPipeline
     // then cooks the stages itself and reports the error.
     mtd run()
     {
-        let device = unwrap .device
+        let device   = unwrap .device
+        let activity = device.shaderCache.viewActivity
+        let ticket   = beginViewPipeline(activity, .state.name)
+        defer endViewPipeline(activity, ticket, .built)
         defer
         {
             .vertex.clear()
@@ -136,7 +139,10 @@ impl VulkanCookJob
     // Cooks the shaders and builds the pipeline from them, then the variants of the state it lacks.
     mtd run()
     {
-        let device = unwrap .device
+        let device   = unwrap .device
+        let activity = device.shaderCache.viewActivity
+        let ticket   = beginViewPipeline(activity, .state.name, queued: true)
+        defer endViewPipeline(activity, ticket, .error.isEmpty())
         if not .built
         {
             var stages = catch .loadStages(device) as failure
@@ -664,6 +670,7 @@ impl VulkanDevice
         job.deferred = deferred
         job.fallback = fallback
         .cookJobs.add(job)
+        reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
         job.work.submit(func|job|() { job.run() }, .Background, ref .cookThread)
     }
 
@@ -698,6 +705,7 @@ impl VulkanDevice
 
                 if missing
                 {
+                    reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
                     job.work.submit(func|job|() { job.run() }, .Background, ref .cookThread)
                     index += 1
                     continue

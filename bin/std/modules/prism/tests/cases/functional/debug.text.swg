@@ -282,6 +282,27 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
 }
 
+// An empty streaming queue does not mean the driver has finished preparing materials.
+#test
+{
+    var hud:  DebugDraw.Hud
+    var view: View
+    view.activity.hud = ref hud
+    let log = ref view.activity
+    reportViewCook(log, .Pipelines, .Queued)
+    reportViewCook(log, .Shaders, .Started)
+    settleViewCooks(log, true)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
+    resetViewCooks(log)
+    Swag.require(view.cookStats().shaders.cooking == 1 and view.cookStats().pipelines.queued == 1)
+    let ticket = beginViewPipeline(log, "material.Opaque", queued: true)
+    Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
+    reportViewCook(log, .Shaders, .Finished)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
+    endViewPipeline(log, ticket, true)
+    Swag.require(not hud.hasGroup(PrepareGroup))
+}
+
 // Pipeline creation keeps its own activity and name even when it reads a cached shader.
 #test
 {

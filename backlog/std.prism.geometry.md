@@ -834,20 +834,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   as previous, and continuing instances retain valid pose motion.
 - Related: std.prism.geometry.001, std.prism.gi.028
 
-### std.prism.geometry.025 — Bound perspective shadow LOD error away from the light axis
-
-- Evidence: the CPU and GPU cluster cuts and the classic shadow
-  LOD use clip W to convert mesh error to texels. On a
-  1024-texel cube face, an offset of (+0.014, -0.012) in
-  light-space X and depth from (9, 10) moves the projected
-  point by 1.27 texels, though a tight box yields under one texel.
-- Next: use a conservative off-axis projection bound for spot
-  and point shadows. Compare the CPU and GPU cuts and the
-  classic fallback near a cube-face edge at one texel of error.
-- Done when: both paths refine at the configured perspective
-  error limit and orthographic shadow selection stays stable.
-- Related: std.prism.geometry.006, std.prism.streaming.001
-
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
 - Evidence: `facesAway` inverts the same model matrix and

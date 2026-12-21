@@ -106,16 +106,11 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
 #endif
 
     precise vec4 world = draw.model * vec4(position, 1.0);
+    precise vec4 clip  = viewProjection * world;
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     if (casterOffset != 0.0)
-    {
-        vec3 away = vec3(viewProjection[0][3], viewProjection[1][3], viewProjection[2][3]);
-        if (dot(away, away) == 0.0)
-            away = vec3(viewProjection[0][2], viewProjection[1][2], viewProjection[2][2]);
-        world.xyz += normalize(away) * casterOffset;
-    }
+        clip.z = shadowCasterDepth(clip, casterOffset);
 #endif
-    precise vec4 clip  = viewProjection * world;
     gl_MeshVerticesEXT[slot].gl_Position = clip;
 #ifndef PRISM_DEPTH_ONLY
     worldPosition[slot] = world.xyz;

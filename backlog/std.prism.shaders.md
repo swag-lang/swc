@@ -238,3 +238,20 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: the mesh stays drawable during the refusal, valid
   variants can take over after recovery and device loss propagates.
 - Related: std.prism.021, std.prism.streaming.135
+### std.prism.shaders.081 — Adopt late screen-space effect pipelines without blocking the frame
+
+- Evidence: the deferred glass trace adopts without waiting,
+  but the first frame with glass motion calls synchronous
+  creation for the history and spatial filters. It can wait
+  for a prewarmed native pipeline or create one on a miss.
+  The traced occlusion and shadow variants can also be
+  created synchronously when their settings are enabled.
+- Next: hold just the glossy spatial filter after the trace
+  becomes usable, then delay each traced visibility variant
+  during a live settings change. Adopt them asynchronously,
+  keeping raw glass or the existing screen-space or shadow
+  result usable while the replacement is pending.
+- Done when: none of these shader builds stalls the frame
+  and each effect transitions to its prepared pipeline without
+  a blank frame.
+- Related: std.prism.shaders.080, std.prism.shadows.012

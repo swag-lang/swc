@@ -610,3 +610,20 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: the empty-delta case does no slot scan and the
   count and layer state stay correct across additions,
   removals, slot reuse and transitions to or from zero.
+### std.prism.shadows.012 — Keep directional cascades until the traced shadow can draw
+
+- Evidence: frame preparation can suppress directional
+  cascades from requested GI, reflections or emissive tracing
+  before checking if those passes can run. When the only
+  requested tracing pass is still compiling, every actual
+  trace flag can be false. The draw path asserts that a
+  traced shadow has a traced scene, and the planned cascades
+  have already been suppressed.
+- Next: render a sunlit opaque scene with only GI supplying
+  the traced scene. Hold its trace pipeline pending with fog,
+  blended surfaces and virtual shadows off. Drive both cascade
+  selection and the traced pass from compatible frame readiness.
+- Done when: pending frames keep their mapped shadow and
+  submit without assertion, and the traced shadow replaces
+  it only once the trace path is ready.
+- Related: std.prism.shaders.081

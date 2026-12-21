@@ -1476,6 +1476,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
+
 ### std.prism.geometry.085 — Adopt prepared instance culling in resident view batches
 
 - Evidence: deferred Vulkan views require `instanceCullReady`
@@ -1493,7 +1494,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   the CPU path until then, and mixed views keep their own
   culling choices.
 
-### std.prism.geometry.086 � Match the seeded and CPU shadow cuts on Windows
+### std.prism.geometry.086 — Match the seeded and CPU shadow cuts on Windows
 
 - Evidence: on Windows Release, the rippled grid in
   `tests/cases/integration/clustershadows.swg` fails its pixel
@@ -1506,3 +1507,38 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   maps before shading.
 - Done when: both paths keep the expected casters and render
   the same shadowed pixels in the fixture.
+
+### std.prism.geometry.087 — Keep a reflected instance drawable when its winding changes
+
+- Evidence: changing an instance's transform to a reflection
+  selects a different raster winding. The CPU draw preparation
+  and GPU culling buckets both skip the object if the matching
+  depth or shading variant is pending. The prewarm for streamed
+  base materials only requests the normal winding, so an
+  already visible object can lose its silhouette immediately.
+- Next: draw a symmetric opaque quad, then reflect its
+  transform without moving its projected bounds. Keep only the
+  reflected variants pending. Prepare a drawable variant for
+  the new winding before use or use compatible dynamic raster
+  state, without changing which faces are culled.
+- Done when: both CPU and GPU culling routes preserve the
+  silhouette through the change without blocking the frame.
+- Related: std.prism.shaders.082
+
+### std.prism.geometry.088 — Keep exposed LOD coverage when a finer level arrives during a fade
+
+- Evidence: `LevelFades.advance` immediately replaces the
+  incoming level with a newly resident finer one and keeps the
+  accumulated dither share. A native Release test using levels
+  with 2, 1.2 and 0.6 pixels of error advanced halfway from the
+  first to the second. Publishing the third with zero progress
+  for that frame reassigned the already open half of the pixels
+  to the third level. Geometry visible only in the second level
+  can disappear within that portion in a single frame.
+- Next: give the middle level a distinguishable silhouette in
+  a three-level test. Preserve the exposed middle level until
+  its contribution can transition, exercising a steady camera
+  and the existing large-error escape.
+- Done when: a normal finer-level delivery does not replace
+  an already exposed share all at once.
+- Related: std.prism.geometry.053

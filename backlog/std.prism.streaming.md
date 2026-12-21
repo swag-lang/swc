@@ -1614,3 +1614,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: failed first allocations leave room for other
   deliveries and recorded copies still count against the budget.
 - Related: std.prism.streaming.052, std.prism.streaming.058
+
+### std.prism.streaming.060 — Keep BC7 recipe keys separate across texture reactivation
+
+- Evidence: a completed Vulkan BC7 cook keeps its CPU fallback
+  key after deactivation. When reactivated without a level
+  index, the image repeats the CPU lookup but can skip the
+  Vulkan lookup because that fallback key is still set.
+  The Vulkan encoder can then publish under the CPU recipe key.
+- Next: track the lookup variant and initialize its state on
+  each attempt. Cook an opaque BC7 image with no CPU pack,
+  deactivate it and reactivate it while the Vulkan pack remains.
+- Done when: reactivation finds the Vulkan pack without
+  recooking, and only the CPU encoder fills the CPU recipe entry.
+- Related: std.prism.streaming.043, std.prism.streaming.044
+
+### std.prism.streaming.061 — Publish streamed cooks under the key of the bytes they consumed
+
+- Evidence: a cache miss carries the key of the source inspected
+  during lookup, but the texture and mesh cook paths read their
+  source again. If a valid file is replaced between those events,
+  the newly read data can be published under the earlier key
+  even when the file source opens a fresh handle.
+- Next: bind publication to the same source generation as
+  lookup, or retry when the source changes. Replace a same-size
+  source after a miss and verify both source versions through
+  independent cache lookups.
+- Done when: bytes from one source version never populate the
+  other version's recipe entry.
+- Related: std.prism.streaming.047, std.assets.001

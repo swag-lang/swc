@@ -963,3 +963,31 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: each submitted cut contributes feedback at most
   once and frames without a cut do no repeated demand readback.
 - Related: std.prism.geometry.006, std.prism.streaming.017
+
+### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
+
+- Evidence: a tiled pick of a retained frame restores its camera
+  and pose. The classic LOD path still reuses the latest transition
+  for that instance generation. A later distant view can therefore
+  remove a fine protrusion from a pick of an earlier close view,
+  even while both levels remain resident.
+- Next: retain or identify the level and fade drawn by that
+  presented frame. Compare delayed tiled picks with the frame's
+  actual IDs while changing the camera with both levels resident.
+- Done when: picking an older close or distant frame preserves
+  its original hit coverage, with an explicit residency fallback.
+- Related: std.prism.geometry.022, std.prism.geometry.023
+
+### std.prism.geometry.036 — Draw only the outgoing LOD at zero fade progress
+
+- Evidence: switching a settled renderer from frame-based to
+  time-based LOD fades can give the next transition a zero step.
+  The draw path emits both levels with signed zero masks, which
+  the shader treats as full coverage. Two coincident half-alpha
+  draws then produce opacity 0.75 instead of 0.5.
+- Next: keep the pending transition and emit only the outgoing
+  level at progress zero. Cross a LOD threshold on the first
+  time-based frame with a translucent fixture.
+- Done when: the first frame keeps the outgoing coverage and
+  the next frames use complementary masks.
+- Related: std.prism.streaming.001

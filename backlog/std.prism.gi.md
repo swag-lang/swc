@@ -2673,3 +2673,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: equivalent screen-visible and off-screen panels
   retain the same transmitted contribution on the software path.
 - Related: std.prism.gi.019, std.prism.gi.027
+
+### std.prism.gi.077 — Keep probe lighting revisions independent of environment descriptor slots
+
+- Evidence: traced views share an environment descriptor slot.
+  Switching between per-view sky cubes can allocate a new slot
+  when returning to the same cube. Probe lighting hashes the
+  slot index as part of the environment, so a fixed view can
+  repeatedly shorten its irradiance history.
+- Next: identify the environment by its radiance resource or
+  content revision along with rotation and intensity. Alternate
+  views with distinct fixed cubes and deliberately vary slot reuse.
+- Done when: slot reassignment leaves each view's lighting age
+  stable and a real cube, rotation or intensity edit still relights.
+- Related: std.prism.gi.030, std.prism.gi.033

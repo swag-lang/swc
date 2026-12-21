@@ -66,6 +66,7 @@ struct Loader
     closing:         bool
     statistics:      LoaderStats
 
+    private drained:        AtomicFlag            // Closing with every read and decode published.
     private manualRevision: AtomicValue!{u64}     // Request or staging changes a manual wait must revisit.
 }
 
@@ -344,18 +345,14 @@ impl Loader
             .mutex.lock()
             defer .mutex.unlock()
             .closing = true
+            .noteDrained()
         }
 
-        for
+        while not .isDrained()
         {
             .harvest()
-            if .isQuiet()
-            {
-                break
-            }
-
             let loader = me
-            helpUntil(func|loader|()->bool => loader.hasCompletions() or loader.isQuiet())
+            helpUntil(func|loader|()->bool => loader.hasCompletions() or loader.isDrained())
         }
 
         // A source may still be returning from the push that completed its last read.
@@ -376,14 +373,15 @@ impl Loader
             Memory.delete(dispatcher)
         }
 
-        for entry in .retiring
+        // A published decode can still be returning from its work. Join every entry before
+        // releasing any of the borrowed destinations or entry storage.
+        for entry in .entries
         {
             entry.work.wait()
         }
 
         for entry in .entries
         {
-            entry.work.wait()
             .staging.give(entry.staged)
             if let released = entry.releaseDestination
             {
@@ -393,6 +391,9 @@ impl Loader
             Memory.delete(entry)
         }
     }
+
+    // Reports whether a closing loader has published all in-flight results.
+    internal mtd const isDrained()->bool => .drained.isRaised()
 
     // Stops admission and releases all caller tickets before teardown joins the in-flight work.
     internal mtd abandon()
@@ -940,14 +941,16 @@ private impl Loader
         return result
     }
 
-    mtd const isQuiet()->bool => .readsInFlight == 0 and .decodesInFlight == 0
-
-    mtd hasCompletions()->bool
+    // Called under the loader lock after publishing results and dropping their dependencies.
+    mtd noteDrained()
     {
-        .completions.mutex.lock()
-        defer .completions.mutex.unlock()
-        return not .completions.reads.isEmpty()
+        if .closing and .readsInFlight == 0 and .decodesInFlight == 0
+        {
+            .drained.raise()
+        }
     }
+
+    mtd const hasCompletions()->bool => .completions.pending.loadAcquire() != 0
 
     // Returns an unused entry, reusing a freed one whose decode unit has finished.
     mtd newEntry()->*LoadEntry
@@ -1610,6 +1613,7 @@ private impl Loader
 
             .reserveDecodes(ref batch.decodes)
             .startReads(ref batch.reads)
+            .noteDrained()
         }
 
         .submitLoads(#move batch)
@@ -1815,6 +1819,7 @@ private impl Loader
             let scheduling = profile.now()
             .reserveDecodes(ref batch.decodes)
             .startReads(ref batch.reads)
+            .noteDrained()
             profile.schedule.finish(scheduling)
         }
 

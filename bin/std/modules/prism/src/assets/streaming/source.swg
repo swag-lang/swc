@@ -218,10 +218,11 @@ impl Read
 #[Swag.NoCopy]
 struct CompletionQueue
 {
-    mutex:  Mutex
-    reads:  Array!{*Read}
-    notify: maybe func||()        // Called after each push, outside the lock.
-    active: AtomicValue!{u32}     // Pushes not yet returned, which the owner waits for before it goes.
+    mutex:   Mutex
+    reads:   Array!{*Read}
+    notify:  maybe func||()        // Called after each push, outside the lock.
+    active:  AtomicValue!{u32}     // Pushes not yet returned, which the owner waits for before it goes.
+    pending: AtomicValue!{u32}     // The queue contains a completed read ready for its owner.
 }
 
 impl CompletionQueue
@@ -241,6 +242,7 @@ impl CompletionQueue
             .mutex.lock()
             defer .mutex.unlock()
             .reads.add(reads)
+            .pending.storeRelease(1)
         }
 
         if let notify = .notify
@@ -259,6 +261,7 @@ impl CompletionQueue
         defer .mutex.unlock()
         reads.add(.reads.toSlice())
         .reads.clear()
+        .pending.storeRelease(0)
     }
 }
 

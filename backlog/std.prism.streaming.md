@@ -2368,22 +2368,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   or superseded allocations retire without publishing geometry.
 - Related: std.prism.streaming.003, std.prism.streaming.099
 
-### std.prism.streaming.133 — Finish loader publication before releasing its entries
-
-- Evidence: loader teardown observes its in-flight counters
-  without the loader mutex. A last decode decrements the count
-  before publishing its result and releasing dependencies.
-  Teardown can start walking and freeing entries while that
-  final publication still has work to do.
-- Next: synchronize the transition to teardown with completion
-  publication and finish active work before releasing entries.
-  Exercise a paused last completion and a decode with retained
-  dependencies. Keep loader locks out of scheduler predicates.
-- Done when: entry and dependency cleanup starts after the last
-  completion can no longer touch those records, on both ordinary
-  closure and scene replacement.
-- Related: std.prism.streaming.085, std.prism.streaming.127
-
 ### std.prism.streaming.134 — Reclaim retired streamed image memory before service goes idle
 
 - Evidence: Vulkan sends retired streamed images to an image worker

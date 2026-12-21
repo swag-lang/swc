@@ -1811,11 +1811,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   level in use during the recook. On the first cooked delivery,
   the renderer releases the old indexed levels and tracing
   proxy before a replacement upload has completed. A partial
-  transfer or pending fence can leave the mesh absent.
+  transfer or pending fence can leave the mesh absent. The
+  traced scene also schedules withdrawal when a replacement
+  proxy starts building, so rays can lose the old proxy
+  before the replacement is ready even after raster recovers.
 - Next: fail a fine-level read with a drawable coarse level,
-  let the CPU recook succeed and hold its first GPU transfer
-  behind a fence. Keep the existing stores referenced until
-  the first drawable replacement can be published.
+  then hold the first replacement transfer and the traced
+  proxy build separately. Keep the old stores referenced
+  until the matching replacement can be published.
 - Done when: both the raster draw and tracing proxy remain
   usable throughout replacement and old storage retires safely.
 - Related: std.prism.streaming.034, std.prism.streaming.074
@@ -2332,3 +2335,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   continuous requests, and in-flight frames keep the resources
   with which they were recorded.
 - Related: std.prism.streaming.003, std.prism.streaming.108
+
+### std.prism.streaming.122 — Publish ready traced proxies past an unrelated build
+
+- Evidence: `RayScene.update` starts a batch only when its
+  first staged proxy is ready and consumes only the ready
+  prefix. A long hierarchy build at the front keeps later
+  completed proxies absent from tracing, even when their
+  raster meshes already draw.
+- Next: hold one staged hierarchy build and finish an
+  independent blocker behind it. Admit bounded ready work
+  without changing which staged version owns each primitive.
+- Done when: the blocker enters the traced scene while the
+  unrelated build is held, and the held proxy still enters
+  once it finishes.
+- Related: std.prism.streaming.050, std.prism.streaming.097
+
+### std.prism.streaming.123 — Skip the active mesh scan when no proxy batch can publish
+
+- Evidence: every eligible streaming tick calls
+  `MeshStreaming.proxiesComing` before `RayScene.update`
+  checks whether a batch is ready. A settled streamed scene
+  keeps its meshes active. The check walks the entire active
+  list on frames that have no proxy publication to schedule.
+- Next: profile a settled scene with increasing counts of
+  active traced meshes. Evaluate whether this is the last
+  arrival only when it can change the batch decision, and
+  keep retired worker cleanup on its current service path.
+- Done when: idle traced-scene updates avoid the full mesh
+  scan and the final ready batch still publishes promptly.
+- Related: std.prism.streaming.003, std.prism.streaming.122

@@ -359,10 +359,11 @@ private func drawStatsPanel(writer: *Writer, content: *const HudContent, placeme
 
 private struct HudLogPanelRow
 {
-    line:    HudLine
-    slot:    f32     // Rows measured up from the bottom of the log.
-    opacity: f32
-    visible: bool     // Whether this row is still among the newest entries.
+    line:      HudLine
+    slot:      f32     // Rows measured up from the bottom of the log.
+    opacity:   f32
+    holdUntil: u64
+    visible:   bool     // Whether this row still has a place in the log.
 }
 
 // Animation state for the bottom-right log. Only the emitter accesses it.
@@ -415,8 +416,8 @@ impl HudLogPanel
         let elapsed = .updated ? cast(f32, now - .updated) : 280.0_f32
         .updated = now
         let motion = 1 - Math.exp(-elapsed / 55)
-        let fade   = Math.min(elapsed / 220, 1)
-        .updateRows(lines, visible, motion, fade)
+        let fade   = Math.min(elapsed / cast(f32, HudLogFadeMs), 1)
+        .updateRows(lines, visible, now, motion, fade)
 
         if slots <= 1
         {
@@ -433,7 +434,12 @@ impl HudLogPanel
         }
 
         var rows: f32
-        var opacity = Math.max(.footer, groupsHeight > 0 ? 1.0_f32 : 0)
+        var opacity = .footer
+        for group in groups
+        {
+            opacity = Math.max(opacity, hudGroupOpacity(group))
+        }
+
         for row in .rows
         {
             rows    = Math.max(rows, row.slot + 1)
@@ -464,7 +470,7 @@ impl HudLogPanel
             drawHudGroups(draw, groups, {left, groupsTop, textRight - left, groupsHeight}, textHeight)
             if messagesHeight > 0
             {
-                writer.screenRect(left, groupsTop - style.gap - 1, textRight - left, 1, style.track)
+                writer.screenRect(left, groupsTop - style.gap - 1, textRight - left, 1, fadedInk(style.track, opacity))
             }
         }
 
@@ -517,28 +523,43 @@ impl HudLogPanel
         }
     }
 
-    private mtd updateRows(lines: [..] const HudLine, visible: u64, motion, fade: f32)
+    private mtd updateRows(lines: [..] const HudLine, visible, now: u64, motion, fade: f32)
     {
+        var selected: [Hud.MaxLines] u64
+        var count:    u64
         for ref row in .rows
         {
+            if row.visible and now < row.holdUntil and count < visible
+            {
+                for ref line, index in lines where line.id == row.line.id
+                {
+                    selected[count] = index
+                    count += 1
+                    break
+                }
+            }
+
             row.visible = false
         }
 
-        // Keep recently updated lines eligible for display. Lay them out in arrival order.
-        var cutoff = Swag.U64.Max
-        for visible
+        // Fill unprotected slots with recent messages, then lay them out in arrival order.
+        while count < visible
         {
-            var latest = 0_u64
-            for ref line in lines where line.serial < cutoff
+            let picked = selected[0 until count]
+            var latest: u64
+            var next:   u64
+            for ref line, index in lines where line.serial > latest and not Slice.contains(picked, index)
             {
-                latest = Math.max(latest, line.serial)
+                latest = line.serial
+                next   = index
             }
 
-            cutoff = latest
+            selected[count] = next
+            count += 1
         }
 
         var slot = 0_u64
-        for index in reversed(lines.count) where visible and lines[index].serial >= cutoff
+        for index in reversed(lines.count) where Slice.contains(selected[0 until count], index)
         {
             let line   = ref lines[index]
             let target = cast(f32, slot)
@@ -555,7 +576,8 @@ impl HudLogPanel
             }
             else
             {
-                .rows.add({line: deref line, slot: target, opacity: Math.max(fade, 0.35), visible: true})
+                .rows.add({line: deref line, slot: target, opacity: Math.clamp(fade, 0.35, 0.6),
+                           holdUntil: now + HudLogFadeMs + HudLogHoldMs, visible: true})
             }
         }
 
@@ -582,6 +604,17 @@ impl HudLogPanel
 }
 
 private func fadedInk(color: Vector4, opacity: f32)->Vector4 => {color.x, color.y, color.z, color.w * opacity}
+
+private func hudGroupOpacity(group: *const HudGroup)->f32
+{
+    var opacity = group.rows.isEmpty() ? 1.0_f32 : 0
+    for row in group.rows
+    {
+        opacity = Math.max(opacity, row.opacity)
+    }
+
+    return opacity
+}
 
 private func hudIconColor(icon: HudIcon)->Vector4
 {
@@ -693,35 +726,65 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             y += style.gap * 2
         }
 
+        if y + textHeight > bounds.bottom()
+        {
+            break
+        }
+
         var done, total: u64
-        for row in group.rows
+        for ref row in group.rows
         {
             done  += row.progress.done
             total += hudProgressTotal(row.progress)
         }
 
-        let seconds           = cast(f32, draw.now - Math.min(draw.now, group.openedAt)) / 1000
+        let end               = group.finishedAt ? Math.min(draw.now, group.finishedAt) : draw.now
+        let seconds           = cast(f32, end - Math.min(end, group.openedAt)) / 1000
+        let headerOpacity     = hudGroupOpacity(group)
         let count             = Format.toString("% / %", done, total)
         let counted           = measureText(count, {size: size, padding: 0}).x
         let title: [1] HudRun = [{String.from(group.title), .Bold}]
         let time:  [1] HudRun = [{Format.toString("  %{f1} s", seconds)}]
         let headerWidth       = Math.max(0, bounds.width - counted - style.gap)
         let titleWidth        = measureHudRuns(title, size).x
-        drawHudRuns(writer, title, {bounds.x, y}, headerWidth, size, style.ink)
+        drawHudRuns(writer, title, {bounds.x, y}, headerWidth, size, fadedInk(style.ink, headerOpacity))
         if titleWidth < headerWidth
         {
-            drawHudRuns(writer, time, {bounds.x + titleWidth, y}, headerWidth - titleWidth, size, style.faintInk)
+            drawHudRuns(writer, time, {bounds.x + titleWidth, y}, headerWidth - titleWidth, size, fadedInk(style.faintInk, headerOpacity))
         }
 
-        writer.screenText(right - counted, y, count, {size: size, color: style.ink, padding: 0})
+        writer.screenText(right - counted, y, count, {size: size, color: fadedInk(style.ink, headerOpacity), padding: 0})
         y += textHeight + style.gap * 1.5
 
-        for row in group.rows
+        let rowHeight = hudGroupRowHeight(style, textHeight)
+        var activeRows: u32
+        for ref row in group.rows where not row.finishedAt
         {
+            activeRows += 1
+        }
+
+        for ref row in group.rows
+        {
+            let room = bounds.bottom() - y + style.gap * 1.5
+            if room < rowHeight
+            {
+                break
+            }
+
+            if row.finishedAt and room < rowHeight * cast(f32, activeRows + 1)
+            {
+                continue
+            }
+
+            if not row.finishedAt
+            {
+                activeRows -= 1
+            }
+
             let progress = row.progress
             let rowTotal = hudProgressTotal(progress)
             let finished = progress.active == 0 and progress.done + progress.failed >= rowTotal
-            let opacity  = finished and not progress.failed ? 0.55_f32 : 1
+            let opacity  = row.opacity * (finished and not progress.failed ? 0.55_f32 : 1)
             let amount   = Format.toString(progress.active ? " / % / %" : "% / %", progress.done, rowTotal)
             var countX   = right - measureText(amount, {size: size, padding: 0}).x
             writer.screenText(countX, y, amount, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
@@ -729,14 +792,14 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             {
                 let active = Format.toString("x%", progress.active)
                 countX -= measureText(active, {size: size, padding: 0}).x
-                writer.screenText(countX, y, active, {size: size, color: style.accent, padding: 0})
+                writer.screenText(countX, y, active, {size: size, color: fadedInk(style.accent, opacity), padding: 0})
             }
 
             var labelRoom = Math.max(0, countX - bounds.x - style.gap)
             if progress.failed
             {
                 let failure: [1] HudRun = [{Format.toString("% failed", progress.failed)}]
-                drawHudRunsRight(writer, failure, {bounds.x, y}, labelRoom, size, hudIconColor(.Error))
+                drawHudRunsRight(writer, failure, {bounds.x, y}, labelRoom, size, fadedInk(hudIconColor(.Error), opacity))
                 labelRoom = Math.max(0, labelRoom - measureHudRuns(failure, size).x - style.gap)
             }
 
@@ -760,7 +823,7 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
                 }
             }
 
-            y += hudGroupRowHeight(style, textHeight)
+            y += rowHeight
         }
     }
 }

@@ -35,8 +35,19 @@ impl View
         scope
         {
             Sync.scopedLock(ref .activity.mutex)
-            .activity.logs = hud.visible and hud.log
-            .activity.showCooks()
+            let logs = hud.visible and hud.log
+            if logs != .activity.logs
+            {
+                .activity.logs = logs
+                if logs
+                {
+                    .activity.showCooks()
+                }
+                else
+                {
+                    .activity.group.reset(.activity.hud)
+                }
+            }
         }
 
         .hud.setStyle(hud.style.scaled(hud.scale))
@@ -400,11 +411,7 @@ internal impl ViewPrepareGroup
     {
         if hud
         {
-            if .open
-            {
-                hud.removeGroup(PrepareGroup)
-            }
-
+            hud.removeGroup(PrepareGroup)
             for kind in ViewCook
             {
                 hud.remove(.BottomRight, cookKey(kind))
@@ -420,7 +427,7 @@ internal impl ViewPrepareGroup
     }
 }
 
-// Shows each kind while it has queued or active work. Failures leave a dismissible warning.
+// Keeps each kind's final counts for the log's exit transition. Failures leave a dismissible warning.
 internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string)
 {
     var busy = false
@@ -434,36 +441,40 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
     {
         hud.openGroup(PrepareGroup, "Cooking, compiling and streaming")
     }
-    else if not busy and group.open
-    {
-        hud.removeGroup(PrepareGroup)
-    }
 
-    group.open = busy
     for kind in ViewCook
     {
-        let index = cast(u32, kind)
-        let count = ref cooks[index]
-        let last  = ref group.last[index]
-        let base  = ref group.base[index]
-        let key   = cookKey(kind)
-        if count.queued or count.cooking
+        let index   = cast(u32, kind)
+        let count   = ref cooks[index]
+        let last    = ref group.last[index]
+        let base    = ref group.base[index]
+        let wasBusy = last.queued != 0 or last.cooking != 0
+        let isBusy  = count.queued != 0 or count.cooking != 0
+        let key     = cookKey(kind)
+        if isBusy or wasBusy
         {
-            if not last.queued and not last.cooking
+            if not wasBusy
             {
                 deref base = deref last
             }
 
-            let label    = kind == .Pipelines and activePipeline.count ? activePipeline : cookName(kind)
             let done     = (kind == .Geometry or kind == .Images) ? count.cooked : count.cooked - Math.min(count.cooked, base.cooked)
             let failed   = count.failed - Math.min(count.failed, base.failed)
             let progress = DebugDraw.HudProgress{done: done, active: count.cooking, failed: failed,
                                                  total: done + failed + count.cooking + count.queued}
-            hud.setProgress(PrepareGroup, key, label, progress)
-        }
-        else if busy and (last.queued or last.cooking)
-        {
-            hud.removeProgress(PrepareGroup, key)
+            if not isBusy
+            {
+                hud.finishProgress(PrepareGroup, key, progress)
+            }
+            else if kind == .Pipelines or
+                    count.queued != last.queued or
+                    count.cooking != last.cooking or
+                    count.cooked != last.cooked or
+                    count.failed != last.failed
+            {
+                let label = kind == .Pipelines and activePipeline.count ? activePipeline : cookName(kind)
+                hud.setProgress(PrepareGroup, key, label, progress)
+            }
         }
 
         if count.failed > last.failed
@@ -475,6 +486,13 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
 
         deref last = deref count
     }
+
+    if not busy and group.open
+    {
+        hud.finishGroup(PrepareGroup)
+    }
+
+    group.open = busy
 }
 
 // Key of the row of a preparation group that counts the cooking of `kind`.

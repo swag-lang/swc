@@ -878,6 +878,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   4.9–8.1 s before the opening streaming milestone. The device was still running the streaming
   pump and traced-scene update in its final service step. Identify what keeps `streamingNeedsService`
   true during that tail, and separate publication that changes the image from retirement.
+- Evidence: `requestVisibleAssets` measures image and mesh demand on the device thread before
+  the view starts. The residency scheduler consumes that demand at a later admission boundary,
+  while the frame can draw the resident data it already has.
 - Evidence: reserving append capacity for traced proxy geometry reduced the transfer volume from
   2.00–2.11 GB to 1.21–1.29 GB over 26–28 batches. In the matched longer captures, the geometry
   transfers ended at 6.9 s and 5.3 s, and the opening settled at 14.1 s and 9.7 s, respectively.
@@ -891,8 +894,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   completion. Write mesh deliveries into mapped buffers from the loader and lend the source
   geometry to proxy workers. Size the traced CPU arrays from the proxy levels of the headers or
   split them into fixed pages. Cook the proxy hierarchies with the levels.
+- Next: separate device-side visibility readback polling from CPU demand measurement. Batch
+  image and mesh measurement from a versioned visibility snapshot on a worker and use the latest
+  compatible demand at admission. Measure frame time and time to full detail during camera
+  movement, including a scene change while a measurement is pending.
 - Done when: no frame of the Bistro opening spends more than 5 ms of the frame thread on
-  streaming, measured from `prism.view.frameStats` jobs in Swag Scope.
+  streaming, measured from `prism.view.frameStats` jobs in Swag Scope, and a frame can submit
+  while the next demand sample is still being measured.
 - Related: std.prism.streaming.001, std.prism.141
 
 ### std.prism.streaming.006 — Measure image demand in the authored texture coordinate set

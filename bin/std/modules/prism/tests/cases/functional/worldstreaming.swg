@@ -420,3 +420,55 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(world.instanceCount() == 1 and cells.isReady(12))
     Swag.require(cells.trySetDetail(10, children, true) and world.instanceCount() == 2)
 }
+
+// An unavailable occlusion map can use its placeholder once loading has failed.
+// A cell that also needs the same image for base color must keep its proxy.
+#test
+{
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    var scene = texturedSquares(3, {})
+    scene.roots.clear()
+    addImageFile(ref scene, path)
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.materials[1].unlit = false
+    scene.materials[1].setTexture(.BaseColor, {})
+    scene.materials[1].setTexture(.Occlusion, {texture: 0})
+    scene.materials[2].unlit = false
+    scene.materials[2].setTexture(.BaseColor, {texture: 0})
+    scene.materials[2].setTexture(.Occlusion, {texture: 0})
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    expect File.delete(path.toString())
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells    = expect WorldStreaming.create(ref renderer, ref world)
+    let identity = Matrix4x4.createIdentity()
+    expect cells.prefetch(10, [{mesh: 0, transform: identity}])
+    expect cells.prefetch(11, [{mesh: 1, transform: identity}])
+    expect cells.prefetch(12, [{mesh: 2, transform: identity}])
+    Swag.require(cells.trySetDetail(10, [11], false))
+    let proxy = InstanceHandle{0, world.generations[0]}
+    Swag.require(not cells.trySetDetail(10, [11], true))
+    Swag.require(not cells.isReady(11, .SecondaryTextureFallbacks))
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().failed == 1)
+    Swag.require(not cells.isReady(11) and not cells.isReady(12))
+    Swag.require(cells.isReady(11, .SecondaryTextureFallbacks) and not cells.isReady(12, .SecondaryTextureFallbacks))
+    Swag.require(not cells.trySetDetail(10, [11], true, readiness: .Strict))
+    Swag.require(not cells.trySetDetail(10, [12], true) and world.contains(proxy))
+    Swag.require(cells.trySetDetail(10, [11], true))
+    Swag.require(not world.contains(proxy) and world.instanceCount() == 1)
+
+    Swag.require(cells.trySetDetail(10, [11], false))
+    Swag.require(not cells.advanceDetail(10, [11], true, 0.125, readiness: .Strict) and world.instanceCount() == 1)
+    Swag.require(not cells.advanceDetail(10, [11], true, 0.125) and world.instanceCount() == 2)
+    Swag.require(cells.advanceDetail(10, [11], true, 0.125) and world.instanceCount() == 1)
+}

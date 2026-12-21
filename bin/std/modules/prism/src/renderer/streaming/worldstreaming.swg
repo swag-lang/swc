@@ -12,6 +12,13 @@ struct StreamCellPlacement
     }
 }
 
+// Chooses which texture failures can use placeholders when a world cell is otherwise ready.
+enum WorldCellReadiness
+{
+    Strict     // Every image used by the cell has resident data.
+    SecondaryTextureFallbacks     // Failed normal, metallic-roughness and occlusion maps may use placeholders.
+}
+
 // Stable renderer mesh indices assigned when a catalog is mounted.
 struct WorldPackMount
 {
@@ -45,12 +52,18 @@ private struct DetailFade
     share:    f32
 }
 
+private struct CellImage
+{
+    index:    u32
+    required: bool
+}
+
 private struct StreamCell
 {
     placements: Array!{StreamCellPlacement}
     instances:  Array!{InstanceHandle}
     meshes:     Array!{u32}
-    images:     Array!{u32}
+    images:     Array!{CellImage}
     visible:    bool
     onGrid:     bool
     coordinate: WorldCell
@@ -333,7 +346,7 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         var cell     = StreamCell{onGrid: onGrid, coordinate: coordinate}
         var meshes: HashSet!{u32}
-        var images: HashSet!{u32}
+        var images: HashTable!{u32, u32}
         for placement in placements
         {
             let mesh = placement.mesh
@@ -359,7 +372,19 @@ impl WorldStreaming
 
                     for index in streaming.useFirst[material] until streaming.useFirst[material + 1]
                     {
-                        discard addUnique(ref cell.images, ref images, streaming.uses[index].image)
+                        let use      = ref streaming.uses[index]
+                        let required = use.slot != cast(u32, TextureSlot.Normal) and
+                                       use.slot != cast(u32, TextureSlot.MetallicRoughness) and
+                                       use.slot != cast(u32, TextureSlot.Occlusion)
+                        if let found = images.tryFind(use.image)
+                        {
+                            cell.images[found.value].required = cell.images[found.value].required or required
+                        }
+                        else
+                        {
+                            discard images.add(use.image, cast(u32, cell.images.count))
+                            cell.images.add({use.image, required})
+                        }
                     }
                 }
             }
@@ -375,8 +400,9 @@ impl WorldStreaming
             }
         }
 
-        for image in cell.images
+        for use in cell.images
         {
+            let image = use.index
             .imageRefs[image] += 1
             if .imageRefs[image] == 1
             {
@@ -390,17 +416,19 @@ impl WorldStreaming
     // Reports whether `id` is registered, including hidden cells and pending loads.
     mtd const contains(id: u64)->bool => .cells.contains(id)
 
-    // Reports whether `id` has drawable geometry and at least the first data of every image.
+    // Reports whether `id` has drawable geometry and the texture data required by `readiness`.
     //
-    // Unknown cells, pending reads and failed resources return false. Visibility is independent
-    // of readiness, so the engine may display partially loaded cells with fallbacks.
-    mtd const isReady(id: u64)->bool
+    // The default [[Prism.WorldCellReadiness.Strict]] requires resident data for every image.
+    // [[Prism.WorldCellReadiness.SecondaryTextureFallbacks]] also accepts failed secondary
+    // maps when the cell uses that image only for slots with placeholders. Unknown cells
+    // and images awaiting their first data return false. Readiness is independent of visibility.
+    mtd const isReady(id: u64, readiness = WorldCellReadiness.Strict)->bool
     {
         let found = .cells.tryFind(id)
-        return found and .cellReady(ref found.value)
+        return found and .cellReady(ref found.value, readiness)
     }
 
-    private mtd const cellReady(cell: *const StreamCell)->bool
+    private mtd const cellReady(cell: *const StreamCell, readiness: WorldCellReadiness)->bool
     {
         let renderer = unwrap .renderer
         if let streaming = renderer.meshStreaming
@@ -420,9 +448,13 @@ impl WorldStreaming
 
         if let streaming = renderer.imageStreaming
         {
-            for image in cell.images where not streaming.images[image].residentBytes
+            for use in cell.images
             {
-                return false
+                let image = ref streaming.images[use.index]
+                if not image.residentBytes and (readiness != .SecondaryTextureFallbacks or use.required or image.stage != .Failed)
+                {
+                    return false
+                }
             }
         }
 
@@ -469,14 +501,15 @@ impl WorldStreaming
 
     // Switches between one proxy cell and its detailed cells when the replacement is ready.
     //
-    // With `detailed` set, every child must pass [[Prism.WorldStreaming.isReady]]. Otherwise
-    // only the proxy must be ready. Returns false without changing visibility if any required
-    // cell is missing or still loading, if `children` is empty or if it includes `proxy`.
+    // With `detailed` set, every child must pass [[Prism.WorldStreaming.isReady]] with the
+    // given `readiness`. Otherwise only the proxy must be ready. The default allows
+    // [[Prism.WorldCellReadiness.SecondaryTextureFallbacks]]. Returns false without changing
+    // visibility when a replacement is unavailable, `children` is empty or it includes `proxy`.
     //
     // Call between frames with the complete group. A successful switch hides the outgoing
     // cells and shows the replacement, keeping both sets requested. Repeating the selection
     // preserves instance handles. Use [[Prism.WorldStreaming.remove]] to retire hidden cells.
-    mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool)->bool
+    mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
     {
         if not children.count
         {
@@ -504,7 +537,7 @@ impl WorldStreaming
 
         if not detailed
         {
-            if not .isReady(proxy)
+            if not .isReady(proxy, readiness)
             {
                 return false
             }
@@ -532,7 +565,7 @@ impl WorldStreaming
         for child in children
         {
             let found = .cells.tryFind(child)
-            if child == proxy or not found or not .cellReady(ref found.value)
+            if child == proxy or not found or not .cellReady(ref found.value, readiness)
             {
                 return false
             }
@@ -556,14 +589,15 @@ impl WorldStreaming
     // Advances a reversible screen-space crossfade between a proxy and its children.
     //
     // Call once per frame before rendering all views. Supply the same ordered child IDs
-    // until the fade ends. The default duration is 0.25 seconds. Zero duration switches
+    // and readiness until the fade ends. The default duration is 0.25 seconds. Zero duration switches
     // immediately. Returns true when the requested representation is fully visible.
     // Pending replacements, overlapping groups and invalid times return false.
+    // Applies the same `readiness` policy as [[Prism.WorldStreaming.trySetDetail]].
     //
     // The camera draws both representations during a fade. Keep both resident. Removing
     // or hiding a participant immediately restores full coverage on the opposite side.
     // A group without a visible starting representation switches as soon as ready.
-    mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25)->bool
+    mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
     {
         if not children.count or
            elapsedSeconds < 0 or
@@ -576,7 +610,7 @@ impl WorldStreaming
 
         if elapsedSeconds >= durationSeconds
         {
-            return .trySetDetail(proxy, children, detailed)
+            return .trySetDetail(proxy, children, detailed, readiness)
         }
 
         let step = elapsedSeconds / durationSeconds
@@ -599,9 +633,9 @@ impl WorldStreaming
             return false
         }
 
-        if not .canFade(proxy, children, detailed)
+        if not .canFade(proxy, children, detailed, readiness)
         {
-            return .trySetDetail(proxy, children, detailed)
+            return .trySetDetail(proxy, children, detailed, readiness)
         }
 
         if step > 0
@@ -616,10 +650,10 @@ impl WorldStreaming
         return false
     }
 
-    private mtd const canFade(proxy: u64, children: [..] const u64, detailed: bool)->bool
+    private mtd const canFade(proxy: u64, children: [..] const u64, detailed: bool, readiness: WorldCellReadiness)->bool
     {
         let parent = .cells.tryFind(proxy)
-        if not parent or parent.value.visible != detailed or not .cellReady(ref parent.value)
+        if not parent or parent.value.visible != detailed or not .cellReady(ref parent.value, readiness)
         {
             return false
         }
@@ -635,7 +669,7 @@ impl WorldStreaming
             if child == proxy or
                not found or
                found.value.fading or
-               not .cellReady(ref found.value) or
+               not .cellReady(ref found.value, readiness) or
                found.value.visible == detailed
             {
                 return false
@@ -776,8 +810,9 @@ impl WorldStreaming
             }
         }
 
-        for image in cell.images
+        for use in cell.images
         {
+            let image = use.index
             .imageRefs[image] -= 1
             if .imageRefs[image] == 0
             {

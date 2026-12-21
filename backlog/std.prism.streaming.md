@@ -2299,22 +2299,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cancelled load releases its slot and data.
 - Related: std.prism.streaming.085, std.assets.002
 
-### std.prism.streaming.128 — Resolve HLOD readiness when a secondary texture fails
-
-- Evidence: a detailed cell must have resident data for every
-  referenced image before its placements can appear. An
-  occlusion or roughness image that fails before its first mip
-  has no resident bytes, but its loader considers it settled.
-  The switch stays pending with drawable geometry and no work
-  left to make the cell ready.
-- Next: fail a secondary image of a ready child before its
-  first mip and let service settle. Distinguish the terminal
-  result from a pending load and allow the caller to choose
-  detail with material fallbacks where appropriate.
-- Done when: callers can retain strict readiness or display the
-  drawable child with its placeholder without waiting forever.
-- Related: std.prism.streaming.065
-
 ### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
 
 - Evidence: the Vulkan demand loop checks elapsed time between

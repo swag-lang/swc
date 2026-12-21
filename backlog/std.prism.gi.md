@@ -2611,4 +2611,4 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   they can still improve support and avoid duplicate probes.
 - Done when: crossing a cell midpoint does not discard an otherwise
   compatible observation, within a measured lookup budget.
-- Related: std.prism.gi.029, std.prism.gi.049
+- Related: std.prism.gi.029

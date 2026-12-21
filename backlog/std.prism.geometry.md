@@ -1102,3 +1102,20 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: single-sample occlusion issues fewer depth fetch
   instructions with identical pyramids and draw results.
 - Related: std.prism.geometry.007, std.prism.shaders.063
+
+### std.prism.geometry.049 — Synchronize resident cluster-cut convergence within a dispatch
+
+- Evidence: a convergence pass reads the residency words of
+  neighboring producers and parents while their own lanes can
+  clear those words. The reads and writes are ordinary storage
+  buffer accesses. The later barriers order passes or workgroup
+  iterations, leaving the conflicting accesses within an
+  iteration unordered. The accelerated pass also writes a
+  shared removal flag from several lanes.
+- Next: use ordered snapshots for each iteration or a consistent
+  atomic access protocol for the residency words and removal flag.
+  Compare the GPU with the CPU cut on a chain of missing visible
+  children that needs more than three pruning passes.
+- Done when: pruning reaches the same resident cut regardless of
+  lane scheduling, including cases spanning several workgroups.
+- Related: std.prism.geometry.006, std.prism.geometry.007

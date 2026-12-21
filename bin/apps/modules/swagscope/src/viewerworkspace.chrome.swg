@@ -472,6 +472,45 @@ impl IWnd for SceneTabs
 
 impl ViewerWorkspace
 {
+    // The name of a grid cell offers what the tab of a single file offers: the actions of its
+    // file, then what closes it, here the cell rather than the tab. The cell becomes the active
+    // one first, so every entry acts on the file the reader pointed at.
+    mtd showCellCaptionMenu(child: *Wnd, position: Math.Point)->bool
+    {
+        let scene = .scene()
+        if not scene or not .usesCellCaptions()
+        {
+            return false
+        }
+
+        for view, index in scene.views where view.document
+        {
+            let document = view.document
+            let caption  = document.cellCaption
+            if child != caption and child != caption.title
+            {
+                continue
+            }
+
+            let path = view.path
+            if path.isEmpty()
+            {
+                return false
+            }
+
+            .selectView(index)
+            let menu = MenuCtrl.createPopup(document, owner: document)
+            document.addFileActions(menu)
+            menu.addSeparator()
+            menu.addItems([SceneCommands.Maximize, ViewerCommands.Close])
+            setPathMenuArguments(menu, path)
+            discard menu.doModal(position, autoDestroy: true)
+            return true
+        }
+
+        return false
+    }
+
     private mtd bindSceneCaptionInput()
     {
         let holdInput: HookEvent = func|workspace = me|(control, evt)

@@ -343,6 +343,33 @@ using Core, Gui, Pixel
     Swag.require(Path.equals(workspace.scene()!.views[0].path, folder) and workspace.activeDocument().isExploring())
 }
 
+// The name of a grid cell offers the actions of its file, as the tab of a single file does. They
+// act on the cell pointed at, which becomes the active one, and the menu closes that cell.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let first  = expect Path.absolute(scopeTestFixturePath("txt/comprehensive.txt"))
+    let second = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
+    workspace.openScene([first, second], .SideBySide)
+    openViews(ref host, workspace)
+    let scene = unwrap workspace.scene()
+    workspace.selectView(0)
+    discard host.renderSettled(ref host.surfaceWnd)
+
+    let document = unwrap scene.views[1].document
+    var point    = document.cellCaption.title.surfaceRect().center()
+    host.surface.surfaceToScreen(ref point)
+    host.clickPopupMenuItemWhenShown(ViewerCommands.CopyPath)
+    host.click(point, .Right)
+    Swag.require(host.autoHandled and scene.active == 1 and Path.equals(Clipboard.getString(), second))
+
+    host.clickPopupMenuItemWhenShown(ViewerCommands.Close)
+    host.click(point, .Right)
+    Swag.require(host.autoHandled and scene.views.count == 1 and Path.equals(scene.views[0].path, first))
+}
+
 // Switching between Explorer and file actions keeps each visible caption glyph on its hit target.
 #test
 {

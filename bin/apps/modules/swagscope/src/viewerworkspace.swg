@@ -380,6 +380,12 @@ impl ViewerWorkspace
                 {
                     return workspace.activateFromPointer(pointer.target, pointer)
                 }
+
+            case MouseEvent as pointer where pointer.kind == .Released and pointer.button == .Right:
+                if pointer.target
+                {
+                    return workspace.showCellCaptionMenu(pointer.target, pointer.surfacePos)
+                }
             }
 
             return false

@@ -194,9 +194,10 @@ Binary content directs the reader to the hexadecimal alternative instead of gues
 Subtle dividers separate grid cells below the title bar. A thin outline marks the cell receiving
 keyboard commands, including an empty cell. The close button is at the far right of the reading
 line at the foot of the cell, including in Explorer and in comparisons. Files in the grid have
-their name in the reading line. Explorer shows its location in the breadcrumb. Closing the
-penultimate file moves the remaining name into the window title. With several scenes open, each
-scene has its own tab.
+their name in the reading line; a right click on that name offers the actions of the file, as the
+tab of a single file does, and closes the cell. Explorer shows its location in the breadcrumb.
+Closing the penultimate file moves the remaining name into the window title. With several scenes
+open, each scene has its own tab.
 
 ## Shipped viewers
 

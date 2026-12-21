@@ -242,7 +242,7 @@ struct AppStrings
     explore_NotFound:              string = "Location not found"                      // Exploration control or status.
     explore_CopyLocation:          string = "Copy Current Location"                   // Copies the address shown above the listing.
     explore_OpenSystemFolder:      string = "Open in System File Manager"             // Opens a folder outside Scope.
-    explore_RevealArchive:         string = "Show Archive in Its Folder"              // Selects the archive that contains a virtual item.
+    explore_RevealArchive:         string = "Show Archive in System File Manager"     // Selects the archive that contains a virtual item.
     explore_MediaOptions:          string = "Online Media Options"
     ui_GeneralOptions:             string = "General Options…"
     ui_GeneralOptionsTitle:        string = "Options"
@@ -315,7 +315,7 @@ struct AppStrings
     ui_Folder:                          string = "Folder"                                      // Kind shown for a directory in the explorer.
     ui_FilterFiles:                     string = "Filter files by name"                        // Placeholder of the current-folder file filter.
     ui_FolderHistory:                   string = "Recent Folders"                              // Lens section listing previously opened folders.
-    ui_MenuLocate:                      string = "Show This File in Its Folder"                // Panel menu entry selecting the file in the system file explorer.
+    ui_MenuLocate:                      string = "Show in System File Manager"                 // Panel menu entry selecting the file in the system file manager.
     ui_MenuOpenDefault:                 string = "Open with Default Application"               // File menu entry launching the registered system handler.
     ui_MenuOpenWith:                    string = "Open with Another Application…"              // Panel menu entry offering the system application chooser.
     ui_MenuCopyPath:                    string = "Copy Full Path"                              // Panel menu entry copying the complete file name.
@@ -561,7 +561,7 @@ struct AppStrings
     help_InformationComputeSha256: string = "Calculate the SHA-256 hash of the file."
     help_FileOpenDefault:          string = "Open the file with the application the system associates with it."
     help_FileOpenWith:             string = "Choose another application to open the file with."
-    help_FileLocate:               string = "Show the file in its folder."
+    help_FileLocate:               string = "Select the file in the system file manager."
     help_FileCopyPath:             string = "Copy the full path of the file to the clipboard."
     help_FileCopyName:             string = "Copy the name of the file to the clipboard."
     help_FileForget:               string = "Remove the file from the history of opened files."

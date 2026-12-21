@@ -910,20 +910,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   mip and selecting a different set uses that set's scale in both paths.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.007 — Count each draw's coverage once per streamed image
-
-- Evidence: `addImageDemand` in `imageresidency.swg` adds a draw's coverage
-  for every material slot. When occlusion and metallic-roughness read the
-  same packed image, a draw covering 40 percent of the view adds 80 percent
-  to that image. Coverage contributes directly to mip priority in both
-  planner and immediate paths.
-- Next: compare a one-slot material with the same image bound to two slots.
-  Combine the maximum mip demand of the effective bindings per image and
-  count the draw's coverage once, including a view override of one slot.
-- Done when: shared bindings preserve the largest required mip while the
-  image keeps the same coverage and budget priority as the one-slot control.
-- Related: std.prism.streaming.001
-
 ### std.prism.streaming.009 — Capture mesh residency plans from the active catalog entries
 
 - Evidence: `MeshPlanner.capture` inspects up to 256 catalog positions per
@@ -1053,7 +1039,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   keys where the interpretations differ.
 - Done when: both interpretations match their separate-image controls
   through cold cooking, warm cache loading and streamed mip changes.
-- Related: std.prism.streaming.001, std.prism.streaming.007
+- Related: std.prism.streaming.001
 
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
@@ -1125,8 +1111,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   against the current view's draw ownership before merging it.
 - Done when: coverage and priorities agree with the CPU control on
   the first fallback frame, and stable GPU views still use readbacks.
-- Related: std.prism.geometry.007, std.prism.streaming.007,
-  std.prism.streaming.017
+- Related: std.prism.geometry.007, std.prism.streaming.017
 
 ### std.prism.streaming.024 — Keep mixed manual and automatic budgets within the device share
 

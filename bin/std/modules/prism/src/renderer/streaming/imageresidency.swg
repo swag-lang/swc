@@ -646,6 +646,16 @@ internal impl ImageStreaming
             .useFirst.add(cast(u32, .uses.count))
         }
 
+        func compareUses(left, right: ImageUse)->s32
+        {
+            if left.image != right.image
+            {
+                return left.image <=> right.image
+            }
+
+            return left.slot <=> right.slot
+        }
+
         for material, index in scene.materials
         {
             .useFirst[materialFirst + index] = cast(u32, .uses.count)
@@ -668,6 +678,9 @@ internal impl ImageStreaming
                 .bindingFirst[image + 1] += 1
             }
 
+            // Combine the demand of slots reading one image during each draw.
+            let first = .useFirst[materialFirst + index]
+            Slice.sort(.uses.toSlice()[first until .uses.count], ref compareUses)
             .useFirst.add(cast(u32, .uses.count))
         }
 
@@ -913,19 +926,35 @@ internal impl Renderer
             return
         }
 
-        for i in streaming.useFirst[material] until streaming.useFirst[material + 1]
+        let uses        = streaming.uses.toSlice()[streaming.useFirst[material] until streaming.useFirst[material + 1]]
+        let materialKey = cast(u64, material) << 32
+        var index       = 0_u64
+        while index < uses.count
         {
-            let use = streaming.uses[i]
-            if .viewSlots.contains((cast(u64, material) << 32) | use.slot)
+            let imageIndex = uses[index].image
+            var demand     = UnseenDemand
+            while index < uses.count and uses[index].image == imageIndex
+            {
+                let use = ref uses[index]
+                index += 1
+                if .viewSlots.contains(materialKey | use.slot)
+                {
+                    continue
+                }
+
+                let texels = streaming.texelScales[primitive][Math.min(use.texCoord, 1)] * use.scale
+                let level  = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
+                demand = Math.max(demand, level)
+            }
+
+            if demand == UnseenDemand
             {
                 continue
             }
 
-            let texels = streaming.texelScales[primitive][Math.min(use.texCoord, 1)] * use.scale
-            let demand = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
             if let planner = streaming.planner
             {
-                let sample = ref planner.demand[use.image]
+                let sample = ref planner.demand[imageIndex]
                 if sample.frame != planner.demandFrame
                 {
                     deref sample = {planner.demandFrame, demand, coverage}
@@ -938,7 +967,7 @@ internal impl Renderer
             }
             else
             {
-                let image = ref streaming.images[use.image]
+                let image = ref streaming.images[imageIndex]
                 if image.stage != .Dormant
                 {
                     image.demand   = Math.max(image.demand, demand)

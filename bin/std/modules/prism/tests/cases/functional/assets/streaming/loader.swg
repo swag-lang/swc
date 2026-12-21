@@ -973,7 +973,8 @@ impl Streaming.ISource for ManualWaitSource
     Swag.require(loader.stats().stagingBytes == 0 and loader.stats().stagingCapacity == 8 * 1024)
 }
 
-// A second worker takes the next decode while the first is still occupied.
+// A worker takes the next ready decode while another remains occupied. Cancelling an
+// earlier queued decode must remove it from the queue without running its callback.
 #test
 {
     if Swag.jit()
@@ -981,26 +982,47 @@ impl Streaming.ISource for ManualWaitSource
         return
     }
 
-    var loader = Streaming.Loader.create({submitOnWorker: true}, "Test Loader", decodeWorkers: 2)
-    var started = Core.Sync.Event.create()
-    var release = Core.Sync.Event.create()
-    defer release.signal()
-
-    let long = loader.request({decode: func|ref started, ref release|(_: *Streaming.DecodeContext) fail
+    var startedLong  = Core.Sync.Event.create()
+    var releaseLong  = Core.Sync.Event.create()
+    var startedShort = Core.Sync.Event.create()
+    var releaseShort = Core.Sync.Event.create()
+    var next         = Core.Sync.Event.create()
+    var cancelledRan: AtomicFlag
+    var loader       = Streaming.Loader.create({submitOnWorker: true}, "Test Loader", decodeWorkers: 2)
+    defer
     {
-        started.signal()
-        Swag.require(try release.waitFor(Core.Time.Duration.fromMilliseconds(10_000)))
+        releaseLong.signal()
+        releaseShort.signal()
+    }
+
+    let long = loader.request({decode: func|ref startedLong, ref releaseLong|(_: *Streaming.DecodeContext) fail
+    {
+        startedLong.signal()
+        Swag.require(try releaseLong.waitFor(Core.Time.Duration.fromMilliseconds(10_000)))
     }})
-    Swag.require(expect started.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
-    let short = loader.request({decode: func||(_: *Streaming.DecodeContext) fail {}})
-    loader.waitFor(short)
-    var next = Core.Sync.Event.create()
-    let third = loader.request({decode: func|ref next|(_: *Streaming.DecodeContext) fail { next.signal() }})
+    Swag.require(expect startedLong.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+    let short = loader.request({decode: func|ref startedShort, ref releaseShort|(_: *Streaming.DecodeContext) fail
+    {
+        startedShort.signal()
+        Swag.require(try releaseShort.waitFor(Core.Time.Duration.fromMilliseconds(10_000)))
+    }})
+    Swag.require(expect startedShort.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+
+    let cancelled = loader.request({priority: 20, decode: func|ref cancelledRan|(_: *Streaming.DecodeContext) { cancelledRan.raise() }})
+    let third     = loader.request({priority: 10, decode: func|ref next|(_: *Streaming.DecodeContext) { next.signal() }})
+    Swag.require(loader.state(cancelled) == .Waiting and loader.state(third) == .Waiting)
+    loader.release(cancelled)
+
+    releaseShort.signal()
     let completed = expect next.waitFor(Core.Time.Duration.fromMilliseconds(2_000))
-    release.signal()
+    releaseLong.signal()
     loader.waitFor(long)
+    loader.waitFor(short)
     loader.waitFor(third)
     Swag.require(completed)
+    Swag.require(loader.state(cancelled) == .Released and
+                 loader.stats().cancelled == 1 and
+                 not cancelledRan.isRaised())
     loader.release(long)
     loader.release(short)
     loader.release(third)

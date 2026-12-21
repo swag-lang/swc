@@ -1103,3 +1103,53 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: pruning reaches the same resident cut regardless of
   lane scheduling, including cases spanning several workgroups.
 - Related: std.prism.geometry.006, std.prism.geometry.007
+
+### std.prism.geometry.050 — Keep quadric simplification stable under source translation
+
+- Evidence: the simplifier builds and evaluates plane quadrics
+  in absolute source coordinates. Cancellation between large
+  terms can leave a nonzero collapse cost on a flat mesh
+  whose float32 positions are still exact. Translating a 3 × 3
+  planar grid by one million units on all axes can move its
+  interior collapse costs above a tolerance of 0.0001.
+- Next: compare the grid on the plane z = x + y at the origin
+  and at several exactly representable offsets using the same
+  reduction settings. Build and evaluate quadrics in a shared
+  local coordinate frame.
+- Done when: both meshes choose equivalent reductions and
+  report the same error within the evaluation tolerance.
+- Related: std.prism.geometry.003, std.prism.geometry.043
+
+### std.prism.geometry.051 — Check surface deviation when cooking HLOD and cluster levels
+
+- Evidence: HLOD uses the quadric reduction cost as its error
+  limit. A 3 × 3 grid with x coordinates 0, 1 and 1.1 and a
+  central peak of height 1 can lose that peak with a 0.62
+  tolerance. Its collapse to the nearest flat neighbor has
+  quadric error about 0.59. The cluster cooker also records
+  the quadric value alone for the reduced group.
+- Next: exercise this peak in a single HLOD group and in an
+  interior cluster group. Check source-to-cut deviation
+  alongside the quadric metric, as the classic level cook
+  already does, before accepting or reporting a reduction.
+- Done when: the HLOD respects the geometric limit in the
+  fixture and the cluster's error represents the deviation
+  used for its projected cut.
+- Related: std.prism.geometry.003, std.prism.geometry.006
+
+### std.prism.geometry.052 — Rebuild simplifier seam groups after welding identical vertices
+
+- Evidence: the cook builds wedge and lock data from the
+  original positions and then remaps triangle indices to
+  weld identical attributes. An indexed interior vertex can
+  keep an unused duplicate as its seam partner. The collapse
+  check then rejects it because the duplicate has no seam
+  edge. Three or more original copies can also leave a lock.
+- Next: cook a flat grid with alternating bands using two
+  bit-identical vertex copies, then the same grid with one
+  copy. Build seam groups from referenced welded vertices
+  while preserving authored locks and real UV seams.
+- Done when: redundant copies do not block the same
+  reductions available on the single-copy grid and genuine
+  seams remain intact.
+- Related: std.prism.geometry.003, std.prism.geometry.050

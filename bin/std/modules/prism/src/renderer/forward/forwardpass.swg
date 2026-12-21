@@ -138,7 +138,7 @@ impl MaterialRecord
 struct DrawRecord
 {
     model:        Matrix4x4
-    normalMatrix: [3] Vector4
+    normalMatrix: [3] Vector4   // Normal columns, with invertibility in the first column's W.
     deformation:  [4] u32     // First joint element, joint count, first weight element, weight count.
 }
 
@@ -164,6 +164,7 @@ impl DrawRecord
         .model       = deref model
         .deformation = deformation
         Memory.copy(ref .normalMatrix, ref world.normalMatrices[slot], 3 * #sizeof(Vector4))
+        .normalMatrix[0].w = world.singular[slot] ? 0 : 1
         return true
     }
 }

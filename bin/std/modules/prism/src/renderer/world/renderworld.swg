@@ -242,10 +242,11 @@ struct RenderWorld
     // One entry per instance slot. A free slot places `NoMesh`.
     transforms:        Array!{Matrix4x4}
     placementRevision: u64                   // Identifies the current placements and model transforms.
-    normalMatrices:    Array!{Matrix4x4}     // Inverse transpose of each transform.
+    normalMatrices:    Array!{Matrix4x4}     // Inverse transpose, or the cofactors of a singular transform.
     boxes:             Array!{WorldBox}      // World box of each instance.
     meshes:            Array!{u32}           // Mesh each instance places, or `NoMesh`.
     mirrored:          Array!{bool}          // Whether each transform mirrors its geometry.
+    singular:          Array!{bool}          // Whether each transform has no inverse.
     moving:            Array!{bool}          // Whether each instance moved or deformed since it was added: its shadows are drawn apart from the still casters'.
     cellFades:         Array!{f32}           // Signed screen coverage for a streamed cell transition.
     generations:       Array!{u32}           // Generation of the handle naming each slot.
@@ -427,6 +428,7 @@ impl RenderWorld
             .boxes.add({})
             .meshes.add(mesh)
             .mirrored.add(false)
+            .singular.add(false)
             .moving.add(false)
             .cellFades.add(0)
             .localBoxes.add({})
@@ -571,6 +573,7 @@ impl RenderWorld
         .boxes.clear()
         .meshes.clear()
         .mirrored.clear()
+        .singular.clear()
         .moving.clear()
         .cellFades.clear()
         .generations.clear()
@@ -801,6 +804,7 @@ internal impl RenderWorld
         .boxes.resize(count)
         .meshes.resize(count)
         .mirrored.resize(count)
+        .singular.resize(count)
         .moving.resize(count)
         .cellFades.resize(count)
         .localBoxes.resize(count)
@@ -1064,10 +1068,36 @@ private impl RenderWorld
     // Sets the transform of slot `slot` and everything derived from it.
     mtd place(slot: u32, transform: Matrix4x4)
     {
-        .transforms[slot]     = transform
-        .normalMatrices[slot] = transform.inverted().transposed()
-        .mirrored[slot]       = transform.determinant() < 0
+        let determinant       = transform.determinant()
+        .transforms[slot]      = transform
+        .normalMatrices[slot] = rasterNormalMatrix(transform, determinant)
+        .mirrored[slot]       = determinant < 0
+        .singular[slot]       = determinant == 0
         .boxes[slot]          = .localBoxes[slot].transformed(transform)
         .logChange(slot)
     }
+}
+
+// A rank-two affine transform still maps oriented areas to its surviving plane. Its
+// cofactors transform those normals without dividing by the zero determinant.
+internal func rasterNormalMatrix(transform: Matrix4x4, determinant: f32)->Matrix4x4
+{
+    if determinant != 0
+    {
+        return transform.inverted().transposed()
+    }
+
+    let x = Vector3{transform.m[0, 0], transform.m[0, 1], transform.m[0, 2]}
+    let y = Vector3{transform.m[1, 0], transform.m[1, 1], transform.m[1, 2]}
+    let z = Vector3{transform.m[2, 0], transform.m[2, 1], transform.m[2, 2]}
+    let area: [3] Vector3 = [y.cross(z), z.cross(x), x.cross(y)]
+    var result = Matrix4x4.createIdentity()
+    for normal, row in area
+    {
+        result.m[row, 0] = normal.x
+        result.m[row, 1] = normal.y
+        result.m[row, 2] = normal.z
+    }
+
+    return result
 }

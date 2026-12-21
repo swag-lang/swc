@@ -1045,7 +1045,7 @@ internal impl RayScene
         for slot in world.slotCount()
         {
             let mesh = world.meshes[slot]
-            if mesh == NoMesh or not RenderWorld.tracesCell(world.cellFades[slot])
+            if mesh == NoMesh or world.singular[slot] or not RenderWorld.tracesCell(world.cellFades[slot])
             {
                 continue
             }

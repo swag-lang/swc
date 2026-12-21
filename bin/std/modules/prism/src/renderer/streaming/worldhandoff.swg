@@ -29,6 +29,7 @@ internal struct SlotRecord
     deformOffset:   u32     // First element of the slot's deformation in `WorldChanges.deformation`.
     cellFade:       f32
     mirrored:       bool
+    singular:       bool
     moving:         bool
 }
 
@@ -76,7 +77,8 @@ internal impl WorldChanges
                                 localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
                                 deformFirst: source.deformFirst[slot], deformCapacity: source.deformCapacity[slot],
                                 jointCount: source.jointCounts[slot], jointSkin: source.jointSkins[slot], weightCount: source.weightCounts[slot],
-                                deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot], moving: source.moving[slot], cellFade: source.cellFades[slot]}
+                                deformOffset: cast(u32, .deformation.count), mirrored: source.mirrored[slot], singular: source.singular[slot],
+                                moving: source.moving[slot], cellFade: source.cellFades[slot]}
         let elements = record.jointCount * 3 + (record.weightCount + 3) / 4
         if elements
         {
@@ -168,6 +170,7 @@ internal impl RenderWorld
         .normalMatrices.resize(count)
         .boxes.resize(count)
         .mirrored.resize(count)
+        .singular.resize(count)
         .moving.resize(count)
         .cellFades.resize(count)
         .localBoxes.resize(count)
@@ -204,6 +207,7 @@ internal impl RenderWorld
         .meshes[slot]         = record.mesh
         .generations[slot]    = record.generation
         .mirrored[slot]       = record.mirrored
+        .singular[slot]       = record.singular
         .moving[slot]         = record.moving
         .cellFades[slot]      = record.cellFade
         .deformFirst[slot]    = record.deformFirst

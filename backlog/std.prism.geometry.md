@@ -1347,19 +1347,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   a descriptor beyond the device's supported range.
 - Related: std.prism.geometry.001, std.prism.geometry.055
 
-### std.prism.geometry.080 — Render legal planar meshes under an axis-collapsing transform
-
-- Evidence: a transform with scale (1, 1, 0) on an XY mesh keeps
-  triangle area but makes the matrix singular. Placement inverts
-  that matrix and can assert. Paged cone tests also assume an inverse.
-- Next: compare indexed and paged drawing of a plane as animation
-  takes its perpendicular scale through zero. Choose a defined
-  normal transform for surviving triangles and skip inverse-based
-  culling proofs when the transform cannot be inverted.
-- Done when: surviving triangles still draw with finite shading
-  across the zero scale and fully collapsed geometry remains safe.
-- Related: std.prism.geometry.026, std.prism.geometry.057
-
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 
 - Evidence: cluster frustum tests compose model and view-projection

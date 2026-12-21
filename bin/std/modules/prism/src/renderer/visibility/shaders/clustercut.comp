@@ -968,6 +968,8 @@ void storeView(uint record)
     WORD(push.outputs, record + 48u) = floatBitsToUint(viewScale);
     WORD(push.outputs, record + 49u) = floatBitsToUint(viewError);
     WORD(push.outputs, record + 50u) = viewMesh;
+    if ((viewFlags & ConeFlag) != 0u && determinant(mat3(viewRows[0].xyz, viewRows[1].xyz, viewRows[2].xyz)) == 0.0)
+        viewFlags &= ~ConeFlag;
     WORD(push.outputs, record + 51u) = viewFlags;
     WORD(push.outputs, record + 52u) = viewRefine;
     WORD(push.outputs, record + 53u) = viewBucket;

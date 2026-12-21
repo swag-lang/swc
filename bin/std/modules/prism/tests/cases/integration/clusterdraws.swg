@@ -46,6 +46,64 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     return expect gpu.readTarget(target)
 }
 
+// Flattening an axis perpendicular to a plane leaves its triangles and their shading intact.
+// Exercise indexed draws and a streamed cluster cut, including mesh tasks where supported.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    let clear  = Vector4{0, 0, 0, 1}
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0)
+
+    for paged in [false, true]
+    {
+        if paged and not gpu.features().indirectCount
+        {
+            continue
+        }
+
+        let scene = expect Scene.load(path.toString(), {deferMeshBuffers: paged})
+        var world: RenderWorld
+        world.extract(ref scene)
+        let instance = world.instanceOf(0)
+        var renderer = clusterRenderer(gpu, ref scene, directory.toString(), paged, 0)
+        renderer.settings.meshShaders = paged and gpu.features().meshShaders
+        renderer.viewState.gpuCulling.cut.cameraGates = false
+        if paged
+        {
+            discard drawClusters(gpu, ref renderer, ref world, camera, target, 4,
+                                 func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+        }
+
+        expect renderer.render(ref world, camera, target, clear)
+        let expected = expect gpu.readTarget(target)
+        Swag.require(coveredPixels(expected) > 0)
+        world.setTransform(instance, Matrix4x4.createScale({1, 0, 1}))
+        expect renderer.render(ref world, camera, target, clear)
+        let planar = expect gpu.readTarget(target)
+        Swag.require(planar.pixels.toSlice() == expected.pixels.toSlice(), "collapsing the perpendicular axis changed a plane")
+        if paged
+        {
+            Swag.require(cameraCutDraws(gpu, ref renderer).clusters > 0, "the GPU cut did not draw the singular placement")
+        }
+
+        world.setTransform(instance, Matrix4x4.createScale({0, 0, 0}))
+        expect renderer.render(ref world, camera, target, clear)
+        let point = expect gpu.readTarget(target)
+        Swag.require(coveredPixels(point) == 0, "a fully collapsed placement drew pixels")
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
 // The camera's clusters cut on the GPU and drawn by indirect draws from the page pool cover the
 // same pixels as those the CPU cuts and draws one by one, from up close at full detail and from
 // afar, where the cut mixes levels and the GPU decides against the classic level from the

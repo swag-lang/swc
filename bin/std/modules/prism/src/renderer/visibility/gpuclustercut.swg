@@ -2176,7 +2176,7 @@ impl Renderer
         var cut = ClusterCutView.of(view, meshIndex)
         cut.flags |= draws ? ClusterCutView.Draw : ClusterCutView.Measure
         cut.slot  = item.instance
-        if draws and not ShaderKey{.primitives[item.primitive].key}.has(ShaderKey.DoubleSidedBit)
+        if draws and not world.singular[item.instance] and not ShaderKey{.primitives[item.primitive].key}.has(ShaderKey.DoubleSidedBit)
         {
             cut.flags |= ClusterCutView.Cone
         }

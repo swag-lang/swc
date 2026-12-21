@@ -681,12 +681,13 @@ vec3 modelScale()
 // The path refracted light takes through the volume, from the entry point to the exit point.
 vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
 {
-    if (thickness <= 0.0)
+    DrawRecord draw = drawRecord();
+    if (thickness <= 0.0 || draw.normalMatrix[0].w == 0.0)
         return vec3(0.0);
 
     vec3 refracted = refract(-v, normalize(n), 1.0 / ior);
     // Measure the ray in mesh units to scale its length without bending its world-space direction.
-    mat3 worldToMesh = transpose(mat3(drawRecord().normalMatrix));
+    mat3 worldToMesh = transpose(mat3(draw.normalMatrix));
     float meshLength = length(worldToMesh * refracted);
     return meshLength > 0.0 ? refracted * (thickness / meshLength) : vec3(0.0);
 }

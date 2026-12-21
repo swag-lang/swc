@@ -113,9 +113,25 @@ PRISM_PUSH_CONSTANTS
 struct DrawRecord
 {
     mat4 model;
-    mat3 normalMatrix;
+    mat3x4 normalMatrix;   // The first W is one when the model has an inverse.
     uvec4 deformation;
 };
+
+vec3 drawNormal(DrawRecord draw, vec3 normal)
+{
+    vec3 transformed = mat3(draw.normalMatrix) * normal;
+    if (draw.normalMatrix[0].w == 0.0 && all(equal(transformed, vec3(0.0))))
+    {
+        // For a flattened surface an authored normal can vanish. Use the surviving plane.
+        vec3 a = draw.normalMatrix[0].xyz;
+        vec3 b = draw.normalMatrix[1].xyz;
+        vec3 c = draw.normalMatrix[2].xyz;
+        vec3 axis = dot(a, a) >= dot(b, b) ? a : b;
+        axis = dot(axis, axis) >= dot(c, c) ? axis : c;
+        return any(notEqual(axis, vec3(0.0))) ? axis : vec3(0.0, 1.0, 0.0);
+    }
+    return transformed;
+}
 
 PRISM_BUFFER(DrawRecords) { DrawRecord records[]; } PRISM_BUFFER_INSTANCE(prismDrawTables);
 

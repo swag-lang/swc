@@ -145,7 +145,7 @@ void main()
 #endif
 #ifndef PRISM_DEPTH_ONLY
     worldPosition = world.xyz;
-    worldNormal   = mat3(draw.normalMatrix) * normal;
+    worldNormal   = drawNormal(draw, normal);
     worldTangent  = vec4(mat3(draw.model) * tangent, handedness);
 #ifdef MIRRORED_INSTANCE
     // A reflection flips the handedness of the transformed tangent frame.

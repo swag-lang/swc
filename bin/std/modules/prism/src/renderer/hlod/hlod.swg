@@ -351,21 +351,22 @@ private func emitHlod(outputs: [..] HlodOutput, item: *const HlodPrepared, insta
 
         let transform    = instance.transform
         let first        = cast(u32, target.positions.count)
-        let mirrored     = transform.determinant() < 0
-        let normalMatrix = transform.inverted().transposed()
+        let determinant  = transform.determinant()
+        let mirrored     = determinant < 0
+        let normalMatrix = rasterNormalMatrix(transform, determinant)
         for ordinal in vertexCount
         {
             let vertex = vertices.count ? cast(u64, vertices[ordinal]) : ordinal
             target.positions.add(transform.transformPoint(source.positions[vertex]))
             if source.normals.count
             {
-                target.normals.add(normalMatrix.transformDirection(source.normals[vertex]).normalized())
+                target.normals.add(normalMatrix.transformDirection(source.normals[vertex]).normalizedOrZero())
             }
 
             if source.tangents.count
             {
                 let tangent = source.tangents[vertex]
-                let axis    = transform.transformDirection(tangent.xyz()).normalized()
+                let axis    = transform.transformDirection(tangent.xyz()).normalizedOrZero()
                 target.tangents.add({axis.x, axis.y, axis.z, mirrored ? -tangent.w : tangent.w})
             }
 

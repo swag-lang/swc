@@ -139,7 +139,7 @@ bool resolveVisibility()
         vec4 world     = record.model * vec4(vertex.position, 1.0);
         positions[i]   = world.xyz;
         clips[i]       = viewProjection * world;
-        normals[i]     = mat3(record.normalMatrix) * vertex.normal;
+        normals[i]     = drawNormal(record, vertex.normal);
         coordinates[i] = vertex.texCoord;
         tangents[i]    = vec4(mat3(record.model) * vertex.tangent.xyz, vertex.tangent.w);
     }

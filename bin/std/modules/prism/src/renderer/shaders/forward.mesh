@@ -114,7 +114,7 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     gl_MeshVerticesEXT[slot].gl_Position = clip;
 #ifndef PRISM_DEPTH_ONLY
     worldPosition[slot] = world.xyz;
-    worldNormal[slot]   = mat3(draw.normalMatrix) * normal;
+    worldNormal[slot]   = drawNormal(draw, normal);
     // A reflection flips the handedness of the transformed tangent frame. Each output of a vertex
     // is written whole, once: on lavapipe, writing again one component of an output the mesh
     // stage already wrote corrupts the vertices it emits.
